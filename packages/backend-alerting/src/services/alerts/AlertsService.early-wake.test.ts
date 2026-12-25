@@ -1,15 +1,31 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Deferred, Effect, HashMap, Number as Num, Ref, String as Str } from "effect"
+import {
+	Array as Arr,
+	Deferred,
+	Effect,
+	Fiber,
+	HashMap,
+	Layer,
+	Number as Num,
+	Order,
+	Ref,
+	Schema,
+	String as Str,
+} from "effect"
 import { TestClock } from "effect/testing"
 import {
 	AlertRuleUpsertRequest,
+	ChatAlertDestinationConfig,
+	ChatConnectorId,
+	ChatWorkspaceId,
 	EmailAlertDestinationConfig,
 	type AlertDestinationId,
 	type OrgId,
 } from "@maple/domain/http"
 import { AlertDestinationId as DestinationId } from "@maple/primitives"
 import { AlertingClusterWake, type AlertingClusterTrigger } from "@maple/backend-platform/cluster-wake"
-import { queryFirstRow, useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
+import { ChatAlertPoster } from "@maple/backend-notifications/ChatAlertPoster"
+import { executeSql, queryFirstRow, useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { AlertDeliveryService } from "./AlertDeliveryService"
 import { admitEarlyWakes } from "./alert-delivery-wakes"
 import {
@@ -420,6 +436,171 @@ describe("AlertsService early delivery wakes", () => {
 				}),
 			),
 		)
+	})
+})
+
+/** Eight rules, each breaching with one alert, that all notify the same chat channel. */
+const chatRuleNames = Arr.map(Arr.range(1, 8), (n) => `Chat rule ${n}`)
+const digestTitle = (count: number) => `\u{1F514} ${count} alert notifications`
+
+/** A chat channel that records, for each message, its title and the rules it names. */
+const recordingChat = () => {
+	const posts: Array<{ readonly title: string; readonly rules: ReadonlyArray<string> }> = []
+	const layer = Layer.succeed(ChatAlertPoster, {
+		post: ({ blocks }) =>
+			Effect.sync(() => {
+				const card = blocks[0]
+				const title = card?.kind === "alert" ? card.title : ""
+				const text = card?.kind === "alert" ? `${title}\n${card.summary}` : ""
+				posts.push({ title, rules: Arr.filter(chatRuleNames, (name) => Str.includes(name)(text)) })
+				return { connectorName: "Test Chat", messageId: `message-${posts.length}` }
+			}),
+		postDirect: () => Effect.die("no person is paged here"),
+		findChannel: () =>
+			Effect.succeed({
+				connector: Schema.decodeSync(ChatConnectorId)("testchat"),
+				workspaceName: "Acme",
+				channelName: "incidents",
+			}),
+	})
+	return {
+		layer,
+		sizes: () => Arr.map(posts, (post) => post.rules.length),
+		digests: () =>
+			Arr.filter(
+				Arr.map(posts, (post) => post.title),
+				Str.includes("alert notifications"),
+			),
+		/** Every rule named by any message, repeats included. */
+		named: () =>
+			Arr.sort(
+				Arr.flatMap(posts, (post) => post.rules),
+				Order.String,
+			),
+	}
+}
+
+const createChatRules = (alerts: AlertServices, orgId: OrgId) =>
+	Effect.gen(function* () {
+		const channel = yield* alerts.createDestination(
+			orgId,
+			userId,
+			adminGrants,
+			new ChatAlertDestinationConfig({
+				type: "chat",
+				name: "Incidents",
+				workspaceId: Schema.decodeSync(ChatWorkspaceId)("46464646-4646-4646-8646-464646464646"),
+				channelId: "channel-1",
+			}),
+		)
+		return yield* Effect.forEach(chatRuleNames, (name, index) =>
+			createRule(alerts, orgId, channel.id, { name, serviceNames: [`chat-svc-${index}`] }),
+		)
+	})
+
+describe("AlertsService early wakes to a chat channel", () => {
+	it.effect("sends three alerts at once and the rest as one digest at the end of the tick", () => {
+		const testDb = freshDb()
+		const chat = recordingChat()
+		const orgId = asOrgId("org_early_chat")
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const deliver = yield* drain
+			yield* createChatRules(alerts, orgId)
+
+			yield* tickWith(alerts, deliver)
+
+			assert.deepStrictEqual(chat.sizes(), [1, 1, 1, 5])
+			assert.deepStrictEqual(chat.digests(), [digestTitle(5)])
+			assert.deepStrictEqual(chat.named(), chatRuleNames)
+			assert.strictEqual(yield* countDeliveries(testDb, "status = 'success'"), 8)
+
+			// The next tick finds the same open incidents and has nothing new to say.
+			yield* TestClock.adjust("1 minute")
+			yield* tickWith(alerts, deliver)
+			assert.deepStrictEqual(chat.named(), chatRuleNames)
+			assert.strictEqual(yield* countDeliveries(testDb, "true"), 8)
+		}).pipe(Effect.provide(makeLayer(testDb, breaching(1), {}, undefined, chat.layer)))
+	})
+
+	it.effect("sends every other alert once when a rule fails, and that rule's once it recovers", () => {
+		const testDb = freshDb()
+		const chat = recordingChat()
+		const orgId = asOrgId("org_early_chat_failure")
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const deliver = yield* drain
+			const rules = yield* createChatRules(alerts, orgId)
+			const failing = rules[0]?.id ?? ""
+			// Wrapped, the stored query cannot be read; unwrapping it later brings the rule back.
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					"update alert_rules set query_spec_json = jsonb_build_object('saved', query_spec_json) where id = $1",
+					[failing],
+				),
+			)
+
+			const tick = yield* tickWith(alerts, deliver)
+			assert.strictEqual(tick.evaluationFailureCount, 1)
+			assert.deepStrictEqual(chat.sizes(), [1, 1, 1, 4])
+			assert.deepStrictEqual(chat.named(), Arr.drop(chatRuleNames, 1))
+
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					"update alert_rules set query_spec_json = query_spec_json -> 'saved' where id = $1",
+					[failing],
+				),
+			)
+			yield* TestClock.adjust("10 minutes")
+			yield* tickWith(alerts, deliver)
+			assert.deepStrictEqual(chat.sizes(), [1, 1, 1, 4, 1])
+			assert.deepStrictEqual(chat.named(), chatRuleNames)
+			assert.strictEqual(yield* countDeliveries(testDb, "status = 'success'"), 8)
+		}).pipe(Effect.provide(makeLayer(testDb, breaching(1), {}, undefined, chat.layer)))
+	})
+
+	it.effect("sends the queued rest once on the next tick when a tick is cut short", () => {
+		const testDb = freshDb()
+		const chat = recordingChat()
+		const orgId = asOrgId("org_early_chat_cut")
+		const gate = { hanging: true }
+		// The last rule's query never answers, so the first tick cannot reach its end.
+		const warehouse = aroundWarehouseQueries(breaching(1), ({ sql }, query) =>
+			Effect.suspend(() => (gate.hanging && Str.includes("chat-svc-7")(sql()) ? Effect.never : query)),
+		)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const deliver = yield* drain
+			yield* createChatRules(alerts, orgId)
+
+			const cut = yield* Effect.forkChild(tickWith(alerts, deliver))
+			// Seven rules are done: three alerts recorded as sent, four still queued.
+			yield* countDeliveries(
+				testDb,
+				"status = 'queued' and 3 = (select count(*) from alert_delivery_events where status = 'success')",
+			).pipe(
+				Effect.tap(() => TestClock.withLive(Effect.sleep("5 millis"))),
+				Effect.repeat({ until: (queued) => queued === 4, times: 600 }),
+			)
+			yield* Fiber.interrupt(cut)
+			assert.deepStrictEqual(chat.sizes(), [1, 1, 1])
+			assert.strictEqual(yield* countDeliveries(testDb, "status = 'queued'"), 4)
+
+			gate.hanging = false
+			yield* TestClock.adjust("10 minutes")
+			yield* tickWith(alerts, deliver)
+
+			// The last rule's alert goes out early, then the four left over as one digest.
+			assert.deepStrictEqual(chat.sizes(), [1, 1, 1, 1, 4])
+			assert.deepStrictEqual(chat.digests(), [digestTitle(4)])
+			assert.deepStrictEqual(chat.named(), chatRuleNames)
+			assert.strictEqual(yield* countDeliveries(testDb, "status = 'success'"), 8)
+		}).pipe(Effect.provide(makeLayer(testDb, warehouse, {}, undefined, chat.layer)))
 	})
 })
 
