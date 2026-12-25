@@ -203,24 +203,24 @@ test("the migration row stands under Overview only while there is something to f
 test("the migration row needs the org's rollout, whatever there is to follow", async () => {
 	vi.resetModules()
 	vi.stubEnv("VITE_MAPLE_AUTH_MODE", "clerk")
-	const { shellNavGroups } = await import("./state")
+	const { paletteFlaggedHrefs, shellNavGroups } = await import("./state")
 	const org = orgOf("org_acme", "Acme")
+	const viewer = (migrations: boolean) => ({
+		maybeUserId: Option.none(),
+		maybeUser: Option.none(),
+		maybeOrganization: Option.some({ ...org, flags: { ...org.flags, migrations } }),
+		memberships: [],
+		customer: undefined,
+		customerReadAtMs: 0,
+		maybeGrants: Option.none(),
+	})
 	const titles = (migrations: boolean) =>
-		Arr.flatMap(
-			shellNavGroups(
-				{
-					maybeUserId: Option.none(),
-					maybeUser: Option.none(),
-					maybeOrganization: Option.some({ ...org, flags: { ...org.flags, migrations } }),
-					memberships: [],
-					customer: undefined,
-					customerReadAtMs: 0,
-					maybeGrants: Option.none(),
-				},
-				{ label: "Your turn", tone: "live" },
-			),
-			(group) => Arr.map(group.items, (item) => item.title),
+		Arr.flatMap(shellNavGroups(viewer(migrations), { label: "Your turn", tone: "live" }), (group) =>
+			Arr.map(group.items, (item) => item.title),
 		)
 	expect(titles(false)).not.toContain("Migration")
 	expect(titles(true)).toContain("Migration")
+	// The palette lists the page before there is a migration, so one can be started from it.
+	expect(paletteFlaggedHrefs(viewer(false))).not.toContain("/migration")
+	expect(paletteFlaggedHrefs(viewer(true))).toContain("/migration")
 })
