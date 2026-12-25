@@ -460,6 +460,8 @@ describe("security code tabs: what each tab shows", () => {
 					assert.isAbove(answered.all(leadsOf(TARGETS.targets[0]?.repository ?? "")).length, 0)
 					expectLeads(overview)
 					overview.expect(Locator.text("Couldn't load findings")).toExist()
+					// Open leads and Resolved say so too, beside the one the page already showed.
+					overview.expect(Locator.text("Couldn't load")).toHaveCount(3)
 					const findings = yield* drawn("findings", { ...ALL, findings: withFailure(plain) })
 					findings.expect(Locator.text("Couldn't load findings")).toExist()
 					findings.expect(HtmlLocator.role("button", { name: "Try again" })).toExist()
