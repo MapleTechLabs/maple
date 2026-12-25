@@ -367,6 +367,19 @@ describe("product analytics previous period", () => {
 	]
 	const COMPARED = 'title="Up 11.5 pts vs the previous period"'
 
+	it("Replays opens on the window the page shows, its default too", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({})
+					s.expect(HtmlLocator.role("link", { name: "View session replays" })).toHaveAttribute(
+						"href",
+						"/replays?timePreset=1w",
+					)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("while the previous period refetches for a new definition, its old rows are not compared", async () => {
 		expect(await drawn(AsyncData.Success({ data: BEFORE }))).toContain(COMPARED)
 		expect(await drawn(AsyncData.Refreshing({ data: BEFORE }))).not.toContain(COMPARED)

@@ -36,7 +36,7 @@ export const thresholds = (h: EditorH, state: EditorState) =>
 						onInput: (color) => Msg.ChangedThresholdColor({ index, color }),
 					}),
 					Input(h, { id: `widget-editor-threshold-${index}`, type: "number", className: "h-8" })
-						.value(String(threshold.value))
+						.value(threshold.value)
 						.on("input", ({ value }) => Msg.ChangedThresholdValue({ index, value })),
 					IconButton(
 						h,

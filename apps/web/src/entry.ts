@@ -1,5 +1,6 @@
 // First: takes an OAuth return's fragment off the URL before anything else reads it.
 import "./platform/oauth-return-boot"
+import "./platform/url-can-parse"
 import "./styles.css"
 
 import { trackAvatarImageLoads } from "@maple/views/kit/avatar-image"

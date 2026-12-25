@@ -18,9 +18,11 @@ import {
 	SecurityFindingTrackingPersistenceError,
 } from "@maple/domain/http"
 import type { SecurityArea } from "@maple/domain/security-findings"
-import type { ActorId, AlertDestinationId, OrgId, UserId } from "@maple/primitives"
+import type { ActorId, OrgId, UserId } from "@maple/primitives"
 import { Number as Num, Array as Arr, Clock, Context, Effect, Layer, Option } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
+import { lockOrgAlertRules } from "@maple/backend-notifications/alert-persistence"
+import type { MapleDb } from "@maple/db/client"
 
 export interface TrackedFinding {
 	readonly row: SecurityFindingTrackingRow
@@ -119,11 +121,12 @@ export interface SecurityFindingTrackingStoreApi {
 	readonly policy: (
 		orgId: OrgId,
 	) => Effect.Effect<SecurityFindingPolicyRow | undefined, SecurityFindingTrackingPersistenceError>
+	/** None, and nothing saved, when a destination is not the org's. */
 	readonly putPolicy: (
 		orgId: OrgId,
 		policy: SecurityFindingPolicy,
 		by: UserId,
-	) => Effect.Effect<SecurityFindingPolicy, SecurityFindingTrackingPersistenceError>
+	) => Effect.Effect<Option.Option<SecurityFindingPolicy>, SecurityFindingTrackingPersistenceError>
 	/** Remembers the Linear team the org last filed a finding issue in. */
 	readonly rememberLinearTeam: (
 		orgId: OrgId,
@@ -135,11 +138,6 @@ export interface SecurityFindingTrackingStoreApi {
 		ReadonlyArray<{ readonly orgId: OrgId; readonly policy: SecurityFindingPolicy }>,
 		SecurityFindingTrackingPersistenceError
 	>
-	/** The ids among `ids` that are the org's alert destinations. */
-	readonly ownDestinations: (
-		orgId: OrgId,
-		ids: ReadonlyArray<AlertDestinationId>,
-	) => Effect.Effect<ReadonlyArray<AlertDestinationId>, SecurityFindingTrackingPersistenceError>
 }
 
 export class SecurityFindingTrackingStore extends Context.Service<
@@ -422,6 +420,7 @@ export class SecurityFindingTrackingStore extends Context.Service<
 		)
 
 		const upsertPolicy = (
+			db: MapleDb,
 			orgId: OrgId,
 			by: UserId,
 			set: Partial<Omit<SecurityFindingPolicyRow, "orgId" | "createdAt">>,
@@ -429,43 +428,58 @@ export class SecurityFindingTrackingStore extends Context.Service<
 			Effect.gen(function* () {
 				const now = yield* Clock.currentTimeMillis
 				const values = { ...set, updatedAt: now, updatedBy: by }
-				return yield* database.execute((db) =>
-					db.run(
-						PG.insertInto(SecurityFindingPolicies)
-							.values({
-								orgId,
-								criticalDays: DEFAULT_SECURITY_DUE_DAYS.critical,
-								highDays: DEFAULT_SECURITY_DUE_DAYS.high,
-								mediumDays: DEFAULT_SECURITY_DUE_DAYS.medium,
-								lowDays: DEFAULT_SECURITY_DUE_DAYS.low,
-								overdueDestinationIds: [],
-								linearTeamId: null,
-								createdAt: now,
-								...values,
-							})
-							.onConflictDoUpdate({ target: ["orgId"], set: () => values })
-							.returning(),
-					),
+				return yield* db.run(
+					PG.insertInto(SecurityFindingPolicies)
+						.values({
+							orgId,
+							criticalDays: DEFAULT_SECURITY_DUE_DAYS.critical,
+							highDays: DEFAULT_SECURITY_DUE_DAYS.high,
+							mediumDays: DEFAULT_SECURITY_DUE_DAYS.medium,
+							lowDays: DEFAULT_SECURITY_DUE_DAYS.low,
+							overdueDestinationIds: [],
+							linearTeamId: null,
+							createdAt: now,
+							...values,
+						})
+						.onConflictDoUpdate({ target: ["orgId"], set: () => values })
+						.returning(),
 				)
 			})
 
 		const putPolicy = Effect.fn("SecurityFindingTrackingStore.putPolicy")(
 			function* (orgId: OrgId, next: SecurityFindingPolicy, by: UserId) {
-				const rows = yield* upsertPolicy(orgId, by, {
-					criticalDays: next.dueDays.critical,
-					highDays: next.dueDays.high,
-					mediumDays: next.dueDays.medium,
-					lowDays: next.dueDays.low,
-					overdueDestinationIds: next.overdueDestinationIds,
-				})
-				return policyOf(rows[0])
+				const wanted = Arr.dedupe(next.overdueDestinationIds)
+				return yield* database.execute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							// The lock a destination delete takes, so none goes between the check and the save.
+							yield* lockOrgAlertRules(db, orgId)
+							const own = Arr.isReadonlyArrayNonEmpty(wanted)
+								? yield* db.run(
+										PG.from(AlertDestinations)
+											.select("id")
+											.where(($) => [$.orgId.eq(orgId), $.id.in_(...wanted)]),
+									)
+								: []
+							if (own.length !== wanted.length) return Option.none()
+							const rows = yield* upsertPolicy(db, orgId, by, {
+								criticalDays: next.dueDays.critical,
+								highDays: next.dueDays.high,
+								mediumDays: next.dueDays.medium,
+								lowDays: next.dueDays.low,
+								overdueDestinationIds: wanted,
+							})
+							return Option.some(policyOf(rows[0]))
+						}),
+					),
+				)
 			},
 			Effect.mapError(persistence("Could not save the due-date policy")),
 		)
 
 		const rememberLinearTeam = Effect.fn("SecurityFindingTrackingStore.rememberLinearTeam")(
 			function* (orgId: OrgId, teamId: string, by: UserId) {
-				yield* upsertPolicy(orgId, by, { linearTeamId: teamId })
+				yield* database.execute((db) => upsertPolicy(db, orgId, by, { linearTeamId: teamId }))
 			},
 			Effect.mapError(persistence("Could not save the Linear team")),
 		)
@@ -485,21 +499,6 @@ export class SecurityFindingTrackingStore extends Context.Service<
 				Effect.withSpan("SecurityFindingTrackingStore.policiesWithOverdueDestinations"),
 			)
 
-		const ownDestinations = Effect.fn("SecurityFindingTrackingStore.ownDestinations")(
-			function* (orgId: OrgId, ids: ReadonlyArray<AlertDestinationId>) {
-				if (!Arr.isReadonlyArrayNonEmpty(ids)) return []
-				const rows = yield* database.execute((db) =>
-					db.run(
-						PG.from(AlertDestinations)
-							.select()
-							.where(($) => [$.orgId.eq(orgId), $.id.in_(...ids)]),
-					),
-				)
-				return Arr.map(rows, (row) => row.id)
-			},
-			Effect.mapError(persistence("Could not read alert destinations")),
-		)
-
 		return {
 			listTracked,
 			getTracked,
@@ -512,7 +511,6 @@ export class SecurityFindingTrackingStore extends Context.Service<
 			putPolicy,
 			rememberLinearTeam,
 			policiesWithOverdueDestinations,
-			ownDestinations,
 		} satisfies SecurityFindingTrackingStoreApi
 	}),
 }) {

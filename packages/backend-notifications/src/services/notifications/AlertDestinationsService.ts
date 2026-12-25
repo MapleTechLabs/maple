@@ -36,7 +36,11 @@ import {
 	AlertEscalationRuns,
 	AlertLinearIssues,
 	AlertRules,
+	ErrorNotificationPolicies,
 	EscalationChains,
+	IssueEscalationPolicies,
+	SecurityFindingPolicies,
+	SmartAlertsSettings,
 } from "@maple/db/tables"
 import { Context, Effect, Layer, Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { HttpClient } from "effect/http"
@@ -548,7 +552,12 @@ export class AlertDestinationsService extends Context.Service<
 								]),
 						)
 						if (stillReferenced.length > 0) {
-							return { referencedBy: stillReferenced, chainNames: [], deleted: [] }
+							return {
+								referencedBy: stillReferenced,
+								chainNames: [],
+								policyNames: [],
+								deleted: [],
+							}
 						}
 						// Chain writes validate their step destinations under the same lock.
 						const chains = yield* db.run(
@@ -579,20 +588,78 @@ export class AlertDestinationsService extends Context.Service<
 							...Arr.map(runs, (run) => `${run.chainName} (escalating an open incident)`),
 						])
 						if (usedBy.length > 0) {
-							return { referencedBy: [], chainNames: usedBy, deleted: [] }
+							return { referencedBy: [], chainNames: usedBy, policyNames: [], deleted: [] }
+						}
+						// A policy left naming a deleted destination stops notifying and refuses every later save.
+						const errorPolicy = yield* db.run(
+							PG.from(ErrorNotificationPolicies)
+								.select("orgId")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									PG.sql
+										.cond`(${$.destinationIdsJson} @> ${encodeJson([destinationId])}::jsonb
+										or ${$.environmentRoutesJson} @> ${encodeJson([{ destinationIds: [destinationId] }])}::jsonb)`,
+								]),
+						)
+						const issuePolicy = yield* db.run(
+							PG.from(IssueEscalationPolicies)
+								.select("orgId")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									PG.sql.cond`${$.rulesJson} @> ${encodeJson([
+										{ destinationIds: [destinationId] },
+									])}::jsonb`,
+								]),
+						)
+						const securityPolicy = yield* db.run(
+							PG.from(SecurityFindingPolicies)
+								.select("orgId")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									PG.sql
+										.cond`${$.overdueDestinationIds} @> ${encodeJson([destinationId])}::jsonb`,
+								]),
+						)
+						// Its backing rule names them too, but settings can exist before it does.
+						const smartAlerts = yield* db.run(
+							PG.from(SmartAlertsSettings)
+								.select("orgId")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									PG.sql
+										.cond`(${$.pageDestinationIdsJson} @> ${encodeJson([destinationId])}::jsonb
+										or ${$.warningDestinationIdsJson} @> ${encodeJson([destinationId])}::jsonb)`,
+								]),
+						)
+						const policyNames = [
+							...(errorPolicy.length > 0 ? ["error notifications"] : []),
+							...(issuePolicy.length > 0 ? ["issue escalation"] : []),
+							...(securityPolicy.length > 0 ? ["security due dates"] : []),
+							...(smartAlerts.length > 0 ? ["Maple AI Alerts"] : []),
+						]
+						if (policyNames.length > 0) {
+							return { referencedBy: [], chainNames: [], policyNames, deleted: [] }
 						}
 						const deleted = yield* db.run(
 							PG.deleteFrom(AlertDestinations)
 								.where(($) => [$.orgId.eq(orgId), $.id.eq(destinationId)])
 								.returning(() => ({ txid: currentTxid })),
 						)
-						return { referencedBy: [], chainNames: [], deleted }
+						return { referencedBy: [], chainNames: [], policyNames: [], deleted }
 					}),
 				),
 			)
 			if (deleteResult.chainNames.length > 0) {
 				return yield* new AlertDestinationInUseError({
 					message: `Destination is still used by escalation chains: ${Arr.join(deleteResult.chainNames, ", ")}`,
+					destinationId,
+					ruleIds: [],
+					ruleNames: [],
+				})
+			}
+			if (deleteResult.policyNames.length > 0) {
+				return yield* new AlertDestinationInUseError({
+					message: `Destination is still used by the settings for ${Arr.join(deleteResult.policyNames, ", ")}`,
 					destinationId,
 					ruleIds: [],
 					ruleNames: [],

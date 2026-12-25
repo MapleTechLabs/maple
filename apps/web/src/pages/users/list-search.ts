@@ -201,7 +201,7 @@ export const groupUsersHref =
 	(groupId: string): string =>
 		searchHref({ ...search, groupBy: undefined, groups: [groupId] })
 
-/** The user page a directory row links to, over the directory's window. */
+/** The user page a directory row links to, over the directory's window and its one picked namespace. */
 export const userHref =
 	(search: Search) =>
 	(userId: string): string =>
@@ -209,6 +209,8 @@ export const userHref =
 			AppRoute.UserDetail({
 				userId,
 				search: {
+					// The page scopes to one namespace, so several picks still open on all of them.
+					namespace: search.namespaces?.length === 1 ? search.namespaces[0] : undefined,
 					startTime: search.startTime,
 					endTime: search.endTime,
 					timePreset: search.timePreset,

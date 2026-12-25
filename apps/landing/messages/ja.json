@@ -1472,7 +1472,7 @@
 	"feat_anomalies_cap_1_title": "エラー率",
 	"feat_anomalies_cap_1_body": "サービスと環境ごとの失敗リクエストの割合を、先週の同じ時間帯と比べます。判定には 1 時間に 50 リクエスト以上が必要です。",
 	"feat_anomalies_cap_2_title": "p95 レイテンシ",
-	"feat_anomalies_cap_2_body": "帯から大きく外れ、かつ 50 ms 以上遅くなった場合を検知します。毎晩遅いバッチ処理はベースラインの一部です。",
+	"feat_anomalies_cap_2_body": "帯から大きく外れ、かつ 250 ms 以上遅くなった場合を検知します。毎晩遅いバッチ処理はベースラインの一部です。",
 	"feat_anomalies_cap_3_title": "トラフィックの消失",
 	"feat_anomalies_cap_3_body": "普段忙しいサービスがほぼゼロになった場合です。静かな日曜日は対象外で、通常の 95% を失ったときに検知します。",
 	"feat_anomalies_cap_4_title": "エラーの急増",

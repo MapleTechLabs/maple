@@ -23,6 +23,7 @@ struct OrganizationPickerView: View {
 	@Environment(SessionController.self) private var session
 	@Environment(\.dismiss) private var dismiss
 	@State private var isSwitching = false
+	@State private var isRetrying = false
 
 	var body: some View {
 		NavigationStack {
@@ -32,6 +33,8 @@ struct OrganizationPickerView: View {
 				if session.memberships.isEmpty {
 					if session.membershipsLoaded {
 						noMemberships
+					} else if !isRetrying, let error = session.organizationError {
+						loadFailed(error)
 					} else {
 						// Still fetching. Showing the "no organizations" dead end
 						// here would be both wrong and alarming.
@@ -112,6 +115,23 @@ struct OrganizationPickerView: View {
 		.opacity(isSwitching ? 0.5 : 1)
 	}
 
+	/// Nothing to pick from and nothing on its way: retry, or leave the account.
+	private func loadFailed(_ message: String) -> some View {
+		VStack(spacing: 16) {
+			EmptyStateView(title: "No organizations to show", message: message)
+				.fixedSize(horizontal: false, vertical: true)
+			HStack(spacing: 8) {
+				panelButton("Try again") {
+					// The skeleton takes this button's place, so one retry runs at a time.
+					isRetrying = true
+					await session.loadMemberships()
+					isRetrying = false
+				}
+				if mode == .gate { panelButton("Sign out") { await session.signOut() } }
+			}
+		}
+	}
+
 	private var noMemberships: some View {
 		VStack(spacing: 16) {
 			EmptyStateView(
@@ -119,16 +139,20 @@ struct OrganizationPickerView: View {
 				message:
 					"This account isn't a member of any Maple organization yet. Ask an admin to invite you, then sign in again."
 			)
-			Button { Task { await session.signOut() } } label: {
-				Text("Sign out")
-					.font(Typo.smallMedium)
-					.foregroundStyle(Token.foreground)
-					.padding(.horizontal, 14)
-					.frame(height: 32)
-					.background(Token.muted, in: .rect(cornerRadius: Token.Radius.md))
-			}
-			.buttonStyle(.plain)
+			panelButton("Sign out") { await session.signOut() }
 		}
+	}
+
+	private func panelButton(_ title: String, action: @escaping () async -> Void) -> some View {
+		Button { Task { await action() } } label: {
+			Text(title)
+				.font(Typo.smallMedium)
+				.foregroundStyle(Token.foreground)
+				.padding(.horizontal, 14)
+				.frame(height: 32)
+				.background(Token.muted, in: .rect(cornerRadius: Token.Radius.md))
+		}
+		.buttonStyle(.plain)
 	}
 }
 

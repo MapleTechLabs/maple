@@ -92,7 +92,8 @@ export const getExportLayout = (
 	google(httpClient, "BigQuery", BIGQUERY_URL, asReader(reader))
 		.json(TableInfo, {
 			path: `/bigquery/v2/projects/${table.projectId}/datasets/${table.datasetId}/tables/${table.tableId}`,
-			query: { selectedFields: "schema,timePartitioning" },
+			// `selectedFields` names columns of the table, and BigQuery refuses a name it does not have.
+			query: { fields: "schema,timePartitioning" },
 			operation: "reading the billing export table",
 		})
 		.pipe(

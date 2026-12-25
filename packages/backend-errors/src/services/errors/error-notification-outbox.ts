@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ErrorNotificationDeliveries, type ErrorNotificationDeliveryRow } from "@maple/db/tables"
+import {
+	ErrorIncidents,
+	ErrorIssues,
+	ErrorNotificationDeliveries,
+	type ErrorIncidentRow,
+	type ErrorNotificationDeliveryRow,
+} from "@maple/db/tables"
+import { ErrorIncidentId, type OrgId } from "@maple/domain/http"
 import { Clock, Effect, Option, Schema, Number as Num } from "effect"
 import type {
 	NotificationDispatcher,
@@ -8,6 +15,7 @@ import type {
 } from "@maple/backend-notifications/NotificationDispatcher"
 import type { makeErrorDatabaseExecute } from "./error-persistence"
 import {
+	deliveryKeyForErrorNotification,
 	formatErrorNotificationDedupeKey,
 	formatErrorNotificationGroupKey,
 	formatErrorNotificationTitle,
@@ -16,7 +24,7 @@ import {
 const ErrorNotificationOutboxPayload = Schema.Struct({
 	kind: Schema.Literals(["open", "resolve"]),
 	issueId: Schema.String,
-	incidentId: Schema.String,
+	incidentId: ErrorIncidentId,
 	serviceName: Schema.String,
 	exceptionType: Schema.String,
 	deploymentEnv: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -98,6 +106,59 @@ export const makeErrorNotificationOutbox = (
 		occurredAtMs: row.createdAt,
 	})
 
+	/** Whether the page this resolve closes is being sent right now, so the resolve could overtake it. */
+	const isPageInFlight = Effect.fnUntraced(function* (row: ErrorNotificationDeliveryRow, now: number) {
+		const payload = Option.getOrUndefined(decodeErrorNotificationOutboxPayload(row.payloadJson))
+		if (payload === undefined || payload.kind !== "resolve") return false
+		const inFlight = yield* dbExecute((db) =>
+			db.run(
+				PG.from(ErrorNotificationDeliveries)
+					.select("id")
+					.where(($) => [
+						$.orgId.eq(row.orgId),
+						$.destinationId.eq(row.destinationId),
+						$.deliveryKey.eq(
+							deliveryKeyForErrorNotification(
+								row.orgId,
+								payload.incidentId,
+								"open",
+								payload.deploymentEnv ?? null,
+							),
+						),
+						$.status.eq("processing"),
+						$.claimExpiresAt.gt(now),
+					])
+					.limit(1),
+			),
+		)
+		return inFlight.length > 0
+	})
+
+	/**
+	 * Merging closes an incident whose bug may still be firing, and an issue that already paged
+	 * will not page again for it: the queued page is then the only notice there is.
+	 */
+	const isClosedByMerge = Effect.fnUntraced(function* (
+		orgId: OrgId,
+		{ issueId, resolvedAt }: Pick<ErrorIncidentRow, "issueId" | "resolvedAt">,
+	) {
+		if (resolvedAt === null) return false
+		const merged = yield* dbExecute((db) =>
+			db.run(
+				PG.from(ErrorIssues)
+					.select("id")
+					.where(($) => [
+						$.orgId.eq(orgId),
+						$.id.eq(issueId),
+						$.mergedIntoIssueId.isNotNull(),
+						// A merge stamps both with one time: an incident closed before it stays closed.
+						$.archivedAt.eq(resolvedAt),
+					]),
+			),
+		)
+		return merged.length > 0
+	})
+
 	/**
 	 * Drain a bounded batch from the error notification outbox. Delivery is
 	 * at-least-once: a worker dying after the remote provider accepts a message
@@ -124,6 +185,8 @@ export const makeErrorNotificationOutbox = (
 					// 15s each, and a lease dated from its start would be born expired,
 					// so an overlapping tick could claim the row again and re-send it.
 					const claimTime = yield* Clock.currentTimeMillis
+					// Left queued: the next drain sends it, or the page's worker cancels it.
+					if (yield* isPageInFlight(row, claimTime)) return
 					const claimedRows = yield* dbExecute((db) =>
 						db.run(
 							PG.update(ErrorNotificationDeliveries)
@@ -160,6 +223,69 @@ export const makeErrorNotificationOutbox = (
 							),
 						)
 						return
+					}
+
+					// A page that waited behind a retry must not reopen what has closed since.
+					if (payloadOption.value.kind === "open") {
+						const { incidentId, deploymentEnv } = payloadOption.value
+						const [incident] = yield* dbExecute((db) =>
+							db.run(
+								PG.from(ErrorIncidents)
+									.select("status", "issueId", "resolvedAt")
+									.where(($) => [$.orgId.eq(claimed.orgId), $.id.eq(incidentId)]),
+							),
+						)
+						if (
+							incident !== undefined &&
+							incident.status !== "open" &&
+							!(yield* isClosedByMerge(claimed.orgId, incident))
+						) {
+							yield* dbExecute((db) =>
+								db.transaction(
+									Effect.gen(function* () {
+										const silenced = yield* db.run(
+											PG.update(ErrorNotificationDeliveries)
+												.set({
+													status: "silenced",
+													errorMessage: "The incident closed before this was sent",
+													claimedAt: null,
+													claimExpiresAt: null,
+													claimedBy: null,
+													updatedAt: claimTime,
+												})
+												.where(($) => ownsNotificationClaim($, claimed))
+												.returning("id"),
+										)
+										// Closed between the first claim and this read: nobody was paged, so nobody is
+										// owed the resolve that closing queued on seeing the claim. A claim lost to
+										// another drain says nothing: that one may have sent the page.
+										if (silenced.length === 0 || claimed.attemptCount !== 1) return
+										yield* db.run(
+											PG.update(ErrorNotificationDeliveries)
+												.set({
+													status: "silenced",
+													errorMessage: "The page it resolves was never sent",
+													updatedAt: claimTime,
+												})
+												.where(($) => [
+													$.orgId.eq(claimed.orgId),
+													$.destinationId.eq(claimed.destinationId),
+													$.deliveryKey.eq(
+														deliveryKeyForErrorNotification(
+															claimed.orgId,
+															incidentId,
+															"resolve",
+															deploymentEnv ?? null,
+														),
+													),
+													$.status.eq("queued"),
+												]),
+										)
+									}),
+								),
+							)
+							return
+						}
 					}
 
 					const result = yield* dispatcher.dispatch(

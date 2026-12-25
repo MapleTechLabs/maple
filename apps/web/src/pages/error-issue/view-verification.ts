@@ -1,4 +1,10 @@
-import type { ErrorIssueVerificationDocument, WorkflowState } from "@maple/domain/http"
+import {
+	type ErrorIssueDocument,
+	type ErrorIssueEventDocument,
+	type ErrorIssueVerificationDocument,
+	type WorkflowState,
+} from "@maple/domain/http"
+import { Array as Arr, Option } from "effect"
 import { formatRatePerHour } from "@maple/ui/lib/format"
 import { formatRelativeShort, toEpochMs } from "@maple/ui/lib/time-format"
 import { AppRoute, hrefOf } from "../../route"
@@ -11,6 +17,9 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 
 type Status = ErrorIssueVerificationDocument["status"]
+/** Where nobody is left to close the issue. */
+const CLOSED_STATES: ReadonlyArray<WorkflowState> = ["done", "cancelled", "wontfix"]
+
 /** In-flight checks read `live`, like a running investigation. */
 const STATUS_VARIANT = {
 	waiting: "live",
@@ -56,14 +65,34 @@ const headline = (verification: ErrorIssueVerificationDocument, nowMs: number): 
 
 const note = <M>(h: Html.H<M>, className: string, text: string) => h.p.class(className).children(text)
 
+/** Whether the verdict left the issue open, as its event records it. Unknown until that event is read. */
+const leftOpenByVerdict = (
+	verification: ErrorIssueVerificationDocument,
+	events: ReadonlyArray<ErrorIssueEventDocument>,
+): boolean =>
+	Option.match(
+		Arr.findFirst(
+			events,
+			(event) =>
+				event.type === "verification_verdict" && event.payload.verificationId === verification.id,
+		),
+		{
+			onNone: () => false,
+			onSome: (event) => event.payload.autoClosed !== true,
+		},
+	)
+
 export const VerificationCard = <M>(
 	h: Html.H<M>,
 	verification: ErrorIssueVerificationDocument,
-	workflowState: WorkflowState,
+	issue: Pick<ErrorIssueDocument, "workflowState">,
+	events: ReadonlyArray<ErrorIssueEventDocument>,
 	nowMs: number,
 ) => {
 	const isAwaitingClose =
-		verification.status === "verified" && workflowState !== "done" && workflowState !== "cancelled"
+		verification.status === "verified" &&
+		leftOpenByVerdict(verification, events) &&
+		!Arr.contains(CLOSED_STATES, issue.workflowState)
 	const isSettled =
 		verification.status === "verified" ||
 		verification.status === "not_fixed" ||

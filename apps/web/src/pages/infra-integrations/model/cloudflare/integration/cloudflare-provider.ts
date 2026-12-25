@@ -15,6 +15,7 @@ import {
 } from "../../../../integrations/model/overview"
 import type { ProviderSummary } from "../../../../integrations/model/provider"
 import { CLOUDFLARE_STATUS_READ } from "./cloudflare"
+import { isAccountScoped, isWatched } from "./cloudflare-derive"
 
 // Cloudflare's part of `/integrations` and `/sources/new`: the OAuth grant, its prime, the zone
 // board and Workers card, and "Manage zones".
@@ -40,14 +41,24 @@ export const CLOUDFLARE_SUMMARY: ProviderSummary<CloudflareIntegrationStatus> = 
 					zones,
 					(zone) => zone.enabled && zone.lastError != null,
 				).length
-				const workersFailing = status.workers?.enabled === true && status.workers.lastError != null
+				const zonesRefused = Arr.some(
+					zones,
+					(zone) => isWatched(zone) && isAccountScoped(zone.lastError ?? null),
+				)
+				// A refusal switches Workers off as well, and can hit them alone while zones stream.
+				const workersError = status.workers?.lastError ?? null
+				const workersFailing =
+					workersError !== null &&
+					(status.workers?.enabled === true || isAccountScoped(workersError))
 				const issue = !status.analyticsCapable
 					? "Update access"
-					: erroringZones > 0
-						? `${countLabel(erroringZones, "zone")} erroring`
-						: workersFailing
-							? "Workers sync failing"
-							: null
+					: zonesRefused
+						? "Traffic collection paused"
+						: erroringZones > 0
+							? `${countLabel(erroringZones, "zone")} erroring`
+							: workersFailing
+								? "Workers sync failing"
+								: null
 				const statParts = [
 					...(zones.length > 0
 						? [`${enabledZones} of ${countLabel(zones.length, "zone")} streaming`]

@@ -432,20 +432,17 @@ export class ReadTraceProductEvents extends Query.Service<ReadTraceProductEvents
 	static readonly layer = this.toLayer(productEventsRead)
 }
 
-export const ReplayArgs = Schema.Struct({ orgId: Schema.String, traceId: TraceId })
-export type ReplayArgs = typeof ReplayArgs.Type
-
-export const replayRead = ({ traceId }: ReplayArgs) =>
+export const replayRead = (args: CorrelationArgs) =>
 	warehouseRead(
 		Effect.map(
-			getReplaysForTrace({ data: { traceId } }),
+			getReplaysForTrace({ data: dataOf(args) }),
 			(response) => response.data[0]?.sessionId ?? null,
 		),
 	)
 
 /** The first session that observed the trace, if any. */
 export class ReadTraceReplay extends Query.Service<ReadTraceReplay>()("maple/ReadTraceReplay", {
-	args: ReplayArgs,
+	args: CorrelationArgs,
 	success: Schema.NullOr(Schema.String),
 	error: LoadFailure,
 	staleTime: "1 minute",

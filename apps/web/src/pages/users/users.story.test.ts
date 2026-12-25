@@ -7,7 +7,7 @@ import { Navigate, PinNamespace } from "../../app-requests"
 import { UserDetailMessage } from "./detail-messages"
 import { userDetailFixtureProps, usersListFixtureProps } from "./fixtures"
 import { DebounceUsersQuery, UsersListMessage } from "./list-messages"
-import type { Search } from "./list-search"
+import { type Search, userHref } from "./list-search"
 import { UserDetailPageNoDeps } from "./UserDetailPage"
 import { UsersListPageNoDeps } from "./UsersListPage"
 
@@ -78,6 +78,13 @@ describe("users directory window and view", () => {
 })
 
 const USER = "user/42 ada"
+
+it("a directory row opens the user in the namespace picked in the rail", () => {
+	expect(userHref({ namespaces: ["storefront"], timePreset: "24h" })(USER)).toBe(
+		"/users/user/42%20ada?namespace=storefront&timePreset=24h",
+	)
+	expect(userHref({ namespaces: ["storefront", "checkout"] })(USER)).toBe("/users/user/42%20ada")
+})
 
 const userPage = (search: Parameters<typeof userDetailFixtureProps>[2], pin: string | null = null) =>
 	Effect.map(

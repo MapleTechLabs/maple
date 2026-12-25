@@ -55,6 +55,48 @@ describe("slack mentions", () => {
 		const events = mapped(unattributed)
 		expect(events[0]).toMatchObject({ text: `<@${BOT}> hello`, mentionsBot: true })
 	})
+
+	it("cuts its own mention and keeps the lines of what was pasted", () => {
+		const textOf = (text: string) =>
+			mapped(
+				envelope({
+					type: "app_mention",
+					user: "U061F7AUR",
+					text,
+					ts: "1515449522.000016",
+					channel: "C0LAN2Q65",
+				}),
+			)[0]
+		const trace = "TypeError: x is undefined\n    at checkout (cart.ts:4)\n    at main (app.ts:9)"
+		expect(textOf(`<@${BOT}> why?\n${trace}`)).toMatchObject({ text: `why?\n${trace}` })
+		expect(textOf(`hey  <@${BOT}|maple>  why is p95 up`)).toMatchObject({ text: "hey why is p95 up" })
+		expect(textOf(`why?\n<@${BOT}>\n\n${trace}`)).toMatchObject({ text: `why?\n\n${trace}` })
+		expect(textOf(`why?\r\n<@${BOT}>\r\nmore`)).toMatchObject({ text: "why?\r\nmore" })
+	})
+})
+
+describe("slack thread replies", () => {
+	const reply = (fields: Record<string, unknown>) =>
+		mapped(
+			envelope({
+				type: "message",
+				user: "U061F7AUR",
+				text: "same error on eu",
+				ts: "1515449530.000016",
+				thread_ts: "1515449522.000016",
+				channel: "C0LAN2Q65",
+				...fields,
+			}),
+		)
+
+	it("reads words sent with a file or also sent to the channel, and no other subtype", () => {
+		for (const subtype of ["file_share", "thread_broadcast"]) {
+			expect(reply({ subtype })).toMatchObject([{ type: "message", text: "same error on eu" }])
+		}
+		expect(reply({ subtype: "file_share", text: "" })).toEqual([])
+		expect(reply({ subtype: "message_changed" })).toEqual([])
+		expect(reply({ subtype: "file_share", bot_id: "B01" })).toEqual([])
+	})
 })
 
 describe("slack workspace removal", () => {

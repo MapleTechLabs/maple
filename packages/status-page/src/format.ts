@@ -112,14 +112,15 @@ export const dayTitle = (
 	bar: StatusPageDayBar,
 	entry: { readonly tone: string; readonly title: string } | undefined,
 ): string => {
+	const checkCount = `${bar.checks} ${bar.checks === 1 ? "check" : "checks"}`
 	const checks =
 		bar.checks === 0
 			? DAY_STATE_LABEL.none
 			: bar.downChecks > 0
-				? `Down during ${bar.downChecks} of ${bar.checks} checks`
+				? `Down during ${bar.downChecks} of ${checkCount}`
 				: bar.failures > 0
-					? `${bar.failures} of ${bar.checks} checks failed`
-					: `No downtime, ${bar.checks} checks`
+					? `${bar.failures} of ${checkCount} failed`
+					: `No downtime, ${checkCount}`
 	const marked =
 		entry === undefined
 			? ""

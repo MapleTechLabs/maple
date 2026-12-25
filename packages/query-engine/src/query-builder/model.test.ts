@@ -176,6 +176,31 @@ describe("group-by token aliases (MAP-49)", () => {
 			...overrides,
 		})
 
+	it("names the group-bys a breakdown leaves out", () => {
+		const result = buildBreakdownQuerySpec(breakdownDraft({ groupBy: ["service.name", "span.name"] }))
+		expect(result.query).toMatchObject({ groupBy: "service" })
+		expect(result.warnings).toEqual(["A breakdown groups by one field; ignoring span.name"])
+		expect(buildBreakdownQuerySpec(breakdownDraft()).warnings).toEqual([])
+		// `all` means no grouping, so the field after it is the one that stands
+		const all = buildBreakdownQuerySpec(breakdownDraft({ groupBy: ["all", "service.name", "span.name"] }))
+		expect(all.query).toMatchObject({ groupBy: "service" })
+		expect(all.warnings).toEqual(["A breakdown groups by one field; ignoring span.name"])
+		// two spellings of the field that stands are not left out
+		const aliased = buildBreakdownQuerySpec(
+			breakdownDraft({ groupBy: ["service.name", "service", "span.name"] }),
+		)
+		expect(aliased.warnings).toEqual(["A breakdown groups by one field; ignoring span.name"])
+		// every attribute key is read together, as one group
+		const attributes = buildBreakdownQuerySpec(
+			breakdownDraft({ groupBy: ["attr.a", "attr.b", "service.name"] }),
+		)
+		expect(attributes.query).toMatchObject({
+			groupBy: "attribute",
+			filters: { groupByAttributeKeys: ["a", "b"] },
+		})
+		expect(attributes.warnings).toEqual(["A breakdown groups by one field; ignoring service.name"])
+	})
+
 	it("still rejects unknown tokens", () => {
 		const result = buildBreakdownQuerySpec(breakdownDraft({ groupBy: ["not_a_column"] }))
 		expect(result.query).toBeNull()
@@ -515,6 +540,12 @@ describe("product_events drafts", () => {
 			filters: (result.query as { filters?: Record<string, unknown> } | null)?.filters,
 		}
 	}
+
+	it("excludes every value of repeated != filters", () => {
+		expect(filtersOf('event.name != "a" AND event.name != "b, c"').filters).toEqual({
+			excludedEventNames: ["a", "b", "c"],
+		})
+	})
 
 	it("lowers row columns to list filters and != to the excluded list", () => {
 		{

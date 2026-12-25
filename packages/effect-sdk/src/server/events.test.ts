@@ -18,22 +18,22 @@ const parseLine = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 )
 
-/** An `HttpClient` that records every NDJSON POST and answers with `status`. */
-const stubClient = (status = 200) => {
+/** An `HttpClient` that records every NDJSON POST and answers with `status` and `body`. */
+const stubClient = (status = 200, body: string | null = null) => {
 	const posts: Array<PostedBatch> = []
 	const client = HttpClient.make((request) => {
-		const body = request.body
-		const text = body._tag === "Uint8Array" ? new TextDecoder().decode(body.body) : ""
+		const sent = request.body
+		const text = sent._tag === "Uint8Array" ? new TextDecoder().decode(sent.body) : ""
 		posts.push({
 			url: request.url,
 			headers: { ...request.headers },
-			contentType: body._tag === "Uint8Array" ? body.contentType : undefined,
+			contentType: sent._tag === "Uint8Array" ? sent.contentType : undefined,
 			lines: Arr.map(
 				Arr.filter(Str.split("\n")(text), (line) => line.length > 0),
 				(line) => parseLine(line),
 			),
 		})
-		return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status })))
+		return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(body, { status })))
 	})
 	return { posts, layer: Layer.succeed(HttpClient.HttpClient, client) }
 }
@@ -189,6 +189,28 @@ describe("MapleEvents (server)", () => {
 		}),
 	)
 
+	it.effect("says so once when the gateway stores fewer events than it was sent", () =>
+		Effect.gen(function* () {
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+			const { layer } = stubClient(200, `{"accepted":1}`)
+			yield* withEvents(config, layer, (events) =>
+				Effect.gen(function* () {
+					yield* events.track("stored")
+					yield* events.flush
+					expect(warn).not.toHaveBeenCalled()
+					yield* events.track("stored")
+					yield* events.track("backfilled", { timestamp: Date.UTC(2020, 0, 1) })
+					yield* events.flush
+					yield* events.track("stored")
+					yield* events.track("backfilled", { timestamp: Date.UTC(2020, 0, 1) })
+					yield* events.flush
+				}),
+			)
+			expect(warn).toHaveBeenCalledTimes(1)
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining("Maple stored 1 of 2 events"))
+		}),
+	)
+
 	it.effect("drains the buffer when the scope closes", () =>
 		Effect.gen(function* () {
 			const { posts, layer } = stubClient()
@@ -297,6 +319,8 @@ describe("MapleEvents (server)", () => {
 					const waiting = [yield* trackAndFlush("b"), yield* trackAndFlush("c")]
 					yield* TestClock.adjust("1 second")
 					yield* Fiber.join(first)
+					// The next flush takes the permit on its own fiber, a turn after the first one ends.
+					yield* Effect.yieldNow
 					expect(posted).toEqual([["a"], ["b", "c"]])
 					yield* TestClock.adjust("2 seconds")
 					yield* Effect.forEach(waiting, Fiber.join)

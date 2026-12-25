@@ -50,17 +50,17 @@ export function registerCompareLogPatternsTool(server: McpToolRegistrar) {
 			since_deploy: P.optionalFlag(
 				"Compare the hour after `service`'s newest deploy (up to now) with the same length before it. Use around_time for rollbacks, mixed revision and version-only histories, or first observations at the trace retention boundary. Omit other period bounds",
 			),
-			around_time: P.optionalTimestamp(
+			around_time: P.optionalWindowBound(
 				"Compare the 30 minutes before this time with the 30 minutes after it; overrides the four period bounds",
 			),
-			current_start: P.optionalTimestamp(
+			current_start: P.optionalWindowBound(
 				"Start of the current period (default: 1 hour before current_end)",
 			),
-			current_end: P.optionalTimestamp("End of the current period (default: now)"),
-			previous_start: P.optionalTimestamp(
+			current_end: P.optionalWindowBound("End of the current period (default: now)"),
+			previous_start: P.optionalWindowBound(
 				"Start of the previous period (default: the current period's length before previous_end)",
 			),
-			previous_end: P.optionalTimestamp("End of the previous period (default: current_start)"),
+			previous_end: P.optionalWindowBound("End of the previous period (default: current_start)"),
 			service: P.service(),
 			environment: P.environment(),
 			...LOG_LEVEL_FIELDS,

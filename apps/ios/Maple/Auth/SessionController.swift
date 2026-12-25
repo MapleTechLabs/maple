@@ -250,10 +250,11 @@ final class SessionController {
 			}
 
 			// Fall back to whatever the client payload carried. Partial is better
-			// than nothing for the switcher, but `membershipsLoaded` stays false so
+			// than nothing for the switcher, but `membershipsLoaded` goes false so
 			// the auto-select path — the one that can silently pick wrong — is not
 			// taken on unverified data.
 			memberships = user.organizationMemberships ?? []
+			membershipsLoaded = false
 			regions.record(memberships.map(\.organization))
 			organizationError = "Couldn't load your organizations. \(error.localizedDescription)"
 		}

@@ -72,7 +72,7 @@ export function registerUpdateErrorNotificationPolicyTool(server: McpToolRegistr
 			notify_on_first_seen: P.optionalFlag("Notify when a new error becomes an issue"),
 			notify_on_regression: P.optionalFlag("Notify when a resolved issue re-occurs"),
 			notify_on_resolve: P.optionalFlag(
-				"Notify when an incident is auto-resolved after the silence window",
+				"Notify when an incident resolves, after the silence window or because its issue is marked done",
 			),
 			min_occurrence_count: P.optionalNumber(
 				`Only notify when an incident opens with at least this many occurrences, checked once when it opens. Past the day's ${EARLY} early promotions new errors need ${THRESHOLD} to become an issue, so values of ${THRESHOLD} or less then only affect regressions`,

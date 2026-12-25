@@ -7,6 +7,7 @@ use axum::response::{IntoResponse, Response};
 use maple_ingest::cookieless;
 use maple_ingest::decode_budget::DecodeReservation;
 use maple_ingest::metrics;
+use maple_ingest::otlp_json;
 use maple_ingest::retention::RetentionSignal;
 use maple_ingest::session_analytics::sanitize_session_event;
 use maple_ingest::telemetry::TelemetrySignal;
@@ -172,7 +173,7 @@ pub(crate) async fn handle_session_events_inner(
                 if line.iter().all(u8::is_ascii_whitespace) {
                     continue;
                 }
-                let value: serde_json::Value = serde_json::from_slice(line)
+                let value = otlp_json::parse(line)
                     .map_err(|e| {
                         ApiError::bad_request(format!("invalid session event JSON: {e}"))
                     })?;

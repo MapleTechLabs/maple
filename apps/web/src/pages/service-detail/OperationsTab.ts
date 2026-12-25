@@ -3,7 +3,7 @@ import { refreshingClass } from "@maple/ui/lib/refreshing"
 import * as AsyncData from "@maple/views/data/async-data"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import { Sparkline } from "@maple/views/kit/charts/Sparkline"
-import { callsPerSecond, windowSeconds } from "./derive"
+import { callsPerSecond, OPERATIONS_LIMIT, windowSeconds } from "./derive"
 import { sortRows } from "../../kit/table-sort"
 import { TRACE_DETAIL_LIMIT_SECONDS } from "./derive-tables"
 import { ServiceDetailMessage as Message } from "./messages"
@@ -192,5 +192,15 @@ const operationsBody = (
 	const isLimited = model.window !== null && windowSeconds(model.window) > TRACE_DETAIL_LIMIT_SECONDS
 	return VStack(h, { gap: "3", className: refreshingClass(isWaiting) })
 		.attr("aria-busy", isWaiting ? "true" : undefined)
-		.children(isLimited ? [rangeNote(h, "Operation")] : [], operationsTable(h, model, operations, theme))
+		.children(
+			operations.length >= OPERATIONS_LIMIT
+				? [
+						Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+							`This list holds the ${OPERATIONS_LIMIT} busiest operations at most. If one is missing, narrow the time range or environment.`,
+						),
+					]
+				: [],
+			isLimited ? [rangeNote(h, "Operation")] : [],
+			operationsTable(h, model, operations, theme),
+		)
 }

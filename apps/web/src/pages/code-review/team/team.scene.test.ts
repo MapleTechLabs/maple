@@ -77,6 +77,7 @@ describe("code review team", () => {
 						HtmlLocator.role("grid", { name: "Pull requests opened and merged per day" }),
 					).toExist()
 					s.expect(HtmlLocator.role("gridcell", { name: /2 opened, 1 merged/ })).toExist()
+					s.expect(row(/2 opened, 1 merged/)).toExist()
 					s.expect(text("2 opened and 1 merged in the last 12 months")).toExist()
 				}),
 			),

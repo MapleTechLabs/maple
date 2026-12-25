@@ -134,7 +134,13 @@ describe("trace", () => {
 					traceId: FIXTURE_TRACE,
 					timestamp: "2026-10-01 11:43:32",
 				})
-				assert.deepStrictEqual(argsOf(s, "replay"), { orgId: "org_parity", traceId: FIXTURE_TRACE })
+				// a session that saw the trace may have started a day before it
+				assert.deepStrictEqual(argsOf(s, "replay"), {
+					orgId: "org_parity",
+					traceId: FIXTURE_TRACE,
+					startTime: "2026-09-30 11:38:30",
+					endTime: "2026-10-01 11:48:30",
+				})
 				assert.isUndefined(argsOf(s, "logsCount"))
 			}),
 		)
@@ -146,6 +152,25 @@ describe("trace", () => {
 				s.keepPending("clock")
 				assert.isUndefined(argsOf(s, "hierarchy"))
 				assert.isUndefined(argsOf(s, "replay"))
+			}),
+		)
+
+		// a trace that runs past the link's window asks again for replays up to its own end
+		await story(
+			Effect.gen(function* () {
+				const replayEnd = (totalDurationMs: number) =>
+					Effect.gen(function* () {
+						const s = yield* entered()
+						s.keepPending("hierarchy").loaded("hierarchy", {
+							...FIXTURE_TRACE_DATA,
+							totalDurationMs,
+						})
+						s.keepPending("logsCount").keepPending("productEvents").keepPending("spanEvents")
+						if (totalDurationMs > 120) s.keepPending("replay")
+						return argsOf(s, "replay")?.endTime
+					})
+				assert.strictEqual(yield* replayEnd(120), "2026-10-01 11:48:30")
+				assert.strictEqual(yield* replayEnd(2 * 3_600_000), "2026-10-01 13:48:30")
 			}),
 		)
 

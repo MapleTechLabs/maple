@@ -6,7 +6,7 @@ import { countLabel } from "@maple/ui/lib/format"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { pickTimeSearch } from "../../../kit/view-tabs"
+import { shownTimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraSearch } from "../../../route/search"
 import { appRequestsLayer, Navigate, ReadInfraSurfaces } from "../../../app-requests"
@@ -138,7 +138,7 @@ export const OverviewPageNoDeps = OverviewDef.make({
 		const missing = sources === null ? [] : Arr.filter(SOURCE_IDS, (id) => !sources.includes(id))
 		const states =
 			sources === null ? null : Arr.map(sources, (id) => ({ id, state: sourceStateOf(queries[id]) }))
-		const time = pickTimeSearch(search)
+		const time = shownTimeSearch(search, DEFAULT_PRESET)
 		// "Needs attention" states a failure every source shares once, so the rows need not repeat it.
 		const isFailureExplained = states !== null && sharedFailure(states) !== undefined
 		// "connected", not "reporting": presence says a source exists, not that its read just succeeded.

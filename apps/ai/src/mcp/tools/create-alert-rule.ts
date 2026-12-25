@@ -82,12 +82,12 @@ export const CreateAlertRuleParameters = Schema.Struct({
 		TEMPLATE_NAMES,
 		"Preset for signal_type, comparator and threshold; signal_type and comparator you pass are ignored, threshold overrides. " +
 			"high_error_rate: error_rate > 0.05, grouped by service.name unless services is set. slow_p95: p95_latency > 1000 ms. slow_p99: p99_latency > 2000 ms. " +
-			"low_apdex: apdex < 0.8 with apdex_threshold_ms 500. throughput_drop: throughput < 100 rpm. " +
+			"low_apdex: apdex < 0.8 with apdex_threshold_ms 500. throughput_drop: throughput < 100 requests in the window. " +
 			"Omit (or pass custom) to set the three yourself.",
 	),
 	severity: P.optionalOneOf(ALERT_SEVERITIES, "Alert severity (default: warning)"),
 	threshold: P.optionalNumber(
-		"The value compared against. Units: error_rate and apdex are 0-1 ratios, latency is milliseconds, throughput is requests per minute. Overrides the template's.",
+		"The value compared against. Units: error_rate and apdex are 0-1 ratios, latency is milliseconds, throughput is the number of requests in window_minutes. Overrides the template's.",
 	),
 	threshold_upper: P.optionalNumber(THRESHOLD_UPPER_DESCRIPTION),
 	recovery_value: P.optionalNumber(RECOVERY_VALUE_DESCRIPTION),

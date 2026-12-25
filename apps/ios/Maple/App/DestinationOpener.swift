@@ -31,6 +31,7 @@ final class DestinationOpener {
 		enum Kind: Equatable {
 			case switched(organizationId: String, name: String?)
 			case notAMember
+			case switchFailed
 		}
 
 		let id = UUID()
@@ -137,9 +138,10 @@ final class DestinationOpener {
 		await session.select(organizationId: organizationId)
 
 		guard session.currentOrganizationId == organizationId else {
-			// Clerk refused the switch — revoked membership, or an expired
-			// session. Landing on the incident anyway reproduces the 404.
-			show(.notAMember)
+			// Clerk did not switch: a dropped connection, an expired session or a
+			// membership revoked since the list was read. The notice claims none
+			// of them. Landing on the incident anyway reproduces the 404.
+			show(.switchFailed)
 			Telemetry.PushOpen.abandon(reason: "switch_failed")
 			return
 		}

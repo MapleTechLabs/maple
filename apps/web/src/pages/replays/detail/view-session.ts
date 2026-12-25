@@ -399,7 +399,7 @@ const context = (h: H, model: SessionView, session: ReplayDetail) => {
 						HStack(h, { gap: "1.5", align: "center", as: "span", className: "text-xs" }).children(
 							StatusDot(h, { tone: recorded ? "ok" : "neutral" }),
 							Typography(h, { tone: recorded ? "foreground" : "muted" }).children(
-								recorded ? "Complete" : "Not recorded",
+								recorded ? "Recorded" : "Not recorded",
 							),
 						),
 					]),

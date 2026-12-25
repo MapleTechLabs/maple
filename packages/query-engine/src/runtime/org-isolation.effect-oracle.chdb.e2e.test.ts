@@ -755,8 +755,9 @@ const isolation = Oracle.law({
 				},
 			},
 		],
-		// 20 arms drawn uniformly: at 60 runs about 3 random seeds in 5 miss one; at 200, under 1 in 1,000.
-		runs: 200,
+		// 20 arms drawn uniformly: 1 random seed in 1,400 misses one at 200 runs, which failed main's CI
+		// and held a deploy; 1 in 18,000 does at 250.
+		runs: 250,
 		states: [...ARMS, "non-empty answer", "other orgs' rows"],
 	},
 	resolve: (h: History): Plan => ({ history: relevant(h), request: requestOf(h) }),

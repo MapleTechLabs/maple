@@ -1,6 +1,7 @@
 // What `/infra/kubernetes/services[/$serviceName]` asks for, ported from the Foldkit lens scene test
 // (`page/infra/kubernetes/service/lens.scene.test.ts`) and the page's own update branches.
 import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, expect, it } from "vitest"
@@ -11,6 +12,7 @@ import { RetryInfraPods, RetryLensOverview } from "../../../queries/kubernetes"
 import { LINKED, NOW, OVERVIEW, SERVICE_NAME, WINDOW } from "./fixture-data"
 import { serviceLensFixtureProps } from "./fixtures"
 import { CompleteLensReloadSpin, ServiceLensMessage as Msg, ServiceLensPageNoDeps } from "./ServiceLensPage"
+import { DEFAULT_PRESET } from "./view-parts"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -66,6 +68,27 @@ it("service lens", async () => {
 					bucketSeconds: 600,
 				})
 				keep(s, "names", "pods", "cpu")
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// the service link carries the window on screen, not the service page's own default
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(
+					ServiceLensPageNoDeps,
+					serviceLensFixtureProps("org_acme", { serviceName: SERVICE_NAME }),
+				)
+				s.loaded("chartRuntime", {})
+				s.loaded("themeColors", {})
+				s.loaded("window", { window: WINDOW, nowMs: NOW, locale: "en-US" })
+				s.loaded("linked", LINKED)
+				s.expect(HtmlLocator.role("link", { name: "Open the service" })).toHaveAttribute(
+					"href",
+					`/services/${SERVICE_NAME}?timePreset=${DEFAULT_PRESET}`,
+				)
+				Arr.forEach(["names", "overview", "pods", "cpu"] as const, (name) => s.keepPending(name))
 			}),
 		),
 	).resolves.toBeUndefined()

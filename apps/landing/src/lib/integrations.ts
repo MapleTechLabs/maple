@@ -987,7 +987,7 @@ pub fn init() -> Result<(SdkTracerProvider, SdkLoggerProvider), Box<dyn std::err
 				code: `// src/main.rs
 mod telemetry;
 
-use axum::{routing::get, Router};
+use axum::{extract::Request, routing::get, Router};
 use tower_http::trace::TraceLayer;
 
 #[tokio::main]
@@ -997,9 +997,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = Router::new()
         .route("/api/orders", get(handle_orders))
         // Request spans default to DEBUG, below the INFO filter, so raise them
-        .layer(TraceLayer::new_for_http().make_span_with(
-            tower_http::trace::DefaultMakeSpan::new().level(tracing::Level::INFO),
-        ));
+        .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
+            tracing::info_span!("request", method = %request.method(), path = request.uri().path())
+        }));
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await?;
     let served = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())

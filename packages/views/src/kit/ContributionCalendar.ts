@@ -81,10 +81,15 @@ export const ContributionCalendar = <M>(h: Html.H<M>, options: ContributionCalen
 			const div = h.div.key(entry.day).attr("role", "gridcell")
 			return trigger === undefined ? div.attrs(attributes) : trigger(div, entry.day).attrs(attributes)
 		}
-		const link = h.a.key(entry.day).attr("role", "gridcell")
 		const linked = { ...attributes, href: entry.href }
-		return trigger === undefined ? link.attrs(linked) : trigger(link, entry.day).attrs(linked)
+		// The cell holds the link, so the day is announced as one.
+		return h.div
+			.key(entry.day)
+			.attrs({ role: "gridcell", class: "contents" })
+			.children(trigger === undefined ? h.a.attrs(linked) : trigger(h.a, entry.day).attrs(linked))
 	}
+	const [firstWeek, laterDays] = Arr.splitAt(options.days, Num.subtract(7, lead))
+	const weekRows = [firstWeek, ...Arr.chunksOf(laterDays, 7)]
 	return VStack(h, {
 		gap: "3",
 		className: cn(size === undefined ? "w-full" : "w-fit max-w-full", options.className),
@@ -127,7 +132,22 @@ export const ContributionCalendar = <M>(h: Html.H<M>, options: ContributionCalen
 							.attrs({ "aria-hidden": "true", style: at(-1, row) })
 							.children(label),
 					),
-					Arr.map(options.days, cell),
+					// A grid's cells sit in rows; `contents` leaves the layout to the grid above.
+					Arr.map(weekRows, (week, row) =>
+						h.div
+							.key(`week-${row}`)
+							.attrs({ role: "row", class: "contents" })
+							.children(
+								Arr.map(week, (entry, index) =>
+									cell(
+										entry,
+										row === 0
+											? index
+											: Num.subtract(Num.sum(Num.multiply(row, 7), index), lead),
+									),
+								),
+							),
+					),
 				),
 		),
 		HStack(h, { gap: "4", justify: "between", wrap: true }).children(

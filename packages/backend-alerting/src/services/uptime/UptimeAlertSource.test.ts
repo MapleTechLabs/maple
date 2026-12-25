@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import type { HeartbeatWatch, ProbeWatch } from "./UptimeAlertSource"
 import { isHeartbeatOverdue, isProbeStale } from "./UptimeAlertSource"
+import { restartsHeartbeatWait } from "./uptime-state"
 
 const at = (iso: string) => Date.parse(iso)
 
@@ -35,6 +36,41 @@ it("isHeartbeatOverdue", () => {
 	})
 	assert.isFalse(isHeartbeatOverdue(resumed, at("2026-07-21T12:00:00Z")))
 	assert.isTrue(isHeartbeatOverdue(resumed, at("2026-07-21T13:06:00Z")))
+})
+
+describe("restartsHeartbeatWait", () => {
+	const every = (seconds: number, graceSeconds = 300) =>
+		({ _tag: "heartbeat", schedule: { _tag: "interval", seconds }, graceSeconds }) as const
+	const now = at("2026-07-15T15:00:00Z")
+	const pinged = at("2026-07-15T02:00:00Z")
+	const daily = {
+		config: every(86_400),
+		status: "up",
+		statusChangedAt: null,
+		lastPingAt: pinged,
+		lastCheckAt: pinged,
+		createdAt: at("2026-07-01T00:00:00Z"),
+	} as const
+
+	it("restarts the wait when the deadline moves closer, and keeps a good ping otherwise", () => {
+		assert.isTrue(restartsHeartbeatWait(daily, every(3600), now))
+		assert.isFalse(restartsHeartbeatWait(daily, every(604_800), now))
+		assert.isFalse(restartsHeartbeatWait(daily, every(86_400, 600), now))
+		assert.isFalse(restartsHeartbeatWait(daily, daily.config, now))
+	})
+
+	it("clears a miss the new schedule does not expect yet, never a failure the job reported", () => {
+		const missed = {
+			...daily,
+			status: "down",
+			lastPingAt: at("2026-07-13T02:00:00Z"),
+			lastCheckAt: at("2026-07-14T02:06:00Z"),
+		} as const
+		assert.isTrue(restartsHeartbeatWait(missed, every(604_800), now))
+		assert.isFalse(restartsHeartbeatWait(missed, every(90_000), now))
+		const reported = { ...missed, lastCheckAt: missed.lastPingAt }
+		assert.isFalse(restartsHeartbeatWait(reported, every(604_800), now))
+	})
 })
 
 const httpProbe = (overrides: Partial<ProbeWatch> = {}): ProbeWatch => ({

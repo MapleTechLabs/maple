@@ -13,6 +13,7 @@ struct TraceSpanSheet: View {
 	@State private var tab: Tab = .attributes
 	@State private var logs: [LogRecord]?
 	@State private var logsFailed = false
+	@State private var hasMoreLogs = false
 
 	private var span: TraceSpan { row.span }
 
@@ -73,7 +74,7 @@ struct TraceSpanSheet: View {
 		[
 			(.attributes, "Attributes"),
 			(.resource, "Resource"),
-			(.logs, logs.map { "Logs \($0.count)" } ?? "Logs"),
+			(.logs, logs.map { "Logs \($0.count)\(hasMoreLogs ? "+" : "")" } ?? "Logs"),
 		]
 	}
 
@@ -135,9 +136,10 @@ struct TraceSpanSheet: View {
 		} ?? TimeWindow.last24Hours.resolve()
 		do {
 			let page = try await session.api.searchLogs(
-				LogSearch(window: window, traceId: span.traceId), limit: 100, cursor: nil
+				LogSearch(window: window, traceId: span.traceId, spanId: span.id), limit: 100, cursor: nil
 			)
-			logs = page.items.filter { $0.spanId == nil || $0.spanId == span.id }
+			hasMoreLogs = page.hasMore
+			logs = page.items
 		} catch is CancellationError {
 		} catch {
 			logsFailed = true

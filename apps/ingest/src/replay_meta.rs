@@ -7,6 +7,7 @@ use axum::response::{IntoResponse, Response};
 use maple_ingest::cookieless;
 use maple_ingest::decode_budget::DecodeReservation;
 use maple_ingest::metrics;
+use maple_ingest::otlp_json;
 use maple_ingest::retention::RetentionSignal;
 use maple_ingest::session_analytics::{
     derive_referrer_host, is_billable_session_start, row_session_id, sanitize_session_meta,
@@ -170,7 +171,7 @@ pub(crate) async fn handle_replay_meta_inner(
                 if line.iter().all(u8::is_ascii_whitespace) {
                     continue;
                 }
-                let value: serde_json::Value = serde_json::from_slice(line)
+                let value = otlp_json::parse(line)
                     .map_err(|e| {
                         ApiError::bad_request(format!("invalid session metadata JSON: {e}"))
                     })?;

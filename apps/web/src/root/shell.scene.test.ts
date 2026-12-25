@@ -361,9 +361,9 @@ describe("native root: lazy page chunk failure view", () => {
 						pageChunkLoad: PageChunkLoad.Failed({ routeTag: "Home", failure }),
 					}
 					const s = yield* HtmlScene.make(FailedHost, { initial })
-					s.expectMount(PortalToasts({ slot: "toast-portal" }))
-						.expectMount(PortalToasts({ slot: "toast-portal-anchored" }))
-						.expectMount(MeasureSidebarOverflow())
+					s.expectMount(PortalToasts({ slot: "toast-portal" })).expectMount(
+						MeasureSidebarOverflow(),
+					)
 					s.expect(HtmlLocator.role("alert")).toExist()
 					s.expect(Locator.text("Maple was updated")).toExist()
 					s.click(HtmlLocator.role("button", { name: "Reload page" }))

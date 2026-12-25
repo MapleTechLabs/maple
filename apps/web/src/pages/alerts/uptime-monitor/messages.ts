@@ -12,6 +12,7 @@ import { ChecksFilter, UptimeWindow } from "./stats"
 
 export const UptimeMonitorMessage = UiSchema.TaggedEnum({
 	ReadClock: { nowMs: Schema.Number },
+	TickedPoll: {},
 	ClickedRetry: {},
 	ClickedRetryStats: {},
 	ClickedToggle: {},
@@ -29,7 +30,7 @@ export const UptimeMonitorMessage = UiSchema.TaggedEnum({
 export type UptimeMonitorMessage = typeof UptimeMonitorMessage.Type
 const Msg = UptimeMonitorMessage
 
-/** The clock, read when the page opens: the status's "for 6m" and the last check's age count from it. */
+/** The clock, read when the page opens and on every poll: the status's "for 6m" and the last check's age count from it. */
 export const ReadUptimeClock = Command.make("uptime/ReadClock", {}, () =>
 	Effect.map(Clock.currentTimeMillis, (nowMs) => Msg.ReadClock({ nowMs })),
 )

@@ -6,6 +6,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use maple_ingest::cookieless;
 use maple_ingest::metrics;
+use maple_ingest::otlp_json;
 use maple_ingest::retention::RetentionSignal;
 use maple_ingest::session_analytics::sanitize_product_event;
 use maple_ingest::telemetry::TelemetrySignal;
@@ -132,7 +133,7 @@ pub(crate) async fn handle_product_events_inner(
                 }
                 let line_received_at = received_at + chrono::TimeDelta::nanoseconds(line_index);
                 line_index += 1;
-                let mut value: serde_json::Value = serde_json::from_slice(line)
+                let mut value = otlp_json::parse(line)
                     .map_err(|e| {
                         ApiError::bad_request(format!("invalid product event JSON: {e}"))
                     })?;

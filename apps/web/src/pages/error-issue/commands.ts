@@ -42,7 +42,7 @@ export const CompleteIssueReloadSpin = Command.make(
 
 /** A write that took (or a conflict that says this tab is stale): the issue's reads go again. */
 export class RefreshErrorIssue extends Command.Service<RefreshErrorIssue>()("errorIssue/Refresh", {
-	invalidates: () => [ErrorIssueTag],
+	invalidates: () => [ErrorIssueTag, ErrorIssueInvestigationsTag],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }

@@ -26,12 +26,12 @@ const fixtureData = (answers: UptimeAnswers) => {
 	const { stats } = answers
 	return Layer.mergeAll(
 		RetrieveUptimeMonitor.toLayer(() => read(answers.monitor)),
-		UptimeCheckStats.toLayer(({ window }) =>
+		UptimeCheckStats.toLayer(({ monitorId, window }) =>
 			stats === undefined
 				? Effect.never
 				: typeof stats !== "string" && "failed" in stats
 					? Effect.fail(stats.failed)
-					: Effect.succeed({ ...statsOf(stats, window, answers.checkEveryMs), window }),
+					: Effect.succeed({ ...statsOf(stats, window, answers.checkEveryMs), monitorId, window }),
 		),
 		AlertDestinationRows.toLayer(() =>
 			answers.destinations === undefined ? Stream.never : Stream.make(answers.destinations),

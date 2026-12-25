@@ -33,7 +33,7 @@ export class UptimeCheckStats extends Query.Service<UptimeCheckStats>()("maple/U
 					withPhases,
 				}),
 			),
-		).pipe(Effect.map((stats) => ({ ...stats, window }))),
+		).pipe(Effect.map((stats) => ({ ...stats, monitorId, window }))),
 	)
 }
 

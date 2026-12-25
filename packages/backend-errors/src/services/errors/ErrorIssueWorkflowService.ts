@@ -43,6 +43,7 @@ import { SYSTEM_ERRORS_AGENT_NAME } from "@maple/domain/system-agents"
 import { currentTxid, readTxid } from "@maple/backend-platform/electric-txid"
 import { transitionRow } from "@maple/backend-platform/transition-row"
 import { ErrorActorsService } from "./ErrorActorsService"
+import { queueResolves } from "./error-issue-resolves"
 import { makeErrorDatabaseExecute } from "./error-persistence"
 import { issueFingerprintHashes } from "./issue-fingerprints"
 import { wakeIssueEscalationAfterCommit, writeIssueSeverity } from "./issue-severity"
@@ -717,11 +718,13 @@ const make: Effect.Effect<
 				),
 			)
 			if (toState === "done") {
-				yield* db.run(
+				const closed = yield* db.run(
 					PG.update(ErrorIncidents)
 						.set({ status: "resolved", resolvedAt: timestamp, updatedAt: timestamp })
-						.where(($) => [$.orgId.eq(orgId), $.issueId.eq(row.id), $.status.eq("open")]),
+						.where(($) => [$.orgId.eq(orgId), $.issueId.eq(row.id), $.status.eq("open")])
+						.returning(),
 				)
+				yield* queueResolves(db, orgId, row, closed, timestamp)
 				yield* db.run(
 					PG.update(ErrorIssueStates)
 						.set({ openIncidentId: null, updatedAt: timestamp })
@@ -870,6 +873,11 @@ const make: Effect.Effect<
 		if (current.leaseHolderActorId !== null && current.leaseHolderActorId !== actorId) {
 			return yield* leaseConflict(issueId, current)
 		}
+		const target: WorkflowState =
+			opts?.transitionTo ?? (current.workflowState === "in_progress" ? "todo" : current.workflowState)
+		// Before the lease goes: a refused move must leave the holder holding it.
+		if (target !== current.workflowState)
+			yield* validateTransition(issueId, current.workflowState, target)
 		// Guard on the holder the check above saw: a claim committed in between wins.
 		const released = yield* dbExecute((db) =>
 			db.run(
@@ -896,8 +904,6 @@ const make: Effect.Effect<
 			payload: opts?.note ? { note: opts.note } : {},
 			timestamp,
 		})
-		const target: WorkflowState =
-			opts?.transitionTo ?? (current.workflowState === "in_progress" ? "todo" : current.workflowState)
 		let next = yield* requireIssue(orgId, issueId)
 		if (target !== next.workflowState) {
 			next = yield* applyTransition(orgId, actorId, next, target, {

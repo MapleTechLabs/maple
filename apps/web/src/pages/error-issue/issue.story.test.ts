@@ -1,6 +1,6 @@
 // The error issue page's behaviour, as the Foldkit page's scene tests held it: its reads, its
 // window and tabs, the chart's zoom, and the rail's writes with their toasts and re-reads.
-import { Component } from "effect/ui"
+import { Component, Query } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { Story } from "effect/ui/testing"
 
@@ -10,6 +10,7 @@ import { AppRoute, hrefOf } from "../../route"
 import { describe, expect, it } from "vitest"
 import type { ErrorIssueSearch } from "../../route/search"
 import { Navigate, ShowToast } from "../../app-requests"
+import { ListIssueAnomalies, ListIssueInvestigations } from "../../queries/error-issue"
 import {
 	CommentOnIssue,
 	EvaluateEscalation,
@@ -163,7 +164,7 @@ it("error issue writes", async () => {
 			s.resolve(RunIssueWrite, IssueMessage.SucceededIssueWrite({ write, severity: null }))
 			expect(toasted(s)).toMatchObject({ title: "Snoozed for 7 days" })
 			s.resolve(RefreshErrorIssue, Component.noop)
-			expect(transitionOf("wontfix", "snooze:7")).toBeNull()
+			expect(transitionOf("wontfix", "snooze:7")).toMatchObject({ toState: "wontfix", snoozeDays: 7 })
 		}),
 	)
 
@@ -304,4 +305,10 @@ it("attach and comment", async () => {
 			expect(argsOf(s, "markdown")).toEqual([])
 		}),
 	)
+})
+
+it("Reload reads the investigations and anomalies again, not only the issue", () => {
+	const args = { orgId: "org_view", issueId: issueDetail().id }
+	expect(Query.invalidatesEntry(RefreshErrorIssue.make({}), ListIssueInvestigations, args)).toBe(true)
+	expect(Query.invalidatesEntry(RefreshErrorIssue.make({}), ListIssueAnomalies, args)).toBe(true)
 })

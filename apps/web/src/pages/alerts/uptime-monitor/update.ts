@@ -3,17 +3,20 @@ import * as Chart from "@maple/views/charts/chart"
 import { formatMs } from "../../../kit/uptime/derive"
 import { toast } from "../../../app-requests"
 import { RefreshUptimeMonitor, RefreshUptimeStats } from "../../../queries/uptime"
-import { canManage, type UptimeMonitorDef, valueOf } from "./def"
-import { CheckMonitorNow, ToggleMonitorEnabled } from "./messages"
+import { canManage, isOwnStats, monitorOf, type UptimeMonitorDef } from "./def"
+import { latestValueOf } from "../../../queries/result"
+import { CheckMonitorNow, ReadUptimeClock, ToggleMonitorEnabled } from "./messages"
 
 type Update = Parameters<typeof UptimeMonitorDef.make>[0]["update"]
 
 export const uptimeMonitorUpdate: Update = {
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
+	TickedPoll: ($) =>
+		$.run(ReadUptimeClock.make({}), RefreshUptimeMonitor.make({}), RefreshUptimeStats.make({})),
 	ClickedRetry: ($) => $.run(RefreshUptimeMonitor.make({})),
 	ClickedRetryStats: ($) => $.run(RefreshUptimeStats.make({})),
 	ClickedToggle: ($) => {
-		const monitor = valueOf($.queries.monitor)
+		const monitor = monitorOf($.props, $.queries.monitor)
 		return monitor === null || $.model.isToggling || !canManage($.props, $.queries.grants)
 			? $.model
 			: $.evolve({ isToggling: true }).run(
@@ -32,7 +35,7 @@ export const uptimeMonitorUpdate: Update = {
 	FailedToggleMonitor: ($, { failure }) =>
 		$.evolve({ isToggling: false }).run(toast("error", "Couldn't update the monitor", failure.message)),
 	ClickedCheckNow: ($) => {
-		const monitor = valueOf($.queries.monitor)
+		const monitor = monitorOf($.props, $.queries.monitor)
 		return monitor === null ||
 			$.model.isChecking ||
 			monitor.config.type !== "http" ||
@@ -60,7 +63,9 @@ export const uptimeMonitorUpdate: Update = {
 	PickedWindow: ($, { window }) => (window === $.model.window ? $.model : $.evolve({ window })),
 	PickedChecksFilter: ($, { filter }) => $.evolve({ checksFilter: filter }),
 	HoveredCheck: ($, { index }) => {
-		const stats = valueOf($.queries.stats)
+		// The bars stay up after a failed poll, so their hover reads the same kept checks.
+		const read = latestValueOf($.queries.stats)
+		const stats = read !== null && isOwnStats($.props, read) ? read : null
 		const hovered = index === null || stats === null ? null : { index, windowEndMs: stats.windowEndMs }
 		return hovered?.index === $.model.hoveredCheck?.index &&
 			hovered?.windowEndMs === $.model.hoveredCheck?.windowEndMs

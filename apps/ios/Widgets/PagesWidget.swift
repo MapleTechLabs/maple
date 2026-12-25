@@ -50,6 +50,9 @@ struct PagesEntry: TimelineEntry {
 	/// the quiet state uses it, to say whose shift it is.
 	var onCall: OnCallSnapshot?
 
+	/// The read may not stand for now: it is old, or the last one was refused.
+	var isOutdated: Bool { needsApp || snapshot?.isStale(at: date) == true }
+
 	var shiftLine: String? { onCall?.pagesShiftLine(at: date) }
 }
 
@@ -111,6 +114,10 @@ struct PagesProvider: AppIntentTimelineProvider {
 			let until = current.end.date
 		{
 			due.append(until)
+		}
+		// And one where the read goes stale, since iOS may hold the next one back.
+		if let staleAt = base.snapshot?.staleAt, staleAt > now {
+			due.append(staleAt.addingTimeInterval(1))
 		}
 		let entries = ([now] + due.sorted()).map { date -> PagesEntry in
 			var entry = base

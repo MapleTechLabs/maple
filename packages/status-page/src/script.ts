@@ -12,7 +12,10 @@ export const DAY_STATE_LETTER = {
 	down: "d",
 } as const satisfies Record<StatusPageDayState, string>
 
-/** Pure helpers: dates, labels, window bounds and month grids. Declares functions only. */
+/**
+ * Pure helpers: dates, labels, window bounds, month grids, and `stale`, whether a page opened at `o`
+ * with data from `u` is due a fresh copy at `n`. Declares functions only.
+ */
 export const PAGE_SCRIPT_LOGIC = `var M=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 function pad(n){return(n<10?"0":"")+n}
 function dms(d){var p=d.split("-");return Date.UTC(+p[0],p[1]-1,+p[2])}
@@ -25,7 +28,9 @@ var SL={${Arr.join(
 	",",
 )}};
 function state(l){return SL[l]||"none"}
-function tip(d,c,e){return fday(d)+": "+(!c||c[0]===0?"No data":c[2]>0?"Down during "+c[2]+" of "+c[0]+" checks":c[1]>0?c[1]+" of "+c[0]+" checks failed":"No downtime, "+c[0]+" checks")+(e?" \\u00b7 "+(e.tone==="maintenance"?"Maintenance":"Incident")+": "+e.title:"")}
+function cks(n){return n+(n===1?" check":" checks")}
+function tip(d,c,e){return fday(d)+": "+(!c||c[0]===0?"No data":c[2]>0?"Down during "+c[2]+" of "+cks(c[0]):c[1]>0?c[1]+" of "+cks(c[0])+" failed":"No downtime, "+cks(c[0]))+(e?" \\u00b7 "+(e.tone==="maintenance"?"Maintenance":"Incident")+": "+e.title:"")}
+function stale(n,o,u,s){return n-u>s&&(o-u<=s||n-o>s)}
 function bad(c){return Math.max(c[1],c[2])}
 function fcls(v){return"f"+String(v).replace(".","_")}
 function pct(p){return(Math.floor(+(p*100).toFixed(6))/100).toFixed(2).replace(/\\.?0+$/,"")+"%"}
@@ -34,17 +39,18 @@ function mback(d,b){var p=d.split("-"),i=p[0]*12+(p[1]-1)-b;return Math.floor(i/
 function stamp(y,mo,d,h,mi,tz,cy){return M[mo]+" "+d+", "+(y===cy?"":y+", ")+pad(h)+":"+pad(mi)+(tz?" "+tz:"")}
 `
 
-/** DOM glue: times in the visitor's zone, relative times and the delayed banner, the subscribe dialog and its copy buttons, paging, the calendar's day panel and bar tooltips. */
-const PAGE_SCRIPT_DOM = `var b=document.body,u=+b.getAttribute("data-updated-at"),s=+b.getAttribute("data-stale-after");
+/** DOM glue: times in the visitor's zone, relative times, the reload of an open page whose data went stale (else the delayed banner), the subscribe dialog and its copy buttons, paging, the calendar's day panel and bar tooltips. */
+const PAGE_SCRIPT_DOM = `var b=document.body,o=Date.now(),u=+b.getAttribute("data-updated-at"),s=+b.getAttribute("data-stale-after");
 function age(ms){var m=Math.floor(Math.max(0,ms)/6e4);if(m<1)return"just now";if(m<60)return m+" min ago";var h=Math.floor(m/60);return h<48?h+" h ago":Math.floor(h/24)+" d ago"}
 var Z=[];try{Z=[new Intl.DateTimeFormat("en-US",{timeZoneName:"short"}),new Intl.DateTimeFormat("en-GB",{timeZoneName:"short"})]}catch(x){}
 function tzn(t){var n="";Z.some(function(f){f.formatToParts(t).forEach(function(p){if(p.type==="timeZoneName")n=p.value});return!/^GMT[+-]/.test(n)});return n}
 function times(now){document.querySelectorAll("time[datetime]").forEach(function(e){var t=new Date(e.getAttribute("datetime")),g=now-t;if(isNaN(g))return;var a=stamp(t.getFullYear(),t.getMonth(),t.getDate(),t.getHours(),t.getMinutes(),tzn(t),new Date(now).getFullYear());if(e.closest(".updates")&&g>=0&&g<864e5){e.textContent=age(g);e.title=a}else{e.textContent=a;e.removeAttribute("title")}})}
-function tick(){var n=Date.now(),g=n-u,e=document.getElementById("updated"),d=document.getElementById("delayed");if(e)e.textContent="Updated "+age(g);if(d&&g>s)d.hidden=false;times(n)}
-tick();setInterval(tick,3e4);
+function tick(){var n=Date.now(),g=n-u,e=document.getElementById("updated"),d=document.getElementById("delayed");if(e)e.textContent="Updated "+age(g);if(d&&stale(n,o,u,s)&&!document.hidden&&navigator.onLine!==false&&!isOpen()&&!dayOpen()&&!W&&!C){location.reload();return}if(d&&g>s)d.hidden=false;times(n)}
+tick();setInterval(tick,3e4);document.addEventListener("visibilitychange",tick);
 b.classList.add("js");
 var dlg=document.getElementById("subscribe"),box=dlg?dlg.querySelector(".modal-box"):null,opener=null;
 document.querySelectorAll("[data-copy]").forEach(function(c){c.hidden=false});
+function dayOpen(){var p=document.getElementById("cal-panel");return!!p&&!p.hidden}
 function isOpen(){return!!dlg&&dlg.classList.contains("open")}
 function openSub(){if(!dlg)return;opener=document.activeElement;dlg.classList.add("open");box.focus({preventScroll:true})}
 function closeSub(){dlg.classList.remove("open");if(location.hash==="#subscribe")history.replaceState(null,"",location.pathname+location.search);if(opener&&opener.focus)opener.focus()}
@@ -73,5 +79,5 @@ function showTip(li){var t=li.getAttribute("aria-label");if(!t){t=li.title;li.se
 document.addEventListener("pointerover",function(ev){var t=ev.target,p=t&&t.parentNode;if(p&&p.className==="bars")showTip(t);else hideTip()});
 window.addEventListener("scroll",hideTip,true);`
 
-/** Ages "Updated ..." and the delayed banner, and pages the bars and calendar from the embedded data. */
+/** Keeps an open page current, ages "Updated ..." and the delayed banner, and pages the bars and calendar from the embedded data. */
 export const PAGE_SCRIPT = `(function(){${PAGE_SCRIPT_LOGIC}${PAGE_SCRIPT_DOM}})();`

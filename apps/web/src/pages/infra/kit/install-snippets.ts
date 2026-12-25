@@ -30,7 +30,7 @@ export const helmCommand = (token: string): string => {
 }
 
 // The chart version the Alchemy and Terraform files pin; the helm command takes the latest.
-const CHART_VERSION = "0.6.0"
+const CHART_VERSION = "0.7.1"
 const ALCHEMY_VERSION = "2.0.0-beta.87"
 
 export const ALCHEMY_FILE = "maple.ts"

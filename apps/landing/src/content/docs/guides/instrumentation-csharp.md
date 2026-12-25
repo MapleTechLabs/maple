@@ -56,7 +56,7 @@ builder.Services.AddOpenTelemetry()
         .AddService(serviceName: "my-dotnet-app", serviceVersion: "1.0.0")
         .AddAttributes(new Dictionary<string, object>
         {
-            ["deployment.environment.name"] = builder.Environment.EnvironmentName,
+            ["deployment.environment.name"] = builder.Environment.EnvironmentName.ToLowerInvariant(),
             ["vcs.repository.url.full"] = "https://github.com/acme/my-dotnet-app",
         }))
     .WithTracing(tracing => tracing
@@ -74,6 +74,8 @@ var app = builder.Build();
 app.MapGet("/", () => "Hello!");
 app.Run();
 ```
+
+The environment name is lowercased, because ASP.NET Core calls it `Production` and Maple's other SDKs send `production`. If you already send `Production`, change the filters and alert rules that match it.
 
 With `HttpProtobuf`, an `Endpoint` you set in code must include the signal path (`/v1/traces`, `/v1/metrics`, `/v1/logs`). The exporter's default protocol is gRPC, which needs the base URL without a signal path, so the example sets `HttpProtobuf` on each exporter to keep the paths. Maple accepts either protocol on port 443.
 
@@ -187,7 +189,7 @@ Most attributes are optional. These unlock specific features.
 Set `vcs.ref.head.revision` (the full 40-character commit SHA) and `vcs.repository.url.full` on the resource. `vcs.ref.head.revision` drives deploy markers and the **Recent deploys** panel on each service page. With the [GitHub integration](/docs/integrations/github), the two attributes also drive commit hover cards on traces. Read the SHA from your CI or host at build time, such as `GITHUB_SHA` or `VERCEL_GIT_COMMIT_SHA`, not from `git` at runtime:
 
 ```bash
-export OTEL_RESOURCE_ATTRIBUTES="vcs.repository.url.full=https://github.com/acme/api,vcs.ref.head.revision=$GITHUB_SHA"
+export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,vcs.repository.url.full=https://github.com/acme/api,vcs.ref.head.revision=$GITHUB_SHA"
 ```
 
 ### Databases

@@ -27,12 +27,9 @@ struct OrganizationNoticeView: View {
 					.font(Typo.smallMedium)
 					.foregroundStyle(Token.foreground)
 			case .notAMember:
-				Circle()
-					.fill(Token.destructive)
-					.frame(width: 7, height: 7)
-				Text("You're not a member of that organization")
-					.font(Typo.smallMedium)
-					.foregroundStyle(Token.foreground)
+				failure("You're not a member of that organization")
+			case .switchFailed:
+				failure("Couldn't switch organization. Try again.")
 			}
 		}
 		.padding(.horizontal, 12)
@@ -50,5 +47,14 @@ struct OrganizationNoticeView: View {
 			guard !Task.isCancelled else { return }
 			onDismiss()
 		}
+	}
+
+	@ViewBuilder private func failure(_ message: String) -> some View {
+		Circle()
+			.fill(Token.destructive)
+			.frame(width: 7, height: 7)
+		Text(message)
+			.font(Typo.smallMedium)
+			.foregroundStyle(Token.foreground)
 	}
 }

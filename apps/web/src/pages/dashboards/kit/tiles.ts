@@ -194,6 +194,32 @@ const cellStyle = (
 // The outer cells take the tile header's inset, so the first column starts under the title.
 const TILE_TABLE = "[&_:is(th,td):first-child]:ps-3 [&_:is(th,td):last-child]:pe-3"
 
+/**
+ * A grouped table is saved with one `value` column, but two queries answer with a column each, named
+ * after them. Those take its place, unitless: the saved unit is the first query's.
+ */
+export const tableColumnsOf = (widget: Widget, rows: ReadonlyArray<Row>): ReadonlyArray<Column> => {
+	// A group only one query answered lacks the other's key, so every row is asked.
+	const keys = Arr.dedupe(Arr.flatMap(rows, (row) => Rec.keys(row)))
+	if ((widget.display.columns ?? []).length === 0)
+		return Arr.map(keys, (key): Column => ({ field: key, header: key }))
+	const columns = columnsOf(widget, rows, () => true)
+	if (keys.length === 0 || keys.includes("value")) return columns
+	// The hidden ones count as named, or their data would come back as a column.
+	const named = [
+		...Arr.map(columns, (column) => column.field),
+		...Arr.map(widget.display.columns ?? [], (column) => column.field),
+	]
+	return Arr.flatMap(columns, (column) =>
+		column.field === "value"
+			? Arr.map(
+					Arr.filter(keys, (key) => !named.includes(key)),
+					(key): Column => ({ field: key, header: key, align: column.align }),
+				)
+			: [column],
+	)
+}
+
 /** Sortable headers, unit-formatted cells, progressive column reveal. */
 const tableTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 	const options = frame(ctx, widget, {
@@ -205,7 +231,7 @@ const tableTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 	const truncated = rowLimit !== undefined && rows.length >= rowLimit
 	return widgetFrame(h, { ...options, footer: truncated ? `Top ${rowLimit} rows` : undefined }, () => {
 		if (rows.length === 0) return [widgetEmptyState(h)]
-		const columns = columnsOf(widget, rows, () => true)
+		const columns = tableColumnsOf(widget, rows)
 		const sort = ctx.tableSort
 		const textFields = Arr.filter(Rec.keys(rows[0] ?? {}), (field) => !isNumericCell(rows[0]?.[field]))
 		const sorted = sortRowsByField(rows, sort)

@@ -297,7 +297,7 @@ export function registerAlertDestinationTools(server: McpToolRegistrar) {
 		})
 		.action("delete", {
 			description:
-				"Delete an alert destination. list_alert_destinations shows what uses each one, and the delete checks again: it is refused while an alert rule (an SLO's or uptime monitor's included) or an escalation chain still routes to it, and the refusal names them. update_alert_rule remove_destination_ids takes it off a rule. Irreversible; requires confirm=true, and only for a destination the user named: when they did not say which, list them and ask. To stop delivery and keep it, action=update enabled=false.",
+				"Delete an alert destination. list_alert_destinations shows what uses each one, and the delete checks again: it is refused while an alert rule (an SLO's or uptime monitor's included), an escalation chain, or the error and security notification settings still route to it, and the refusal names them. update_alert_rule remove_destination_ids takes it off a rule. Irreversible; requires confirm=true, and only for a destination the user named: when they did not say which, list them and ask. To stop delivery and keep it, action=update enabled=false.",
 			parameters: Schema.Struct({
 				destination: P.text("The destination's name or id"),
 				confirm: P.flag("Must be true. There is no undo."),

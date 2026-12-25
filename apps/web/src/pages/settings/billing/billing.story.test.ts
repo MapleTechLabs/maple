@@ -4,6 +4,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { BillingCustomer } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Number as Num, Option, Ref, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { RefreshCustomer, ShowToast } from "../../../app-requests"
@@ -105,6 +106,8 @@ const scene = (
 	overrides: Parameters<typeof props>[0] = {},
 	account = fx.standaloneAccount(),
 	plans = fx.billingPlans(),
+	/** The credit read fails for an org that used this many credits. */
+	options: Readonly<{ failedWithCredits?: number }> = {},
 ) =>
 	Effect.gen(function* () {
 		const s = yield* HtmlScene.make(BillingTab, props(overrides))
@@ -112,14 +115,17 @@ const scene = (
 		s.loaded("chartRuntime", {})
 		s.loaded("customer", fx.paidCustomer())
 		s.loaded("plans", plans)
-		s.loaded("usage", fx.billingUsage())
+		s.loaded("usage", fx.billingUsage(options.failedWithCredits))
 		// No ingest yet, so the spend chart draws its empty state and no chart mounts.
 		s.loaded("daily", fx.billingDaily(0))
-		s.loaded("aiUsage", fx.billingAiUsage())
+		if (options.failedWithCredits === undefined) s.loaded("aiUsage", fx.billingAiUsage())
+		else s.loadFailed("aiUsage", toLoadFailure("boom"))
 		s.loaded("account", account)
 		s.loaded("invoices", [])
 		s.loaded("profile", fx.billingProfile())
 		s.loaded("orgChoices", [])
+		// The failed read's row stands in for the chart.
+		if (options.failedWithCredits !== undefined) return s.keepPending("ruleStats")
 		s.expectMount(
 			MountChart({
 				chartId: "billing-spend",
@@ -133,6 +139,19 @@ const scene = (
 	})
 
 describe("Billing tab", () => {
+	it("a failed credit read is an error when the bill charges for credits", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* scene({}, fx.standaloneAccount(), fx.billingPlans(), {
+					failedWithCredits: 40,
+				})
+				s.expect(Locator.text("Couldn't load AI credits")).toExist()
+				s.click(HtmlLocator.role("button", { name: "Try again" })).expectExact(RefreshBilling)
+				expect(argsFor(s, RefreshBilling)).toEqual({ reads: ["daily", "aiUsage"] })
+				s.resolve(RefreshBilling, Component.noop)
+			}),
+		))
+
 	it("a member org never asks for invoices or details; only a payer with members reads their volume", async () => {
 		expect.soft(gatedReadsOf(null, props())).toEqual({
 			records: false,

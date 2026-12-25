@@ -438,6 +438,51 @@ describe("error tick incident lifecycle reasons", () => {
 		},
 	)
 
+	it.effect("sends no resolve for an incident held below min_occurrence_count", () => {
+		const { sent, dispatcher } = makeRecordingDispatcher()
+		let rows: ReadonlyArray<Record<string, unknown>> = [
+			scanRow({
+				fingerprintHash: SCAN_FINGERPRINT,
+				count: 1,
+				firstSeen: formatWarehouseDateTime(TICK_MS - 120_000),
+				lastSeen: formatWarehouseDateTime(TICK_MS - 61_000),
+			}),
+		]
+		return Effect.gen(function* () {
+			const errors = yield* ErrorsService
+			const database = yield* Database
+			yield* TestClock.setTime(TICK_MS)
+			yield* seedIngestKey(ORG)
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(ErrorNotificationPolicies).values({
+						orgId: ORG,
+						enabled: true,
+						destinationIdsJson: [DEST],
+						notifyOnFirstSeen: true,
+						notifyOnRegression: true,
+						notifyOnResolve: true,
+						minOccurrenceCount: 5,
+						updatedAt: TICK_MS,
+						updatedBy: "test",
+					}),
+				),
+			)
+			yield* errors.runTick
+			const issue = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+			assert.isDefined(issue)
+
+			rows = []
+			yield* TestClock.setTime(TICK_MS + 35 * 60_000)
+			yield* runTicksUntilCaughtUp()
+
+			const incidents = yield* loadIncidentsForIssue(issue.id)
+			assert.lengthOf(incidents, 1)
+			assert.strictEqual(incidents[0]?.status, "resolved")
+			assert.lengthOf(sent, 0)
+		}).pipe(Effect.provide(makeErrorsLayer(() => rows, undefined, undefined, undefined, dispatcher)))
+	})
+
 	it.effect(
 		"delivers a deferred first_seen notification once when an out-of-scope QA issue auto-resolves and later hits production",
 		() => {

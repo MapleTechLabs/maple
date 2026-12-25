@@ -11,7 +11,10 @@ import { Number as Num, String as Str } from "effect"
 /** Where branch metrics come from. Legacy wire values ("oauth", "missing") mean the API poller. */
 export type MetricsAuth = "api" | "service_token"
 
-type MetricsStatus = Pick<V2PlanetScaleIntegration, "metrics_auth" | "api_metrics" | "scrape_target">
+type MetricsStatus = Pick<
+	V2PlanetScaleIntegration,
+	"metrics_auth" | "metrics_enabled" | "api_metrics" | "scrape_target"
+>
 
 export const metricsAuthOf = (status: Pick<V2PlanetScaleIntegration, "metrics_auth">): MetricsAuth =>
 	status.metrics_auth === "service_token" ? "service_token" : "api"
@@ -25,9 +28,10 @@ const API_POLL_STALL_MS = Num.multiply(Num.multiply(20, 60), 1000)
  * whether metrics are flowing.
  *
  * `unconfigured` is distinct from `waiting`: a service-token connection whose
- * scrape target row is missing, versus collection that hasn't landed yet.
+ * scrape target row is missing, versus collection that hasn't landed yet. `off`
+ * is the Branch metrics switch: nothing is polled, so silence is no fault.
  */
-export type MetricsHealthState = "unconfigured" | "waiting" | "healthy" | "stalled" | "degraded"
+export type MetricsHealthState = "off" | "unconfigured" | "waiting" | "healthy" | "stalled" | "degraded"
 
 /** When metrics last landed, from whichever source the connection uses. */
 export const metricsLastCollectedAt = (status: MetricsStatus): string | null =>
@@ -35,13 +39,18 @@ export const metricsLastCollectedAt = (status: MetricsStatus): string | null =>
 		? (status.scrape_target?.last_scrape_at ?? null)
 		: (status.api_metrics?.last_polled_at ?? null)
 
-/** The most recent collection error, from whichever source the connection uses. */
+const metricsOff = (status: MetricsStatus): boolean => status.metrics_enabled === false
+
+/** The most recent collection error, from whichever source the connection uses; none while metrics are off. */
 export const metricsLastError = (status: MetricsStatus): string | null =>
-	metricsAuthOf(status) === "service_token"
-		? (status.scrape_target?.last_scrape_error ?? null)
-		: (status.api_metrics?.last_error ?? null)
+	metricsOff(status)
+		? null
+		: metricsAuthOf(status) === "service_token"
+			? (status.scrape_target?.last_scrape_error ?? null)
+			: (status.api_metrics?.last_error ?? null)
 
 export function metricsHealthState(status: MetricsStatus, nowMs: number): MetricsHealthState {
+	if (metricsOff(status)) return "off"
 	const target = status.scrape_target
 	if (metricsAuthOf(status) === "service_token" && target === null) return "unconfigured"
 	if (metricsLastError(status) !== null) return "degraded"
@@ -219,6 +228,13 @@ export function derivePlanetScaleSetup(
 					"Branch metrics stopped",
 					"Metrics stopped arriving, collection has stalled.",
 				)
+			case "off":
+				return check(
+					"first-metrics",
+					"waiting",
+					"Branch metrics are off",
+					"Switch them on in the connection's settings to collect them.",
+				)
 			default:
 				return check(
 					"first-metrics",
@@ -240,7 +256,7 @@ export function derivePlanetScaleSetup(
 		live:
 			accessBlocked || health === "degraded" || health === "stalled"
 				? "attention"
-				: health === "healthy"
+				: health === "healthy" || health === "off"
 					? "healthy"
 					: "pending",
 	}

@@ -400,7 +400,7 @@ export const optionalTimestamp = (meaning: string) =>
 export const WINDOW_BOUND_FORMAT = `${TIMESTAMP_FORMAT} or relative to now (\`-15m\`, \`-6h\`, \`-7d\`)`
 
 /**
- * A `start_time` or `end_time`. The registry resolves `now` and offsets such as `-15m` against
+ * A `start_time`, an `end_time` or another time in the past. The registry resolves `now` and offsets such as `-15m` against
  * the server clock before decoding, so anything here that is not date-shaped it could not read.
  */
 const WindowBound = Schema.String.check(
@@ -413,7 +413,7 @@ const WindowBound = Schema.String.check(
 	),
 ).pipe(Schema.decodeTo(WarehouseTimeInput))
 
-/** A lone `start_time` or `end_time` outside {@link timeWindow}; relative values resolve the same way. */
+/** A bound outside {@link timeWindow}, named in `RELATIVE_BOUNDS`; relative values resolve the same way. */
 export const optionalWindowBound = (meaning: string) =>
 	Schema.optional(WindowBound).annotate({ description: `${meaning}, ${WINDOW_BOUND_FORMAT}` })
 

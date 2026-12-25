@@ -115,13 +115,28 @@ export const removeQuery = (state: EditorState, queryId: string): EditorState =>
 				),
 			}
 
+/** The first label past the count that no formula has or names. */
+const nextFormulaIndex = (formulas: EditorState["formulas"]): number => {
+	const taken = [
+		...Arr.map(formulas, (formula) => Str.toUpperCase(formula.name)),
+		...formulaLetters(formulas),
+	]
+	return Option.getOrElse(
+		Arr.findFirst(
+			Arr.range(formulas.length, Num.sum(formulas.length, taken.length)),
+			(index) => !taken.includes(formulaLabel(index)),
+		),
+		() => formulas.length,
+	)
+}
+
 export const addFormula = (state: EditorState, id: string): EditorState => ({
 	...state,
 	formulas: [
 		...state.formulas,
 		{
 			...createFormulaDraft(
-				state.formulas.length,
+				nextFormulaIndex(state.formulas),
 				Arr.map(state.queries, (query) => query.name),
 			),
 			id,
@@ -129,12 +144,10 @@ export const addFormula = (state: EditorState, id: string): EditorState => ({
 	],
 })
 
+/** The others keep their labels: later formulas and a stat's series name them. */
 export const removeFormula = (state: EditorState, formulaId: string): EditorState => ({
 	...state,
-	formulas: Arr.map(
-		Arr.filter(state.formulas, (formula) => formula.id !== formulaId),
-		(formula, index) => ({ ...formula, name: formulaLabel(index) }),
-	),
+	formulas: Arr.filter(state.formulas, (formula) => formula.id !== formulaId),
 })
 
 /**

@@ -4,8 +4,11 @@ import {
 	type SecurityFindingEntry,
 	SecurityPostureDisabledError,
 } from "@maple/domain/http"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { Database } from "@maple/backend-platform/DatabaseLive"
+import { AlertDestinations } from "@maple/db/tables"
 import { AlertDestinationId, OrgId, UserId } from "@maple/primitives"
-import { Array as Arr, Effect, Layer, Ref, Schema } from "effect"
+import { Array as Arr, Effect, Layer, Option, Ref, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgProductService } from "@maple/backend-core/org/OrgProductService"
 import { ProductId } from "@maple/domain/product"
@@ -25,7 +28,8 @@ const DAY = 24 * 60 * 60 * 1000
 const orgOn = Schema.decodeSync(OrgId)("org_on")
 const orgOff = Schema.decodeSync(OrgId)("org_off")
 const user = Schema.decodeSync(UserId)("user_a")
-const destination = Schema.decodeSync(AlertDestinationId)("00000000-0000-4000-8000-0000000000d1")
+const destinationOn = Schema.decodeSync(AlertDestinationId)("00000000-0000-4000-8000-0000000000d1")
+const destinationOff = Schema.decodeSync(AlertDestinationId)("00000000-0000-4000-8000-0000000000d2")
 
 const finding = (key: string, dueAt: number): SecurityFindingEntry => ({
 	source: "cloud",
@@ -91,11 +95,12 @@ const harnessFor = (orgProduct: Layer.Layer<OrgProductService> = OrgProductServi
 			}),
 			orgProduct,
 		)
-		const layer = Layer.merge(
+		const layer = Layer.mergeAll(
 			Layer.effect(SecurityFindingOverdueService, SecurityFindingOverdueService.make).pipe(
 				Layer.provide(deps),
 			),
 			deps,
+			db,
 		)
 		return { harness: { overdue, sent, failing } satisfies Harness, layer }
 	})
@@ -108,12 +113,50 @@ const ACME_LINKS = OrgProductService.fixed({
 	fromName: "Acme",
 })
 
-/** Both orgs send overdue notices to one destination. */
+/** Each org sends overdue notices to a destination of its own. */
 const seedPolicies = Effect.gen(function* () {
 	const store = yield* SecurityFindingTrackingStore
-	const policy = { dueDays: DEFAULT_SECURITY_DUE_DAYS, overdueDestinationIds: [destination] }
-	yield* store.putPolicy(orgOn, policy, user)
-	yield* store.putPolicy(orgOff, policy, user)
+	const database = yield* Database
+	yield* Effect.forEach(
+		[
+			{ orgId: orgOn, id: destinationOn },
+			{ orgId: orgOff, id: destinationOff },
+		],
+		({ orgId, id }) =>
+			Effect.gen(function* () {
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(AlertDestinations).values({
+							id,
+							orgId,
+							name: "Primary webhook",
+							type: "webhook",
+							enabled: true,
+							configJson: { type: "webhook", url: "https://example.com/alerts" },
+							secretCiphertext: "",
+							secretIv: "",
+							secretTag: "",
+							lastTestedAt: null,
+							lastTestError: null,
+							lastFailureAt: null,
+							disabledAt: null,
+							disabledReason: null,
+							createdAt: 0,
+							updatedAt: 0,
+							createdBy: user,
+							updatedBy: user,
+						}),
+					),
+				)
+				const saved = yield* store.putPolicy(
+					orgId,
+					{ dueDays: DEFAULT_SECURITY_DUE_DAYS, overdueDestinationIds: [id] },
+					user,
+				)
+				assert.isTrue(Option.isSome(saved))
+			}),
+		{ discard: true },
+	)
 })
 
 describe("SecurityFindingOverdueService", () => {

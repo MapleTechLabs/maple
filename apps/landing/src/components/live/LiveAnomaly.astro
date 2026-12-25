@@ -8,7 +8,7 @@
  *
  * The numbers follow the detector: p95 is critical at 4x the baseline median
  * (1,240 ms against 310 ms), an anomaly opens after 2 breaching checks, and the
- * threshold is the widest of the robust band, 1.5x the median and median + 50 ms.
+ * threshold is the widest of the robust band, 2x the median and median + 250 ms.
  */
 
 const W = 300
@@ -17,8 +17,8 @@ const Y_MAX = 1400
 
 /** Hour-of-day baseline median for each 5-minute check, in ms. */
 const MEDIAN = Array.from({ length: 36 }, (_, i) => 300 + 20 * Math.sin(i / 7))
-/** At normal sensitivity the ratio guard (1.5x the median) is the widest bound here. */
-const THRESHOLD = MEDIAN.map((m) => m * 1.5)
+/** At normal sensitivity the ratio guard (2x the median) is the widest bound here. */
+const THRESHOLD = MEDIAN.map((m) => m * 2)
 /** Observed p95 per check. The last two breach. */
 const OBSERVED = [
 	292, 318, 301, 287, 326, 309, 297, 331, 312, 290, 305, 322, 298, 316, 335, 304, 289, 311, 327, 300, 318,
@@ -44,7 +44,7 @@ const FACTS = [
 	{ k: "environment", v: "production" },
 	{ k: "observed", v: "1,240 ms", hot: true },
 	{ k: "baseline", v: "310 ms" },
-	{ k: "threshold", v: "465 ms" },
+	{ k: "threshold", v: "620 ms" },
 	{ k: "deviation", v: "4.0× baseline", hot: true },
 ]
 ---

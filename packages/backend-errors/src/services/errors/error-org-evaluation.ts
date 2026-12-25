@@ -62,14 +62,11 @@ import { StackSymbolicator } from "@maple/backend-errors/sourcemaps/StackSymboli
 import { actorRowToDocument, ErrorActorsService } from "./ErrorActorsService"
 import { ErrorIssueWorkflowService } from "./ErrorIssueWorkflowService"
 import { IssueFixVerificationService } from "./IssueFixVerificationService"
-import { ErrorPolicyService } from "./ErrorPolicyService"
-import {
-	type ErrorEnvironmentObservation,
-	type ErrorNotificationScope,
-	mergeEnvironmentObservations,
-} from "./error-notification-routing"
+import { ErrorPolicyService, notificationPolicyRouting } from "./ErrorPolicyService"
+import { type ErrorEnvironmentObservation, mergeEnvironmentObservations } from "./error-notification-routing"
 import { describeCause, makeErrorDatabaseExecute, makePersistenceError } from "./error-persistence"
 import { issueFingerprintHashes } from "./issue-fingerprints"
+import { NOTIFICATION_DELIVERY_RETENTION_DAYS } from "./error-tick-types"
 import { systemTenant } from "@maple/backend-core/auth/system-tenant"
 import { SYSTEM_USER_ID, TICK_MINUTE_MS, TICK_MAX_WINDOW_MS } from "./error-tick-window"
 
@@ -98,9 +95,6 @@ export const CANDIDATE_RETENTION_MS = Duration.toMillis(Duration.days(7))
 const RESOLVED_RETENTION_DAYS = 14
 const ARCHIVED_RETENTION_DAYS = 90
 
-/** How long a delivered, failed or silenced notification outbox row is kept for debugging. */
-const NOTIFICATION_DELIVERY_RETENTION_DAYS = 30
-
 /** Outbox rows pruned per org per retention run. */
 export const NOTIFICATION_DELIVERY_PRUNE_BATCH = 1000
 const DAY_MS = Duration.toMillis(Duration.days(1))
@@ -115,9 +109,6 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 	const policies = yield* ErrorPolicyService
 	const fixVerification = yield* IssueFixVerificationService
 	const defaultPolicy = policies.defaultNotificationPolicy
-	const parsePolicyDestinations = policies.parseNotificationDestinationIds
-	const parsePolicyEnvironmentRoutes = policies.parseNotificationEnvironmentRoutes
-	const parsePolicyScopePatterns = policies.parseNotificationScopePatterns
 	const warehouse = yield* WarehouseQueryService
 	const earlyPromotionsPerDay = yield* EarlyPromotionsPerDay
 	// Starts the investigation agent when an incident opens (org opt-in).
@@ -625,14 +616,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					},
 				)
 
-		const policyDestinations = parsePolicyDestinations(policy.destinationIdsJson)
-		const policyEnvironmentRoutes = parsePolicyEnvironmentRoutes(policy.environmentRoutesJson)
-		const policyScope: ErrorNotificationScope = {
-			environments: parsePolicyScopePatterns(policy.environmentsJson),
-			excludeEnvironments: parsePolicyScopePatterns(policy.excludeEnvironmentsJson),
-			serviceNames: parsePolicyScopePatterns(policy.serviceNamesJson),
-			excludeServiceNames: parsePolicyScopePatterns(policy.excludeServiceNamesJson),
-		}
+		const routing = notificationPolicyRouting(policy)
 
 		// Query ClickHouse for triggering deployment environments for any fingerprint that does
 		// not already have a dispatched open incident, independently of open-time notification
@@ -768,9 +752,9 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					lastSeenMs: row.lastSeenMs,
 				})),
 				policy,
-				destinationIds: policyDestinations,
-				environmentRoutes: policyEnvironmentRoutes,
-				notificationScope: policyScope,
+				destinationIds: routing.destinationIds,
+				environmentRoutes: routing.environmentRoutes,
+				notificationScope: routing.scope,
 				windowEndMs,
 				autoResolveMinutes: ERROR_INCIDENT_AUTO_RESOLVE_MINUTES,
 				claimToken: tickWindow.claimToken,

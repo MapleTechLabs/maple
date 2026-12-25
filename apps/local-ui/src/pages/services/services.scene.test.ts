@@ -4,6 +4,7 @@
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import type { PresenceState } from "@maple/views/data/signal-presence"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Effect, type Scope } from "effect"
@@ -55,6 +56,16 @@ it("local services", async () => {
 			assert.strictEqual(s.pending[0]?.command.name, RequestPresence.key)
 			s.resolve(RequestPresence, Component.noop)
 			s.expect(Locator.text("No services yet")).toExist()
+		}),
+	)
+
+	// a failed filter read says so instead of offering no environments
+	await scene(
+		Effect.gen(function* () {
+			const s = yield* opened()
+			s.loaded("catalog", FIXTURE_CATALOG).loadFailed("unfiltered", toLoadFailure(new Error("boom")))
+			s.expect(Locator.text("Couldn't load filters")).toExist()
+			s.expect(Locator.text("checkout")).toExist()
 		}),
 	)
 

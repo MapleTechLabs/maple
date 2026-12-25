@@ -234,7 +234,7 @@ const connectBody = (h: H, props: ProviderCardProps, status: SupabaseIntegration
 	return [
 		Muted(
 			h,
-			"Supabase opens in a new window. Approve access for one organization there and come back. Nothing is collected yet: you pick projects and signals on the next step.",
+			"Supabase opens in a new window. Approve access for one organization there and come back. Metrics start for every project right away; you pick projects and signals on the next step.",
 		),
 		WindowSteps(h),
 		AuthorizeButton(

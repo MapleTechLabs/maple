@@ -111,7 +111,7 @@ export const ErrorCard = (h: H, error: ShareError) => {
 			return CenteredCard(
 				h,
 				"This link isn't available",
-				"The link may have been revoked, or it never existed.",
+				"The link may have expired or been revoked, or it never existed.",
 			)
 	}
 }

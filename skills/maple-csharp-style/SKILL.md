@@ -45,7 +45,8 @@ builder.Services.AddOpenTelemetry()
         .AddService("orders-api")
         .AddAttributes(new Dictionary<string, object>
         {
-            ["deployment.environment.name"] = builder.Environment.EnvironmentName,
+            // Lowercase like the other SDKs; filters saved on "Production" need updating.
+            ["deployment.environment.name"] = builder.Environment.EnvironmentName.ToLowerInvariant(),
             ["vcs.repository.url.full"] = "https://github.com/acme/orders-api",
             ["vcs.ref.head.revision"] = Environment.GetEnvironmentVariable("GITHUB_SHA") ?? "",
         }))

@@ -1572,7 +1572,7 @@
 	"feat_anomalies_cap_1_title": "Error rate",
 	"feat_anomalies_cap_1_body": "The share of failed requests per service and environment, against the same hours last week. A service needs 50 requests in the hour before it is judged.",
 	"feat_anomalies_cap_2_title": "p95 latency",
-	"feat_anomalies_cap_2_body": "Slowdowns far outside the band and at least 50 ms slower. A nightly batch that is always slow is part of the baseline.",
+	"feat_anomalies_cap_2_body": "Slowdowns far outside the band and at least 250 ms slower. A nightly batch that is always slow is part of the baseline.",
 	"feat_anomalies_cap_3_title": "Traffic loss",
 	"feat_anomalies_cap_3_body": "A busy service that drops to almost nothing. A slow Sunday does not count. Losing 95% of normal traffic does.",
 	"feat_anomalies_cap_4_title": "Error spikes",

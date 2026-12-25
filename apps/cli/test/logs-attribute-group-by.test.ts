@@ -129,21 +129,21 @@ describeWithChdb("logs group by attribute on chDB", () => {
 	const execute = makeQueryEngineExecute(warehouse)
 
 	// The built spec goes over the wire as JSON, as a dashboard widget sends it.
-	const run = (built: ReturnType<typeof buildTimeseriesQuerySpec>) => {
+	const run = (built: ReturnType<typeof buildTimeseriesQuerySpec>, endMs = START_MS + HOUR_MS - 1000) => {
 		expect(built.error).toBeNull()
 		expect(built.warnings).toEqual([])
 		const request = decodeRequest(
 			JSON.stringify({
 				startTime: chDateTime(START_MS),
-				endTime: chDateTime(START_MS + HOUR_MS - 1000),
+				endTime: chDateTime(endMs),
 				query: built.query,
 			}),
 		)
 		return Effect.runPromise(execute(tenant, request))
 	}
 
-	const timeseries = async (groupBy: string[], overrides: Partial<Draft> = {}) => {
-		const response = await run(buildTimeseriesQuerySpec(draft(groupBy, overrides)))
+	const timeseries = async (groupBy: string[], overrides: Partial<Draft> = {}, endMs?: number) => {
+		const response = await run(buildTimeseriesQuerySpec(draft(groupBy, overrides)), endMs)
 		expect(response.result.kind).toBe("timeseries")
 		return response.result.kind === "timeseries"
 			? Arr.map(response.result.data, (point) => point.series)
@@ -207,5 +207,14 @@ describeWithChdb("logs group by attribute on chDB", () => {
 			"worker-0": 1,
 			"": 1,
 		})
+	})
+
+	// Hourly buckets by service read the rollup, which cannot answer for part of an hour.
+	test("an hourly volume counts the hour still running, and each log once", async () => {
+		const partial = START_MS + 4 * 60_000 + 30_000
+		expect(await timeseries(["service"], {}, partial)).toEqual([{ api: 4 }])
+
+		const whole = START_MS + HOUR_MS + 60_000
+		expect(await timeseries(["service"], {}, whole)).toEqual([{ api: 4, worker: 2 }, {}])
 	})
 })

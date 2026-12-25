@@ -36,6 +36,9 @@ export interface ServiceOpenIssuesScope {
 	readonly endTime?: string
 }
 
+/** Open issues a service page lists at most; a full list may leave some out. */
+export const SERVICE_OPEN_ISSUES_LIMIT = 5
+
 export const buildServiceOpenIssuesQuery = (
 	serviceName: string,
 	scope?: ServiceOpenIssuesScope,
@@ -43,7 +46,7 @@ export const buildServiceOpenIssuesQuery = (
 	service_name: serviceName,
 	actionable: "true",
 	sort: "severity",
-	limit: 5,
+	limit: SERVICE_OPEN_ISSUES_LIMIT,
 	// The env filter is resolved against the warehouse's error events, so it is
 	// inherently window-scoped — the page's time range rides along only when an
 	// environment is selected. The unfiltered panel stays all-time.

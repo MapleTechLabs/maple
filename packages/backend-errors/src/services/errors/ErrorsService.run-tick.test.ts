@@ -683,6 +683,116 @@ describe("ErrorsService.runTick", () => {
 		)
 	})
 
+	const PAGED = "7d31c9e1-0000-4000-8000-000000000001"
+	const MOVED_TO = "7d31c9e1-0000-4000-8000-000000000002"
+	for (const { name, notifyOnResolve, minOccurrenceCount, resolves, firstSeen, moved, failing } of [
+		{
+			name: "resolves the announced incident",
+			notifyOnResolve: true,
+			minOccurrenceCount: 1,
+			resolves: 1,
+		},
+		{
+			name: "stays quiet with auto-resolve off",
+			notifyOnResolve: false,
+			minOccurrenceCount: 1,
+			resolves: 0,
+		},
+		{
+			name: "stays quiet when nobody was told",
+			notifyOnResolve: true,
+			minOccurrenceCount: 1000,
+			resolves: 0,
+		},
+		{
+			name: "stays quiet when new issues are not announced",
+			notifyOnResolve: true,
+			minOccurrenceCount: 1,
+			resolves: 0,
+			firstSeen: false,
+		},
+		{
+			name: "resolves where the page went after the policy moved",
+			notifyOnResolve: true,
+			minOccurrenceCount: 1,
+			resolves: 1,
+			moved: true,
+		},
+		{
+			name: "cancels a page still being retried",
+			notifyOnResolve: true,
+			minOccurrenceCount: 1,
+			resolves: 1,
+			failing: true,
+		},
+	])
+		it.effect(`marking an issue done ${name}`, () => {
+			let rows: ReadonlyArray<Record<string, unknown>> = [scanRow()]
+			const dispatched: Array<{
+				readonly eventType: string
+				readonly dedupeKey: string
+				readonly destinationIds: ReadonlyArray<string>
+			}> = []
+			const dispatcher: (typeof NotificationDispatcher)["Service"] = {
+				dispatch: (_orgId, destinationIds, { eventType, dedupeKey }) =>
+					Effect.sync(() => {
+						dispatched.push({ eventType, dedupeKey, destinationIds })
+						return failing === true && eventType === "trigger"
+							? { delivered: 0, failed: 1, destinations: [] }
+							: { delivered: 1, failed: 0, destinations: [] }
+					}),
+			}
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedIssue(asIssueId(randomUUID()))
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: true,
+							destinationIdsJson: [PAGED],
+							notifyOnFirstSeen: firstSeen ?? true,
+							notifyOnResolve,
+							minOccurrenceCount,
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+				yield* errors.runTick
+				const issue = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+				assert.isDefined(issue)
+
+				if (moved === true)
+					yield* database.execute((db) =>
+						db.run(
+							PG.update(ErrorNotificationPolicies)
+								.set({ destinationIdsJson: [MOVED_TO] })
+								.where(($) => [$.orgId.eq(ORG)]),
+						),
+					)
+				const actor = yield* (yield* ErrorActorsService).ensureUserActor(ORG, USER)
+				yield* errors.transitionIssue(ORG, actor.id, issue.id, "done")
+				rows = []
+				yield* TestClock.setTime(TICK_MS + 60_000)
+				yield* errors.runTick
+				yield* TestClock.setTime(TICK_MS + 40 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				const resolved = Arr.filter(dispatched, ({ eventType }) => eventType === "resolve")
+				assert.lengthOf(resolved, resolves)
+				// The key the page was opened under, or the pager keeps it open.
+				const opened = Arr.filter(dispatched, ({ eventType }) => eventType === "trigger")
+				if (resolves > 0) {
+					assert.lengthOf(opened, 1)
+					assert.strictEqual(resolved[0]?.dedupeKey, opened[0]?.dedupeKey)
+					assert.deepStrictEqual(resolved[0]?.destinationIds, [PAGED])
+				}
+			}).pipe(Effect.provide(makeErrorsLayer(() => rows, undefined, undefined, undefined, dispatcher)))
+		})
+
 	it.effect(
 		"a re-fired fingerprint on a done issue reopens it to triage with a regression incident",
 		() => {

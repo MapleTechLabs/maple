@@ -4,6 +4,14 @@ import { cutMarkdown } from "./split"
 import { Array as Arr, String as Str } from "effect"
 
 describe("cutMarkdown", () => {
+	it("a language-tagged fence inside a block is its text, not its end", () => {
+		const fenced = Arr.join(["```md", "```sql", "select 1", "```", "after the block"], "\n")
+		const chunks = cutMarkdown(fenced, 26)
+
+		// The cut falls on the closing fence itself, so the block closes here and again there.
+		expect(chunks).toEqual(["```md\n```sql\nselect 1\n```", "```md\n```\nafter the block"])
+	})
+
 	it("closes a fence it has to cut through, and reopens it", () => {
 		const fenced = Arr.join(["```ts", "const a = 1", "const b = 2", "const c = 3", "```"], "\n")
 		const chunks = cutMarkdown(fenced, 30)

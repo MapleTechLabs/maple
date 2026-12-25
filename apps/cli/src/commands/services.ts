@@ -64,8 +64,15 @@ export const services = Command.make("services", {
 				}),
 			).sort((x, y) => Num.subtract(y.throughput, x.throughput))
 			const shown = matching.slice(0, a.limit)
+			// With a filter on, an empty list says nothing about the other services.
+			const filters = [
+				...(Option.isSome(a.service) ? [`--service ${a.service.value}`] : []),
+				...(Option.isSome(a.environment) ? [`--env ${a.environment.value}`] : []),
+			]
 			yield* printResult(shown, {
-				...servicesView(`No services with traces in ${describeWindow(a, range)}`),
+				...servicesView(
+					`No services with traces${filters.length === 0 ? "" : ` match ${Arr.join(filters, " and ")}`} in ${describeWindow(a, range)}`,
+				),
 				notes: () =>
 					matching.length > shown.length
 						? [

@@ -56,7 +56,7 @@ export const MetricsHealth = <M>(
 ) => {
 	const { status, nowMs } = options
 	const state = metricsHealthState(status, nowMs)
-	if (state === "unconfigured") return h.text("")
+	if (state === "unconfigured" || state === "off") return h.text("")
 	const viaApi = metricsAuthOf(status) === "api"
 	const lastAt = metricsLastCollectedAt(status)
 	const excluded = status.scrape_target?.exclude_branches ?? []

@@ -158,7 +158,7 @@ export function deriveWebAnalyticsHeadline(props: WebAnalyticsDigestProps): WebA
 		visitors.value === 0
 			? "Quiet week: no human visitors recorded."
 			: visitors.delta.kind === "new"
-				? `${count} this week, your first week with visitor data.`
+				? `${count} this week, up from none last week.`
 				: visitors.delta.kind === "none"
 					? `${count} this week.`
 					: trend === null
@@ -170,10 +170,10 @@ export function deriveWebAnalyticsHeadline(props: WebAnalyticsDigestProps): WebA
 	const standout =
 		topProduct !== undefined && topProduct.value > 0
 			? `${topProduct.label} sent ${fmtNum(topProduct.value)} visit${topProduct.value === 1 ? "" : "s"}${
-					topProduct.delta?.kind === "new" ? " for the first time" : ""
+					topProduct.delta?.kind === "new" ? ", after none last week" : ""
 				}.`
 			: topPage !== undefined
-				? `Top page: ${topPage.label} (${fmtNum(topPage.value)} views).`
+				? `Top page: ${topPage.label} (${fmtNum(topPage.value)} view${topPage.value === 1 ? "" : "s"}).`
 				: null
 
 	const subjectTrend =

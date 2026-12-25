@@ -61,9 +61,11 @@ export const PLANETSCALE_SUMMARY: ProviderSummary<V2PlanetScaleIntegration> = {
 					stat:
 						dbCount !== null && dbCount > 0
 							? `${countLabel(dbCount, "database")} tracked`
-							: metricsAuthOf(status) === "api" || status.scrape_target?.enabled === true
-								? "Branch metrics on"
-								: null,
+							: status.metrics_enabled === false
+								? null
+								: metricsAuthOf(status) === "api" || status.scrape_target?.enabled === true
+									? "Branch metrics on"
+									: null,
 					lastSync: lastSyncOf(
 						maxMs(Arr.map([metricsLastCollectedAt(status), status.last_inventory_at], isoMs)),
 					),

@@ -34,7 +34,8 @@ export type LegendPosition = typeof LegendPosition.Type
 export const PointsMode = Schema.Literals(["auto", "always", "never"])
 export type PointsMode = typeof PointsMode.Type
 
-export const Threshold = Schema.Struct({ value: Schema.Number, color: Schema.String })
+/** `value` is the text as typed: "0." and "-" are on the way to a number. */
+export const Threshold = Schema.Struct({ value: Schema.String, color: Schema.String })
 
 /** Copied from a widget's decoded display columns, where an unset key may be undefined. */
 export const ListColumn = Schema.Struct({

@@ -66,8 +66,9 @@ export const SNOOZES: ReadonlyArray<Readonly<{ value: string; days: number }>> =
 	{ value: "snooze:30", days: 30 },
 ]
 
+/** A snooze is a "Won't fix" with an end, so an issue already there takes a new end in place. */
 export const canSnooze = (current: WorkflowState): boolean =>
-	current !== "wontfix" && Arr.contains(allowedTransitionsForAll([current]), "wontfix")
+	current === "wontfix" || Arr.contains(allowedTransitionsForAll([current]), "wontfix")
 
 const snoozeOf = (current: WorkflowState, value: string): Option.Option<IssueWrite> =>
 	canSnooze(current)

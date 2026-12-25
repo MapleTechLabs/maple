@@ -91,7 +91,7 @@ export const textField = (h: H, model: PrometheusCardModel, options: TextFieldOp
 	)
 }
 
-/** "Leave blank to keep existing" while the edited target already holds this kind of credential. */
+/** How to keep the credential the edited target already holds; a basic pair is replaced whole. */
 const keepPlaceholder = (
 	model: PrometheusCardModel,
 	targets: ReadonlyArray<V2ScrapeTarget>,
@@ -102,7 +102,9 @@ const keepPlaceholder = (
 		Arr.findFirst(targets, (target) => target.id === model.editingId),
 		(target) => target.has_credentials && target.auth_type === authType,
 	)
-		? "Leave blank to keep existing"
+		? authType === "basic"
+			? "Leave both blank to keep existing"
+			: "Leave blank to keep existing"
 		: fallback
 
 /** The auth type select; picking one clears every credential field. */

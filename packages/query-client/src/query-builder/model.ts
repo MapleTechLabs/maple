@@ -983,7 +983,11 @@ function applyProductEventsClause(
 			return filters
 		}
 		const target = clause.operator === "=" ? positive : negative
-		return { ...filters, [target]: splitCsv(clause.value) }
+		const values = splitCsv(clause.value)
+		return {
+			...filters,
+			[target]: clause.operator === "=" ? values : [...(filters[target] ?? []), ...values],
+		}
 	}
 
 	if (attributeKey === undefined && Rec.has<string, unknown>(PRODUCT_EVENT_SESSION_FIELDS, key)) {
@@ -1972,13 +1976,35 @@ export function buildBreakdownQuerySpec(
 				? `resource.${spec.filters?.groupByResourceAttributeKey ?? ""}`
 				: `attr.${spec.filters?.groupByAttributeKey ?? ""}`
 			: undefined
-	const warnings =
+	// So does every other breakdown: the first field stands, the rest are named. By what each token
+	// resolves to: another spelling or attribute key of the kept field is read with it, `all` groups
+	// by nothing, and a rejected token has its own warning.
+	const dropped =
 		droppedLogsKey === undefined
-			? timeseriesResult.warnings
-			: [
-					...timeseriesResult.warnings,
-					`A logs breakdown groups by one attribute key; ignoring ${droppedLogsKey}`,
-				]
+			? Arr.dedupe(
+					Arr.filter(query.groupBy ?? [], (raw) => {
+						const resolution = resolveGroupByToken(
+							spec.source,
+							GROUP_BY_ALIASES[spec.source],
+							raw,
+						)
+						return (
+							(resolution._tag === "Prefixed" || resolution._tag === "Literal") &&
+							resolution.token !== "none" &&
+							resolution.token !== breakdownGroupBy
+						)
+					}),
+				)
+			: []
+	const warnings = [
+		...timeseriesResult.warnings,
+		...(droppedLogsKey === undefined
+			? []
+			: [`A logs breakdown groups by one attribute key; ignoring ${droppedLogsKey}`]),
+		...(dropped.length === 0
+			? []
+			: [`A breakdown groups by one field; ignoring ${Arr.join(dropped, ", ")}`]),
+	]
 
 	const limitRaw = query.addOns?.limit ? Str.trim(query.limit ?? "") : ""
 	const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : undefined

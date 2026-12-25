@@ -607,8 +607,7 @@ where
     Item: serde::de::DeserializeOwned,
 {
     let root_field = path.root;
-    let mut json: serde_json::Value =
-        serde_json::from_slice(payload).map_err(|e| invalid_payload(signal, "JSON", e))?;
+    let mut json = otlp_json::parse(payload).map_err(|e| invalid_payload(signal, "JSON", e))?;
     if let Some(found) = otlp_json::snake_case_root(&json, root_field) {
         return Err(ApiError::bad_request(format!(
             "Invalid OTLP {signal} JSON payload: found the key `{found}`, but OTLP/JSON keys are \
@@ -623,8 +622,7 @@ where
             let refused = || invalid_payload(signal, "JSON", &error);
             // The tree went into the failed decode: read it again and leave out the
             // items that do not decode on their own.
-            let mut json: serde_json::Value =
-                serde_json::from_slice(payload).map_err(|_| refused())?;
+            let mut json = otlp_json::parse(payload).map_err(|_| refused())?;
             otlp_json::normalize(&mut json, root_field);
             let dropped =
                 path.drop_undecodable(&mut json, |item| Item::deserialize(item).is_ok());

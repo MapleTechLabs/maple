@@ -50,6 +50,11 @@ struct RootView: View {
 			// the memberships are known.
 			await opener.sessionDidSettle()
 		}
+		// The first refresh can end without the list; a later read answers what waited for it.
+		.onChange(of: session.membershipsLoaded) { _, loaded in
+			guard loaded else { return }
+			Task { await opener.sessionDidSettle() }
+		}
 		// The stacks live in `AppNavigation` and outlive the tabs, so they are
 		// dropped here: all of them when a session ends, Overview's on a switch.
 		.onChange(of: session.phase, initial: true) { old, phase in

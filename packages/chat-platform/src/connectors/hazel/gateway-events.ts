@@ -5,7 +5,8 @@
  * approval. Everything else the gateway delivers — edits, deletes, channel and member changes,
  * slash commands — is dropped here.
  */
-import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { joinAroundMention } from "../mention-text.ts"
 import type { InboundEvent } from "../../ingress.ts"
 import { decodeInteractionCreate, decodeMessageCreate } from "./gateway-payloads.ts"
 import { HAZEL_CONNECTOR_ID } from "./id.ts"
@@ -15,27 +16,9 @@ const decodeEventType = Schema.decodeUnknownOption(Schema.Struct({ eventType: Sc
 /** `@[userId:<id>]`, Hazel's mention markup (`@hazel/domain`'s mention parser). */
 export const mentionOf = (userId: string): string => `@[userId:${userId}]`
 
-/**
- * The bot's own mention removed, a literal split because the id comes off the wire. Only the spaces
- * beside each mention go: line breaks and indentation stay, so a pasted log or code block reaches
- * the model as it was written.
- */
-const stripMention = (text: string, botUserId: string): string => {
-	const all = Str.split(mentionOf(botUserId))(text)
-	const parts = Arr.map(all, (part, index) => {
-		const start = index === 0 ? part : Str.replace(/^[ \t]+/u, "")(part)
-		return index === Num.decrement(all.length) ? start : Str.replace(/[ \t]+$/u, "")(start)
-	})
-	// A space only where the mention sat between words, never at a line's edge.
-	let joined = ""
-	for (const part of parts) {
-		if (joined !== "" && part !== "" && !Str.endsWith("\n")(joined) && !Str.startsWith("\n")(part))
-			joined += " "
-		joined = `${joined}${part}`
-	}
-	// A mention alone on its line leaves a blank one; the next line keeps its indentation.
-	return Str.trimEnd(Str.replace(/^(?:[ \t]*\r?\n)+/u, "")(joined))
-}
+/** The bot's own mention removed, a literal split because the id comes off the wire. */
+const stripMention = (text: string, botUserId: string): string =>
+	joinAroundMention(Str.split(mentionOf(botUserId))(text))
 
 /** The workspace out of `org:<orgId>:channel:<channelId>`. */
 const organizationOf = (partitionKey: string): string | undefined => {

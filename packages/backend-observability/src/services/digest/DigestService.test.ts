@@ -682,6 +682,31 @@ describe("DigestService.generateDigestData — scope containment", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("counts last week's ingestion from a service that has gone quiet since", () => {
+		const seen: Array<SeenQuery> = []
+		const { layer } = makeHarness(
+			{
+				...multiEnvFixture,
+				digestServiceOverviewCompare: [
+					...multiEnvFixture.digestServiceOverviewCompare,
+					overview({ serviceName: "legacy", serviceNamespace: "edge", period: "previous" }),
+				],
+			},
+			seen,
+		)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TICK_MS)
+			const digest = yield* DigestService
+			yield* digest.generateDigestData(ORG_ID, { environments: [], namespaces: ["edge"] })
+
+			const sqlOf = (context: string) =>
+				Option.getOrThrow(Arr.findFirst(seen, (call) => call.context === context)).sql
+			assert.include(sqlOf("digestServiceUsageCompare"), "ServiceName IN ('api', 'legacy')")
+			// This week's errors come from this week's services.
+			assert.include(sqlOf("digestTopErrors"), "ServiceName IN ('api')")
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("treats a scope that matches nothing as empty, not as unfiltered", () => {
 		const seen: Array<SeenQuery> = []
 		const { layer } = makeHarness({ ...multiEnvFixture, digestServiceOverviewCompare: [] }, seen)

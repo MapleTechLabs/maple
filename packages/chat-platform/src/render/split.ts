@@ -169,7 +169,7 @@ export const cutMarkdown = (markdown: string, maxChars: number): Array<string> =
 			flush()
 			if (rest.length === 0) break
 		}
-		if (!opens && isFence(line)) fence = null
+		if (!opens && CLOSING_FENCE.test(line)) fence = null
 	}
 
 	flush()
@@ -177,6 +177,8 @@ export const cutMarkdown = (markdown: string, maxChars: number): Array<string> =
 }
 
 const FENCE = "```"
+/** Only a bare fence closes: ```` ```sql ```` inside a block is its text. */
+export const CLOSING_FENCE = /^\s*```+\s*$/
 
 const isFence = (line: string): boolean => Str.startsWith(FENCE)(Str.trimStart(line))
 

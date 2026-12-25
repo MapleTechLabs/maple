@@ -10,6 +10,7 @@ import {
 	UsersAnalyticsRequest,
 	UsersFacetsRequest,
 	UsersGroupsRequest,
+	UsersListKeyset,
 	UsersListRequest,
 } from "@maple/domain/http"
 import { WarehouseDateTimeString, decodeInput } from "./effect-utils"
@@ -38,6 +39,7 @@ const UsersListInput = Schema.Struct({
 		),
 	),
 	limit: Schema.optional(Schema.Number),
+	after: Schema.optional(UsersListKeyset),
 })
 export type UsersListInput = typeof UsersListInput.Encoded
 
@@ -64,6 +66,10 @@ export const listUsers = Effect.fn("Users.list")(function* ({ data }: { data: Us
 				...Option.match(Option.fromUndefinedOr(input.limit), {
 					onNone: () => undefined,
 					onSome: (limit) => ({ limit }),
+				}),
+				...Option.match(Option.fromUndefinedOr(input.after), {
+					onNone: () => undefined,
+					onSome: (after) => ({ after }),
 				}),
 			}),
 		}),

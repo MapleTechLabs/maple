@@ -36,6 +36,8 @@ export const QueryPanelProps = Schema.Struct({
 	hasHeaderActions: Schema.Boolean,
 	/** The "include in the chart" checkbox. */
 	hasVisibilityToggle: Schema.Boolean,
+	/** The widget draws one row per group, not a series over time. */
+	isBreakdown: Schema.Boolean,
 	/** The metric list page for a metrics query; none until fetched. */
 	metricOptions: Schema.Array(MetricOption),
 	/** What the metric picker last searched for. */

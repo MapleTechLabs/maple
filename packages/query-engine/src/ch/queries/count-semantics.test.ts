@@ -135,6 +135,18 @@ describe("traces count is sample-weighted on every route", () => {
 			expectWeighted(sql)
 		}
 	})
+
+	// The gateway keeps every error and samples the rest, so stored rows overstate the rate.
+	it("weights both sides of the error rate on every timeseries path", () => {
+		for (const route of TIMESERIES_ROUTES) {
+			const { sql } = compileUnsafe(
+				tracesTimeseriesQuery({ ...route.opts, metric: "error_rate" }),
+				baseParams,
+			)
+			expect.soft(sql, route.name).toMatch(/sumIf\([\w.]*SampleRate, [\w.]*StatusCode = 'Error'\)/)
+			expect.soft(sql, route.name).not.toMatch(/\bif\(sum\(bCount\) > 0, sum\(bErrorCount\)/)
+		}
+	})
 })
 
 // The dimensions the query builder offers for traces. Grouping is a projection

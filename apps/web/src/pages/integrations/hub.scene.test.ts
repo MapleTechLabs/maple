@@ -6,6 +6,7 @@ import { Navigate } from "../../app-requests"
 import { ABSENT, dataSource, LINEAR_CONNECTED, PROMETHEUS_TARGET } from "./fixture-data"
 import { RetryStatuses } from "./hub-messages"
 import { button, givenHub, run, text } from "./hub-scene"
+import { CF_REFUSED, CF_WORKERS_REFUSED } from "./providers/cloudflare-fixtures-data"
 import { ALL_ABSENT, type StatusAnswers } from "./hub-states"
 
 const navigate = (url: string) => Navigate.make({ url, isReplace: false })
@@ -60,6 +61,37 @@ it("integrations hub", async () => {
 				})
 				s.click(button(/^PlanetScale/)).expectExact(navigate("/sources?q=Prometheus"))
 				s.resolve(Navigate, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// Cloudflare refusing the account stops every zone, which is not healthy
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* givenHub({
+					statuses: { ...connected(), cloudflare: { ok: CF_REFUSED } },
+				})
+				s.expect(button(/^Cloudflare.*Traffic collection paused/)).toExist()
+				const workers = yield* givenHub({
+					statuses: { ...connected(), cloudflare: { ok: CF_WORKERS_REFUSED } },
+				})
+				workers.expect(button(/^Cloudflare.*Workers sync failing/)).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// scraping switched off on every target is paused, not healthy
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* givenHub({
+					statuses: {
+						...connected(),
+						scrapeTargets: { ok: [{ ...PROMETHEUS_TARGET, enabled: false }] },
+					},
+				})
+				s.expect(button(/^Prometheus.*Paused/)).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()

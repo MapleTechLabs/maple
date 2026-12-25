@@ -1,4 +1,5 @@
 /** The response time chart with its availability strip, and the HTTP phase breakdown. */
+import { displayStatus } from "../../../kit/uptime/derive"
 import { VStack } from "@maple/views/kit/Stack"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { medianOf } from "@maple/ui/lib/number"
@@ -242,7 +243,11 @@ export const ResponseTimePanel = (h: H, v: UptimeView) => {
 				if (stats.checks === 0)
 					return ChartNote(
 						h,
-						`No checks in the ${WINDOW_LABEL[stats.window]}. The next one runs shortly.`,
+						`No checks in the ${WINDOW_LABEL[stats.window]}. ${
+							displayStatus(v.monitor) === "paused"
+								? "This monitor is paused."
+								: "The next one runs shortly."
+						}`,
 					)
 				if (v.isChartRuntimeFailed)
 					return ChartNote(h, "The chart couldn't load. Reload the page to try again.")

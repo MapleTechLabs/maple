@@ -29,7 +29,7 @@ import {
 	type UserId,
 } from "@maple/primitives"
 import { incidentTransitionIssue, isResolvedStatus as isClosedStatus } from "@maple/domain/status-page"
-import { Array as Arr, Clock, Effect, Option, Schema } from "effect"
+import { Array as Arr, Clock, Effect, Number as Num, Option, Schema } from "effect"
 import type { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { bumpPage } from "./outbox"
 import {
@@ -344,6 +344,8 @@ export const makeIncidentManagement = ({ dbExecute, findPage }: IncidentManageme
 			scheduledEnd,
 			now,
 		)
+		// Finished maintenance recorded later ended with its window, not when it was written down.
+		const endedAt = scheduledEnd === null ? now : Num.ReducerMin.combine(scheduledEnd, now)
 		const id = StatusPageIncidentId.make(randomUUID())
 		const createdBy = input.createdBy ?? null
 		yield* dbExecute((db) =>
@@ -366,7 +368,7 @@ export const makeIncidentManagement = ({ dbExecute, findPage }: IncidentManageme
 							scheduledEnd,
 							autoComplete: input.autoComplete ?? true,
 							startedAt: input.startedAt ?? scheduledStart ?? now,
-							resolvedAt: isClosedStatus(status) ? now : null,
+							resolvedAt: isClosedStatus(status) ? endedAt : null,
 							createdBy,
 							createdAt: now,
 							updatedAt: now,
@@ -554,7 +556,10 @@ export const makeIncidentManagement = ({ dbExecute, findPage }: IncidentManageme
 									onSome: (published) => ({ published }),
 								}),
 								...(windowChanged ? { scheduledStart, scheduledEnd } : undefined),
-								...(windowChanged && current.kind === "maintenance" && scheduledStart !== null
+								// Work begun ahead of its window keeps its start when only the end moves.
+								...(current.kind === "maintenance" &&
+								scheduledStart !== null &&
+								scheduledStart !== current.scheduledStart
 									? { startedAt: scheduledStart }
 									: undefined),
 								...Option.match(Option.fromUndefinedOr(patch.autoComplete), {

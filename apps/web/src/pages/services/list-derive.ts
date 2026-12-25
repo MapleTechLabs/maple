@@ -221,7 +221,7 @@ export type DeployInfo = Readonly<{
 	errorsSince: boolean
 }>
 
-/** The newest commit, a mid-rollout split, and errors up since the deploy. */
+/** The newest commit, its share mid-rollout, and errors up since the deploy. */
 export const deployInfo = (commits: ReadonlyArray<Commit>): DeployInfo | undefined => {
 	const real = Arr.filter(
 		commits,
@@ -233,7 +233,6 @@ export const deployInfo = (commits: ReadonlyArray<Commit>): DeployInfo | undefin
 	const pool = dated.length > 0 ? dated : real
 	// Seeded with `first`: it is `pool`'s head, or undated and so beaten by every dated commit.
 	const latest = Arr.reduce(pool, first, (best, c) => (c.firstSeen > best.firstSeen ? c : best))
-	const dominant = Arr.reduce(real, first, (best, c) => (c.spanCount > best.spanCount ? c : best))
 	const previous = Arr.reduce<Commit, Commit | undefined>(
 		Arr.filter(pool, (c) => c.firstSeen < latest.firstSeen),
 		undefined,
@@ -252,9 +251,9 @@ export const deployInfo = (commits: ReadonlyArray<Commit>): DeployInfo | undefin
 	const rollout =
 		meaningful.length > 1
 			? {
-					percentage: dominant.percentage,
+					percentage: latest.percentage,
 					others: Arr.sort(
-						Arr.filter(real, (c) => c !== dominant),
+						Arr.filter(real, (c) => c !== latest),
 						Order.flip(Order.mapInput(Order.Number, (c: Commit) => c.percentage)),
 					),
 				}

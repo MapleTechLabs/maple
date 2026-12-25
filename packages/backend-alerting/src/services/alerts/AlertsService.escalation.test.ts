@@ -14,7 +14,18 @@ import {
 	type UserId,
 } from "@maple/domain/http"
 import { assert, describe, it } from "@effect/vitest"
-import { DateTime, Clock, Duration, Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
+import {
+	DateTime,
+	Clock,
+	Duration,
+	Effect,
+	Exit,
+	Layer,
+	Schema,
+	Array as Arr,
+	String as Str,
+	Option,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend-testing/test-pglite"
 import { Database } from "@maple/backend-platform/DatabaseLive"
@@ -593,5 +604,73 @@ describe("escalation chains", () => {
 			yield* chains.delete(orgId, adminGrants, chain.id)
 			assert.lengthOf((yield* chains.list(orgId)).chains, 0)
 		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
+	})
+
+	it.effect("refuses to delete a destination the error, security or AI alert settings notify", () => {
+		const testDb = freshDb()
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_policy_guards")
+			const userId = asUserId("user_policy_guards")
+			const usesOf = (name: string, write: (id: string) => Promise<void>) =>
+				Effect.gen(function* () {
+					const { id } = yield* webhook(alerts, orgId, userId, name)
+					yield* Effect.promise(() => write(id))
+					const exit = yield* Effect.exit(alerts.deleteDestination(orgId, adminGrants, id))
+					if (Exit.isSuccess(exit)) return "deleted"
+					const error = getError(exit)
+					return Schema.is(AlertDestinationInUseError)(error)
+						? error.message
+						: assert.fail("expected in use")
+				})
+			const used = "Destination is still used by the settings for"
+			assert.strictEqual(
+				yield* usesOf("route", (id) =>
+					executeSql(
+						testDb,
+						`insert into error_notification_policies (org_id, environment_routes_json, updated_at, updated_by)
+						values ($1, $2::jsonb, now(), 'u')`,
+						[orgId, JSON.stringify([{ environments: ["production"], destinationIds: [id] }])],
+					),
+				),
+				`${used} error notifications`,
+			)
+			assert.strictEqual(
+				yield* usesOf("severity", (id) =>
+					executeSql(
+						testDb,
+						`insert into issue_escalation_policies (org_id, rules_json, updated_at, updated_by)
+						values ($1, $2::jsonb, now(), 'u')`,
+						[orgId, JSON.stringify([{ severity: "critical", destinationIds: [id] }])],
+					),
+				),
+				`${used} issue escalation`,
+			)
+			assert.strictEqual(
+				yield* usesOf("overdue", (id) =>
+					executeSql(
+						testDb,
+						`insert into security_finding_policies
+						(org_id, critical_days, high_days, medium_days, low_days, overdue_destination_ids, created_at, updated_at, updated_by)
+						values ($1, 1, 2, 3, 4, $2::jsonb, now(), now(), 'u')`,
+						[orgId, JSON.stringify([id])],
+					),
+				),
+				`${used} security due dates`,
+			)
+			assert.strictEqual(
+				yield* usesOf("warning", (id) =>
+					executeSql(
+						testDb,
+						`insert into smart_alerts_settings
+						(org_id, page_destination_ids_json, warning_destination_ids_json, updated_at, updated_by)
+						values ($1, '[]'::jsonb, $2::jsonb, now(), 'u')`,
+						[orgId, JSON.stringify([id])],
+					),
+				),
+				`${used} Maple AI Alerts`,
+			)
+			assert.strictEqual(yield* usesOf("free", () => Promise.resolve()), "deleted")
+		}).pipe(Effect.provide(layerFor(testDb, { tracesAggregateRows: [] }, [])))
 	})
 })

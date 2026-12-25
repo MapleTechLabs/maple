@@ -333,6 +333,36 @@ describe("StatusPagesService", () => {
 				source: "dashboard",
 			})
 			assert.strictEqual(started.startedAt, now)
+			// Moving only the end is allowed before the planned start, and keeps the real one.
+			const extended = yield* service.updateIncident(ORG, maintenance.id, {
+				scheduledEnd: now + 10_800_000,
+			})
+			assert.deepStrictEqual([extended.startedAt, extended.scheduledEnd], [now, now + 10_800_000])
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
+	it.effect("maintenance recorded as completed ended with its window, not when it was written down", () => {
+		const testDb = freshDb()
+		return Effect.gen(function* () {
+			const now = Date.UTC(2026, 10, 11, 15)
+			yield* TestClock.setTime(now)
+			const service = yield* StatusPagesService
+			const page = yield* createPage("acme")
+			const finished = (scheduledEnd: number) =>
+				service.createIncident(ORG, page.id, {
+					kind: "maintenance",
+					title: "Database upgrade",
+					impact: "none",
+					status: "completed",
+					body: "Done",
+					componentIds: [],
+					source: "dashboard",
+					scheduledStart: now - 7_200_000,
+					scheduledEnd,
+				})
+			assert.strictEqual((yield* finished(now - 3_600_000)).resolvedAt, now - 3_600_000)
+			// Finished ahead of its planned end: it ended by now.
+			assert.strictEqual((yield* finished(now + 3_600_000)).resolvedAt, now)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 

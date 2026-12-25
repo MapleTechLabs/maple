@@ -104,7 +104,11 @@ const fakeGoogle = (world: World) =>
 			{
 				method: "GET",
 				path: /\/tables\//,
-				respond: () => VendorFake.json(world.tableBody, world.tableStatus),
+				// `selectedFields` names table columns, so BigQuery refuses metadata names in it.
+				respond: (request) =>
+					request.search.has("selectedFields")
+						? VendorFake.json({ error: { code: 400, status: "INVALID_ARGUMENT" } }, 400)
+						: VendorFake.json(world.tableBody, world.tableStatus),
 			},
 			{
 				method: "POST",
@@ -258,6 +262,10 @@ describe("GcpCostProvider", () => {
 					assert.strictEqual(usage?.accountId, "acme-prod")
 					assert.strictEqual(usage?.serviceCategory, "Compute")
 					assert.strictEqual(usage?.resourceType, "instances")
+					const tableRead = Option.getOrThrow(
+						Arr.findFirst(fake.calls, (call) => Str.includes("/tables/")(call.path)),
+					)
+					assert.strictEqual(tableRead.search.get("fields"), "schema,timePartitioning")
 					// Sign-in, impersonation, table read and query.
 					assert.strictEqual(pulled.requests, 4)
 				}

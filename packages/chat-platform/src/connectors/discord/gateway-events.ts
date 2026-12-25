@@ -7,6 +7,7 @@
  * dropped here rather than carried further.
  */
 import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { joinAroundMention } from "../mention-text.ts"
 import type { ConnectorRequest, InboundEvent } from "../../ingress.ts"
 import { API_BASE } from "./api.ts"
 import {
@@ -35,12 +36,7 @@ const NOTHING: DispatchResult = { events: [], requests: [] }
  * pattern somebody else chose.
  */
 const stripMention = (text: string, botUserId: string): string =>
-	Str.trim(
-		Str.replace(
-			/\s+/gu,
-			" ",
-		)(Arr.join(Str.split(`<@!${botUserId}>`)(Arr.join(Str.split(`<@${botUserId}>`)(text), " ")), " ")),
-	)
+	joinAroundMention(Arr.flatMap(Str.split(`<@${botUserId}>`)(text), Str.split(`<@!${botUserId}>`)))
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 

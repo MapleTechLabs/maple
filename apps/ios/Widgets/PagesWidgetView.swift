@@ -46,7 +46,7 @@ private struct SmallPagesView: View {
 					PageAction(page: page, entry: entry, isPrimary: true, fillsWidth: true)
 				}
 			} else {
-				QuietPagesView(snapshot: snapshot, now: entry.date, needsApp: entry.needsApp, shiftLine: entry.shiftLine)
+				QuietPagesView(snapshot: snapshot, now: entry.date, needsApp: entry.needsApp, isOutdated: entry.isOutdated, shiftLine: entry.shiftLine)
 			}
 		}
 		.widgetURL(PagesWidgetKind.incidentsListURL(organizationId: entry.organizationId))
@@ -64,7 +64,7 @@ private struct MediumPagesView: View {
 			} else if !waiting.isEmpty {
 				several(waiting, snapshot: snapshot)
 			} else {
-				QuietPagesView(snapshot: snapshot, now: entry.date, needsApp: entry.needsApp, shiftLine: entry.shiftLine)
+				QuietPagesView(snapshot: snapshot, now: entry.date, needsApp: entry.needsApp, isOutdated: entry.isOutdated, shiftLine: entry.shiftLine)
 			}
 		}
 		.widgetURL(PagesWidgetKind.incidentsListURL(organizationId: entry.organizationId))
@@ -193,6 +193,18 @@ private struct RectangularPagesView: View {
 							.font(.caption2)
 							.foregroundStyle(.secondary)
 					}
+				} else if entry.isOutdated {
+					Text("Pages")
+						.font(.headline)
+						.widgetAccentable()
+					// Counts on by itself: nothing redraws the widget until it next refreshes.
+					Text(
+						entry.needsApp
+							? "Open Maple to refresh"
+							: "Updated \(Text(snapshot.generatedAt, style: .relative)) ago"
+					)
+					.font(.caption)
+					.lineLimit(1)
 				} else {
 					Text("No pages")
 						.font(.headline)
@@ -215,7 +227,7 @@ private struct InlinePagesView: View {
 		if let snapshot = entry.snapshot, let page = snapshot.waiting.first {
 			Text(snapshot.waiting.count == 1 ? "1 page · \(page.ruleName)" : snapshot.waitingPagesLabel)
 		} else {
-			Text(entry.snapshot == nil ? "Open Maple" : "No pages")
+			Text(entry.snapshot == nil || entry.isOutdated ? "Open Maple" : "No pages")
 		}
 	}
 }
@@ -374,6 +386,8 @@ private struct QuietPagesView: View {
 	let snapshot: PagesSnapshot
 	let now: Date
 	let needsApp: Bool
+	/// Too old to say whether anything pages right now.
+	let isOutdated: Bool
 	/// The owner's shift, when they are on call: "Platform primary until Mon 09:00".
 	var shiftLine: String?
 
@@ -394,8 +408,8 @@ private struct QuietPagesView: View {
 					.lineLimit(1)
 					.padding(.top, 6)
 			} else {
-				PagesHeader(title: "Pages", tint: Token.success)
-				Text("Nothing is paging you")
+				PagesHeader(title: "Pages", tint: isOutdated ? Token.mutedForeground : Token.success)
+				Text(isOutdated ? "Not up to date" : "Nothing is paging you")
 					.font(Typo.bodyMedium)
 					.foregroundStyle(Token.foreground)
 					.lineLimit(2)

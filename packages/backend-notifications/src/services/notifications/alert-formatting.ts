@@ -84,9 +84,16 @@ export const groupFieldOf = (
 	context: Parameters<typeof displayGroup>[0] & { readonly groupInTitle?: boolean },
 ): string | null => (context.groupInTitle === true ? null : displayGroup(context))
 
-/** Clamp to a provider's field limit, marking the cut with an ellipsis. */
-export const truncate = (value: string, max: number): string =>
-	value.length > max ? `${Str.slice(0, Num.decrement(max))(value)}…` : value
+const isHighSurrogate = Num.between({ minimum: 0xd800, maximum: 0xdbff })
+
+/** Clamp to a provider's field limit, marking the cut with an ellipsis and never halving an emoji. */
+export const truncate = (value: string, max: number): string => {
+	if (value.length <= max) return value
+	if (max <= 0) return ""
+	const cut = Num.decrement(max)
+	const isPairSplit = Option.exists(Str.charCodeAt(Num.decrement(cut))(value), isHighSurrogate)
+	return `${Str.slice(0, isPairSplit ? Num.decrement(cut) : cut)(value)}…`
+}
 
 /** Thousands separators — an unpunctuated `1041923` is unreadable at a glance. */
 const grouped = (value: number): string =>
@@ -298,14 +305,16 @@ export const formatAlertHeadline = (
 	if (context.signalType === "uptime" && context.groupKey === UPTIME_CERTIFICATE_GROUP_KEY) {
 		if (context.eventType === "trigger") return `${context.ruleName}: certificate expires soon`
 		if (context.eventType === "renotify") return `${context.ruleName}: certificate still expiring`
-		if (context.eventType === "resolve") return `${context.ruleName}: certificate renewed`
+		if (context.eventType === "resolve" && context.value === 0)
+			return `${context.ruleName}: certificate renewed`
 	}
 	// An SLO's budget group is a standing warning of its own, never a burn.
 	if (context.signalType === "slo_burn_rate" && context.groupKey === SLO_BUDGET_GROUP_KEY) {
 		const slo = sloNameFromRuleName(context.ruleName) ?? context.ruleName
 		if (context.eventType === "trigger") return `SLO ${slo}: error budget spent`
 		if (context.eventType === "renotify") return `SLO ${slo}: error budget still spent`
-		if (context.eventType === "resolve") return `SLO ${slo}: error budget is back`
+		if (context.eventType === "resolve")
+			return `SLO ${slo}: ${context.value === null ? formatEventTypeLabel("resolve") : "error budget is back"}`
 	}
 	// Every Maple AI Alerts incident shares one rule, so its all-clear names the service instead.
 	if (context.signalType === "smart_alert" && context.eventType === "resolve" && context.groupKey != null)

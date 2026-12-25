@@ -42,7 +42,12 @@ import { secretKeyringFromEnv } from "@maple/backend-platform/SecretBox"
 import { ensureWithinLimit, UptimeMonitorAllowance } from "./UptimeMonitorAllowance"
 import { openConfigSecrets, sealConfigSecrets, type StoredUptimeHeaders } from "./uptime-headers"
 import { upsertDailyCounts } from "./uptime-daily"
-import { heartbeatCheckState, recordHeartbeatCheck, toUptimePersistenceError } from "./uptime-state"
+import {
+	heartbeatCheckState,
+	recordHeartbeatCheck,
+	restartsHeartbeatWait,
+	toUptimePersistenceError,
+} from "./uptime-state"
 import { makeManagedRuleWriter } from "../alerts/managed-rule-write"
 import { lockOrgAlertRules } from "@maple/backend-notifications/alert-persistence"
 import { bumpPagesForMonitors } from "@maple/backend-alerting/status-pages/outbox"
@@ -423,6 +428,13 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 							// concurrent secret rotations or origin changes are never clobbered, and a
 							// concurrent delete either finished first or waits for this one.
 							yield* lockOrgMonitors(db, orgId)
+							// A ping takes no org lock, so hold its row too, or a reset below erases it.
+							yield* db.run(
+								PG.from(UptimeMonitorStates)
+									.select("monitorId")
+									.where(($) => [$.orgId.eq(orgId), $.monitorId.eq(monitorId)])
+									.forUpdate(),
+							)
 							const lockedRows = yield* db.run(
 								selectMonitors()
 									.where(($) => [$.orgId.eq(orgId), $.id.eq(monitorId)])
@@ -538,8 +550,22 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 							) {
 								yield* forgetCertificate(db, orgId, monitorId)
 							}
-							// Pause parks the state; resume starts over from `pending`.
-							if (Option.isNone(enabledChange)) {
+							const waitsAfresh =
+								config !== undefined &&
+								restartsHeartbeatWait(
+									{
+										config: locked.config,
+										createdAt: locked.createdAt,
+										status: locked.state.status,
+										statusChangedAt: locked.state.statusChangedAt,
+										lastPingAt: locked.state.lastPingAt,
+										lastCheckAt: locked.state.lastCheck?.at ?? null,
+									},
+									config,
+									now,
+								)
+							// Pause parks the state; resume and a rescheduled heartbeat start over from `pending`.
+							if (Option.isNone(enabledChange) && !waitsAfresh) {
 								// New settings drop check batches computed from the old ones (they fence on it).
 								if (settingsChanged) {
 									yield* db.run(
@@ -553,7 +579,9 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 							yield* db.run(
 								PG.update(UptimeMonitorStates)
 									.set({
-										status: enabledChange.value ? "pending" : "paused",
+										status: Option.getOrElse(enabledChange, () => true)
+											? "pending"
+											: "paused",
 										consecutiveFailures: 0,
 										consecutiveSuccesses: 0,
 										statusChangedAt: now,

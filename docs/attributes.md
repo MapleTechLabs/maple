@@ -287,11 +287,10 @@ The Maple Docker agent's `docker_stats` receiver ([deploy/docker-agent](../deplo
 | `compose.project`      | From the `com.docker.compose.project` label, promoted to resource by the agent; facet.  |
 | `compose.service`      | From the `com.docker.compose.service` label, promoted to resource by the agent; facet.  |
 
-To correlate **app telemetry** with containers, the app's spans must also carry `container.id`
-(or at least `container.name`). `@maple-dev/effect-sdk` detects Docker identity best-effort
-(mountinfo/cgroup/hostname). The reliable path is explicit:
-`OTEL_RESOURCE_ATTRIBUTES=container.id=$(hostname),container.name=myservice` in the compose file
-(Docker's default hostname is the short container id).
+To correlate **app telemetry** with containers, the app's spans must also carry `container.name`,
+the key the Infrastructure tab looks up. No SDK can read it from inside the container, so set it:
+`OTEL_RESOURCE_ATTRIBUTES=container.name=myservice` in the compose file. `@maple-dev/effect-sdk` adds
+`container.id` best-effort (mountinfo/cgroup/hostname).
 
 ## Cloud & platform badges
 

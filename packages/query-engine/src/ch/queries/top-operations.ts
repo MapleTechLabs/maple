@@ -3,14 +3,13 @@
 // DSL port of the previously string-interpolated query in
 // `observability/top-operations.ts`. Groups spans for one service by SpanName
 // and ranks them by the requested metric (count, latency quantiles, error
-// rate, or apdex). OrgId-scoped per the Warehouse Query Pattern.
+// rate, or apdex). Counts and error rates are sample-weighted. OrgId-scoped per the Warehouse Query Pattern.
 
 import { finiteOrZero } from "./format"
 import { Match, Option } from "effect"
 import type { TracesMetric } from "@maple/domain/query-engine"
 import * as CH from "@maple-dev/effect-orm/expr"
-import { avg, count, countIf, quantile } from "@maple-dev/effect-orm/clickhouse"
-import { if_ } from "@maple-dev/effect-orm/clickhouse"
+import { avg, quantile } from "@maple-dev/effect-orm/clickhouse"
 import { param } from "@maple-dev/effect-orm/clickhouse"
 import { from } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
@@ -34,16 +33,20 @@ const durationMs = <N extends number | null>(col: CH.Expr<N>) => col.div(1000000
 
 const metricExpr = (
 	metric: TopOperationsMetric,
-	$: { readonly Duration: CH.Expr<number>; readonly StatusCode: CH.Expr<string> },
+	$: {
+		readonly Duration: CH.Expr<number>
+		readonly StatusCode: CH.Expr<string>
+		readonly SampleRate: CH.Expr<number>
+	},
 ): CH.Expr<number | null> =>
 	Match.value(metric).pipe(
-		Match.when("count", () => count()),
+		Match.when("count", () => CH.sum($.SampleRate)),
 		Match.when("avg_duration", () => durationMs(avg($.Duration))),
 		Match.when("p50_duration", () => durationMs(quantile(0.5)($.Duration))),
 		Match.when("p95_duration", () => durationMs(quantile(0.95)($.Duration))),
 		Match.when("p99_duration", () => durationMs(quantile(0.99)($.Duration))),
 		Match.when("error_rate", () =>
-			if_(count().gt(0), countIf($.StatusCode.eq("Error")).div(count()), CH.lit(0)),
+			CH.sumIf($.SampleRate, $.StatusCode.eq("Error")).div(CH.sum($.SampleRate)),
 		),
 		// The shared definition, so a failed span is frustrated here as it is on the service page.
 		Match.when(
@@ -80,14 +83,14 @@ export function topOperationsRollupQuery(
 	})
 		.select(($) => {
 			const spanCount = CH.sum($.bSpanCount)
-			const perSpan = (total: CH.Expr<number>) => if_(spanCount.gt(0), total.div(spanCount), CH.lit(0))
+			const requests = CH.sum($.bEstimatedSpanCount)
 			const value = Match.value(opts.metric).pipe(
-				Match.when("count", (): CH.Expr<number> => spanCount),
-				Match.when("avg_duration", () => perSpan(CH.sum($.bDurationSum)).div(1_000_000)),
+				Match.when("count", (): CH.Expr<number> => requests),
+				Match.when("avg_duration", () => CH.sum($.bDurationSum).div(spanCount).div(1_000_000)),
 				Match.when("p50_duration", () => mergedDurationQuantile(1)),
 				Match.when("p95_duration", () => mergedDurationQuantile(2)),
 				Match.when("p99_duration", () => mergedDurationQuantile(3)),
-				Match.when("error_rate", () => perSpan(CH.sum($.bErrorCount))),
+				Match.when("error_rate", () => CH.sum($.bEstimatedErrorCount).div(requests)),
 				Match.exhaustive,
 			)
 			return { name: $.bSpanName, value: finiteOrZero(value) }

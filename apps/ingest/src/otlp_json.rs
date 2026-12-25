@@ -30,6 +30,51 @@
 
 use serde_json::{Map, Value};
 
+/// Parses a JSON body, reading half an emoji as U+FFFD.
+///
+/// JavaScript strings may hold a lone surrogate (`"hi 😀".slice(0, 4)`), which
+/// `JSON.stringify` writes as `\ud83d`. Rust strings cannot, so the parser refuses
+/// the whole batch over one cut string in it.
+pub fn parse(payload: &[u8]) -> serde_json::Result<Value> {
+    serde_json::from_slice(payload).or_else(|error| {
+        replace_lone_surrogates(payload)
+            .map_or(Err(error), |repaired| serde_json::from_slice(&repaired))
+    })
+}
+
+/// The body with every unpaired surrogate escape written as `\ufffd`, or `None` without one.
+fn replace_lone_surrogates(payload: &[u8]) -> Option<Vec<u8>> {
+    const HIGH: std::ops::RangeInclusive<u32> = 0xD800..=0xDBFF;
+    const LOW: std::ops::RangeInclusive<u32> = 0xDC00..=0xDFFF;
+    let unit = |at: usize| -> Option<u32> {
+        let hex = payload.get(at..at + 6)?.strip_prefix(b"\\u")?;
+        u32::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()
+    };
+    let mut repaired: Option<Vec<u8>> = None;
+    let mut at = 0;
+    while let Some(offset) = payload
+        .get(at..)
+        .and_then(|rest| rest.iter().position(|&byte| byte == b'\\'))
+    {
+        at += offset;
+        at += match unit(at) {
+            Some(high)
+                if HIGH.contains(&high) && unit(at + 6).is_some_and(|low| LOW.contains(&low)) =>
+            {
+                12
+            }
+            Some(lone) if HIGH.contains(&lone) || LOW.contains(&lone) => {
+                repaired.get_or_insert_with(|| payload.to_vec())[at..at + 6]
+                    .copy_from_slice(b"\\ufffd");
+                6
+            }
+            // Any other escape is two bytes, and `\\\\` must not lend its second one to a `u`.
+            _ => 2,
+        };
+    }
+    repaired
+}
+
 /// 64-bit integer fields. The spec encodes these as decimal strings but
 /// requires decoders to accept numbers too; the derives accept strings only.
 const U64_STRING_FIELDS: &[&str] = &[
@@ -333,6 +378,18 @@ mod tests {
         let mut value: Value = serde_json::from_str(json).expect("valid json");
         normalize(&mut value, "resourceLogs");
         value
+    }
+
+    #[test]
+    fn half_an_emoji_is_read_as_the_replacement_character() {
+        let read = |json: &str| parse(json.as_bytes()).map(|value| value["a"].clone());
+        assert_eq!(read(r#"{"a":"hi \ud83d"}"#).unwrap(), "hi \u{fffd}");
+        assert_eq!(read(r#"{"a":"\uDE00 hi"}"#).unwrap(), "\u{fffd} hi");
+        assert_eq!(read(r#"{"a":"\ud83d\ud83d\ude00"}"#).unwrap(), "\u{fffd}😀");
+        // A pair, and an escaped backslash before the letter u, are left alone.
+        assert_eq!(read(r#"{"a":"\ud83d\ude00 \\ud83d \ud83d"}"#).unwrap(), "😀 \\ud83d \u{fffd}");
+        assert!(read(r#"{"a":"\ud83d"#).is_err());
+        assert!(read("{\"a\":\"\\").is_err());
     }
 
     #[test]

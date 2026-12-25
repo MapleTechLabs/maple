@@ -5,6 +5,7 @@ import { Number as Num, DateTime, Array as Arr, Option, Result, Schema, String a
 import { behindToastContent } from "../model/kit/store"
 import { moveTargetOf } from "./lib/move-target"
 import { createAlertSearch } from "./lib/widget-actions"
+import { valuesOf } from "./update-variables"
 import { AppRoute, hrefOf } from "../../../route"
 import { pickDashboardControlParams, timeRangeParams } from "../../../route/dashboard-controls"
 import type { DashboardSearch } from "../../../route/search"
@@ -224,7 +225,7 @@ const widgetAction = ($: $, widgetId: string, value: string) => {
 						navigate(
 							hrefOf(
 								AppRoute.AlertsCreate({
-									search: createAlertSearch($.props.dashboardId, found),
+									search: createAlertSearch($.props.dashboardId, found, valuesOf($)),
 								}),
 							),
 						),

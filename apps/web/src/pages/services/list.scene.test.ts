@@ -14,7 +14,8 @@ import { PinNamespace } from "../../app-requests"
 import { BaselineArgs, OverviewArgs } from "../../queries/services"
 
 import type { ServiceRow, ServicesFacets, Sparklines } from "./list-data"
-import { RICH_ROWS, SERVICES_NOW, SERVICES_WINDOW, serviceRow } from "./list-fixture-data"
+import { deployInfo } from "./list-derive"
+import { RICH_ROWS, SHA_EXPRESS, SERVICES_NOW, SERVICES_WINDOW, serviceRow } from "./list-fixture-data"
 import { servicesListFixtureProps } from "./list-fixtures"
 import { initFilterSections, ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { MountServicesTable } from "./ListView"
@@ -140,6 +141,17 @@ const argsOf = <A>(s: Steps | Drawn, name: string, schema: Schema.Decoder<A>): A
 	Schema.decodeUnknownSync(Schema.UndefinedOr(schema))(
 		Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === name))?.args,
 	)
+
+describe("services list deploys", () => {
+	it("a rollout shows the share of the commit the cell names, not of the one it replaces", () => {
+		const info = deployInfo(
+			Arr.flatMap(RICH_ROWS, (row) => (row.serviceName === "cart-api" ? row.commits : [])),
+		)
+		expect(info?.sha).toBe(SHA_EXPRESS)
+		expect(info?.rollout?.percentage).toBe(30)
+		expect(Arr.map(info?.rollout?.others ?? [], (commit) => commit.percentage)).toEqual([70])
+	})
+})
 
 describe("services list reads", () => {
 	it("the org namespace pin overrides the URL's namespace filters in the requests", () =>

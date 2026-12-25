@@ -88,7 +88,7 @@ export const dependencyRows = (bundle: DependencyBundle, seconds: number): Reado
 						kind: "database",
 						name: edge.dbNamespace ? `${edge.dbSystem} · ${edge.dbNamespace}` : edge.dbSystem,
 						p95: edge.p95DurationMs,
-						whereClause: dependencyDrillWhereClause("database", edge.dbSystem, ""),
+						whereClause: dependencyDrillWhereClause("database", edge.dbNamespace, edge.dbSystem),
 					}),
 				],
 	),

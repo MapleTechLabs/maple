@@ -22,7 +22,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { docsUrl } from "../../../kit/docs"
-import type { TimeSearch } from "../../../kit/view-tabs"
+import { shownTimeSearch, type TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import type { InfraKubernetesServiceSearch } from "../../../route/search"
 import { SectionHeading } from "../../../kit/SectionHeading"
@@ -33,6 +33,8 @@ import type { LinkedWorkload } from "./derive"
 import type { RailState } from "./Rail"
 
 export type Search = typeof InfraKubernetesServiceSearch.Type
+
+export const DEFAULT_PRESET = "12h"
 
 /** The workload, its namespace and cluster, and the service's own page. */
 export const WorkloadMeta = <M>(
@@ -53,7 +55,10 @@ export const WorkloadMeta = <M>(
 						AppRoute.InfraKubernetesWorkload({
 							kind: workload.workloadKind,
 							workloadName: workload.workloadName,
-							search: { namespace: workload.namespace || undefined },
+							search: {
+								...shownTimeSearch(search, DEFAULT_PRESET),
+								namespace: workload.namespace || undefined,
+							},
 						}),
 					),
 					tone: "muted",
@@ -61,7 +66,9 @@ export const WorkloadMeta = <M>(
 				workload.namespace ? h.span.children("ns ", workload.namespace) : null,
 				workload.clusterName ? h.span.children("cluster ", workload.clusterName) : null,
 				TextLink(h, {
-					href: hrefOf(AppRoute.Service({ serviceName, search })),
+					href: hrefOf(
+						AppRoute.Service({ serviceName, search: shownTimeSearch(search, DEFAULT_PRESET) }),
+					),
 					tone: "primary",
 					weight: "normal",
 				}).children("Open the service"),

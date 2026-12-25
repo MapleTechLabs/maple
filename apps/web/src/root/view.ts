@@ -10,7 +10,7 @@ import { AppTooltip } from "@maple/views/kit/AppTooltip"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
-import { ToastRegions } from "@maple/views/kit/ToastView"
+import { ToastRegion } from "@maple/views/kit/ToastView"
 import * as Toast from "@maple/views/kit/toast.helpers"
 import { Array as Arr, Option, Record as Rec, Redacted, String as Str } from "effect"
 import { breadcrumbsOf, documentTitleOf, rendersShell } from "../shell/chrome"
@@ -208,8 +208,8 @@ const Content = (h: H, model: RootModel, pages: Pages) => {
 }
 
 export const rootView = (h: H, model: RootModel, pages: Pages) => [
-	// The regions go first: they move themselves to <body>.
-	...ToastRegions(h, model.toasts, toToast),
+	// The region goes first: it moves itself to <body>.
+	ToastRegion(h, model.toasts, toToast),
 	// The app's one tooltip: every `tooltipTrigger` opens it.
 	AppTooltip(h, { key: "app-tooltip" }),
 	...Content(h, model, pages),

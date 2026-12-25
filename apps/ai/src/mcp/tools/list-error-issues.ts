@@ -206,7 +206,7 @@ export function registerListErrorIssuesTool(server: McpToolRegistrar) {
 				"Filter by issue kind: error (fingerprint groups), alert (alert-rule breaches; see list_alert_incidents) or integration (third-party webhooks)",
 			),
 			service: P.service(),
-			last_seen_after: P.optionalTimestamp(
+			last_seen_after: P.optionalWindowBound(
 				'Only issues with an occurrence after this time, the way to ask "what fired recently" without paging the whole backlog',
 			),
 			exception_type: P.optionalText("Only issues with this exact exception type or error label"),

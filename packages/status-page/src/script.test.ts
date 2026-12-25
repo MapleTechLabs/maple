@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest"
 import { FIXTURE_NOW, makeDays } from "./fixtures"
 import { dayTitle, formatDay, formatPercent } from "./format"
 import { fillClass, monthBefore, monthCells, monthLabel, shiftDay, windowBounds } from "./history"
-import { DAY_STATE_LETTER, PAGE_SCRIPT_LOGIC } from "./script"
-import { Array as Arr, Record as Rec } from "effect"
+import { DAY_STATE_LETTER, PAGE_SCRIPT, PAGE_SCRIPT_LOGIC } from "./script"
+import { Array as Arr, Number as Num, Record as Rec, String as Str } from "effect"
 
 interface ScriptLogic {
 	readonly shift: (day: string, offset: number) => string
@@ -19,6 +19,7 @@ interface ScriptLogic {
 	) => string
 	readonly pct: (percent: number) => string
 	readonly fcls: (percent: number) => string
+	readonly stale: (now: number, opened: number, updated: number, limit: number) => boolean
 	readonly bad: (counts: ReadonlyArray<number>) => number
 	readonly cells: (year: number, month: number) => ReadonlyArray<number>
 	readonly mback: (day: string, back: number) => string
@@ -36,7 +37,7 @@ interface ScriptLogic {
 // The shipped script source, evaluated as the browser would, to hold it to the server's answers.
 // oxlint-disable-next-line typescript/no-implied-eval -- evaluates the shipped inline script source on purpose.
 const logic: ScriptLogic = new Function(
-	`${PAGE_SCRIPT_LOGIC}return{shift,mlabel,fday,bounds,state,tip,pct,fcls,bad,cells,mback,stamp}`,
+	`${PAGE_SCRIPT_LOGIC}return{shift,mlabel,fday,bounds,state,tip,pct,fcls,stale,bad,cells,mback,stamp}`,
 )()
 
 describe("the script's uptime count", () => {
@@ -51,6 +52,52 @@ describe("the script's uptime count", () => {
 		for (const bar of bars) {
 			expect(logic.bad([bar.checks, bar.failures, bar.downChecks])).toBe(badChecks(bar))
 		}
+	})
+})
+
+describe("the script's reload", () => {
+	it("fetches a fresh copy once the data goes stale, and retries a page that loaded stale", () => {
+		const minute = 60_000
+		const isDue = (now: number, opened: number, updated: number) =>
+			logic.stale(now * minute, opened * minute, updated * minute, 5 * minute)
+		// Opened with data a minute old: due once that data is over five minutes old.
+		expect(isDue(4, 0, -1)).toBe(false)
+		expect(isDue(4.5, 0, -1)).toBe(true)
+		// Checks really are delayed: not at once, which would loop, but every five minutes.
+		expect(isDue(0, 0, -30)).toBe(false)
+		expect(isDue(5, 0, -30)).toBe(false)
+		expect(isDue(5.5, 0, -30)).toBe(true)
+	})
+})
+
+describe("the script's reload while someone reads", () => {
+	// The shipped tick, on a page whose data is long stale.
+	const reloads = (panel: { readonly hidden: boolean } | null) => {
+		const lines = Arr.filter(Str.split("\n")(PAGE_SCRIPT), (line) =>
+			/^function (tick|dayOpen)\(/.test(line),
+		)
+		let count = 0
+		// oxlint-disable-next-line typescript/no-implied-eval -- evaluates the shipped inline script source on purpose.
+		new Function(
+			"document",
+			"location",
+			"navigator",
+			`var u=0,o=0,s=1,W=0,C=0;function stale(){return true}function isOpen(){return false}function age(){return""}function times(){}${Arr.join(lines, "\n")};tick()`,
+		)(
+			{
+				hidden: false,
+				getElementById: (id: string) =>
+					id === "cal-panel" ? panel : { hidden: true, textContent: "" },
+			},
+			{ reload: () => (count = Num.increment(count)) },
+			{ onLine: true },
+		)
+		return count
+	}
+	it("waits while a calendar day is open", () => {
+		expect(reloads(null)).toBe(1)
+		expect(reloads({ hidden: true })).toBe(1)
+		expect(reloads({ hidden: false })).toBe(0)
 	})
 })
 
@@ -85,12 +132,14 @@ it("page script logic", () => {
 
 	// titles each bar, with the incident or maintenance marked on it, and rounds uptime, as the server does
 	const bars = makeDays(FIXTURE_NOW, { 0: "none", 1: "degraded", 2: "down" })
+	const firstCheck = { day: "2026-10-28", checks: 1, failures: 0, downChecks: 0 }
+	expect.soft(dayTitle(firstCheck, undefined)).toBe("Oct 28, 2026: No downtime, 1 check")
 	const marked = [
 		undefined,
 		{ tone: "maintenance", title: "Database upgrade" },
 		{ tone: "partial_outage", title: "Elevated API errors" },
 	]
-	for (const bar of bars.slice(0, 4)) {
+	for (const bar of [firstCheck, ...bars.slice(0, 4)]) {
 		for (const entry of marked) {
 			expect.soft(logic.tip(bar.day, counts(bar), entry ?? null)).toBe(dayTitle(bar, entry))
 		}

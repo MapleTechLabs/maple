@@ -6,6 +6,7 @@ import { Locator, Story } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 
+import type { FlowProps } from "../../sources/connect/flow"
 import { FAILURE, MEMBER } from "../detail/piece-states"
 import { ProviderCardEvents } from "../detail/provider-card"
 import { INTEGRATIONS_NOW } from "../fixture-data"
@@ -18,6 +19,7 @@ import {
 	PS_DEGRADED,
 	PS_EVENTS_OFF,
 	PS_LIVE,
+	PS_METRICS_OFF,
 	PS_ORGANIZATIONS,
 	PS_PENDING_ORG,
 	PS_STARTING,
@@ -44,9 +46,13 @@ const isAuthorized = (c: PlanetscaleCase) =>
 
 const LIVE: PlanetscaleCase = { status: { ok: PS_LIVE }, databases: { ok: PS_DATABASES } }
 
-const given = (c: PlanetscaleCase) =>
+const given = (c: PlanetscaleCase, flow?: FlowProps) =>
 	Effect.gen(function* () {
-		const s = yield* HtmlScene.make(seededPlanetscaleCard(c), planetscaleProps(c))
+		const props = planetscaleProps(c)
+		const s = yield* HtmlScene.make(
+			seededPlanetscaleCard(c),
+			flow === undefined ? props : { ...props, flow },
+		)
 		if (c.status === undefined) s.keepPending("status")
 		else if ("ok" in c.status) s.loaded("status", c.status.ok)
 		else s.loadFailed("status", c.status.failed)
@@ -122,6 +128,27 @@ it("PlanetScale card", async () => {
 				const u = yield* given({ ...LIVE, status: { ok: PS_DEGRADED } })
 				u.expect(text("Needs attention")).toExist()
 				u.expect(text("The last poll failed: PlanetScale answered 503")).toExist()
+				// switched off, the silence is what was asked for
+				const v = yield* given({ ...LIVE, status: { ok: PS_METRICS_OFF } })
+				v.expect(text("Connected")).toExist()
+				v.expect(text("Needs attention")).toBeAbsent()
+				v.expect(text("Streaming branch metrics")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("Go live says PlanetScale is live only while branch metrics are on", async () => {
+	const live: FlowProps = { stage: "live", hasAddedTarget: false }
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(LIVE, live)
+				s.expect(text("PlanetScale is live")).toExist()
+				const off = yield* given({ ...LIVE, status: { ok: PS_METRICS_OFF } }, live)
+				off.expect(text("PlanetScale is live")).toBeAbsent()
+				off.expect(text("PlanetScale is connected")).toExist()
+				off.expect(text("Branch metrics are off")).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()
@@ -175,6 +202,7 @@ describe("PlanetScale card grants", () => {
 					const s = yield* given({ ...LIVE, grants: MEMBER })
 					s.expect(toggle("Branch metrics")).toHaveAttribute("aria-disabled", "true")
 					s.expect(toggle("Events")).toHaveAttribute("aria-disabled", "true")
+					s.expect(button("Edit data")).toBeDisabled()
 					const t = yield* story({ ...LIVE, grants: MEMBER })
 					t.send(Msg.ClickedEditData())
 					t.send(Msg.SubmittedOrganization())

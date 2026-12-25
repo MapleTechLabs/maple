@@ -158,7 +158,7 @@ describeWithChdb("traces numeric-attribute aggregation on chDB", () => {
 		expect(await timeseries("gen_ai.usage.cost", "min")).toEqual([{ "llm-api": 0.5, batch: 10 }])
 		expect(await timeseries("gen_ai.usage.cost", "max")).toEqual([{ "llm-api": 2, batch: 10 }])
 
-		// percentiles interpolate over numeric values only, and a group without any reads zero
+		// percentiles interpolate over numeric values only, and a group without any has no point
 		const [p50] = await timeseries("gen_ai.usage.cost", "p50")
 		expect(p50?.["llm-api"]).toBeCloseTo(1.5, 9)
 		const [p95] = await timeseries("gen_ai.usage.cost", "p95")
@@ -166,10 +166,11 @@ describeWithChdb("traces numeric-attribute aggregation on chDB", () => {
 		expect(p95?.batch).toBeCloseTo(10, 9)
 		const [p99] = await timeseries("gen_ai.usage.output_tokens", "p99")
 		expect(p99?.["llm-api"]).toBeCloseTo(298, 9)
-		expect(p99?.batch).toBe(0)
+		expect(p99).not.toHaveProperty("batch")
 
-		// a key no span carries reads zero
+		// a key no span carries sums to zero, and has no average
 		expect(await timeseries("gen_ai.usage.missing", "sum")).toEqual([{ "llm-api": 0, batch: 0 }])
+		expect(await timeseries("gen_ai.usage.missing", "avg")).toEqual([{}])
 
 		// breakdown ranks services by the attribute aggregate
 		expect(await breakdown("gen_ai.usage.cost", "sum")).toEqual([

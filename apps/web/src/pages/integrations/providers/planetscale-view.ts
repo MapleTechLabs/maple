@@ -32,6 +32,7 @@ import { ErrorDetail } from "../../../kit/ErrorDetail"
 import { FeaturePanel, type FeatureRow } from "../../../kit/FeatureList"
 import { IntegrationIconPlate } from "../../../kit/IntegrationEmpty"
 import { LiveChecklist } from "../../../kit/LiveChecklist"
+import { GatedControl } from "../../../kit/GatedControl"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { StatusBadge } from "../../../kit/StatusBadge"
 import { DisconnectDialog, IntegrationStatusCard } from "../detail/IntegrationCard"
@@ -170,16 +171,20 @@ const Connected = (h: H, inputs: PlanetscaleViewInputs, status: V2PlanetScaleInt
 					: setup.live === "attention"
 						? Badge(h, { variant: "warn" }).children("Needs attention")
 						: Badge(h, { variant: "secondary" }).children("Starting"),
-				isLive
+				isLive && setup.health !== "off"
 					? ["Streaming branch metrics from", " ", organization]
 					: ["Connected to", " ", organization],
 				[
 					ItemActions(h, "shrink-0 gap-1.5").children(
 						setup.accessBlocked && ReconnectButton(h, props),
-						Button(h, { size: "sm", variant: "outline", isDisabled: busy }, ["Edit data"]).on(
-							"click",
-							Msg.ClickedEditData(),
-						),
+						GatedControl(h, props, "integrations:manage", (isDisabled) => {
+							const button = Button(
+								h,
+								{ size: "sm", variant: "outline", isDisabled: isDisabled || busy },
+								["Edit data"],
+							)
+							return isDisabled ? button : button.on("click", Msg.ClickedEditData())
+						}),
 						Button(
 							h,
 							{

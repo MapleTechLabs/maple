@@ -397,7 +397,7 @@ export function canUseLogsAggregatesHourly(
 	if (bucketSeconds === undefined || bucketSeconds < 3600 || Num.remainder(bucketSeconds, 3600) !== 0) {
 		return false
 	}
-	// The MV path drops partial hours, which a sliding alert window almost always has.
+	// Alert evaluation opts in through `hourlyInterior`.
 	if (opts.wholeRange) return false
 	return canRollUpLogsSeries(opts)
 }
@@ -427,36 +427,11 @@ export function logsTimeseriesQuery(opts: LogsTimeseriesOpts): CHQuery<ColumnDef
 	const groupByService = opts.groupBy?.includes("service")
 	const groupBySeverity = opts.groupBy?.includes("severity")
 
-	if (canUseLogsAggregatesHourly(opts, opts.bucketSeconds)) {
-		// MV path: read pre-aggregated hourly buckets. The upper bound is
-		// `Hour < toStartOfHour(endTime)` so a partial trailing hour (whose full
-		// hour-bucket on the MV would otherwise overcount vs. raw's
-		// `Timestamp <= endTime`) is excluded. The leading partial hour is
-		// already trimmed downstream by `firstFullBucketIso` /
-		// `trimSparseLeadingBuckets`, keeping behavior symmetric across edges.
-		const mv = from(Datasources.logsAggregatesHourly)
-			.select(($) => ({
-				// The raw path still returns string buckets and owns the output type.
-				bucket: CH.toStartOfInterval($.Hour, param.int("bucketSeconds")),
-				groupName: buildLogsGroupNameExpr($, groupByService, groupBySeverity),
-				count: CH.sum($.Count),
-			}))
-			.where(($) => [
-				$.OrgId.eq(orgIdParam),
-				$.Hour.gte(utcSecondsParam("startTime")),
-				// `param.dateTime("endTime")` substitutes as a quoted string literal;
-				// `toStartOfHour` only accepts Date/DateTime, so wrap with `toDateTime`.
-				$.Hour.lt(CH.toStartOfHour(CH.toDateTime(utcSecondsParam("endTime")))),
-				...mvFacetConditions($, opts),
-			])
-			.groupBy("bucket", "groupName")
-			.orderBy(["bucket", "asc"], ["groupName", "asc"])
-		return finalizeTimeseries(mv, LOGS_TS_COLUMNS, "count", opts)
-	}
-
 	// Only additive counts are merged. Late inserts update the hourly view,
-	// and each tick still reads both partial hours from the raw table.
-	const splice = opts.wholeRange && opts.hourlyInterior && canRollUpLogsSeries(opts)
+	// and each read still takes both partial hours from the raw table.
+	const splice =
+		canUseLogsAggregatesHourly(opts, opts.bucketSeconds) ||
+		(opts.wholeRange && opts.hourlyInterior && canRollUpLogsSeries(opts))
 	const raw = from(Datasources.logs)
 		.select(($) => ({
 			bucket: timeseriesBucket($.Timestamp, opts.wholeRange),
@@ -496,7 +471,7 @@ export function logsTimeseriesQuery(opts: LogsTimeseriesOpts): CHQuery<ColumnDef
 
 	const interior = from(Datasources.logsAggregatesHourly)
 		.select(($) => ({
-			bucket: timeseriesBucket($.Hour, true),
+			bucket: timeseriesBucket($.Hour, opts.wholeRange),
 			groupName: buildLogsGroupNameExpr($, groupByService, groupBySeverity),
 			count: CH.sum($.Count),
 		}))

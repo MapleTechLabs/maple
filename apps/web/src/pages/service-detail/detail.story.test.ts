@@ -298,6 +298,21 @@ describe("service detail Overview", () => {
 			}),
 		)
 
+		// the issue list stops at five, so a full one can only say how many there are at least
+		await ok(
+			Effect.gen(function* () {
+				const withIssues = (count: number) => ({
+					...OVERVIEW_ANSWERED,
+					issues: Arr.makeBy(count, (i) => ({ ...ISSUE_NEW, id: `iss_${i}` })),
+					deploys: deploys([deploy("v2.0.0", 60, 0.05), deploy("v1.9.0", 300)]),
+				})
+				const partial = Locator.text("At least 5 open issues first seen since.", { exact: false })
+				const exact = Locator.text("before it. 4 open issues first seen since.", { exact: false })
+				;(yield* drawn({}, withIssues(5))).expect(partial).toExist()
+				;(yield* drawn({}, withIssues(4))).expect(exact).toExist()
+			}),
+		)
+
 		// a fresh deploy too quiet to compare says so, not "no change"
 		await ok(
 			Effect.gen(function* () {
@@ -404,7 +419,7 @@ describe("service detail Overview", () => {
 						HtmlLocator.role("link", { name: /payment-svc/ }),
 						Locator.attr(
 							"href",
-							"/infra/gcp/cloudRun/payment-svc?project=acme-prod&region=europe-west1",
+							"/infra/gcp/cloudRun/payment-svc?project=acme-prod&region=europe-west1&timePreset=12h",
 						),
 					),
 				).toExist()
@@ -430,6 +445,17 @@ describe("service detail tabs", () => {
 				).toExist()
 			}),
 		))
+
+	it("the Operations tab says when it lists only the busiest", async () => {
+		const note = Locator.text("the 25 busiest operations at most", { exact: false })
+		const named = (count: number) => Arr.makeBy(count, (i) => operation(`GET /${i}`, 0))
+		await ok(
+			Effect.gen(function* () {
+				;(yield* drawn({ tab: "operations" }, { operations: named(24) })).expect(note).toBeAbsent()
+				;(yield* drawn({ tab: "operations" }, { operations: named(25) })).expect(note).toExist()
+			}),
+		)
+	})
 
 	it("the Operations tab drills down when pressing Enter or Space on a focused row", async () => {
 		for (const key of ["Enter", " "] as const) {
@@ -487,6 +513,10 @@ describe("service detail tabs", () => {
 				assert.include(asked?.url, '/traces?services=["payment-svc"]')
 				assert.include(asked?.url, "db.system.name")
 				assert.include(asked?.url, "postgresql")
+				assert.include(
+					Str.replaceAll("+", " ")(asked?.url ?? ""),
+					'(db.namespace = "orders" OR server.address = "orders")',
+				)
 			}),
 		)
 
@@ -785,6 +815,18 @@ describe("service detail, Source maps card", () => {
 			},
 			{ serviceName: "web" },
 		)
+
+	it("a full page of unused maps does not claim the older ones were never used", async () => {
+		await ok(
+			Effect.gen(function* () {
+				const maps = [sourceMap(RELEASE, 1), sourceMap(RELEASE, 2)]
+				;(yield* withMaps(maps, undefined, true))
+					.expect(Locator.text("Not by the newest 2 files"))
+					.toExist()
+				;(yield* withMaps(maps)).expect(Locator.text("Not yet")).toExist()
+			}),
+		)
+	})
 
 	it("without a resolved commit the card shows no repository link", () =>
 		ok(

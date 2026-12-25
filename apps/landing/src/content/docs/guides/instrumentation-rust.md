@@ -186,15 +186,18 @@ tower-http = { version = "0.6", features = ["trace"] }
 ```
 
 ```rust
-use axum::{routing::get, Router};
+use axum::{extract::Request, routing::get, Router};
 use tower_http::trace::TraceLayer;
 
 let app = Router::new()
     .route("/api/orders", get(handle_orders))
-    .layer(TraceLayer::new_for_http());
+    // Request spans default to DEBUG, below the INFO filter, so raise them
+    .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
+        tracing::info_span!("request", method = %request.method(), path = request.uri().path())
+    }));
 ```
 
-`TraceLayer` opens a `tracing` span for every request. It does not read incoming `traceparent` headers or set OpenTelemetry HTTP attributes. To get both, use a crate built for OpenTelemetry, such as `axum-tracing-opentelemetry`.
+`TraceLayer` opens a `tracing` span for every request. The span above records the path without its query string, which can carry tokens and other secrets. `TraceLayer` does not read incoming `traceparent` headers or set OpenTelemetry HTTP attributes. To get both, use a crate built for OpenTelemetry, such as `axum-tracing-opentelemetry`.
 
 ### reqwest
 
@@ -278,7 +281,7 @@ Most attributes are optional. These unlock specific features.
 Set `vcs.ref.head.revision` (the full 40-character commit SHA) and `vcs.repository.url.full` on the resource. `vcs.ref.head.revision` drives deploy markers and the **Recent deploys** panel on each service page. With the [GitHub integration](/docs/integrations/github), the two attributes also drive commit hover cards on traces. Read the SHA from your CI or host at build time, such as `GITHUB_SHA` or `VERCEL_GIT_COMMIT_SHA`, not from `git` at runtime:
 
 ```bash
-export OTEL_RESOURCE_ATTRIBUTES="vcs.repository.url.full=https://github.com/acme/api,vcs.ref.head.revision=$GITHUB_SHA"
+export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,vcs.repository.url.full=https://github.com/acme/api,vcs.ref.head.revision=$GITHUB_SHA"
 ```
 
 ### Databases

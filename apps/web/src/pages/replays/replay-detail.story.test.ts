@@ -15,7 +15,7 @@ import {
 	FetchReplayTranscript,
 	ResolveReplayClock,
 } from "./detail/commands"
-import { playerStatus } from "./detail/derive"
+import { clockWindowOf, playerStatus } from "./detail/derive"
 import { subscribedRange } from "./detail/loader"
 import { ReplayDetailMessage as Message } from "./detail/messages"
 import type { EventRow, Manifest, Model, ReplayDetail } from "./detail/model"
@@ -757,6 +757,44 @@ describe("replay detail component", () => {
 
 					const switched = pageUpdate(opened, Message.PickedRailTab({ tab: "session" })).model
 					expect(switched.isEventLegendOpen).toBe(false)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	test("a session without a recording times its events from its own start", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const start = loaded()
+					const model = pageUpdate(
+						{ ...start, player: { ...start.player, totalMs: 0 } },
+						Message.PickedRailTab({ tab: "events" }),
+					).model
+					expect(clockWindowOf(model)).toEqual({
+						startTime: Date.parse("2026-10-01T11:18:00.000Z"),
+						totalMs: 240_000,
+					})
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	test("a session without a recording draws no playhead on its timeline", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const start = loaded()
+					const handle = Locator.inside(
+						HtmlLocator.role("slider", { name: "Seek on timeline" }),
+						Locator.attr("data-replay-handle", ""),
+					)
+					const s = yield* drawn(seeded())
+					s.expect(handle).toExist()
+					const t = yield* HtmlScene.make(
+						replayDetailProbe({ ...start, player: { ...start.player, totalMs: 0 } }),
+						replayDetailFixtureProps(SESSION),
+					)
+					t.mounted(WatchReplayPlayer, Message.ChangedFullscreen({ isFullscreen: false }))
+					t.expect(handle).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined())

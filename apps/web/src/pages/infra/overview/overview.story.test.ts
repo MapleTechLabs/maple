@@ -137,7 +137,7 @@ it("infra overview", async () => {
 				s.loaded("cloudflare", READINGS.cloudflare)
 				s.expect(HtmlLocator.role("link", { name: /api returning 9.0% 5xx/ })).toHaveAttribute(
 					"href",
-					"/infra/vercel/prj_api",
+					"/infra/vercel/prj_api?timePreset=1h",
 				)
 			}),
 		),

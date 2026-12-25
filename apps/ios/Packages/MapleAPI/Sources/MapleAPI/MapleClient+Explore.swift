@@ -44,19 +44,22 @@ public struct LogSearch: Hashable, Sendable {
 	public var minimumSeverity: Int?
 	public var bodySearch: String?
 	public var traceId: String?
+	public var spanId: String?
 
 	public init(
 		window: ResolvedTimeWindow,
 		serviceName: String? = nil,
 		minimumSeverity: Int? = nil,
 		bodySearch: String? = nil,
-		traceId: String? = nil
+		traceId: String? = nil,
+		spanId: String? = nil
 	) {
 		self.window = window
 		self.serviceName = serviceName
 		self.minimumSeverity = minimumSeverity
 		self.bodySearch = bodySearch
 		self.traceId = traceId
+		self.spanId = spanId
 	}
 }
 
@@ -125,6 +128,7 @@ extension MapleClient {
 			deploymentEnvironment: environment,
 			minimumSeverity: search.minimumSeverity,
 			serviceName: search.serviceName,
+			spanId: search.spanId,
 			traceId: search.traceId
 		)
 	}

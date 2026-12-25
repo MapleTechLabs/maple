@@ -64,3 +64,14 @@ test("an error-rate gauge runs to 100%, any other to 100", () => {
 	const ends = Arr.map(gaugeGeometry(0.05, { unit: "percent" }).labels, (label) => label.text)
 	expect(ends).toContain("100%")
 })
+
+test("a threshold is the text typed until it is saved as a number", () => {
+	const widget = storedOf(EDITOR_BOARD, "throughput")
+	const savedOf = (value: string) =>
+		buildDisplay(widget, { ...base, thresholds: [{ value, color: "#f00" }] }).thresholds
+	expect(savedOf("0.05")).toEqual([{ value: 0.05, color: "#f00" }])
+	expect(savedOf("-3")).toEqual([{ value: -3, color: "#f00" }])
+	expect(savedOf("0")).toEqual([{ value: 0, color: "#f00" }])
+	expect(savedOf("")).toBeUndefined()
+	expect(savedOf("-")).toBeUndefined()
+})

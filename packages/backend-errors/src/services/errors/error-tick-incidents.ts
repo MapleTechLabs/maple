@@ -5,6 +5,7 @@ import {
 	ErrorIncidents,
 	ErrorIssues,
 	ErrorIssueStates,
+	type ErrorIncidentRow,
 	type ErrorIssueRow,
 	type ErrorNotificationPolicyRow,
 } from "@maple/db/tables"
@@ -184,7 +185,7 @@ const hasNewBuildForDeferredRegression = (
 }
 
 export const buildPlannedNotificationRows = (
-	input: PersistErrorTickWindowInput,
+	input: Pick<PersistErrorTickWindowInput, "orgId" | "windowEndMs">,
 	planned: ReadonlyArray<PlannedErrorNotification>,
 	basePayload: Omit<NotificationPayload, "deploymentEnv" | "count">,
 ) =>
@@ -214,6 +215,40 @@ export const buildPlannedNotificationRows = (
 	})
 
 export type PlannedNotificationRow = ReturnType<typeof buildPlannedNotificationRows>[number]
+
+/** The resolve notifications a closed incident owes under the org's policy. */
+export const planIncidentResolve = (
+	input: Pick<
+		PersistErrorTickWindowInput,
+		"orgId" | "windowEndMs" | "policy" | "destinationIds" | "environmentRoutes" | "notificationScope"
+	>,
+	incident: ErrorIncidentRow,
+	issue: Pick<ErrorIssueRow, "serviceName" | "exceptionType">,
+): ReadonlyArray<PlannedNotificationRow> => {
+	if (!input.policy.enabled || !input.policy.notifyOnResolve) return []
+	// Held below the minimum count, its open was never announced.
+	if (!incident.notificationDispatched) return []
+	const planned = planResolveErrorNotifications({
+		orgId: input.orgId,
+		incidentId: incident.id,
+		serviceName: issue.serviceName,
+		totalCount: incident.occurrenceCount,
+		deploymentEnvs: incident.deploymentEnvsJson,
+		triggeringScopes: incident.triggeringScopesJson,
+		defaultDestinationIds: input.destinationIds,
+		environmentRoutes: input.environmentRoutes ?? [],
+		scope: input.notificationScope,
+	})
+	return buildPlannedNotificationRows(input, planned, {
+		kind: "resolve",
+		issueId: incident.issueId,
+		incidentId: incident.id,
+		serviceName: issue.serviceName,
+		exceptionType: issue.exceptionType,
+		severity: input.policy.severity,
+		threshold: input.policy.minOccurrenceCount,
+	})
+}
 
 /**
  * Reopen fixed issues as `regressed`, guarded on `done`: the scan read the state with a plain
@@ -785,29 +820,7 @@ export const resolveStaleIncidents = (
 					const staleIssueById = new Map(Arr.map(staleIssues, (issue) => [issue.id, issue]))
 					for (const incident of resolvedIncidents) {
 						const issue = staleIssueById.get(incident.issueId)
-						if (!issue) continue
-						const planned = planResolveErrorNotifications({
-							orgId: input.orgId,
-							incidentId: incident.id,
-							serviceName: issue.serviceName,
-							totalCount: incident.occurrenceCount,
-							deploymentEnvs: incident.deploymentEnvsJson,
-							triggeringScopes: incident.triggeringScopesJson,
-							defaultDestinationIds: input.destinationIds,
-							environmentRoutes: input.environmentRoutes ?? [],
-							scope: input.notificationScope,
-						})
-						notifications.push(
-							...buildPlannedNotificationRows(input, planned, {
-								kind: "resolve",
-								issueId: incident.issueId,
-								incidentId: incident.id,
-								serviceName: issue.serviceName,
-								exceptionType: issue.exceptionType,
-								severity: input.policy.severity,
-								threshold: input.policy.minOccurrenceCount,
-							}),
-						)
+						if (issue) notifications.push(...planIncidentResolve(input, incident, issue))
 					}
 				}
 			}

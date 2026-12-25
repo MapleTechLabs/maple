@@ -96,6 +96,9 @@ const formatSmartAlertReason = (raw: string | undefined): string | null => {
 
 /** "Error rate 8.4% on checkout", "checkout-api is down", or a query rule's name: what an incident is about, in one line. */
 export function incidentTitle(incident: IncidentLine): string {
+	// A resolve by hand or by a config change keeps the failing value: no check saw a recovery.
+	if (isUptime(incident) && incident.status === "resolved" && incident.lastObservedValue !== 0)
+		return `${incident.ruleName}: incident resolved`
 	if (isUptimeCertificateIncident(incident))
 		return `${incident.ruleName}: ${incident.status === "resolved" ? "certificate renewed" : "certificate expires soon"}`
 	if (isUptime(incident))

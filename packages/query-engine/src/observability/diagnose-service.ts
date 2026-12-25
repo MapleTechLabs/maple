@@ -97,9 +97,9 @@ export const diagnoseService = Effect.fn("Observability.diagnoseService")(functi
 		serviceName: input.serviceName,
 		timeRange: input.timeRange,
 		health: {
-			throughput: agg.throughput,
+			throughput: Num.round(agg.throughput, 0),
 			errorRate,
-			errorCount: agg.errorCount,
+			errorCount: Num.round(agg.errorCount, 0),
 			p50Ms: weightedAvg(agg.weightedP50, agg.throughput),
 			p95Ms: weightedAvg(agg.weightedP95, agg.throughput),
 			p99Ms: weightedAvg(agg.weightedP99, agg.throughput),

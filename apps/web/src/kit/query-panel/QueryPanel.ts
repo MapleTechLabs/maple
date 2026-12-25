@@ -7,6 +7,7 @@ import { Component, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import {
 	AGGREGATIONS_BY_SOURCE,
+	buildBreakdownQuerySpec,
 	buildTimeseriesQuerySpec,
 	getMetricsAggregations,
 	queryBadgeVariant,
@@ -35,7 +36,14 @@ import {
 	QueryPanelEvents,
 } from "./messages"
 import { MetricsBody } from "./metrics"
-import { ADD_ON_KEYS, AddOnSections, AddOnToggles, TextInput, WhereClauseEditor } from "./parts"
+import {
+	addOnKeysOf,
+	AddOnSections,
+	AddOnToggles,
+	TextInput,
+	ignoredAddOnsOf,
+	WhereClauseEditor,
+} from "./parts"
 import { PanelSelectView } from "./select"
 import {
 	addedCondition,
@@ -94,6 +102,7 @@ const Header = (h: H, props: QueryPanelProps, model: QueryPanelModel) => {
 					isChecked: !query.hidden,
 					onToggle: Msg.ToggledVisible(),
 					className: "shrink-0",
+					ariaLabel: `Show query ${query.name}`,
 				})
 			: []),
 		QueryBadge(h, props.index, query.name),
@@ -116,7 +125,7 @@ const Header = (h: H, props: QueryPanelProps, model: QueryPanelModel) => {
 		onPick: (value) => Msg.ChangedSelect({ select: "source", value }),
 		size: "sm",
 		className: "w-36 border-none bg-transparent shadow-none px-1",
-		ariaLabel: "Query source",
+		name: "Query source",
 		toView: (parts) =>
 			h.div
 				.class("flex flex-wrap items-center gap-2 px-3 py-2 bg-surface-sunken")
@@ -144,6 +153,7 @@ const Body = (h: H, props: QueryPanelProps, model: QueryPanelModel) => {
 					onPick: (value) => Msg.ChangedSelect({ select: "spans", value }),
 					size: "sm",
 					className: "w-32 shrink-0",
+					name: "Spans",
 					toView: whereRow,
 				})
 			: whereRow([]),
@@ -154,6 +164,7 @@ const Body = (h: H, props: QueryPanelProps, model: QueryPanelModel) => {
 			onPick: (value) => Msg.ChangedSelect({ select: "aggregation", value }),
 			size: "sm",
 			className: "w-40",
+			name: "Aggregation",
 			toView: (parts) =>
 				h.div.class("flex items-center gap-2 flex-wrap").children(
 					parts,
@@ -215,23 +226,20 @@ export const QueryPanelView = (h: H, props: QueryPanelProps, model: QueryPanelMo
 		!model.isCollapsed &&
 			h.div.class("p-3 space-y-3").children(
 				Body(h, props, model),
-				WarningList(
-					h,
-					panelWarningsOf(buildTimeseriesQuerySpec(query).warnings, {
-						isRuleStated: Option.contains(
-							unshowableReasonOf(query.whereClause, query.dataSource),
-							"orNotApplied",
-						),
-					}),
-				),
-				// A metrics query groups from its "across" row; a Group by toggle would only hide that choice.
-				AddOnToggles(
-					h,
-					query,
-					query.dataSource === "metrics"
-						? Arr.filter(ADD_ON_KEYS, ({ key }) => key !== "groupBy")
-						: ADD_ON_KEYS,
-				),
+				WarningList(h, [
+					...panelWarningsOf(
+						(props.isBreakdown ? buildBreakdownQuerySpec : buildTimeseriesQuerySpec)(query)
+							.warnings,
+						{
+							isRuleStated: Option.contains(
+								unshowableReasonOf(query.whereClause, query.dataSource),
+								"orNotApplied",
+							),
+						},
+					),
+					...ignoredAddOnsOf(props),
+				]),
+				AddOnToggles(h, query, addOnKeysOf(props)),
 				AddOnSections(h, props),
 			),
 	)

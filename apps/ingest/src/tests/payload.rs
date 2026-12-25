@@ -110,6 +110,17 @@ fn spec_compliant_payloads_still_decode() {
     assert_eq!(span.end_time_unix_nano, 1_753_660_000_000_000_001);
 }
 
+/// A JavaScript sender that cut a string through an emoji keeps the rest of its batch.
+#[test]
+fn half_an_emoji_does_not_cost_the_batch() {
+    let decoded = decode_json(
+        Signal::Logs,
+        r#"{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"body":{"stringValue":"hi \ud83d"}},{"body":{"stringValue":"whole"}}]}]}]}"#,
+    )
+    .expect("payload accepted");
+    assert_eq!(decoded.item_count(), 2);
+}
+
 /// An export request with nothing to export is a no-op, not a rejection.
 #[test]
 fn empty_export_request_is_accepted() {

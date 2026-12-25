@@ -273,7 +273,7 @@ const onSubscriptionCreated = Effect.fn("onSubscriptionCreated")(function* (
 
 `track(name, options)` buffers the event and returns immediately. Batches go out every 5 seconds, at 100 events, and when the layer's scope closes. `track` never fails the caller: a rejected batch is dropped with a rate-limited console warning.
 
-Every field of `options` is optional: `userId`, `groupId`, `visitorId` (the browser cookie value, if your backend has it), `sessionId`, `timestamp`, `url`, `pagePath`, and `attributes` (coerced and capped exactly like the browser `track()`).
+Every field of `options` is optional: `userId`, `groupId`, `visitorId` (the browser cookie value, if your backend has it), `sessionId`, `timestamp`, `url`, `pagePath`, and `attributes` (coerced and capped exactly like the browser `track()`). Maple drops an event whose `timestamp` is more than 30 days old or a day ahead, and the SDK warns when it does.
 
 The endpoint and ingest key resolve the same way as the tracer (`endpoint`/`ingestKey` in config, else `MAPLE_ENDPOINT`, `OTEL_EXPORTER_OTLP_ENDPOINT` or the region, and `MAPLE_INGEST_KEY`). Without a key, events are dropped with a one-shot warning.
 

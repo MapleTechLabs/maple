@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
+import { alertAccentColor } from "../alert-formatting"
 import { buildChatDigestBlocks, type ChatDigestItem } from "./chat-digest"
-import { String as Str } from "effect"
+import { Array as Arr, String as Str } from "effect"
 
 const item = (n: number): ChatDigestItem => ({
 	ruleName: `Rule [${n}]`,
@@ -25,5 +26,19 @@ describe("buildChatDigestBlocks", () => {
 		assert.include(lines[0], "Critical")
 		assert.strictEqual(lines[10], "…and 2 more")
 		assert.include(card.title, "12 alert notifications")
+	})
+
+	it("is green only when every alert in it resolved", () => {
+		const colorOf = (...eventTypes: ReadonlyArray<ChatDigestItem["eventType"]>) => {
+			const [card] = buildChatDigestBlocks(
+				Arr.map(eventTypes, (eventType, i) => ({ ...item(i + 2), eventType })),
+				"https://app.test/alerts",
+				0,
+			)
+			return card?.kind === "alert" ? card.color : null
+		}
+		const resolved = alertAccentColor("resolve", "warning")
+		assert.strictEqual(colorOf("resolve", "resolve"), resolved)
+		assert.notStrictEqual(colorOf("renotify", "resolve"), resolved)
 	})
 })

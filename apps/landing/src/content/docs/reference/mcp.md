@@ -108,29 +108,29 @@ Manual captures skip investigation evidence checks. Have your client ask for con
 
 ### Errors
 
-| Tool                               | Access | What it does                                                                                        |
-| ---------------------------------- | ------ | --------------------------------------------------------------------------------------------------- |
-| `find_errors`                      | read   | Errors grouped by type with counts, affected services and a stable fingerprint                      |
-| `error_detail`                     | read   | Sample traces and correlated logs for one error fingerprint                                         |
-| `list_error_issues`                | read   | Error issues with workflow state, counts, assignee and lease holder                                 |
-| `list_error_issue_events`          | read   | An issue's audit log: state changes, claims, comments, agent notes and fix proposals                |
-| `get_investigation`                | read   | One investigation by `inv_…` id: its subject, status and the AI diagnosis with evidence             |
-| `list_error_incidents`             | read   | Time-bounded flare-ups under an error issue (first seen and regressions)                            |
-| `claim_error_issue`                | write  | Take a lease on an issue so other agents do not duplicate the work                                  |
-| `release_error_issue`              | write  | Give up your lease, optionally moving the issue to another state                                    |
-| `transition_error_issue`           | write  | Move an issue to another workflow state                                                             |
-| `transition_error_issues`          | write  | Move up to 200 issues to one workflow state, with a note on each                                    |
-| `merge_error_issues`               | write  | Fold up to 50 duplicate issues into one; each merged issue is archived pointing at the kept one     |
-| `explain_error_grouping`           | read   | Why an issue's fingerprints are one issue: the rule, message and frames behind each                 |
-| `list_similar_error_issues`        | read   | Open issues of the same service and type with a similar message: merge candidates                   |
-| `detach_error_fingerprint`         | write  | Split a fingerprint the grouping key joined back out; it opens its own issue next time              |
-| `set_issue_severity`               | write  | Set or clear an issue's triage severity                                                             |
-| `comment_on_error_issue`           | write  | Add a comment or agent note to an issue's timeline                                                  |
-| `propose_fix`                      | write  | Record a proposed fix and move the issue to `in_review`                                             |
-| `link_pull_request`                | write  | Attach a GitHub pull request to an issue; Maple verifies the fix after it merges                    |
-| `register_agent`                   | write  | Register an LLM agent so it can claim and transition issues. Needs a signed-in user, not an API key |
-| `get_error_notification_policy`    | read   | The error notification policy: destinations, toggles, and when the first notification goes out      |
-| `update_error_notification_policy` | write  | Choose whether error incidents notify alert destinations, and which ones. Org admins only           |
+| Tool                               | Access | What it does                                                                                            |
+| ---------------------------------- | ------ | ------------------------------------------------------------------------------------------------------- |
+| `find_errors`                      | read   | Errors grouped by type with counts, affected services and a stable fingerprint                          |
+| `error_detail`                     | read   | Sample traces and correlated logs for one error fingerprint                                             |
+| `list_error_issues`                | read   | Error issues with workflow state, counts, assignee and lease holder                                     |
+| `list_error_issue_events`          | read   | An issue's audit log: state changes, claims, comments, agent notes and fix proposals                    |
+| `get_investigation`                | read   | One investigation by `inv_…` id: its subject, status and the AI diagnosis with evidence                 |
+| `list_error_incidents`             | read   | Time-bounded flare-ups under an error issue (first seen and regressions)                                |
+| `claim_error_issue`                | write  | Take a lease on an issue so other agents do not duplicate the work                                      |
+| `release_error_issue`              | write  | Give up your lease, optionally moving the issue to another state                                        |
+| `transition_error_issue`           | write  | Move an issue to another workflow state                                                                 |
+| `transition_error_issues`          | write  | Move up to 200 issues to one workflow state, with a note on each                                        |
+| `merge_error_issues`               | write  | Fold up to 50 duplicate issues into one; each merged issue is archived pointing at the kept one         |
+| `explain_error_grouping`           | read   | Why an issue's fingerprints are one issue: the rule, message and frames behind each                     |
+| `list_similar_error_issues`        | read   | Open issues of the same service and type with a similar message: merge candidates                       |
+| `detach_error_fingerprint`         | write  | Split a fingerprint the grouping key joined back out; it opens its own issue next time                  |
+| `set_issue_severity`               | write  | Set or clear an issue's triage severity                                                                 |
+| `comment_on_error_issue`           | write  | Add a comment or agent note to an issue's timeline                                                      |
+| `propose_fix`                      | write  | Record a proposed fix and move the issue to `in_review`                                                 |
+| `link_pull_request`                | write  | Attach a GitHub pull request to an issue; Maple verifies the fix after it merges                        |
+| `register_agent`                   | write  | Register an LLM agent so it can claim and transition issues. Needs a signed-in user, not an API key     |
+| `get_error_notification_policy`    | read   | The error notification policy: destinations, toggles, and when the first notification goes out          |
+| `update_error_notification_policy` | write  | Choose whether error incidents notify alert destinations, and which ones. Org admins and engineers only |
 
 ### Alerting
 

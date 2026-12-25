@@ -32,6 +32,8 @@ import {
 	formatAlertHeadline,
 	formatObservedSummary,
 	formatRuleWindow,
+	formatSignalMetric,
+	truncate,
 	type TemplateRenderContext,
 } from "./alert-formatting"
 import { resolveSignalDisplay } from "./alert-signal-display"
@@ -284,6 +286,11 @@ describe("uptime certificate notifications", () => {
 		assert.strictEqual(
 			formatAlertHeadline({ ...certificateContext, eventType: "resolve", value: 0 }),
 			"Checkout health: certificate renewed",
+		)
+		// Resolved by hand or by a config change: nothing measured, so nothing was renewed.
+		assert.strictEqual(
+			formatAlertHeadline({ ...certificateContext, eventType: "resolve", value: null }),
+			"Checkout health: Resolved",
 		)
 		// The monitor's own group still reads as an outage.
 		assert.strictEqual(
@@ -1023,6 +1030,18 @@ describe("dispatchDelivery", () => {
 		assertValidTelegramHtml(templated)
 		assert.include(templated, "Incident <code>inc_telegram_tpl_1</code>")
 		assert.include(templated, "<code>▁▂▃▄▅▆▇█</code>")
+	})
+
+	it("a throughput rule reads as requests in its window, never as a rate", () => {
+		const display = resolveSignalDisplay({ signalType: "throughput" })
+		assert.strictEqual(formatSignalMetric(1200, display), "1,200")
+	})
+
+	it("truncate: never leaves half an emoji at the cut", () => {
+		assert.strictEqual(truncate("ab🔥cd", 4), "ab…")
+		assert.strictEqual(truncate("ab🔥cd", 5), "ab🔥…")
+		assert.strictEqual(truncate("ab🔥", 4), "ab🔥")
+		assert.strictEqual(truncate("abc", 0), "")
 	})
 
 	it("truncateTelegramHtml: keeps tags balanced and entities intact across adversarial cut boundaries", () => {

@@ -696,7 +696,7 @@ const PolicyForm = (
 						description: "error-notif-resolve-description",
 					},
 					label: "Auto-resolve",
-					description: "When an incident resolves after silence",
+					description: "When an incident goes quiet or its issue is marked done",
 					filled: draft.notifyOnResolve,
 					disabled: isLocked,
 					control: SwitchControl(h, {

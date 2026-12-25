@@ -176,7 +176,10 @@ export const toInitialState = (widget: Widget): EditorState => {
 		seriesStatsEnabled: presentation?.seriesStats ?? false,
 		exemplarsEnabled: presentation?.exemplars ?? false,
 		pointsMode: pointsModeFromShowPoints(presentation?.showPoints),
-		thresholds: Arr.map(widget.display.thresholds ?? [], ({ value, color }) => ({ value, color })),
+		thresholds: Arr.map(widget.display.thresholds ?? [], ({ value, color }) => ({
+			value: String(value),
+			color,
+		})),
 		statAggregate: isScalar
 			? statAggregateOf(routeStandIn, transform?.reduceToValue?.aggregate)
 			: "first",
@@ -473,8 +476,14 @@ const OWNED_DISPLAY_KEYS = new Set<string>(
 	Arr.flatMap(Rec.values(WIDGET_TYPES), (meta) => meta.ownedDisplayKeys),
 )
 
-const thresholdsOf = (state: EditorState) =>
-	state.thresholds.length > 0 ? Arr.map(state.thresholds, (threshold) => ({ ...threshold })) : undefined
+/** A line whose value is still blank or half typed is no threshold yet. */
+const thresholdsOf = (state: EditorState) => {
+	const typed = Arr.flatMap(state.thresholds, ({ value, color }) => {
+		const parsed = parseFiniteNumber(value)
+		return parsed === undefined ? [] : [{ value: parsed, color }]
+	})
+	return typed.length > 0 ? typed : undefined
+}
 
 /** A grouped table's columns come from its group-by; an ungrouped one infers them. */
 const tableColumnsOf = (state: EditorState, units: MetricUnits): Display["columns"] => {
@@ -495,6 +504,10 @@ const tableColumnsOf = (state: EditorState, units: MetricUnits): Display["column
 		},
 	]
 }
+
+/** The widget reads one row per group, not a series over time. */
+export const isBreakdownWidget = (state: EditorState): boolean =>
+	dataSourceQuerySet(buildDataSource(state))?.resultShape === "breakdown"
 
 /** `display.funnel`: the definition on a product-event funnel; only the rendering flags on a query set. */
 const funnelDisplayOf = (state: EditorState): Display["funnel"] => {
