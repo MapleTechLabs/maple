@@ -104,11 +104,11 @@ const keyPart = (text: string): string => `${text.length}:${text}`
 export const seriesKey = (
 	row: Pick<MetricSumRow, "timestamp" | "metric_name" | "service_name" | "metric_attributes">,
 ): string => {
-	let key = keyPart(row.timestamp) + keyPart(row.metric_name) + keyPart(row.service_name)
-	for (const [name, value] of Arr.sort(Rec.toEntries(row.metric_attributes), byAttributeName)) {
-		key += keyPart(name) + keyPart(value)
-	}
-	return key
+	const attributes = Arr.map(
+		Arr.sort(Rec.toEntries(row.metric_attributes), byAttributeName),
+		([name, value]) => `${keyPart(name)}${keyPart(value)}`,
+	)
+	return `${keyPart(row.timestamp)}${keyPart(row.metric_name)}${keyPart(row.service_name)}${Arr.join(attributes, "")}`
 }
 
 /**
