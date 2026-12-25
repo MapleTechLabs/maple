@@ -1,11 +1,26 @@
-import { getSessionId, hasConsent, readSessionSink, recordTraceId } from "@maple/browser-session"
-import { Effect, Layer, Tracer } from "effect"
+import { getSessionId, hasConsent, readSessionSink, recordTraceId, scrubUrl } from "@maple/browser-session"
+import { Effect, Layer, String as Str, Tracer } from "effect"
 import { noteStandaloneSpan } from "./standalone-session.js"
 import { getCurrentUserId } from "./user.js"
 
 /**
+ * Effect's `HttpClient` writes the request URL onto its span and redacts only cloud signature
+ * parameters. The SDK's own spans scrub their URLs as they make them, so only client spans are
+ * covered: a host `sanitizeUrl` must run once per value.
+ */
+const scrubRequestUrls = (span: Tracer.Span): void => {
+	const attribute = span.attribute.bind(span)
+	span.attribute = (key, value) => {
+		if (typeof value !== "string") return attribute(key, value)
+		if (key === "url.full" || key === "url.path") return attribute(key, scrubUrl(value))
+		if (key === "url.query") return attribute(key, Str.replace(/^\?/, "")(scrubUrl(`?${value}`)))
+		return attribute(key, value)
+	}
+}
+
+/**
  * Decorate the OTLP tracer so every span it creates carries `session.id` for
- * the active Maple browser session.
+ * the active Maple browser session, and every HTTP client span a scrubbed URL.
  *
  * Two sources, checked per span so init ordering never matters:
  *
@@ -32,6 +47,7 @@ export const withSessionLink = <ROut, E, RIn>(base: Layer.Layer<ROut, E, RIn>) =
 				context: inner.context,
 				span(options) {
 					const span = inner.span(options)
+					if (options.kind === "client") scrubRequestUrls(span)
 					if (hasConsent()) {
 						const sink = readSessionSink()
 						if (sink) {
