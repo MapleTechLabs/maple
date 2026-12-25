@@ -102,7 +102,8 @@ const UsedBy = (h: H, v: ChainView) => {
 						!rule.enabled && Typography(h, { size: "xs", tone: "muted" }).children(" · paused"),
 					),
 				),
-				others > 0 &&
+				rules.length > 0 &&
+					others > 0 &&
 					h.li.children(
 						Typography(h, { size: "sm", tone: "muted" }).children(`and ${others} more`),
 					),
