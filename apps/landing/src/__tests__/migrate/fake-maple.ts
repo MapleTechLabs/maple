@@ -103,9 +103,12 @@ const wrongLines = (signal: MigrationFileSignal, day: string, lines: ReadonlyArr
 			readonly time?: string
 			readonly kind?: string
 			readonly value?: number
+			readonly name?: string
+			readonly url?: string
 		}>,
 		{ onExcessProperty: "error" },
 	)
+	if (lines.length === 0) return [{ line: 1, field: null, problem: "The file holds no records." }]
 	return Arr.flatMap(lines, (text, index): ReadonlyArray<WrongLine> => {
 		const line = index + 1
 		if (Buffer.byteLength(text) > MIGRATION_FILE_LIMITS.lineBytes) {
@@ -127,9 +130,12 @@ const wrongLines = (signal: MigrationFileSignal, day: string, lines: ReadonlyArr
 			]
 		}
 		if (signal === "issues") return []
-		const { time, kind, value } = record.success
+		const { time, kind, value, name, url } = record.success
 		if (!new Date(time ?? "").toISOString().startsWith(day)) {
 			return [{ line, field: "time", problem: `Not within ${day} UTC.` }]
+		}
+		if (signal === "events" && name === "$pageview" && url === undefined) {
+			return [{ line, field: "url", problem: "Missing. A page view needs the page's URL." }]
 		}
 		return kind === "counter" && Number(value) < 0
 			? [{ line, field: "value", problem: "A counter can't be negative." }]
