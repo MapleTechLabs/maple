@@ -79,6 +79,8 @@ const AnalyticsModel = Schema.Struct({
 	/** The card whose table is open in the expand dialog. */
 	expandedPanel: Schema.NullOr(Schema.String),
 	failedFavicons: Schema.Array(Schema.String),
+	/** The site a page row added to the filters: its second click takes it out again. */
+	rowHost: Schema.NullOr(Schema.String),
 	filterSections: FilterSectionsModel,
 	chart: Chart.Model,
 	/** The tab the card state belongs to: a tab change drops it. */
@@ -309,11 +311,30 @@ export const withRowFilter = (
 	key: FilterKey,
 	value: string,
 	host: string | undefined,
+	rowHost: string | null,
 ): Search => {
 	const filters = filtersOf(search)
-	if (host === undefined) return withFilter(search, key, toggleFilterValue(filters[key], value))
+	if (host === undefined) {
+		const next = withFilter(search, key, toggleFilterValue(filters[key], value))
+		// Filtered to one site, the rows no longer name it.
+		const isUndone = key === "pagePath" && filters[key] === value && filters.host === rowHost
+		return isUndone ? withFilter(next, "host", undefined) : next
+	}
 	const isSet = filters[key] === value && filters.host === host
 	return withFilter(withFilter(search, key, isSet ? undefined : value), "host", isSet ? undefined : host)
+}
+
+/** A row click: where it goes, and the site it added to the filters. */
+const rowClick = (
+	{ props, model }: { readonly props: AnalyticsProps; readonly model: Model },
+	{ key, value, host }: { readonly key: FilterKey; readonly value: string; readonly host?: string },
+) => {
+	const search = withRowFilter(props.search, key, value, host, model.rowHost)
+	const next = filtersOf(search).host
+	return {
+		request: navigate(search),
+		rowHost: next === filtersOf(props.search).host ? model.rowHost : (next ?? null),
+	}
 }
 
 /** The window, the tab and the property stay; the filters go. */
@@ -354,6 +375,7 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 			panels: {},
 			expandedPanel: null,
 			failedFavicons: [],
+			rowHost: null,
 			filterSections: initFilterSections(),
 			chart: Chart.init(),
 			tab: tabOf($.props.search),
@@ -420,8 +442,10 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 			return $.evolve({ searchSorts: { ...$.model.searchSorts, [table]: sort } })
 		},
 		PickedSearchMetric: ($, { metric }) => $.evolve({ searchMetric: metric }),
-		ToggledFilter: ($, { key, value, host }) =>
-			$.run(navigate(withRowFilter($.props.search, key, value, host))),
+		ToggledFilter: ($, row) => {
+			const { request, rowHost } = rowClick($, row)
+			return $.evolve({ rowHost }).run(request)
+		},
 		ChangedFilter: ($, { key, value }) => $.run(navigate(withFilter($.props.search, key, value))),
 		ToggledTraffic: ($, { which, isOn }) =>
 			$.run(
@@ -443,8 +467,10 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 			return $.evolve(withPanel($.model, panel, { sortKey: next.key, sortDir: next.dir }))
 		},
 		ClickedExpandPanel: ($, { panel }) => $.evolve({ expandedPanel: panel }),
-		ClickedExpandedRow: ($, { key, value, host }) =>
-			$.evolve({ expandedPanel: null }).run(navigate(withRowFilter($.props.search, key, value, host))),
+		ClickedExpandedRow: ($, row) => {
+			const { request, rowHost } = rowClick($, row)
+			return $.evolve({ expandedPanel: null, rowHost }).run(request)
+		},
 		ClosedExpandDialog: ($) => $.evolve({ expandedPanel: null }),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 		FailedFavicon: ($, { host }) =>
