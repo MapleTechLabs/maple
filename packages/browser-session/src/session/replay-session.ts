@@ -22,7 +22,7 @@ import {
 } from "../platform/transport"
 import { type SessionLifecycleHandle, type SessionLifecycleOptions, startSessionLifecycle } from "./lifecycle"
 import { markReplayTriggered } from "./replay-session-state"
-import { peekSession } from "./session"
+import { storedReplayMode, type ReplayMode } from "./session"
 import { getObservedTraceIds, publishSessionSink } from "./sink"
 
 export { setActiveTraceIdProvider } from "../events/events-sink"
@@ -52,7 +52,7 @@ export interface ReplaySessionOptions extends SessionLifecycleOptions {
 export interface ReplaySessionHandle extends SessionLifecycleHandle {
 	/**
 	 * Keep this session's replay: upload the buffered minute and record the rest
-	 * of the session. A no-op in `record` mode or once triggered.
+	 * of the session. A no-op unless the session is buffering.
 	 */
 	readonly trigger: () => Promise<void>
 }
@@ -87,8 +87,10 @@ export function startReplaySession(options: ReplaySessionOptions): ReplaySession
 	let buffered: BufferedRecorder | undefined
 	let events: EventCapture | undefined
 	let publishedSessionId: string | undefined
-	const buffering = options.mode === "buffer"
-	let triggered = !buffering
+	const pageMode = options.mode ?? "record"
+	/** The session's mode: a later page's session taken over keeps the one it was stored with. */
+	let mode: ReplayMode = pageMode
+	let triggered = mode === "record"
 	/** Clicks the buffered recorder saw before a trigger replaced it. */
 	let clicksBeforeTrigger = 0
 
@@ -110,19 +112,21 @@ export function startReplaySession(options: ReplaySessionOptions): ReplaySession
 		{
 			// Recorded from the start, or from the moment a buffered session is triggered.
 			recorded: () => triggered,
-			buffered: () => buffering,
+			buffered: () => mode === "buffer",
 			post: (row, keepalive) => {
 				void postSessionMeta(engineConfig, row, keepalive)
 			},
 			// rrweb sees mouse interactions the distilled capture may mask away, so
 			// the recorder is the better click source while it is running.
 			clicksSinceStart: () =>
-				clicksBeforeTrigger + (recorder?.getClickCount() ?? buffered?.getClickCount() ?? 0),
+				mode === "off"
+					? undefined
+					: clicksBeforeTrigger + (recorder?.getClickCount() ?? buffered?.getClickCount() ?? 0),
 			onStart: (record) => {
 				publish(record.id)
 				clicksBeforeTrigger = 0
 				if (triggered) startStreaming(record.id)
-				else buffered = startBufferedRecording(engineConfig, record.id)
+				else if (mode === "buffer") buffered = startBufferedRecording(engineConfig, record.id)
 			},
 			onSuspend: ({ flush, keepalive }) => {
 				const stoppingRecorder = recorder
@@ -149,9 +153,9 @@ export function startReplaySession(options: ReplaySessionOptions): ReplaySession
 				await Promise.all([recorder?.flush(keepalive), events?.flush(keepalive)])
 			},
 			onSessionChange: (sessionId) => {
-				// A new session buffers again until its own error; one a later page stored may have had it.
-				const stored = peekSession()
-				triggered = !buffering || (stored?.id === sessionId && stored.replaySampled === true)
+				// A session minted by rotation has no stored mode yet and takes this page's.
+				mode = storedReplayMode(sessionId) ?? pageMode
+				triggered = mode === "record"
 				publish(sessionId)
 				options.onSessionChange?.(sessionId)
 			},
@@ -166,7 +170,7 @@ export function startReplaySession(options: ReplaySessionOptions): ReplaySession
 		announce: lifecycle.announce,
 		shutdown: lifecycle.shutdown,
 		trigger: async () => {
-			if (triggered) return
+			if (triggered || mode === "off") return
 			triggered = true
 			const sessionId = lifecycle.sessionId
 			markReplayTriggered(sessionId)

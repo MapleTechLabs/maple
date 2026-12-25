@@ -73,9 +73,9 @@ export interface SessionLifecycleHooks {
 	/**
 	 * Clicks the owner has counted since the current run started, when it has a
 	 * better source than the shared event sink — the rrweb recorder tallies its
-	 * own from mouse-interaction events. Omitted, the sink's delta is used.
+	 * own from mouse-interaction events. Omitted or undefined, the sink's delta is used.
 	 */
-	readonly clicksSinceStart?: (() => number) | undefined
+	readonly clicksSinceStart?: (() => number | undefined) | undefined
 	/** Start capture for `record`. Runs before the run's first `active` row. */
 	readonly onStart?: ((record: SessionRecord) => void) | undefined
 	/**
