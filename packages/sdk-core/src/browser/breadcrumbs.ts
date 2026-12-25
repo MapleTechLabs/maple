@@ -64,6 +64,8 @@ export interface BreadcrumbOptions {
 	readonly breadcrumbs: boolean
 	/** Console levels exported as logs as they happen, instead of only as breadcrumbs. */
 	readonly captureConsole: ReadonlyArray<ConsoleLevel>
+	/** Leave console lines out of the trail: under `maskAllText` their text is masked too. */
+	readonly maskAllText: boolean
 }
 
 /** Start collecting into `sink`. Returns a stop. */
@@ -93,7 +95,8 @@ export function startBreadcrumbs(sink: EmitLog, options: BreadcrumbOptions): () 
 			emitConsole(sink, ev.level, ev.message, timestamp)
 			return
 		}
-		if (options.breadcrumbs) push({ timestamp, type: "console", level: ev.level, message: ev.message })
+		if (options.breadcrumbs && !options.maskAllText)
+			push({ timestamp, type: "console", level: ev.level, message: ev.message })
 	})
 	return () => {
 		if (live()) {
