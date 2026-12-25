@@ -20,6 +20,7 @@ import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { Badge } from "@maple/views/kit/Display"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
+import { ListFooter } from "@maple/views/kit/ListFooter"
 import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
@@ -177,6 +178,14 @@ const body = (h: H, v: V) => {
 									previewRow(h, row, index),
 								),
 							),
+				result.rows.length > MAX_ROWS &&
+					ListFooter(h, {
+						shown: MAX_ROWS,
+						total: result.rows.length,
+						noun: "matches",
+						singular: "match",
+						className: "border-t",
+					}),
 			)
 		},
 	})
