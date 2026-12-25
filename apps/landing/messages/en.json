@@ -1711,7 +1711,7 @@
 	"cost_sources_planned_note": "Planned sources are not built yet and have no date.",
 	"cost_sources_request": "Tell us which one you need first.",
 	"feat_cost_faq_1_q": "Which providers does it support?",
-	"feat_cost_faq_1_a": "AWS, Vercel, Cloudflare, PlanetScale, GitHub, Anthropic, OpenAI and OpenRouter. Google Cloud, Azure, Railway, Supabase, Google Gemini, Kubernetes, ClickHouse Cloud and MongoDB Atlas are planned, with no date. If you need Google Cloud or Azure today, Maple cannot cover it yet.",
+	"feat_cost_faq_1_a": "AWS, Google Cloud, Vercel, Cloudflare, PlanetScale, GitHub, Anthropic, OpenAI, OpenRouter and Morph. Azure, Railway, Supabase, Google Gemini, Kubernetes, ClickHouse Cloud and MongoDB Atlas are planned, with no date. If you need Azure today, Maple cannot cover it yet.",
 	"feat_cost_faq_2_q": "How is it different from AWS Cost Explorer?",
 	"feat_cost_faq_2_a": "AWS Cost Explorer shows AWS only. Maple reads the same AWS data and puts it next to your other providers, so one budget can cover AWS, Vercel and your AI APIs. Maple does not split AWS cost by tag or by single resource yet. For reservations and savings plans, use the AWS console.",
 	"feat_cost_faq_3_q": "Can it track OpenAI and Anthropic API spend?",

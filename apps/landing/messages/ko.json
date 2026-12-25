@@ -1612,7 +1612,7 @@
 	"cost_sources_planned_note": "예정된 소스는 아직 만들어지지 않았고 일정도 정해지지 않았습니다.",
 	"cost_sources_request": "가장 먼저 필요한 것을 알려주세요.",
 	"feat_cost_faq_1_q": "어떤 프로바이더를 지원하나요?",
-	"feat_cost_faq_1_a": "AWS, Vercel, Cloudflare, PlanetScale, GitHub, Anthropic, OpenAI, OpenRouter입니다. Google Cloud, Azure, Railway, Supabase, Google Gemini, Kubernetes, ClickHouse Cloud, MongoDB Atlas는 예정되어 있으며 일정은 없습니다. 지금 Google Cloud나 Azure가 필요하다면 Maple로는 아직 다룰 수 없습니다.",
+	"feat_cost_faq_1_a": "AWS, Google Cloud, Vercel, Cloudflare, PlanetScale, GitHub, Anthropic, OpenAI, OpenRouter, Morph입니다. Azure, Railway, Supabase, Google Gemini, Kubernetes, ClickHouse Cloud, MongoDB Atlas는 예정되어 있으며 일정은 없습니다. 지금 Azure가 필요하다면 Maple로는 아직 다룰 수 없습니다.",
 	"feat_cost_faq_2_q": "AWS Cost Explorer와 무엇이 다른가요?",
 	"feat_cost_faq_2_a": "AWS Cost Explorer는 AWS만 보여줍니다. Maple은 같은 AWS 데이터를 읽어 다른 프로바이더 옆에 놓으므로, 예산 하나로 AWS, Vercel, AI API를 함께 다룰 수 있습니다. Maple은 아직 AWS 비용을 태그나 개별 리소스별로 나누지 못합니다. 예약 인스턴스와 Savings Plans는 AWS 콘솔을 사용하세요.",
 	"feat_cost_faq_3_q": "OpenAI와 Anthropic API 지출을 추적할 수 있나요?",

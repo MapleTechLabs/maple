@@ -1612,7 +1612,7 @@
 	"cost_sources_planned_note": "予定のソースはまだ実装されておらず、時期も未定です。",
 	"cost_sources_request": "最初に必要なものを教えてください。",
 	"feat_cost_faq_1_q": "どのプロバイダーに対応していますか？",
-	"feat_cost_faq_1_a": "AWS、Vercel、Cloudflare、PlanetScale、GitHub、Anthropic、OpenAI、OpenRouterです。Google Cloud、Azure、Railway、Supabase、Google Gemini、Kubernetes、ClickHouse Cloud、MongoDB Atlasは予定されていますが、時期は未定です。いまGoogle CloudやAzureが必要な場合、Mapleではまだ対応できません。",
+	"feat_cost_faq_1_a": "AWS、Google Cloud、Vercel、Cloudflare、PlanetScale、GitHub、Anthropic、OpenAI、OpenRouter、Morphです。Azure、Railway、Supabase、Google Gemini、Kubernetes、ClickHouse Cloud、MongoDB Atlasは予定されていますが、時期は未定です。いまAzureが必要な場合、Mapleではまだ対応できません。",
 	"feat_cost_faq_2_q": "AWS Cost Explorerとの違いは何ですか？",
 	"feat_cost_faq_2_a": "AWS Cost ExplorerはAWSだけを表示します。Mapleは同じAWSのデータを読み取り、ほかのプロバイダーの隣に並べるので、1つの予算でAWS、Vercel、AIのAPIをまとめて対象にできます。MapleはまだAWSのコストをタグや個別のリソースごとには分けられません。リザーブドインスタンスやSavings Plansには、AWSコンソールを使ってください。",
 	"feat_cost_faq_3_q": "OpenAIやAnthropicのAPIコストを追跡できますか？",

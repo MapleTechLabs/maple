@@ -28,6 +28,15 @@ export const COST_SOURCES: ReadonlyArray<CostSource> = [
 		docs: "/docs/integrations/aws",
 	},
 	{
+		name: "Google Cloud",
+		icon: "GoogleCloudIcon",
+		reads: "billing account",
+		splitsBy: "project · service · region",
+		addedWith: "a BigQuery billing export",
+		history: "13 months",
+		docs: "/docs/integrations/gcp",
+	},
+	{
 		name: "Vercel",
 		icon: "VercelIcon",
 		iconClassName: "text-foreground",
@@ -92,6 +101,14 @@ export const COST_SOURCES: ReadonlyArray<CostSource> = [
 		addedWith: "management key",
 		history: "4 weeks",
 	},
+	{
+		name: "Morph",
+		icon: "MorphBrandIcon",
+		reads: "account",
+		splitsBy: "model",
+		addedWith: "API key",
+		history: "3 months",
+	},
 ]
 
 /** A source Maple does not read yet. Named so a reader knows it is coming, with no date and no detail promised. */
@@ -104,7 +121,6 @@ export interface PlannedCostSource {
 }
 
 export const PLANNED_COST_SOURCES: ReadonlyArray<PlannedCostSource> = [
-	{ name: "Google Cloud", icon: "GoogleCloudIcon", kind: "cloud" },
 	{ name: "Microsoft Azure", icon: "AzureIcon", kind: "cloud" },
 	{ name: "Railway", icon: "RailwayIcon", iconClassName: "text-foreground", kind: "platform" },
 	{ name: "Supabase", icon: "SupabaseIcon", kind: "database" },
