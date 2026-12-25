@@ -91,7 +91,7 @@ const UsedBy = (h: H, v: ChainView) => {
 				? "Not used by any rule"
 				: `Used by ${ruleIds.length} ${pluralize(ruleIds.length, "rule")}`,
 		),
-		ruleIds.length > 0 &&
+		rules.length > 0 &&
 			h.ul.class("space-y-1").children(
 				...Arr.map(rules, (rule) =>
 					h.li.key(rule.id).children(
@@ -102,8 +102,7 @@ const UsedBy = (h: H, v: ChainView) => {
 						!rule.enabled && Typography(h, { size: "xs", tone: "muted" }).children(" · paused"),
 					),
 				),
-				rules.length > 0 &&
-					others > 0 &&
+				others > 0 &&
 					h.li.children(
 						Typography(h, { size: "sm", tone: "muted" }).children(`and ${others} more`),
 					),
