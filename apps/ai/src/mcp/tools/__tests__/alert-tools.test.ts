@@ -932,6 +932,9 @@ describe("alert tools", () => {
 			expect(text(recent)).toContain("1 resolved in the last 24h")
 			expect(text(recent)).toContain('`list_alert_incidents status="resolved" severity="critical"`')
 			expect(text(recent)).toContain(`get_incident_timeline incident_id="${INCIDENT_ID}"`)
+			// Every row names its incident, not only the three in Next.
+			const resolved = await ok("list_alert_incidents", { status: "resolved" }, seen)
+			expect(text(resolved)).toContain("| 44444444-2222-4333-8444-555555555555 |")
 
 			// As many resolved rows as one read takes: older ones may have been left out.
 			const full: Seen = {

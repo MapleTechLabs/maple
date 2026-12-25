@@ -253,6 +253,7 @@ export function registerListAlertIncidentsTool(server: McpToolRegistrar) {
 										"Condition",
 										"Value",
 										"Triggered",
+										"Incident ID",
 									],
 									Arr.map(output.incidents, (i) => [
 										truncate(i.ruleName, 30),
@@ -267,6 +268,7 @@ export function registerListAlertIncidentsTool(server: McpToolRegistrar) {
 										formatCondition(i),
 										i.lastObservedValue != null ? String(i.lastObservedValue) : "-",
 										Str.slice(0, 19)(i.firstTriggeredAt),
+										i.id,
 									]),
 								),
 							],
