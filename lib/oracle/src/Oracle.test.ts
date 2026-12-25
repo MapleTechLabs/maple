@@ -161,6 +161,19 @@ describe("Oracle reach", () => {
 		}),
 	)
 
+	it.effect("a random seed that reaches every state draws no extra histories", () =>
+		Effect.gen(function* () {
+			let evaluated = 0
+			const reached = Oracle.law({
+				...big({ states: ["small"] }),
+				run: (n: number) => Effect.sync(() => (evaluated++, n * 2)),
+			})
+			// This case runs generated histories only, and all of them pass, so nothing is shrunk.
+			yield* passing(plain(reached), "generated: random seed", { ORACLE_SEED: "9" })
+			assert.strictEqual(evaluated, 50)
+		}),
+	)
+
 	it.effect("the fixed seed gets no extra histories", () =>
 		Effect.gen(function* () {
 			const message = yield* failing(plain(big()), "generated: seed 1")
