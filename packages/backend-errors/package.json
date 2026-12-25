@@ -9,8 +9,8 @@
 	},
 	"scripts": {
 		"test": "vitest run",
-		"typecheck": "tsrs --noEmit",
-		"typecheck:test": "tsrs --noEmit -p tsconfig.test.json"
+		"typecheck": "tsrs --checkers 1 --noEmit",
+		"typecheck:test": "tsrs --checkers 1 --noEmit -p tsconfig.test.json"
 	},
 	"dependencies": {
 		"@effect/vitest": "catalog:effect",

@@ -60,6 +60,8 @@
 		// topological wave across ~26 packages. `^build` is the real edge: it produces
 		// the .d.mts for the three dist-pointing packages (effect-sdk,
 		// alchemy-maple, browser). Re-add `^typecheck` only if TS project references land.
+		// Each script passes `--checkers 1`: the default four mostly redo each other's work here, for
+		// about 3.5x the CPU and twice the memory at the same speed.
 		"typecheck": {
 			"dependsOn": ["^build"]
 		},

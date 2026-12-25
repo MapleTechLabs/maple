@@ -8,7 +8,7 @@
 	},
 	"scripts": {
 		"test": "vitest run",
-		"typecheck": "tsrs --noEmit"
+		"typecheck": "tsrs --checkers 1 --noEmit"
 	},
 	"dependencies": {
 		"@lezer/common": "1.5.7",

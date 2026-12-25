@@ -52,7 +52,7 @@
 	},
 	"scripts": {
 		"build": "tsdown",
-		"typecheck": "tsrs --noEmit",
+		"typecheck": "tsrs --checkers 1 --noEmit",
 		"test": "vitest run",
 		"prepublishOnly": "bun run build"
 	},

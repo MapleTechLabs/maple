@@ -6,7 +6,7 @@
 		"dev": "vite dev --port ${PORT:-4319} --host ${HOST:-127.0.0.1}",
 		"build": "vite build",
 		"test": "vitest run --passWithNoTests",
-		"typecheck": "tsrs --noEmit"
+		"typecheck": "tsrs --checkers 1 --noEmit"
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",
