@@ -163,3 +163,7 @@ export const describeWindow = (
 	Option.isNone(a.start) && Option.isNone(a.end)
 		? `the last ${a.since}`
 		: `${range.startTime} to ${range.endTime} UTC`
+
+/** The window a remote read covered when it is shorter than the one asked for, else undefined. */
+export const narrowedWindow = (asked: Range, read: Range): string | undefined =>
+	read.startTime > asked.startTime ? `${read.startTime} to ${read.endTime} UTC` : undefined

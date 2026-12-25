@@ -305,6 +305,10 @@ export const mineLogPatterns = (
 			timeRange: toTimeRange(out.timeRange),
 			sampleSize: out.sampleSize,
 			totalSampled: out.totalSampled,
+			...Option.match(Option.fromUndefinedOr(out.patternCount), {
+				onNone: () => undefined,
+				onSome: (patternCount) => ({ patternCount }),
+			}),
 			patterns: out.patterns,
 		}),
 	)

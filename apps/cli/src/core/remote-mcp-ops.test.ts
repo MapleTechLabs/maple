@@ -232,15 +232,22 @@ describe("remote MCP operations map onto local output shapes", () => {
 	it("log tools get WARN for the WARNING spelling, which they do not accept", async () => {
 		reply = {
 			status: 200,
-			body: toolResult({ timeRange: TIME_RANGE, totalSampled: 0, sampleSize: 10000, patterns: [] }),
+			body: toolResult({
+				timeRange: TIME_RANGE,
+				totalSampled: 0,
+				sampleSize: 10000,
+				patternCount: 60,
+				patterns: [],
+			}),
 		}
-		await run((mcp) =>
+		const out = await run((mcp) =>
 			RemoteMcp.mineLogPatterns(mcp, {
 				...NO_LOG_FILTERS,
 				range: RANGE,
 				severity: Option.some("WARNING"),
 			}),
 		)
+		expect(out.patternCount).toBe(60)
 		expect(Arr.getUnsafe(requests, 0).body.params).toMatchObject({
 			name: "mine_log_patterns",
 			arguments: { severity: "WARN" },

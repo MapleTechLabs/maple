@@ -1,7 +1,7 @@
 import { it } from "@effect/vitest"
 import { strict as assert } from "node:assert"
 import { Effect, Exit, Option, Result } from "effect"
-import { normalizeTimestamp, parseTimestampMs, resolveRangeChecked, sinceToMs } from "./time"
+import { narrowedWindow, normalizeTimestamp, parseTimestampMs, resolveRangeChecked, sinceToMs } from "./time"
 
 // Plain promises: `it.effect` hangs under `bun test`. None of these cases read the clock.
 const resolve = (a: { since?: string; start?: string; end?: string }) =>
@@ -56,4 +56,11 @@ it("time ranges", async () => {
 		assert.ok(Exit.isFailure(exit))
 		assert.match(String(exit.cause), /invalid --since "1y"/)
 	}
+})
+
+it("names the window a remote read narrowed, and nothing when it read all of it", () => {
+	const asked = { startTime: "2026-09-18 12:00:00", endTime: "2026-09-25 12:00:00" }
+	const read = { startTime: "2026-09-24 12:00:00", endTime: "2026-09-25 12:00:00" }
+	assert.equal(narrowedWindow(asked, read), "2026-09-24 12:00:00 to 2026-09-25 12:00:00 UTC")
+	assert.equal(narrowedWindow(asked, asked), undefined)
 })
