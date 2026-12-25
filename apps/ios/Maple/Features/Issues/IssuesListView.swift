@@ -28,6 +28,8 @@ final class IssuesListModel {
 
 	private var nextCursor: String?
 	private var hasMore = false
+	/// A later page failed to load, so issues past the rows on screen are unread.
+	private var isCutShort = false
 	/// Rows a change here dropped since the last first page: one that matches again needs a reload.
 	private var dropped: Set<String> = []
 
@@ -39,7 +41,7 @@ final class IssuesListModel {
 		self.loader = ScreenLoader(
 			session: session,
 			screen: Screen.issues,
-			isEmpty: { [unowned self] in $0.isEmpty && !self.hasMore }
+			isEmpty: { [unowned self] in $0.isEmpty && !self.hasMore && !self.isCutShort }
 		) { [unowned self] in try await self.fetchFirstPage() }
 	}
 
@@ -49,6 +51,7 @@ final class IssuesListModel {
 		let page = try await api.issues(query: query, window: nil, limit: 20, cursor: nil)
 		nextCursor = page.nextCursor
 		hasMore = page.hasMore
+		isCutShort = false
 		dropped = []
 		return page.items
 	}
@@ -66,8 +69,8 @@ final class IssuesListModel {
 		guard let page = try? await api.issues(query: query, window: nil, limit: 20, cursor: cursor) else {
 			if generation == loader.generation {
 				hasMore = false
-				// Every row may have been resolved away: without a next page that is the empty state.
-				loader.update(ifGeneration: generation) { $0 }
+				isCutShort = true
+				await reloadIfCutShort()
 			}
 			return
 		}
@@ -75,6 +78,11 @@ final class IssuesListModel {
 		nextCursor = page.nextCursor
 		hasMore = page.hasMore
 		loader.update(ifGeneration: generation) { $0 + page.items }
+	}
+
+	/// With every row resolved away and later issues unread, only a new first page can tell what is left.
+	private func reloadIfCutShort() async {
+		if isCutShort, state.value?.isEmpty == true { await loader.load(.replace) }
 	}
 
 	var canLoadMore: Bool { hasMore }
@@ -106,6 +114,7 @@ final class IssuesListModel {
 				return nil
 			}
 		}
+		if isCutShort { Task { await reloadIfCutShort() } }
 	}
 
 	private func matches(_ issue: ErrorIssue) -> Bool {
