@@ -499,7 +499,6 @@ jobs:
                   # +05:45 shifts hours and minutes, so code reading a zone-less
                   # warehouse timestamp as local time fails here, not on a laptop.
                   TZ: Asia/Kathmandu
-                  TURBO_FORCE: "true" # temporary: cold timing
               run: |
                   mapfile -t vitest < <(jq -r '(.filters - ."bun-filters")[] | "--filter=" + .' <<< "$TEST_LANE")
                   mapfile -t bunf < <(jq -r '."bun-filters"[] | "--filter=" + .' <<< "$TEST_LANE")
