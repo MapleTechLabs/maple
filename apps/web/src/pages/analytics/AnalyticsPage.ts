@@ -79,8 +79,8 @@ const AnalyticsModel = Schema.Struct({
 	/** The card whose table is open in the expand dialog. */
 	expandedPanel: Schema.NullOr(Schema.String),
 	failedFavicons: Schema.Array(Schema.String),
-	/** The site a page row added to the filters: its second click takes it out again. */
-	rowHost: Schema.NullOr(Schema.String),
+	/** The page and site one row click added to the filters: its second click takes both out again. */
+	rowPick: Schema.NullOr(Schema.Struct({ pagePath: Schema.String, host: Schema.String })),
 	filterSections: FilterSectionsModel,
 	chart: Chart.Model,
 	/** The tab the card state belongs to: a tab change drops it. */
@@ -305,37 +305,43 @@ const withFilter = (search: Search, key: FilterKey, value: string | undefined): 
 	[key]: value === "" ? undefined : value,
 })
 
+type RowPick = { readonly pagePath: string; readonly host: string }
+
+/** Whether the filters are still the page and site that row click added. */
+const isPicked = (pick: RowPick | null, search: Search): boolean => {
+	const filters = filtersOf(search)
+	return pick !== null && filters.pagePath === pick.pagePath && filters.host === pick.host
+}
+
 /** A row's filter, toggled. The same path on two sites is two pages, so a site's row sets its host too. */
 export const withRowFilter = (
 	search: Search,
 	key: FilterKey,
 	value: string,
 	host: string | undefined,
-	rowHost: string | null,
+	rowPick: RowPick | null,
 ): Search => {
 	const filters = filtersOf(search)
 	if (host === undefined) {
 		const next = withFilter(search, key, toggleFilterValue(filters[key], value))
 		// Filtered to one site, the rows no longer name it.
-		const isUndone = key === "pagePath" && filters[key] === value && filters.host === rowHost
+		const isUndone = key === "pagePath" && filters[key] === value && isPicked(rowPick, search)
 		return isUndone ? withFilter(next, "host", undefined) : next
 	}
 	const isSet = filters[key] === value && filters.host === host
 	return withFilter(withFilter(search, key, isSet ? undefined : value), "host", isSet ? undefined : host)
 }
 
-/** A row click: where it goes, and the site it added to the filters. */
+/** A row click: where it goes, and the page and site it added to the filters. */
 const rowClick = (
 	{ props, model }: { readonly props: AnalyticsProps; readonly model: Model },
 	{ key, value, host }: { readonly key: FilterKey; readonly value: string; readonly host?: string },
 ) => {
-	const search = withRowFilter(props.search, key, value, host, model.rowHost)
-	const next = filtersOf(search).host
-	// A row that names no site adds none: a host row is the viewer's own pick.
-	const added = host === undefined ? null : (next ?? null)
+	const search = withRowFilter(props.search, key, value, host, model.rowPick)
+	const isAdded = host !== undefined && filtersOf(search).host === host
 	return {
 		request: navigate(search),
-		rowHost: next === filtersOf(props.search).host ? model.rowHost : added,
+		rowPick: isAdded ? { pagePath: value, host } : model.rowPick,
 	}
 }
 
@@ -377,7 +383,7 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 			panels: {},
 			expandedPanel: null,
 			failedFavicons: [],
-			rowHost: null,
+			rowPick: null,
 			filterSections: initFilterSections(),
 			chart: Chart.init(),
 			tab: tabOf($.props.search),
@@ -386,10 +392,13 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 		}).run(ReadAnalyticsFilterSections()),
 	update: {
 		// A tab switch unmounts the other tab's cards, and with them their tab, search, sort and dialog.
-		ReadRoute: ($, { search }) =>
-			tabOf(search) === $.model.tab
-				? $.model
-				: $.evolve({ tab: tabOf(search), panels: {}, expandedPanel: null }),
+		// Other filters, from the rail or the history, are the viewer's own: no row click added them.
+		ReadRoute: ($, { search }) => {
+			const rowPick = isPicked($.model.rowPick, search) ? $.model.rowPick : null
+			return tabOf(search) === $.model.tab
+				? $.evolve({ rowPick })
+				: $.evolve({ rowPick, tab: tabOf(search), panels: {}, expandedPanel: null })
+		},
 		// The Pages card sorts by views only if its rows were in as the breakdowns landed.
 		SettledBreakdowns: ($) =>
 			$.model.panels["content"] !== undefined || !hasRows($.queries.pages)
@@ -445,14 +454,10 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 		},
 		PickedSearchMetric: ($, { metric }) => $.evolve({ searchMetric: metric }),
 		ToggledFilter: ($, row) => {
-			const { request, rowHost } = rowClick($, row)
-			return $.evolve({ rowHost }).run(request)
+			const { request, rowPick } = rowClick($, row)
+			return $.evolve({ rowPick }).run(request)
 		},
-		// A site or page picked in the rail is the viewer's own: a page row no longer takes the site out.
-		ChangedFilter: ($, { key, value }) =>
-			$.evolve({ rowHost: key === "host" || key === "pagePath" ? null : $.model.rowHost }).run(
-				navigate(withFilter($.props.search, key, value)),
-			),
+		ChangedFilter: ($, { key, value }) => $.run(navigate(withFilter($.props.search, key, value))),
 		ToggledTraffic: ($, { which, isOn }) =>
 			$.run(
 				navigate(
@@ -463,7 +468,7 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 					),
 				),
 			),
-		ClickedClearFilters: ($) => $.evolve({ rowHost: null }).run(navigate(clearedFilters($.props.search))),
+		ClickedClearFilters: ($) => $.run(navigate(clearedFilters($.props.search))),
 		PickedMetric: ($, { metric }) => $.evolve({ pickedMetric: metric }),
 		PickedPanelTab: ($, { panel, index }) =>
 			$.evolve(withPanel($.model, panel, { pickedTab: index, query: "" })),
@@ -474,8 +479,8 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 		},
 		ClickedExpandPanel: ($, { panel }) => $.evolve({ expandedPanel: panel }),
 		ClickedExpandedRow: ($, row) => {
-			const { request, rowHost } = rowClick($, row)
-			return $.evolve({ expandedPanel: null, rowHost }).run(request)
+			const { request, rowPick } = rowClick($, row)
+			return $.evolve({ expandedPanel: null, rowPick }).run(request)
 		},
 		ClosedExpandDialog: ($) => $.evolve({ expandedPanel: null }),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),

@@ -14,7 +14,7 @@ it("a site's page row sets its site too, and the same row again clears both", ()
 
 it("the same row clears both once the table holds that site alone, but keeps a site the viewer picked", () => {
 	const picked = { pagePath: "/pricing", host: "docs.example.com" }
-	const undone = withRowFilter(picked, "pagePath", "/pricing", undefined, "docs.example.com")
+	const undone = withRowFilter(picked, "pagePath", "/pricing", undefined, picked)
 	expect([undone.pagePath, undone.host]).toEqual([undefined, undefined])
 
 	const kept = withRowFilter(picked, "pagePath", "/pricing", undefined, null)

@@ -403,6 +403,43 @@ describe("web analytics drawn", () => {
 		).resolves.toBeUndefined(),
 	)
 
+	it("a page picked in the rail keeps the site, and so do filters the history brings back", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const docsUrl = "/analytics?host=docs.acme.test"
+					const pricingUrl = `${docsUrl}&pagePath=%2Fpricing`
+					const row = (value: string) => AnalyticsMessage.ToggledFilter({ key: "pagePath", value })
+					const s = yield* story({})
+					s.send(
+						AnalyticsMessage.ToggledFilter({
+							key: "pagePath",
+							value: "/pricing",
+							host: "docs.acme.test",
+						}),
+					)
+					followed(s, pricingUrl, DOCS_PRICING)
+					s.send(row("/checkout"))
+					followed(s, `${docsUrl}&pagePath=%2Fcheckout`, {
+						host: "docs.acme.test",
+						pagePath: "/checkout",
+					})
+					s.send(row("/checkout"))
+					followed(s, docsUrl, { host: "docs.acme.test" })
+
+					// Back to an entry whose site the viewer had picked: the later row click owns none of it.
+					s.props(analyticsFixtureProps("org_story", DOCS_PRICING))
+					keep(s)
+					s.subscription(
+						`analytics-route:${JSON.stringify(pricingUrl)}`,
+						AnalyticsMessage.ReadRoute({ search: DOCS_PRICING }),
+					)
+					s.send(row("/pricing"))
+					followed(s, docsUrl, { host: "docs.acme.test" })
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("Google's search visits point to the Search tab, where Search Console connects", async () => {
 		await expect(
 			run(
