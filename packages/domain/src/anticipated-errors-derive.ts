@@ -8,6 +8,7 @@
 import * as Http from "./http/index"
 import * as HttpV2 from "./http/v2/index"
 // Wire contracts whose errors live outside `http/` but are answered by the same routes.
+import * as Migration from "./migration/model"
 import * as OnboardingAgentRun from "./onboarding-agent-run"
 import * as OnboardingChecklist from "./onboarding-checklist"
 import * as SetupAudit from "./setup-audit"
@@ -54,6 +55,7 @@ export const deriveAnticipatedIdentifiers = (): ReadonlySet<string> => {
 	for (const value of [
 		...exportedValues(Http),
 		...exportedValues(HttpV2),
+		...exportedValues(Migration),
 		...exportedValues(OnboardingAgentRun),
 		...exportedValues(OnboardingChecklist),
 		...exportedValues(SetupAudit),

@@ -74,6 +74,8 @@ export const PublicIdPrefixes = {
 	dataSource: "dsrc",
 	sourceMap: "smap",
 	deployment: "depl",
+	migration: "mig",
+	migrationItem: "migi",
 	/** Synthetic identity for logs, which have no native OTel record id. */
 	log: "log",
 	/** Reserved for the future events/webhooks system. */
