@@ -86,6 +86,7 @@ const createGroupedRule = (
 	orgId: ReturnType<typeof asOrgId>,
 	userId: ReturnType<typeof asUserId>,
 	destinationId: AlertDestinationId,
+	consecutiveBreachesRequired = 1,
 ) =>
 	alerts.createRule(
 		orgId,
@@ -101,7 +102,7 @@ const createGroupedRule = (
 			threshold: 5,
 			windowMinutes: 5,
 			minimumSampleCount: 10,
-			consecutiveBreachesRequired: 1,
+			consecutiveBreachesRequired,
 			consecutiveHealthyRequired: 1,
 			renotifyIntervalMinutes: 30,
 			destinationIds: [destinationId],
@@ -266,6 +267,31 @@ describe("AlertsService concurrent group writes", () => {
 		}).pipe(
 			Effect.provide(
 				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: quietRows }), { fetch: okFetch }),
+			),
+		)
+	})
+
+	it.effect("keeps the span of a breach that opens no incident yet", () => {
+		const testDb = createTestDb(trackedDbs)
+		const services = serviceNames(3)
+		const { spans, tracer } = makeRecordingTracer()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_first_breach")
+			const userId = asUserId("user_first_breach")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createGroupedRule(alerts, orgId, userId, destination.id, 2)
+
+			yield* alerts.runSchedulerTick().pipe(Effect.withTracer(tracer))
+
+			assert.lengthOf(spansNamed(spans, "AlertsService.processEvaluation"), services.length)
+			assert.strictEqual((yield* incidentsWithState(testDb, rule.id)).incidents, 0)
+		}).pipe(
+			Effect.provide(
+				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: breachingRows(services) }), {
+					fetch: okFetch,
+				}),
 			),
 		)
 	})

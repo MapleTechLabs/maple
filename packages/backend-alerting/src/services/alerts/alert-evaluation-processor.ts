@@ -154,14 +154,15 @@ export const makeAlertEvaluationProcessor = (options: {
 		}
 
 		const lifecycle = yield* planAlertLifecycle(lifecycleInput)
-		// Nothing left but to buffer the state row and the check: no write, no flow, no notification.
+		// Only decides whether the group gets a span. A breach that opens nothing and a group
+		// with an open incident keep theirs: those are the ticks a missed alert is traced from.
 		const quiet =
+			evaluation.status !== "breached" &&
+			openIncident === null &&
 			lifecycle.transition === "none" &&
 			lifecycle.hold === null &&
 			flows.length === 0 &&
-			(openIncident === null
-				? prefetch.quietFor(row.orgId, row.id, groupKey).length === 0
-				: openIncident.errorIssueId !== null || (evaluation.anomaly?.errorIssueId ?? null) === null)
+			prefetch.quietFor(row.orgId, row.id, groupKey).length === 0
 		return {
 			normalized,
 			state,
