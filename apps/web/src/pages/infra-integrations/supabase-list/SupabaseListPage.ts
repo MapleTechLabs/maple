@@ -13,6 +13,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Number as Num, Array as Arr, Duration, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { pickTimeSearch } from "../../../kit/view-tabs"
 import { pollTicks } from "../../../data/poll"
 import { FLEET_INSIGHTS_LIMIT } from "../model/supabase/data"
 import { ERROR_RATE_LIMIT } from "../model/supabase/health"
@@ -220,7 +221,7 @@ const Overview = (
 	return h.div.class("space-y-4").children(
 		status.revoked && RevokedNotice(h),
 		SummaryToolbar(h, views),
-		SupabaseTable(h, views, isWaiting),
+		SupabaseTable(h, views, isWaiting, pickTimeSearch(state.search)),
 		Grid(h, { cols: 1, lg: 2, gap: "4" }).children(
 			IssuesPanel(h, {
 				issues: state.issues,
@@ -231,6 +232,7 @@ const Overview = (
 			}),
 			AdvisorsPanel(h, {
 				insights: state.insights,
+				search: state.search,
 				names,
 				total: status.projects.length,
 				onRetry: SupabaseListMessage.ClickedRetryInsights(),

@@ -228,6 +228,7 @@ const detailPanel = (h: H, state: MapState) => (selectedId: string) => {
 			rows: state.rows,
 			durationSeconds: state.durationSeconds,
 			serviceHref: serviceHrefOf(linkScopeOf(state)),
+			window: linkScopeOf(state).window,
 		},
 	)
 }

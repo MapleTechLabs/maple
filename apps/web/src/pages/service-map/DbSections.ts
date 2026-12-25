@@ -13,6 +13,7 @@ import { latencyToneClass } from "@maple/ui/lib/latency-tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Option, Array as Arr, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
+import type { TimeSearch } from "../../kit/time-controls"
 import { lagClass, utilizationClass } from "../infra-integrations/model/planetscale/metrics"
 import { formatLag, formatStoragePercent } from "@maple/views/charts/planetscale-metric-series"
 import type { LoadFailure } from "@maple/views/data/load-failure"
@@ -64,10 +65,10 @@ const sectionHeading = <M>(
 		h.span.class("ml-auto text-3xs text-muted-foreground").children(trailing),
 	)
 
-const hyperdriveOrigin = <M>(h: Html.H<M>, config: HyperdriveNodeInfo) => {
+const hyperdriveOrigin = <M>(h: Html.H<M>, config: HyperdriveNodeInfo, window: TimeSearch) => {
 	if (config.matched !== undefined)
 		return TextLink(h, {
-			href: hrefOf(AppRoute.InfraPlanetscaleDatabase({ dbName: config.matched.name, search: {} })),
+			href: hrefOf(AppRoute.InfraPlanetscaleDatabase({ dbName: config.matched.name, search: window })),
 			tone: "foreground",
 			className: "flex min-w-0 gap-1.5",
 		}).children(
@@ -107,7 +108,11 @@ const hyperdriveOrigin = <M>(h: Html.H<M>, config: HyperdriveNodeInfo) => {
 }
 
 /** The org's Hyperdrive configs with the origin each one fronts. */
-export const HyperdriveSection = <M>(h: Html.H<M>, configs: ReadonlyArray<HyperdriveNodeInfo>) =>
+export const HyperdriveSection = <M>(
+	h: Html.H<M>,
+	configs: ReadonlyArray<HyperdriveNodeInfo>,
+	window: TimeSearch,
+) =>
 	h.div.class("space-y-3").children(
 		Separator(h, "horizontal", undefined),
 		sectionHeading(
@@ -137,7 +142,7 @@ export const HyperdriveSection = <M>(h: Html.H<M>, configs: ReadonlyArray<Hyperd
 							size: 12,
 							className: "shrink-0 text-foreground-subtle",
 						}),
-						hyperdriveOrigin(h, config),
+						hyperdriveOrigin(h, config, window),
 					),
 				),
 			),

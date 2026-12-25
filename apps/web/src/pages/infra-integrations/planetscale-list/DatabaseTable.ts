@@ -11,6 +11,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr, String as Str } from "effect"
+import type { TimeSearch } from "../../../kit/time-controls"
 import { formatWholePercent } from "../../infra/kit/format"
 import type { DatabaseStat } from "../model/planetscale/data"
 import type { SortKey } from "./sort"
@@ -186,9 +187,9 @@ const MetricCells = <M>(h: Html.H<M>, row: DatabaseRow) => [
 		.children(row.hasStats ? formatLag(row.replicaLagMaxSeconds) : EMPTY_VALUE),
 ]
 
-const DatabaseRowView = <M>(h: Html.H<M>, row: DatabaseRow, metricsPaused: boolean) => {
+const DatabaseRowView = <M>(h: Html.H<M>, row: DatabaseRow, metricsPaused: boolean, time: TimeSearch) => {
 	const state = abnormalState(row.state)
-	return DataTableRowLink(h, hrefOf(AppRoute.InfraPlanetscaleDatabase({ dbName: row.name, search: {} })))
+	return DataTableRowLink(h, hrefOf(AppRoute.InfraPlanetscaleDatabase({ dbName: row.name, search: time })))
 		.key(row.id)
 		.children(
 			HStack(h, {
@@ -222,6 +223,8 @@ export type DatabaseTableInputs<M> = Readonly<{
 	onSort: (key: SortKey) => M
 	isWaiting: boolean
 	metricsPaused: boolean
+	/** The list's window, so a database opens on the numbers its row shows. */
+	time: TimeSearch
 	emptyMessage: string
 }>
 
@@ -235,6 +238,6 @@ export const DatabaseTable = <M>(h: Html.H<M>, inputs: DatabaseTableInputs<M>) =
 		HeaderCells(h, { sort: inputs.sort, onSort: inputs.onSort }, inputs.metricsPaused),
 		rows.length === 0
 			? [DataTableEmpty(h, [inputs.emptyMessage])]
-			: Arr.map(rows, (row) => DatabaseRowView(h, row, inputs.metricsPaused)),
+			: Arr.map(rows, (row) => DatabaseRowView(h, row, inputs.metricsPaused, inputs.time)),
 	)
 }
