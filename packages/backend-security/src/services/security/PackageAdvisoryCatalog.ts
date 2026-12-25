@@ -165,30 +165,30 @@ export class PackageAdvisoryCatalog extends Context.Service<
 						)
 
 		const fetchRecord = (vuln: VulnRef) =>
-			edgeCache
-				.getOrCompute(
-					{
-						bucket: CACHE_BUCKET,
-						key: `${vuln.id}@${vuln.modified}`,
-						ttlSeconds: CACHE_TTL_SECONDS,
-						schema: OsvRecord,
-						readTimeoutMs: CACHE_READ_TIMEOUT_MS,
-					},
-					httpClient.get(`${OSV_API}/vulns/${encodeURIComponent(vuln.id)}`).pipe(
-						Effect.flatMap(HttpClientResponse.schemaBodyJson(OsvVulnResponse)),
-						Effect.timeout(REQUEST_TIMEOUT),
-						Effect.retry(RETRY),
-						Effect.mapBoth({
-							onSuccess: toOsvRecord,
-							onFailure: catalogError(`OSV read failed for ${vuln.id}`),
-						}),
-						Effect.withSpan("osv.vuln", {
-							kind: "client",
-							attributes: { "peer.service": "osv.dev", "maple.depscan.advisory_id": vuln.id },
-						}),
-					),
-				)
-				.pipe(Effect.map((result) => result.value))
+			edgeCache.getOrCompute(
+				{
+					bucket: CACHE_BUCKET,
+					key: `${vuln.id}@${vuln.modified}`,
+					ttlSeconds: CACHE_TTL_SECONDS,
+					schema: OsvRecord,
+					readTimeoutMs: CACHE_READ_TIMEOUT_MS,
+					// A scan reads hundreds of these and nearly all hit; `resolve` reports the hit count.
+					recordSpan: false,
+				},
+				httpClient.get(`${OSV_API}/vulns/${encodeURIComponent(vuln.id)}`).pipe(
+					Effect.flatMap(HttpClientResponse.schemaBodyJson(OsvVulnResponse)),
+					Effect.timeout(REQUEST_TIMEOUT),
+					Effect.retry(RETRY),
+					Effect.mapBoth({
+						onSuccess: toOsvRecord,
+						onFailure: catalogError(`OSV read failed for ${vuln.id}`),
+					}),
+					Effect.withSpan("osv.vuln", {
+						kind: "client",
+						attributes: { "peer.service": "osv.dev", "maple.depscan.advisory_id": vuln.id },
+					}),
+				),
+			)
 
 		const query = Effect.fn("PackageAdvisoryCatalog.query")(function* (
 			packages: ReadonlyArray<PackageRef>,
@@ -215,7 +215,11 @@ export class PackageAdvisoryCatalog extends Context.Service<
 				.sort((a, b) => Str.localeCompare(b.id)(a.id))
 				.slice(0, MAX_VULNERABILITIES)
 			const fetched = yield* Effect.forEach(read, fetchRecord, { concurrency: CONCURRENCY })
-			const records = new Map(Arr.map(fetched, (record) => [record.id, record]))
+			yield* Effect.annotateCurrentSpan({
+				"maple.depscan.record_count": fetched.length,
+				"maple.depscan.cached_record_count": Arr.filter(fetched, ({ hit }) => hit).length,
+			})
+			const records = new Map(Arr.map(fetched, ({ value }) => [value.id, value]))
 			const byPackage = new Map(
 				Arr.flatMap(packages, (ref) => {
 					const matched = Arr.flatMap(found.get(packageKey(ref)) ?? [], (vuln) => {
