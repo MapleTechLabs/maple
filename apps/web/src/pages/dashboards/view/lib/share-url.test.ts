@@ -19,4 +19,14 @@ describe("share links", () => {
 				.toEqual({ embed: "true", range: value, tz: LA })
 		}
 	})
+
+	test("the board link carries the picked variable values; an embed leaves them to its options", () => {
+		const link = { range: null, timeZone: LA, variables: { env: "staging", service: "a&b" } }
+		expect(paramsOf(shareUrl(ORIGIN, "tok", link))).toEqual({
+			tz: LA,
+			"var-env": "staging",
+			"var-service": "a&b",
+		})
+		expect(paramsOf(embedUrl(ORIGIN, "tok", link))).toEqual({ embed: "true", tz: LA })
+	})
 })

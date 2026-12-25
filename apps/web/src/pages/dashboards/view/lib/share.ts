@@ -1,6 +1,6 @@
 import { DashboardShareMode, type TimeRange } from "@maple/domain/http"
 import { isZoneDependentShorthand } from "@maple/query-client"
-import { Schema, Option, Array as Arr } from "effect"
+import { Schema, Option, Array as Arr, Record as Rec } from "effect"
 
 export const ShareRow = Schema.Struct({
 	widgetId: Schema.NullOr(Schema.String),
@@ -48,6 +48,8 @@ export const chartShareOf = (shares: ReadonlyArray<ShareRow>, widgetId: string):
 export interface ShareLinkRange {
 	readonly range: TimeRange | null
 	readonly timeZone: string
+	/** The viewer's picked variable values, by name: the board link carries them as `?var-<name>=`. */
+	readonly variables?: Readonly<Record<string, string>>
 }
 
 /** The share page's `?range=` or `?from=&to=` for a viewer's picked range. */
@@ -78,9 +80,12 @@ const linkParams = (link: ShareLinkRange): Array<[string, string]> => [
 const withParams = (url: string, params: Array<[string, string]>): string =>
 	params.length === 0 ? url : `${url}?${new URLSearchParams(params).toString()}`
 
-/** A share link: with the viewer's own range, so the recipient sees the window they picked. */
+const variableParams = (link: ShareLinkRange): Array<[string, string]> =>
+	Arr.map(Rec.toEntries(link.variables ?? {}), ([name, value]): [string, string] => [`var-${name}`, value])
+
+/** A share link: with the viewer's own range and variables, so the recipient sees what they picked. */
 export const shareUrl = (origin: string, token: string, link: ShareLinkRange): string =>
-	withParams(`${origin}/share/${token}`, linkParams(link))
+	withParams(`${origin}/share/${token}`, [...linkParams(link), ...variableParams(link)])
 
 /** `?embed=true` drops the share page's own header, leaving only the chart. */
 export const embedUrl = (origin: string, token: string, link: ShareLinkRange): string =>
