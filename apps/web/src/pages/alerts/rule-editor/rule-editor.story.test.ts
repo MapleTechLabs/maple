@@ -49,6 +49,35 @@ describe("alert rule editor steps", () => {
 			),
 		).resolves.toBeUndefined()
 
+		// a template opened by its link fills the query builder, as picking it in the editor does
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({
+						...TEMPLATED,
+						search: { template: "high_error_rate", serviceName: "checkout" },
+					})
+					expect(s.model.form).toMatchObject({
+						signalType: "builder_query",
+						queryBuilderDraft: {
+							aggregation: "error_rate",
+							whereClause: 'root_only = true AND service.name = "checkout"',
+						},
+					})
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// Apdex has no query, so its template stays Built-in
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ ...TEMPLATED, search: { template: "low_apdex" } })
+					expect(s.model.form?.signalType).toBe("apdex")
+				}),
+			),
+		).resolves.toBeUndefined()
+
 		// an added tag is canonical and listed once; one no longer selected goes
 		await expect(
 			run(

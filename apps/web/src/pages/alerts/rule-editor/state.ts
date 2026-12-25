@@ -152,7 +152,7 @@ const initialization = (inputs: EditorInputs, draftId: string): Initialization =
 		return ready("new:anomaly", fromFormState(switchSignalKind(base, "anomaly").form))
 	const template = Arr.findFirst(ALERT_TEMPLATES, (candidate) => candidate.id === search.template)
 	if (Option.isSome(template))
-		return ready(`new:template:${template.value.id}`, fromFormState(template.value.apply(base)))
+		return ready(`new:template:${template.value.id}`, F.pickTemplate(base, template.value.id))
 	return ready(`new:${search.serviceName ?? "blank"}`, base, [], null, search.serviceName === undefined)
 }
 
