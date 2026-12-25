@@ -126,6 +126,78 @@ describe("Oracle reach", () => {
 			assert.include(message, "small: 50 of 1000")
 		}),
 	)
+
+	// Draws lean to the ends of a range, so 20 runs miss its middle on some seeds and not on others.
+	const rare = (extra: Partial<Oracle.Reaching<number>> = {}) =>
+		Oracle.law({
+			...doubling,
+			histories: { ...ints, arbitrary: Gen.int(0, 100), runs: 20, states: ["middle"], ...extra },
+			reached: (n: number) => (n >= 45 && n <= 55 ? ["middle"] : []),
+		})
+	const SEEDS = Arr.range(1, 200)
+
+	it.effect("a random seed draws more histories before it calls a state missing", () =>
+		Effect.gen(function* () {
+			// The fixed seed gets no extra histories, so running it on each seed shows which ones fall short.
+			const short = yield* Effect.filter(SEEDS, (seed) =>
+				Effect.isFailure(passing(plain(rare({ seed })), `generated: seed ${seed}`)),
+			)
+			assert.isAbove(short.length, 10)
+			const missed = yield* Effect.filter(short, (seed) =>
+				Effect.isFailure(
+					passing(plain(rare()), "generated: random seed", { ORACLE_SEED: String(seed) }),
+				),
+			)
+			assert.isBelow(missed.length, short.length / 3)
+		}),
+	)
+
+	it.effect("a state no history reaches still fails a random seed, with every history counted", () =>
+		Effect.gen(function* () {
+			const message = yield* failing(plain(big()), "generated: random seed", { ORACLE_SEED: "9" })
+			// 50 histories, then 4 rounds of 13.
+			assert.include(message, "seed 9: 102 passing generated histories reached too few of big")
+			assert.include(message, "big: 0 of 1  <- short")
+		}),
+	)
+
+	it.effect("a random seed that reaches every state draws no extra histories", () =>
+		Effect.gen(function* () {
+			let evaluated = 0
+			const reached = Oracle.law({
+				...big({ states: ["small"] }),
+				run: (n: number) => Effect.sync(() => (evaluated++, n * 2)),
+			})
+			// This case runs generated histories only, and all of them pass, so nothing is shrunk.
+			yield* passing(plain(reached), "generated: random seed", { ORACLE_SEED: "9" })
+			assert.strictEqual(evaluated, 50)
+		}),
+	)
+
+	it.effect("the fixed seed gets no extra histories", () =>
+		Effect.gen(function* () {
+			const message = yield* failing(plain(big()), "generated: seed 1")
+			assert.include(message, "seed 1: 50 passing generated histories reached too few of big")
+		}),
+	)
+
+	it.effect("a failure first found in an extra round replays from its token", () =>
+		Effect.gen(function* () {
+			const broken = Oracle.law({
+				...big(),
+				run: (n: number) => Effect.sync(() => (n >= 40 && n < 50 ? n * 2 + 1 : n * 2)),
+			})
+			// The first round of seed 185 has nothing from 40 to 49; its third extra round draws 46.
+			const message = yield* failing(plain(broken), "generated: random seed", { ORACLE_SEED: "185" })
+			assert.include(message, "seed 185, extra round 3")
+			// The shrunk input and its violation, up to the token.
+			const counterexample = (text: string) => /Shrunk input: [^]*(?=\nReplay: )/.exec(text)?.[0] ?? ""
+			assert.include(counterexample(message), "Shrunk input: 40\n")
+			const token = Option.getOrThrow(Option.fromNullishOr(/Replay: (\S+)/.exec(message)?.[1]))
+			const replayed = yield* failing(plain(broken), "generated: seed 1", { ORACLE_REPLAY: token })
+			assert.strictEqual(counterexample(replayed), counterexample(message))
+		}),
+	)
 })
 
 describe("Oracle sampled bases", () => {

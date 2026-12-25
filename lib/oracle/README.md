@@ -113,9 +113,14 @@ reach a state, list it in `histories.constructedOnly` too; then the
 **constructed: reaches its constructed-only states** test asks a passing constructed edge to reach
 it instead. A failure lists the count per state.
 
-A state the random seed misses now and then is rare in the generator: widen the arbitrary, raise
-`runs`, or move it to `constructedOnly`. Measure with a seed sweep before choosing:
-`for s in $(seq 1 20); do ORACLE_SEED=$s bunx vitest run <file> -t "generated: random"; done`.
+While a state is short, the random seed draws up to four more rounds of a quarter of `runs` each, so
+a rare state is not a failure by chance; a state still short after them fails. A slow law's test
+timeout must leave room for `runs + 4 * ceil(runs / 4)` histories. The fixed seed draws none:
+a change that makes a state rarer meets the same `runs` there every time.
+
+A state the fixed seed misses is rare in the generator: widen the arbitrary, raise `runs`, or move it
+to `constructedOnly`. `Gen.pick` and `Gen.oneOf` lean to the first and last choices, so a middle one
+comes up less often than 1 in N.
 
 ### Reproducing a failure
 
