@@ -9,7 +9,7 @@
 		"notifier": "bun run --watch notifier/main.ts",
 		"web": "vite --config web/vite.config.ts",
 		"dev": "bun run server & bun run notifier & bun run web",
-		"typecheck": "tsrs --checkers 1 -p tsconfig.json && tsrs --checkers 1 -p web/tsconfig.json"
+		"typecheck": "tsrs --checkers 1 --incremental -p tsconfig.json && tsrs --checkers 1 --incremental -p web/tsconfig.json"
 	},
 	"dependencies": {
 		"@effect/atom-react": "4.2.1",

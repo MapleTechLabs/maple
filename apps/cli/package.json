@@ -12,7 +12,7 @@
 		"bench:ingest:chdb": "bun bench/ingest-chdb.ts",
 		"bench:cost-links:chdb": "bun bench/cost-service-links-chdb.ts",
 		"test": "bun test --max-concurrency=1 test/*.test.ts src/core/*.test.ts src/commands/*.test.ts",
-		"typecheck": "tsrs --checkers 1 --noEmit"
+		"typecheck": "tsrs --checkers 1 --incremental --noEmit"
 	},
 	"dependencies": {
 		"@effect/platform-bun": "catalog:effect",
