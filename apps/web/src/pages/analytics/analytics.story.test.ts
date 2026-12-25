@@ -330,6 +330,79 @@ describe("web analytics drawn", () => {
 			),
 		).resolves.toBeUndefined())
 
+	const DOCS_PRICING = { host: "docs.acme.test", pagePath: "/pricing" }
+	const docsRow = { host: "docs.acme.test", pagePath: "/pricing", pageViews: 40, sessions: 20 }
+
+	/** Follows the navigation the last step asked for, and enters the page on it. */
+	const followed = (s: Scene, url: string, search: Search) => {
+		s.expectExact(Navigate.make({ url, isReplace: false }))
+		s.resolve(Navigate, Component.noop)
+		s.props(analyticsFixtureProps("org_story", search))
+		keep(s)
+		return keep(
+			s.subscription(`analytics-route:${JSON.stringify(url)}`, AnalyticsMessage.ReadRoute({ search })),
+		)
+	}
+
+	it("the same page row again takes its site out, once the list holds that site alone", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({})
+					answered(s.loaded("breakdowns", BREAKDOWNS), "breakdowns")
+					answered(
+						s.loaded("pages", [
+							{ host: "acme.test", pagePath: "/pricing", pageViews: 300, sessions: 90 },
+							docsRow,
+						]),
+						"pages",
+					)
+					s.click(HtmlLocator.role("button", { name: /^\/pricing\s*40/ }))
+					followed(s, "/analytics?host=docs.acme.test&pagePath=%2Fpricing", DOCS_PRICING)
+					answered(s.loaded("pages", [docsRow]), "pages")
+					s.click(HtmlLocator.role("button", { name: /^\/pricing\s*40/ }))
+					s.expectExact(Navigate.make({ url: "/analytics", isReplace: false }))
+					s.resolve(Navigate, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it.each([
+		{
+			picked: "in the rail",
+			pick: AnalyticsMessage.ChangedFilter({ key: "host", value: "docs.acme.test" }),
+		},
+		{
+			picked: "from the sites",
+			pick: AnalyticsMessage.ToggledFilter({ key: "host", value: "docs.acme.test" }),
+		},
+	])("a site the viewer then picks $picked outlives a page row", ({ pick }) =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({})
+					s.send(
+						AnalyticsMessage.ToggledFilter({
+							key: "pagePath",
+							value: "/pricing",
+							host: "docs.acme.test",
+						}),
+					)
+					followed(s, "/analytics?host=docs.acme.test&pagePath=%2Fpricing", DOCS_PRICING)
+					s.send(AnalyticsMessage.ClickedClearFilters())
+					followed(s, "/analytics", {})
+					s.send(pick)
+					followed(s, "/analytics?host=docs.acme.test", { host: "docs.acme.test" })
+					const row = AnalyticsMessage.ToggledFilter({ key: "pagePath", value: "/pricing" })
+					s.send(row)
+					followed(s, "/analytics?host=docs.acme.test&pagePath=%2Fpricing", DOCS_PRICING)
+					s.send(row)
+					followed(s, "/analytics?host=docs.acme.test", { host: "docs.acme.test" })
+				}),
+			),
+		).resolves.toBeUndefined(),
+	)
+
 	it("Google's search visits point to the Search tab, where Search Console connects", async () => {
 		await expect(
 			run(

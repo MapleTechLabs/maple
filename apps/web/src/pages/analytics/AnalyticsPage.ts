@@ -331,9 +331,11 @@ const rowClick = (
 ) => {
 	const search = withRowFilter(props.search, key, value, host, model.rowHost)
 	const next = filtersOf(search).host
+	// A row that names no site adds none: a host row is the viewer's own pick.
+	const added = host === undefined ? null : (next ?? null)
 	return {
 		request: navigate(search),
-		rowHost: next === filtersOf(props.search).host ? model.rowHost : (next ?? null),
+		rowHost: next === filtersOf(props.search).host ? model.rowHost : added,
 	}
 }
 
@@ -446,7 +448,11 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 			const { request, rowHost } = rowClick($, row)
 			return $.evolve({ rowHost }).run(request)
 		},
-		ChangedFilter: ($, { key, value }) => $.run(navigate(withFilter($.props.search, key, value))),
+		// A site or page picked in the rail is the viewer's own: a page row no longer takes the site out.
+		ChangedFilter: ($, { key, value }) =>
+			$.evolve({ rowHost: key === "host" || key === "pagePath" ? null : $.model.rowHost }).run(
+				navigate(withFilter($.props.search, key, value)),
+			),
 		ToggledTraffic: ($, { which, isOn }) =>
 			$.run(
 				navigate(
@@ -457,7 +463,7 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 					),
 				),
 			),
-		ClickedClearFilters: ($) => $.run(navigate(clearedFilters($.props.search))),
+		ClickedClearFilters: ($) => $.evolve({ rowHost: null }).run(navigate(clearedFilters($.props.search))),
 		PickedMetric: ($, { metric }) => $.evolve({ pickedMetric: metric }),
 		PickedPanelTab: ($, { panel, index }) =>
 			$.evolve(withPanel($.model, panel, { pickedTab: index, query: "" })),
