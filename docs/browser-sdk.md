@@ -142,8 +142,8 @@ A fresh `session.id` is minted when either limit is crossed, whichever comes fir
 - **24 hours old**: a hard cap on a single session's lifetime regardless of activity, so a
   tab left open for days doesn't collapse into one giant replay.
 
-While replay is recording, each flushed chunk marks the session active and pushes back the idle
-deadline, so a continuously recording session stays whole.
+Only what the visitor does counts as activity: clicks, typing, scrolling and page changes. A page that
+only updates itself goes idle even while replay is recording.
 
 ### Start & end metadata
 

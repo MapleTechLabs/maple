@@ -177,10 +177,10 @@ A successful request returns `200`: the batch is accepted and durably queued. Ch
 | `503`  | `ingest_request_timeout`        | `@maple/ingest/RequestTimeout`         | The request took longer than 30 seconds                                                                             | Yes, after 5 s                           |
 | `503`  | `ingest_rules_unavailable`      | `@maple/ingest/IngestRulesUnavailable` | Your organization's ingest rules could not be loaded. The batch is refused rather than stored without them          | Yes, after 5 s                           |
 | `503`  | `ingest_decode_busy`            | `@maple/ingest/DecodeBusy`             | The gateway is busy with other requests. Nothing was written                                                        | Yes, after 1 s                           |
-| `503`  | `ingest_encode_failed`          | `@maple/ingest/PayloadEncodeFailed`    | The batch could not be encoded for storage. Resending the same batch fails the same way                             | No. Contact support                      |
+| `400`  | `ingest_encode_failed`          | `@maple/ingest/PayloadEncodeFailed`    | The batch could not be encoded for storage. Resending the same batch fails the same way                             | No. Contact support                      |
 | `500`  | `ingest_internal_error`         | `@maple/ingest/InternalError`          | Unexpected gateway error                                                                                            | No. Contact support                      |
 
-OpenTelemetry SDKs and the Collector already retry `429` and `503` with backoff, and drop on other `4xx` codes. That is the right behavior for every code above except `ingest_encode_failed`, which an OTLP/HTTP exporter retries even though it cannot succeed.
+OpenTelemetry SDKs and the Collector already retry `429` and `503` with backoff, and drop on other `4xx` codes. That is the right behavior for every code above.
 
 ## Batching
 
