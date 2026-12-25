@@ -79,8 +79,23 @@ final class IssuesListModel {
 	/// Set when a row action fails; the list shows it as an alert.
 	var actionError: String?
 
-	/// A row action from the list, swapped in place with the issue the server
-	/// returns, so the row's badges change without refetching the page.
+	/// Swaps in an issue changed here or on its own screen, or drops its row once
+	/// the active filter no longer matches it. Neither refetches the page.
+	func apply(_ updated: ErrorIssue, ifGeneration generation: Int? = nil) {
+		loader.update(ifGeneration: generation ?? loader.generation) { issues in
+			issues.compactMap { issue in
+				guard issue.id == updated.id else { return issue }
+				return matches(updated) ? updated : nil
+			}
+		}
+	}
+
+	private func matches(_ issue: ErrorIssue) -> Bool {
+		if let state = query.workflowState, issue.workflowState != state { return false }
+		return !(query.actionableOnly && issue.workflowState.isClosed)
+	}
+
+	/// A row action from the list, with the issue the server returns.
 	func perform(_ action: IssueAction, on id: String) async {
 		let generation = loader.generation
 		do {
@@ -93,9 +108,7 @@ final class IssuesListModel {
 				case .release: try await api.releaseIssue(id: id)
 				case .severity(let severity): try await api.setIssueSeverity(id: id, severity: severity)
 				}
-			loader.update(ifGeneration: generation) { issues in
-				issues.map { $0.id == id ? updated : $0 }
-			}
+			apply(updated, ifGeneration: generation)
 		} catch is CancellationError {
 		} catch let error as MapleAPIError {
 			actionError = error.message
@@ -154,6 +167,10 @@ struct IssuesListContent: View {
 		}
 		.task {
 			await model.loader.loadIfNeeded()
+		}
+		// Changed on its own screen, pushed over this list.
+		.onChange(of: IssueChanges.shared.latest) { _, issue in
+			if let issue { model.apply(issue) }
 		}
 		.alert(
 			"Couldn't update",

@@ -29,14 +29,15 @@ final class IssueDetailModel {
 		pendingAction = action
 		defer { pendingAction = nil }
 		do {
-			switch action {
-			case .resolve: _ = try await api.transitionIssue(id: issueID, to: .done, note: nil)
-			case .ignore: _ = try await api.transitionIssue(id: issueID, to: .wontfix, note: nil)
-			case .reopen: _ = try await api.transitionIssue(id: issueID, to: .todo, note: nil)
-			case .claim: _ = try await api.claimIssue(id: issueID)
-			case .release: _ = try await api.releaseIssue(id: issueID)
-			case .severity(let severity): _ = try await api.setIssueSeverity(id: issueID, severity: severity)
-			}
+			IssueChanges.shared.latest =
+				switch action {
+				case .resolve: try await api.transitionIssue(id: issueID, to: .done, note: nil)
+				case .ignore: try await api.transitionIssue(id: issueID, to: .wontfix, note: nil)
+				case .reopen: try await api.transitionIssue(id: issueID, to: .todo, note: nil)
+				case .claim: try await api.claimIssue(id: issueID)
+				case .release: try await api.releaseIssue(id: issueID)
+				case .severity(let severity): try await api.setIssueSeverity(id: issueID, severity: severity)
+				}
 			await loader.load(.refresh)
 		} catch is CancellationError {
 		} catch let error as MapleAPIError {
@@ -45,6 +46,15 @@ final class IssueDetailModel {
 			actionError = "Couldn't update the issue. Try again."
 		}
 	}
+}
+
+/// The last issue changed on its own screen, for the list under it.
+@MainActor
+@Observable
+final class IssueChanges {
+	static let shared = IssueChanges()
+
+	var latest: ErrorIssue?
 }
 
 extension WorkflowState {
