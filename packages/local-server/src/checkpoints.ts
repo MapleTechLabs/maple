@@ -712,11 +712,10 @@ export const postCheckpointBackup = (
 			),
 		)
 	})
-	// Deliberately NO client-side timeout. The server runs BACKUP through a
-	// synchronous db.exec that cannot observe cancellation, so a timeout here
-	// unwound checkpoint creation and released the maintenance lock while chDB
-	// was still writing the snapshot — a retry would then quarantine/rename the
-	// directory a live BACKUP was writing into. A large store legitimately backs
+	// Deliberately NO client-side timeout. The server only notices a client that
+	// left at its next progress check, so a timeout here would release the
+	// maintenance lock while chDB was still writing the snapshot, and a retry would
+	// then rename the directory it writes into. A large store legitimately backs
 	// up for minutes; a dead server surfaces as a connection error instead.
 }
 
@@ -1352,6 +1351,29 @@ export const resolveCheckpoint = (
 ): Promise<ResolvedCheckpoint> =>
 	Effect.runPromise(resolveCheckpointEffect(dataDir, selector, knownState, compatibility))
 
+/** Open an empty store at `targetDataDir` and restore a backup into it. `configFile` comes from
+ *  {@link writeBackupConfig} with the data directory that holds the backup. */
+export const openRestoredBackup = (
+	configFile: string,
+	backupSqlPath: string,
+	targetDataDir: string,
+): Effect.Effect<Chdb, CheckpointFailure> =>
+	syncCall(() => Chdb.open({ dataDir: targetDataDir, schemaSql, configFile, bootstrapSchema: false })).pipe(
+		Effect.tap((db) =>
+			syncCall(() => {
+				db.exec("CREATE DATABASE IF NOT EXISTS default")
+				// Before RESTORE in case the stop covers tables created later, and again
+				// after it for the tables RESTORE attached.
+				freezeBackgroundMerges(db)
+				db.exec(
+					`RESTORE DATABASE default FROM Disk('src', '${backupSqlPath}') ` +
+						"SETTINGS allow_different_database_def=1",
+				)
+				freezeBackgroundMerges(db)
+			}).pipe(Effect.onError(() => Effect.ignore(syncCall(() => db.close())))),
+		),
+	)
+
 const restoreResolvedInto = (
 	resolvedCheckpoint: ResolvedCheckpoint,
 	targetDataDir: string,
@@ -1360,26 +1382,8 @@ const restoreResolvedInto = (
 	const scratchConfig = join(scratchParent, `checkpoint-${randomUUID()}.xml`)
 	return Effect.gen(function* () {
 		yield* syncCall(() => writeBackupConfig(scratchConfig, resolvedCheckpoint.dataDir))
-		const db = yield* syncCall(() =>
-			Chdb.open({
-				dataDir: targetDataDir,
-				schemaSql,
-				configFile: scratchConfig,
-				bootstrapSchema: false,
-			}),
-		)
+		const db = yield* openRestoredBackup(scratchConfig, resolvedCheckpoint.backupSqlPath, targetDataDir)
 		const validation = yield* Effect.gen(function* () {
-			yield* syncCall(() => {
-				db.exec("CREATE DATABASE IF NOT EXISTS default")
-				// Before RESTORE in case the stop covers tables created later, and again
-				// after it for the tables RESTORE attached.
-				freezeBackgroundMerges(db)
-				db.exec(
-					`RESTORE DATABASE default FROM Disk('src', '${resolvedCheckpoint.backupSqlPath}') ` +
-						"SETTINGS allow_different_database_def=1",
-				)
-				freezeBackgroundMerges(db)
-			})
 			if (resolvedCheckpoint.manifest.formatVersion === MANIFEST_FORMAT_VERSION) {
 				// Uninterruptible: its write is a Promise that would outlive an interrupt and race the scratch release.
 				yield* restoreControlSnapshot(
@@ -1602,7 +1606,7 @@ type LockHolder = typeof LockHolderSchema.Type
 const decodeLockHolder = Schema.decodeUnknownOption(Schema.fromJsonString(LockHolderSchema))
 
 /** Is a checkpoint/restore/archive operation holding this store's maintenance lock? Read
- *  from disk, since the server itself may be too busy in `BACKUP` to answer. */
+ *  from disk, so it also answers when the server does not. */
 export const maintenanceInProgress = (dataDir: string): boolean =>
 	Effect.runSync(
 		Effect.try({

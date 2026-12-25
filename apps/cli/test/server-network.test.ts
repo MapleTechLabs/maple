@@ -275,6 +275,31 @@ describe("request admission on shutdown", () => {
 			strictEqual(report.maintenanceInterrupted, true)
 			strictEqual(gate.leavesStoreClean(), false)
 		}
+		{
+			// waits for a checkpoint copy, but a copy that outlives the shutdown limit does not make
+			// the store unclean: it only reads
+			const gate = new __testables.RequestQuiescenceGate()
+			let copyEnded = () => {}
+			const copy = Effect.runPromiseExit(
+				gate.alongside(
+					Effect.never.pipe(
+						Effect.onInterrupt(() =>
+							Effect.promise(() => new Promise<void>((resolve) => (copyEnded = resolve))),
+						),
+					),
+				),
+			)
+			await yieldTurn()
+			let shutDown = false
+			const shutdown = gate.shutdown().then(() => (shutDown = true))
+			await yieldTurn()
+			strictEqual(shutDown, false)
+			strictEqual(gate.leavesStoreClean(), true)
+			copyEnded()
+			strictEqual(Exit.hasInterrupts(await copy), true)
+			await shutdown
+			strictEqual(gate.leavesStoreClean(), true)
+		}
 	})
 
 	it("reports readiness retries cut short by shutdown as given up", async () => {

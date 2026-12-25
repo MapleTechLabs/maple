@@ -24,7 +24,7 @@ Pull the new image and recreate the container on the same volume. `latest` follo
 
 When the container is killed before it can stop cleanly (out of memory, a host crash), it starts again from its last restore point. It moves the damaged store aside as `/data/.maple/data.quarantine-*`, which you can delete once Maple is running again.
 
-Restore points are taken on each start of a store that has data, and every 30 minutes while new data arrives. So a kill loses at most the data since the last restore point. A store killed before its first restore point starts empty, since there is nothing to restore.
+Restore points are taken on each start of a store that has data, and every 30 minutes while new data arrives. A kill loses the data that arrived after the last finished restore point was started: up to 30 minutes plus the time it takes to create two (the last finished one and the one in progress), or more if creating them fails. A store killed before its first restore point starts empty, since there is nothing to restore.
 
 One case needs you: a container killed and then upgraded to an image with a different storage engine cannot read the old restore point, and stops with an explanation. Run the previous image once to recover, or start fresh with:
 
