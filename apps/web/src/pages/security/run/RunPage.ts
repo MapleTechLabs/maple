@@ -78,7 +78,7 @@ type Impl = Parameters<typeof RunDef.make>[0]
 type Step = Parameters<Extract<Impl["update"], { readonly ClickedLoadOlder: unknown }>["ClickedLoadOlder"]>[0]
 
 const runOf = (queries: Pick<Queries, "run">): SecurityAuditRunDetail | null =>
-	AsyncResult.isSuccess(queries.run) ? queries.run.value : null
+	Option.getOrNull(AsyncResult.value(queries.run))
 
 const targetOf = (
 	queries: Pick<Queries, "targets">,
@@ -369,7 +369,12 @@ export const makeRunPage = (seed: Partial<RunModel> = {}, isClockFixed = false) 
 								}),
 				])
 			}
-			return AsyncResult.matchWithError(queries.run, {
+			// A failed poll keeps the run on screen, and the next one still runs.
+			const read = Option.match(AsyncResult.value(queries.run), {
+				onNone: () => queries.run,
+				onSome: (run) => AsyncResult.success<SecurityAuditRunDetail, LoadFailure>(run),
+			})
+			return AsyncResult.matchWithError(read, {
 				onInitial: () =>
 					DashboardPage(h, { titleContent: DetailTitleSkeleton(h) }, [
 						Placeholder(h, "h-24 w-full"),
