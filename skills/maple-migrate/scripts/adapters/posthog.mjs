@@ -606,15 +606,16 @@ const leftOutEvents = async (ctx) => {
 		ctx,
 		`SELECT event, count() AS events FROM events WHERE timestamp >= ${moment(new Date(Date.now() - 30 * DAY_MS))} AND NOT ${TAKEN_SQL} GROUP BY event ORDER BY events DESC LIMIT 100`,
 	)
-	return names
-		.filter(([name]) => name !== "$exception")
-		.map(([name, events]) => ({
-			kind: "other",
-			source_id: `event:${name}`,
-			name: `${name} events (${events} in 30 days)`,
-			state: "cannot_move",
-			reason: "An event of PostHog's own. Maple imports page views, screen views, identify calls and your own events.",
-		}))
+	return names.map(([name, events]) => ({
+		kind: "other",
+		source_id: `event:${name}`,
+		name: `${name} events (${events} in 30 days)`,
+		state: "cannot_move",
+		reason:
+			name === "$exception"
+				? "Maple imports the issue of these errors, with its last one as the example, not every single error."
+				: "An event of PostHog's own. Maple imports page views, screen views, identify calls and your own events.",
+	}))
 }
 
 /** One request per scope that only works with it. */

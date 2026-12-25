@@ -152,7 +152,10 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 			["other", "span-metrics", "skipped"],
 		]),
 	)
-	expect(maple.items.get("signoz dashboard d2")?.reason).toContain("old format")
+	expect(maple.items.get("signoz dashboard d2")).toMatchObject({
+		state: "cannot_move",
+		reason: expect.stringContaining("old format"),
+	})
 	expect(repo.read(".maple-migration/signoz/dashboard-d1.json")).toContain("Latency")
 	expect(repo.read(".maple-migration/signoz/alert-r1.json")).toContain("compositeQuery")
 

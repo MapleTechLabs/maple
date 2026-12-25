@@ -447,7 +447,10 @@ const dashboardsOf = async (ctx) => {
 			name: row.spec?.display?.name || row.data?.title || row.name || row.id,
 			definition: path === "v2/dashboards" && !row.legacy ? await get(ctx, `v2/dashboards/${row.id}`) : row,
 			...(row.legacy
-				? { reason: "In an old format that SigNoz's API can't hand out. Export its JSON in SigNoz to rebuild it." }
+				? {
+						state: "cannot_move",
+						reason: "In an old format that SigNoz's API can't hand out. Export its JSON in SigNoz to rebuild it.",
+					}
 				: undefined),
 		})
 	}

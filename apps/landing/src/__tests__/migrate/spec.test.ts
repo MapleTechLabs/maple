@@ -24,6 +24,8 @@ it("fills in the page and publishes the schema of every signal", async () => {
 	const most = migrationSpecDocument().migration.max_issues
 	expect(page).toContain(`at most ${most} issues`)
 	expect(page).toMatch(/`comments`.*list of up to 200: /)
+	expect(page).toMatch(/`comments`.*`body` \(string, up to 10000 characters\)/)
+	expect(page).toMatch(/`exception`.*`stack` \(optional, string, up to \d+ characters\)/)
 	// The runner has no dependencies, so it repeats the number.
 	const runner = getStaticPaths().find(({ params }) => params.script === "run")?.props.source
 	expect(runner?.replaceAll("_", "")).toContain(`ISSUESMAX = ${most}`)
