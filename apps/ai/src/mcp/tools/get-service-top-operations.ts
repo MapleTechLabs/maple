@@ -5,7 +5,7 @@ import { formatMetricValue } from "../lib/format-query-result"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc, windowArgs } from "../lib/tool-doc"
-import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
+import { Effect, Number as Num, Schema, Array as Arr, String as Str, Option } from "effect"
 import { topOperations } from "@maple/query-engine/observability"
 import { TracesMetric } from "@maple/domain/query-engine"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
@@ -39,7 +39,7 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 		name: "get_service_top_operations",
 		title: "Service Top Operations",
 		description:
-			"Every operation of ONE service (span names, HTTP server spans as `METHOD /route`), ranked by the chosen metric. Use after diagnose_service to find which operations need attention. " +
+			"The top operations of ONE service (span names, HTTP server spans as `METHOD /route`), ranked by the chosen metric; the result says when `limit` cut the list. Use after diagnose_service to find which operations need attention. " +
 			"Names work as `span_name` filters in search_traces and query_data; note query_data group_by=span_name groups by the raw span name (`GET`), not `METHOD /route`. " +
 			"For HTTP routes over up to 90 days use route_usage.",
 		parameters: Schema.Struct({
@@ -71,7 +71,8 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 					serviceName: params.service,
 					metric,
 					timeRange: { startTime: st, endTime: et },
-					limit: params.limit,
+					// One past the limit, to tell a full list from a cut one.
+					limit: Num.increment(params.limit),
 					rawOnly,
 					...Option.match(Option.fromUndefinedOr(params.environment), {
 						onNone: () => undefined,
@@ -79,7 +80,7 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 					}),
 				}).pipe(provideWarehouseExecutorFromTenant(tenant))
 			// A BYO cluster the capability probe could not inspect may lack the operation rollups.
-			const operations = yield* read(false).pipe(
+			const found = yield* read(false).pipe(
 				Effect.catchIf(isMissingOperationsRollup, () =>
 					Effect.logWarning(
 						"service_operations rollup is absent on this cluster; reading raw traces. Apply ClickHouse schema to restore the fast path.",
@@ -92,6 +93,8 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 				Effect.catchTags(warehouseToMcpHandlers("top_operations")),
 			)
 
+			const operations = found.slice(0, params.limit)
+
 			return {
 				timeRange: { start: st, end: et },
 				serviceName: params.service,
@@ -101,6 +104,7 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 				}),
 				metric,
 				total: operations.length,
+				hasMore: found.length > operations.length,
 				operations: Arr.map(operations, (op) => ({ name: op.name, value: op.value })),
 			}
 		}),
@@ -113,6 +117,13 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 			],
 			...(output.operations.length === 0
 				? { empty: { message: "No operations found for this service in the given time range." } }
+				: undefined),
+			...(output.hasMore === true
+				? {
+						notices: [
+							`Only the top ${output.operations.length} by ${output.metric} are listed. Raise \`limit\` for more.`,
+						],
+					}
 				: undefined),
 			blocks:
 				output.operations.length === 0
