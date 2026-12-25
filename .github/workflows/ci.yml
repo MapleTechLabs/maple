@@ -45,7 +45,17 @@ jobs:
             browser-sdk: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.browser-sdk == 'true' }}
             mcp-app: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.mcp-app == 'true' }}
         steps:
+            # A checkout takes under 20s, but about 1 in 3,000 hangs in `git fetch` for 3 to 8 minutes and
+            # can use up the job. So it gets one minute, then one more attempt. Tests are never repeated.
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              id: checkout
+              timeout-minutes: 1
+              continue-on-error: true
+              with:
+                  fetch-depth: ${{ github.event_name == 'push' && 101 || 1 }}
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              if: steps.checkout.outcome == 'failure'
+              timeout-minutes: 3
               with:
                   fetch-depth: ${{ github.event_name == 'push' && 101 || 1 }}
 
@@ -324,7 +334,15 @@ jobs:
             matrix:
                 shard: [quality, effect-lint, typecheck]
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - &checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              id: checkout
+              timeout-minutes: 1
+              continue-on-error: true
+            - &checkout-again
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              if: steps.checkout.outcome == 'failure'
+              timeout-minutes: 3
 
             - uses: ./.github/actions/setup
 
@@ -470,7 +488,8 @@ jobs:
             fail-fast: false
             matrix: ${{ fromJSON(needs.changes.outputs.tests) }}
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
               with:
@@ -549,7 +568,8 @@ jobs:
                     --health-timeout 5s
                     --health-retries 20
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
               with:
@@ -572,7 +592,8 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
 
@@ -616,7 +637,8 @@ jobs:
                     --health-timeout 5s
                     --health-retries 20
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
               with:
@@ -694,7 +716,8 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
               with:
@@ -728,7 +751,8 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
               with:
@@ -766,7 +790,8 @@ jobs:
             - name: Keep ephemeral ports off the probe ports
               run: sudo sysctl -w net.ipv4.ip_local_port_range="50000 65000"
 
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
 
@@ -972,7 +997,8 @@ jobs:
             - name: Keep ephemeral ports off the probe ports
               run: sudo sysctl -w net.ipv4.ip_local_port_range="50000 65000"
 
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
 
@@ -1038,6 +1064,14 @@ jobs:
                 working-directory: apps/ingest
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              id: checkout
+              timeout-minutes: 1
+              continue-on-error: true
+              with:
+                  persist-credentials: false
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              if: steps.checkout.outcome == 'failure'
+              timeout-minutes: 3
               with:
                   persist-credentials: false
 
@@ -1077,6 +1111,14 @@ jobs:
                 working-directory: packages/otel-collector-maple-exporter
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              id: checkout
+              timeout-minutes: 1
+              continue-on-error: true
+              with:
+                  persist-credentials: false
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              if: steps.checkout.outcome == 'failure'
+              timeout-minutes: 3
               with:
                   persist-credentials: false
 
@@ -1110,7 +1152,8 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
               with:
