@@ -355,7 +355,7 @@ const DEFAULT_BASES = 3
  * Extra rounds a random seed may draw while a state is short. A rare state's chance miss is then not
  * a failure, an unreachable one still is. The fixed seed draws none, so it keeps the strict bar.
  */
-const EXTRA_ROUNDS = 3
+const EXTRA_ROUNDS = [1, 2, 3]
 const MAX_SEED = 2_147_483_647
 /** One test of a law's suite: its name and the Effect that passes or fails it. @internal */
 export interface Case<S> {
@@ -640,13 +640,13 @@ export const cases = <H, P, X, O, E, R, F, S>(
 
 	/**
 	 * Generated histories on one seed, then the coverage `states` asks of the passing ones. While a
-	 * state is short, up to `extraRounds` more rounds of `runs` histories may reach it.
+	 * state is short, each of `extraRounds` draws `runs` more histories that may reach it.
 	 */
 	const generated = (
 		runSeed: number,
 		runs: number,
 		replay: Option.Option<string>,
-		extraRounds: number,
+		extraRounds: ReadonlyArray<number>,
 	) =>
 		Effect.gen(function* () {
 			const counts = new Map<string, number>()
@@ -668,7 +668,7 @@ export const cases = <H, P, X, O, E, R, F, S>(
 			const shortStates = () => Arr.filter(owed, (s) => (counts.get(s) ?? 0) < need(s))
 			const first = yield* checked(`seed ${runSeed}`, { runs, seed: runSeed })
 			// Each round has its own seed: the first one's would only repeat its histories.
-			const extra = yield* Effect.forEach(Arr.makeBy(extraRounds, Num.increment), (round) =>
+			const extra = yield* Effect.forEach(extraRounds, (round) =>
 				Effect.suspend(() =>
 					Arr.isReadonlyArrayNonEmpty(shortStates())
 						? checked(`seed ${runSeed}, extra round ${round}`, {
@@ -935,7 +935,7 @@ export const cases = <H, P, X, O, E, R, F, S>(
 						seed,
 						runs,
 						Option.orElse(Option.fromNullishOr(options.replay), () => o.replay),
-						0,
+						[],
 					)
 				}),
 			),
