@@ -751,11 +751,16 @@ jobs:
                   src/runtime/query-metamorphic.effect-oracle.chdb.e2e.test.ts
 
     local-checkpoint-native:
-        name: Local checkpoint native
+        name: Local checkpoint native (${{ matrix.leg }})
         needs: changes
         if: ${{ needs.changes.outputs.cli == 'true' }}
         runs-on: ubuntu-latest
         timeout-minutes: 20
+        # Each leg fills the 4 vCPUs by itself. The bundle rebuild costs a leg about 8s.
+        strategy:
+            fail-fast: false
+            matrix:
+                leg: ${{ fromJSON(needs.changes.outputs.promql == 'true' && '["probes","chdb","promql"]' || '["probes","chdb"]') }}
         steps:
             # Probes bind fixed ports in 452xx-454xx, inside the default ephemeral range.
             - name: Keep ephemeral ports off the probe ports
@@ -774,6 +779,7 @@ jobs:
             # process per file (chDB is process-global), run 4-wide across the 4-vCPU runner;
             # every file creates its own `mkdtempSync` data directory and binds no fixed ports.
             - name: Run chDB-backed CLI tests
+              if: ${{ matrix.leg == 'chdb' }}
               timeout-minutes: 8
               working-directory: apps/cli
               env:
@@ -817,9 +823,9 @@ jobs:
 
             # The PromQL reference suite runs every corpus query on chDB in five grids, with and without
             # pushdown (~6 minutes single-process). Shard `promql-engine` 4-wide alongside `promql-source`
-            # on the 4-vCPU runner, and skip when no PromQL/query-engine/local-server path changed.
+            # on the 4-vCPU runner. The leg exists only when a PromQL/query-engine/local-server path changed.
             - name: Run PromQL chDB suites
-              if: ${{ needs.changes.outputs.promql == 'true' }}
+              if: ${{ matrix.leg == 'promql' }}
               timeout-minutes: 8
               working-directory: apps/cli
               env:
@@ -857,6 +863,7 @@ jobs:
             # induce failures on purpose; MAPLE_TELEMETRY keeps them out of prod errors.
             - parallel:
                   - name: Run repeated checkpoint restore and fresh-process reopen smoke
+                    if: ${{ matrix.leg == 'probes' }}
                     timeout-minutes: 4
                     env:
                         KEEP_ROOT: "1"
@@ -868,6 +875,7 @@ jobs:
 
                   # A fresh store that accumulates telemetry and then dies to SIGKILL.
                   - name: Run native checkpoint refresh and crash-recovery probe
+                    if: ${{ matrix.leg == 'probes' }}
                     timeout-minutes: 5
                     env:
                         KEEP_ROOT: "1"
@@ -878,6 +886,7 @@ jobs:
                         apps/cli/test/native-checkpoint-refresh-probe.sh "$GITHUB_WORKSPACE/dist"
 
                   - name: Run native external projector module probe
+                    if: ${{ matrix.leg == 'probes' }}
                     timeout-minutes: 4
                     env:
                         KEEP_ROOT: "1"
@@ -889,6 +898,7 @@ jobs:
 
                   # The migration itself can take 300s. Allow time for setup, reopen and verification.
                   - name: Run native local-store migration and reopen probe
+                    if: ${{ matrix.leg == 'probes' }}
                     timeout-minutes: 7
                     env:
                         KEEP_ROOT: "1"
@@ -900,6 +910,7 @@ jobs:
 
                   # Ingest key, access token, sign-in and the CLI against a server off loopback.
                   - name: Run native remote auth smoke
+                    if: ${{ matrix.leg == 'probes' }}
                     timeout-minutes: 3
                     env:
                         KEEP_ROOT: "1"
@@ -911,6 +922,7 @@ jobs:
 
                   # The self-hosted image around this bundle: secrets, a root-owned volume, restart.
                   - name: Build and smoke the self-hosted image
+                    if: ${{ matrix.leg == 'probes' }}
                     timeout-minutes: 5
                     run: |
                         mkdir -p "$RUNNER_TEMP/image-bundles/linux-amd64"
@@ -923,7 +935,7 @@ jobs:
               if: ${{ failure() || cancelled() }}
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
-                  name: native-checkpoint-failure-${{ github.run_id }}
+                  name: native-checkpoint-failure-${{ matrix.leg }}-${{ github.run_id }}
                   path: |
                       ${{ runner.temp }}/maple-native-checkpoint
                       ${{ runner.temp }}/maple-native-cp-refresh
