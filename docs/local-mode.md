@@ -224,7 +224,7 @@ Stores created with a non-`data` name before this rule adopt their old files onc
 
     Live telemetry that arrived after the last finished checkpoint was started is
     **not recoverable** after an unclean kill of chDB. That can be one interval plus
-    the time a checkpoint takes. `maple start` refreshes a checkpoint every 30 minutes by
+    the time two checkpoints take. `maple start` refreshes a checkpoint every 30 minutes by
     default (`--checkpoint-interval`, `off` to disable), skips a tick when nothing
     was ingested since its last checkpoint, and backs off after repeated failures.
     `maple checkpoint` creates one on demand.
@@ -232,8 +232,8 @@ Stores created with a non-`data` name before this rule adopt their old files onc
 The PID file is claimed before any destructive recovery step, so two concurrent
 `maple start` runs can never wipe or restore each other's store. `maple stop`
 signals a PID only after confirming it is this store's server (`/local/status`
-or the process start time), and waits for an in-flight checkpoint rather than
-killing it. While a server runs it writes `maple-server.json` (pid, URL, data
+or the process start time), and waits for an in-flight checkpoint to end. A copy
+that is still running is cancelled, and the last finished checkpoint stays. While a server runs it writes `maple-server.json` (pid, URL, data
 dir) beside the store; the query CLI reads it to find a server on a non-default
 port. `maple start -d` checks the port before spawning and reports ready only
 when `/local/status` answers with the child's pid (120s budget).
