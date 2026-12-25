@@ -127,6 +127,12 @@ it.effect.each([
 	["query, split by service", SPLIT, "checkout", "checkout"],
 	["query, filtered to the service", FILTERED, "all", "checkout"],
 	[
+		"query, filtered to the service and split by more",
+		queryRule('service.name = "checkout"', ["service.name", "span.name"]),
+		"checkout, GET /pay",
+		"checkout",
+	],
+	[
 		"query, split by service in one environment",
 		queryRule('deployment.environment = "production"', ["service.name"]),
 		"checkout",
