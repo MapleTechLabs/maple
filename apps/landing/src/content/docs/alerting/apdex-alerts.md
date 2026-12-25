@@ -75,7 +75,7 @@ Pick T as the latency at which your users stop perceiving the response as immedi
 
 > **Two ways to pick a T that tells you nothing.** Setting T to your current p95 guarantees a score near 0.95 forever. Setting it so tight that a healthy week already reads 0.6 buries every threshold you might pick inside your normal noise.
 
-To choose, open the service's Apdex chart in Maple, set T, and check that a healthy week reads somewhere in the 0.9 to 1.0 band. That leaves the 0.8 line meaningful.
+To choose, set T as the **Apdex target** in the alert rule's form, look at the preview, and check that a healthy week reads somewhere in the 0.9 to 1.0 band. That leaves the 0.8 line meaningful.
 
 ## Choosing the threshold you defend
 
