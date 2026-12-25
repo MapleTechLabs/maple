@@ -28,27 +28,39 @@ const show = () => document.dispatchEvent(new Event("visibilitychange"))
 const restore = () => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))
 
 it.each([
-	{ order: "pageshow first", later: "later-page-1", steps: [restore, show] },
-	{ order: "visible first", later: "later-page-2", steps: [show, restore] },
-])("a restored page's view counts on the session a later page stored, $order", async ({ later, steps }) => {
-	const first = getSession().id
-	const lifecycle = startSessionLifecycle(
-		{ serviceName: "web" },
-		{ recorded: false, post: () => undefined },
-	)
-	startEventSink(CONFIG, first)
-	window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))
-	const stored = sessionStorage.getItem("maple.session") ?? ""
-	sessionStorage.setItem(
-		"maple.session",
-		JSON.stringify({ ...JSON.parse(stored), id: later, pageViews: 1 }),
-	)
+	{ order: "pageshow first", later: "later-page-1", steps: [restore, show], recorded: false },
+	{ order: "visible first", later: "later-page-2", steps: [show, restore], recorded: false },
+	{ order: "pageshow first, recorded", later: "later-page-3", steps: [restore, show], recorded: true },
+	{ order: "visible first, recorded", later: "later-page-4", steps: [show, restore], recorded: true },
+])(
+	"a restored page's view counts on the session a later page stored, $order",
+	async ({ later, steps, recorded }) => {
+		const first = getSession().id
+		const lifecycle = startSessionLifecycle(
+			{ serviceName: "web" },
+			{
+				recorded,
+				post: () => undefined,
+				// As replay capture does: its restart under a new session starts that session's sink.
+				onStart: (record) => {
+					if (recorded) startEventSink(CONFIG, record.id)
+				},
+			},
+		)
+		startEventSink(CONFIG, first)
+		window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))
+		const stored = sessionStorage.getItem("maple.session") ?? ""
+		sessionStorage.setItem(
+			"maple.session",
+			JSON.stringify({ ...JSON.parse(stored), id: later, pageViews: 1 }),
+		)
 
-	for (const step of steps) step()
+		for (const step of steps) step()
 
-	expect(lifecycle?.sessionId).toBe(later)
-	expect(getActiveSink()?.sessionId).toBe(later)
-	expect(getActiveSink()?.getPageViews()).toBe(1)
-	expect(peekSession()).toMatchObject({ id: later, pageViews: 2 })
-	await lifecycle?.shutdown()
-})
+		expect(lifecycle?.sessionId).toBe(later)
+		expect(getActiveSink()?.sessionId).toBe(later)
+		expect(getActiveSink()?.getPageViews()).toBe(1)
+		expect(peekSession()).toMatchObject({ id: later, pageViews: 2 })
+		await lifecycle?.shutdown()
+	},
+)

@@ -22,6 +22,7 @@ import {
 } from "../platform/transport"
 import { type SessionLifecycleHandle, type SessionLifecycleOptions, startSessionLifecycle } from "./lifecycle"
 import { markReplayTriggered } from "./replay-session-state"
+import { peekSession } from "./session"
 import { getObservedTraceIds, publishSessionSink } from "./sink"
 
 export { setActiveTraceIdProvider } from "../events/events-sink"
@@ -148,8 +149,9 @@ export function startReplaySession(options: ReplaySessionOptions): ReplaySession
 				await Promise.all([recorder?.flush(keepalive), events?.flush(keepalive)])
 			},
 			onSessionChange: (sessionId) => {
-				// A new session buffers again until its own error.
-				triggered = !buffering
+				// A new session buffers again until its own error; one a later page stored may have had it.
+				const stored = peekSession()
+				triggered = !buffering || (stored?.id === sessionId && stored.replaySampled === true)
 				publish(sessionId)
 				options.onSessionChange?.(sessionId)
 			},

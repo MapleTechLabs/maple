@@ -92,6 +92,32 @@ describe("startReplaySession in buffer mode", () => {
 		await handle?.shutdown()
 	})
 
+	it("keeps recording a session whose error came on a later page, once it takes it over", async () => {
+		const first = getSession().id
+		const handle = startReplaySession({
+			endpoint: "https://ingest.test",
+			sdk: "maple-test/0.0.0",
+			serviceName: "web",
+			maskAllInputs: true,
+			maskAllText: false,
+			mode: "buffer",
+		})
+		window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))
+		const stored = JSON.parse(sessionStorage.getItem("maple.session") ?? "{}")
+		expect(stored.id).toBe(first)
+		sessionStorage.setItem(
+			"maple.session",
+			JSON.stringify({ ...stored, id: "later-page", replaySampled: true, replayTrigger: "error" }),
+		)
+		calls.length = 0
+
+		document.dispatchEvent(new Event("visibilitychange"))
+		expect(calls).toEqual(["stream", "events"])
+		expect(handle?.sessionId).toBe("later-page")
+		expect(recorded(rows.at(-1))).toBe("true")
+		await handle?.shutdown()
+	})
+
 	it("records from the start in record mode, where trigger does nothing", async () => {
 		getSession()
 		const handle = startReplaySession({
