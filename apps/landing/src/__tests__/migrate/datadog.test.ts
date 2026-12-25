@@ -424,6 +424,23 @@ it("says when a day has more issues than Datadog lists", async () => {
 	expect(listed.output).toContain("Datadog lists 100 at a time")
 })
 
+it("keeps a metric apart from another one that has the name of its highest value", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
+	const metrics = {
+		...METRICS,
+		"queue.size.max": { ...METRICS["queue.size"], series: [{ tags: ["host:i-0123"], value: 40 }] },
+	}
+	const { run } = await setUp(makeFakeDatadog({ metrics }), maple)
+	const listed = await run("inventory")
+	expect(listed.output).toContain("is imported as queue.size.max_2")
+	expect(await run("upload", "--signal", "metrics")).toMatchObject({ code: 0 })
+	const values = new Map(
+		Arr.map(maple.recordsOf("datadog", "metrics"), (record) => [record.name, record.value]),
+	)
+	expect(values.get("queue.size.max")).toBe(40)
+	expect(values.get("queue.size.max_2")).toBe(12)
+})
+
 it("lists the metrics Datadog refuses to hand out", async () => {
 	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
 	const metrics = { ...METRICS, "checkout.time": { ...METRICS["checkout.time"], hasNoPercentiles: true } }

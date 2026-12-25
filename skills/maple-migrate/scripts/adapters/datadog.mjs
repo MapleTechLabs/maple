@@ -8,7 +8,8 @@
 //                  query uses sum, min or max, one more gauge with that at the end: `queue.size.max`
 //   distribution   one metric per aggregate the queries use: `checkout.time.count` and `.sum` as
 //                  counters, `.avg`, `.max`, `.p95` as gauges. The single values are not in the API.
-// Names and tags of metrics stay as they are in Datadog, so queries can be translated one to one.
+// Names and tags of metrics stay as they are in Datadog, so queries can be translated one to one. Where
+// Datadog has another metric called `queue.size.max`, that one keeps the name and ours is `queue.size.max_2`.
 
 const DAY_MS = 86_400_000
 /** Datadog keeps metrics for 15 months, and no log index longer than that. */
@@ -431,18 +432,23 @@ const metricPlan = async (ctx) => {
 	if (plan) return plan
 	const used = usedMetrics(await definitionsOf(ctx))
 	const names = [...used.keys()]
-	const queries = []
-	let distributions = 0
+	const metrics = []
 	for (let from = 0; from < names.length; from += 50) {
 		// Leaves out names it doesn't know, such as those of metrics that are gone.
 		const { data } = await get(ctx, "/api/v2/metrics/metadata", {
 			"filter[metric_name]": names.slice(from, from + 50).join(","),
 		})
-		for (const { id, attributes } of data) {
-			queries.push(...queriesFor(id, attributes.metric_type, used.get(id)))
-			if (/distribution|histogram/.test(attributes.metric_type)) distributions += 1
-		}
+		metrics.push(...data.map(({ id, attributes }) => ({ id, type: attributes.metric_type })))
 	}
+	const own = new Set(metrics.map(({ id }) => id))
+	const queries = metrics.flatMap(({ id, type }) =>
+		queriesFor(id, type, used.get(id)).map((query) => {
+			if (query.name === id || !own.has(query.name)) return query
+			ctx.log(`${query.query} is imported as ${query.name}_2, because Datadog has another metric called ${query.name}`)
+			return { ...query, name: `${query.name}_2` }
+		}),
+	)
+	const distributions = metrics.filter(({ type }) => /distribution|histogram/.test(type)).length
 	return (plan = { queries, distributions })
 }
 
