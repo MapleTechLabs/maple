@@ -1159,9 +1159,10 @@ export class RequestQuiescenceGate {
 		)
 	}
 
-	/** Whether closing the engine now leaves the store consistent: no maintenance is or was cut off mid-way. */
+	/** Whether closing the engine now leaves the store consistent: no maintenance is or was cut off
+	 *  mid-way, and no checkpoint copy may still be running. */
 	leavesStoreClean(): boolean {
-		return !this.#maintenanceWorking && !this.#maintenanceInterrupted
+		return !this.#maintenanceWorking && !this.#maintenanceInterrupted && this.#alongside === undefined
 	}
 
 	/** Close admission for good, interrupt fiber-run work, and wait for everything admitted to stop. */

@@ -1,8 +1,8 @@
 // The chDB half of a checkpoint. `BACKUP ... ASYNC` copies on the engine's own threads, so the
 // server keeps answering while a large store is written out.
 
-import { Duration, Effect, Schedule, Schema } from "effect"
-import type { Chdb } from "./chdb"
+import { Duration, Effect, Schedule, Schema, String as Str } from "effect"
+import { ChdbClosedError, type Chdb } from "./chdb"
 
 /** The chDB half of a checkpoint backup failed. */
 export class CheckpointBackupFailed extends Schema.TaggedError<CheckpointBackupFailed>()(
@@ -30,13 +30,14 @@ const engine = <A>(run: () => A): Effect.Effect<A, CheckpointBackupFailed> =>
 	Effect.try({ try: run, catch: (cause) => failure(messageOf(cause), cause) })
 
 /** `id` is a validated checkpoint id, safe inside a literal. */
-const progressOf = (db: Pick<Chdb, "query">, id: string): BackupProgress =>
-	decodeProgress(
-		db.query(
-			"SELECT toString(status) AS status, num_files AS files, error, query_id AS queryId " +
-				`FROM system.backups WHERE id = '${id}'`,
-		),
+const progressRow = (db: Pick<Chdb, "query">, id: string): string =>
+	db.query(
+		"SELECT toString(status) AS status, num_files AS files, error, query_id AS queryId " +
+			`FROM system.backups WHERE id = '${id}'`,
 	)
+
+const progressOf = (db: Pick<Chdb, "query">, id: string): BackupProgress =>
+	decodeProgress(progressRow(db, id))
 
 const readProgress = (db: Pick<Chdb, "query">, id: string) => engine(() => progressOf(db, id))
 
@@ -85,21 +86,36 @@ export const awaitCheckpointBackup = (
 		Effect.asVoid,
 	)
 
-/** Stop the copy and wait until the engine has let go of it. A copy that already ended is left alone. */
+/** Ask the engine to stop the copy. True once it has let go of it, or never knew it. */
+const stopCopy = (db: Pick<Chdb, "query" | "exec">, id: string) =>
+	engine(() => {
+		const row = Str.trim(progressRow(db, id))
+		if (row === "") return true
+		const { status, queryId } = decodeProgress(row)
+		if (status !== RUNNING) return true
+		db.exec(`KILL QUERY WHERE query_id = '${queryId}' ASYNC`)
+		return false
+	})
+
+/**
+ * Stop the copy and wait until the engine has let go of it. A copy that already ended is left alone.
+ * A failed read or KILL is tried again: returning early would release the maintenance lock, and the
+ * next checkpoint deletes the directory this one still writes to.
+ */
 export const cancelCheckpointBackup = (db: Pick<Chdb, "query" | "exec">, id: string): Effect.Effect<void> =>
-	readProgress(db, id).pipe(
-		Effect.tap(({ status, queryId }) =>
-			status === RUNNING
-				? engine(() => db.exec(`KILL QUERY WHERE query_id = '${queryId}' ASYNC`))
-				: Effect.void,
-		),
-		Effect.andThen(
-			readProgress(db, id).pipe(
-				Effect.repeat({
-					until: ({ status }) => status !== RUNNING,
-					schedule: Schedule.spaced(Duration.millis(20)),
-				}),
-			),
-		),
-		Effect.ignore,
-	)
+	Effect.suspend(() => {
+		let logged = false
+		return stopCopy(db, id).pipe(
+			Effect.catch(({ cause, message }) => {
+				if (Schema.is(ChdbClosedError)(cause)) return Effect.succeed(true)
+				if (logged) return Effect.succeed(false)
+				logged = true
+				return Effect.as(
+					Effect.logWarning(`could not stop checkpoint copy ${id}, still trying: ${message}`),
+					false,
+				)
+			}),
+			Effect.repeat({ until: (ended) => ended, schedule: Schedule.spaced(Duration.millis(50)) }),
+			Effect.asVoid,
+		)
+	})
