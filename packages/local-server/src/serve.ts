@@ -1524,10 +1524,10 @@ const handleCheckpointBackup = (
 						restore(awaitCheckpointBackup(db, checkpointId, () => req.signal.aborted)),
 					),
 					Effect.onError(() => cancelCheckpointBackup(db, checkpointId)),
-				),
-			).pipe(
-				Effect.flatMap((bytes) =>
-					writeControlSnapshot(eventingControlSnapshotPath(dataDir, checkpointId), bytes),
+					// Short, so shutdown waits for it: cut off, it would leave its temporary file behind.
+					Effect.flatMap((bytes) =>
+						writeControlSnapshot(eventingControlSnapshotPath(dataDir, checkpointId), bytes),
+					),
 				),
 			),
 		)
@@ -2058,7 +2058,7 @@ const makeFetch =
 				)
 			if (url.pathname === "/local/checkpoint/backup") {
 				// Nothing is sent until the copy ends, and Bun closes a silent connection after 10s.
-				server.timeout(req, 0)
+				if (hasMaintenanceToken(maintenanceToken, req)) server.timeout(req, 0)
 				return respond(
 					await runSpan(handleCheckpointBackup(db, options.dataDir, gate, maintenanceToken, req)),
 				)
