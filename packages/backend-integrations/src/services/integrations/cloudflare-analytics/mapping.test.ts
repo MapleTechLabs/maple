@@ -11,6 +11,7 @@ import {
 	MAX_DNS_QUERY_NAMES,
 	MAX_HTTP_PATHS,
 	OTHER_BUCKET,
+	seriesKey,
 } from "./mapping"
 import { mapHttpDimensionGroups, mapHttpPathGroups, normalizePath, normalizeProtocol } from "./mapping"
 import { topTrafficFilterVariables, topTrafficQuery } from "./queries"
@@ -18,6 +19,35 @@ import { Array as Arr, String as Str, Option } from "effect"
 
 const BUCKET = "2026-07-02T12:00:00Z"
 const BUCKET_TS = "2026-07-02 12:00:00.000"
+
+describe("seriesKey", () => {
+	const key = (metric_attributes: Record<string, string>) =>
+		seriesKey({ timestamp: BUCKET_TS, metric_name: "m", service_name: "s", metric_attributes })
+
+	it("ignores the order of the attributes", () => {
+		assert.strictEqual(key({ a: "1", b: "2", c: "3" }), key({ c: "3", a: "1", b: "2" }))
+	})
+
+	it("gives different attribute sets different keys, also when values hold the separator", () => {
+		const sets: ReadonlyArray<Record<string, string>> = [
+			{},
+			{ a: "" },
+			{ "": "a" },
+			{ a: "b" },
+			{ b: "a" },
+			{ ab: "" },
+			{ a: "1", b: "2" },
+			{ a: "2", b: "1" },
+			{ a: "11:b1:2" },
+			{ a: "1:b1:2" },
+			{ a: "1", "b1:2": "" },
+			{ "a1:1": "b1:2" },
+			{ a: "1,b:2" },
+			{ a: '1","b":"2' },
+		]
+		assert.strictEqual(new Set(Arr.map(sets, key)).size, sets.length)
+	})
+})
 
 describe("mapHttpGroups", () => {
 	const input = {

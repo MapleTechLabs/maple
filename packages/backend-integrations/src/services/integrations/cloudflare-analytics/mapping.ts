@@ -33,7 +33,7 @@ import type {
 } from "./queries"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { CF_ATTR, CF_METRIC } from "@maple/query-engine-integrations/cloudflare"
-import { Number as Num, Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
 
 type Attrs = Record<string, string>
 
@@ -95,6 +95,22 @@ const sumRow = (options: Parameters<typeof baseRow>[0]): MetricSumRow => ({
 	is_monotonic: true,
 })
 
+const byAttributeName = Order.mapInput(Order.String, ([name]: readonly [string, string]) => name)
+
+/** Length first, so a value that contains a separator cannot run into the next part. */
+const keyPart = (text: string): string => `${text.length}:${text}`
+
+/** Same bucket, metric, service and attributes in any order: same key. Any difference: another key. */
+export const seriesKey = (
+	row: Pick<MetricSumRow, "timestamp" | "metric_name" | "service_name" | "metric_attributes">,
+): string => {
+	let key = keyPart(row.timestamp) + keyPart(row.metric_name) + keyPart(row.service_name)
+	for (const [name, value] of Arr.sort(Rec.toEntries(row.metric_attributes), byAttributeName)) {
+		key += keyPart(name) + keyPart(value)
+	}
+	return key
+}
+
 /**
  * One row per series and bucket: groups that fold to the same attributes ("other", a status class)
  * add up. Only for these delta sums; a gauge or quantile cannot be added.
@@ -102,12 +118,7 @@ const sumRow = (options: Parameters<typeof baseRow>[0]): MetricSumRow => ({
 const mergeSumRows = (rows: ReadonlyArray<MetricSumRow>): MetricSumRow[] => {
 	const merged = new Map<string, MetricSumRow>()
 	for (const row of rows) {
-		const key = JSON.stringify([
-			row.timestamp,
-			row.metric_name,
-			row.service_name,
-			Object.entries(row.metric_attributes),
-		])
+		const key = seriesKey(row)
 		const seen = merged.get(key)
 		merged.set(key, seen === undefined ? row : { ...seen, value: Num.sum(seen.value, row.value) })
 	}
