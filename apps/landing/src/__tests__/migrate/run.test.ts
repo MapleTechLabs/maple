@@ -571,6 +571,26 @@ it("sends nothing of a tool the person left out", async () => {
 	expect(maple.files.size).toBe(0)
 })
 
+it("says when no adapter is for the tool it was asked for", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["api"] })
+	const { run } = await setUp(maple)
+	const ran = await run(["upload", ...TOY, "--tool", "toi"])
+	expect(ran.code).toBe(2)
+	expect(ran.output).toContain("No adapter named here is for toi. They are for toy.")
+})
+
+it("hides a token that stands alone in an address", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["api"] })
+	const { run } = await setUp(maple)
+	const listed = await run(["inventory", ...TOY], {
+		TOY_ADDRESS: "https://ghp_0123456789@shop.example/hook",
+	})
+	expect(listed.code, listed.output).toBe(0)
+	const name = maple.items.get("toy alert a-1")?.name
+	expect(name).toContain("[TOY_ADDRESS]@shop.example")
+	expect(name).not.toContain("ghp_0123456789")
+})
+
 it("keeps two accounts of one tool apart", async () => {
 	const maple = makeFakeMaple({ days: 1, services: ["api", "api-eu"] })
 	const { repo, run } = await setUp(maple)

@@ -108,9 +108,11 @@ const hideKey = (value, name) => {
 	hide(value, name)
 	keysInLines.set(JSON.stringify(value).slice(1, -1), `[${name}]`.slice(0, value.length))
 }
-/** The password of an address such as `http://user:password@host`. */
+/** The password of an address such as `http://user:password@host`, or what stands alone there: `https://token@host`. */
 const hidePasswordIn = (address, name) => {
-	const password = URL.canParse(address) ? new URL(address).password : ""
+	if (!URL.canParse(address)) return
+	const { username, password: given } = new URL(address)
+	const password = given || (username.length > 7 ? username : "")
 	if (password === "") return
 	hidden.set(password, name)
 	try {
@@ -1119,6 +1121,10 @@ const main = async () => {
 	connection()
 	const all = await Promise.all(options.adapter.map(loadAdapter))
 	const adapters = all.filter(({ adapter }) => options.tool === undefined || options.tool.includes(adapter.tool))
+	const missing = options.tool?.find((name) => !all.some(({ adapter }) => adapter.tool === name))
+	if (missing) {
+		throw new Stop(EXIT.usage, `No adapter named here is for ${missing}. They are for ${all.map(({ adapter }) => adapter.tool).join(", ")}.`)
+	}
 	if (command !== "check") {
 		for (const loaded of adapters) if (loaded.unset.length > 0) await needsAccess(loaded)
 	}
