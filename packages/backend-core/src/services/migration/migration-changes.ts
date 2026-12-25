@@ -232,11 +232,12 @@ const acceptItems = Effect.fnUntraced(function* (
 			`"${changed.value.name}" was compared again in the meantime. Look at its new numbers first.`,
 		)
 	}
+	const hasAlert = Arr.some(open, ({ kind }) => kind === "alert")
 	const isDecision =
 		!turnsOn &&
 		migration.checkFinishedAt !== null &&
 		migration.alertsDecidedAt === null &&
-		Arr.some(open, ({ kind }) => kind === "alert") &&
+		hasAlert &&
 		(yield* loadAlertsReady(db, migration.orgId, [migration.id])).length === 0
 	yield* db.run(
 		PG.update(MigrationItems)
@@ -246,7 +247,7 @@ const acceptItems = Effect.fnUntraced(function* (
 	// Whoever looked at these alerts after the check also decided whether they send, unless others still wait.
 	if (isDecision) yield* updateMigration(db, migration, { alertsDecidedAt: now })
 	// Open until they are on, so an alert that can't be turned on is asked about again.
-	if (turnsOn) yield* updateMigration(db, migration, { alertsDecidedAt: null })
+	if (turnsOn && hasAlert) yield* updateMigration(db, migration, { alertsDecidedAt: null })
 	const names = namesOf(Arr.map(open, ({ name }) => name))
 	return [
 		{

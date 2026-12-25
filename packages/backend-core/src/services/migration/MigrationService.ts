@@ -60,6 +60,7 @@ import {
 	type MigrationItemRef,
 	type MigrationItemToCheck,
 } from "./migration-check"
+import { finishWhenDone } from "./migration-end"
 import {
 	writeItems,
 	writeProblem,
@@ -560,7 +561,11 @@ export class MigrationService extends Context.Service<
 							message: "Send either scope or import, one per call.",
 						})
 					}
-					if (input.scope != null) return yield* writeScope(db, migration, input.scope, now)
+					if (input.scope != null) {
+						yield* writeScope(db, migration, input.scope, now)
+						// Without a history, the import may have been the last thing it waited for.
+						return yield* finishWhenDone(db, migration, "agent", now)
+					}
 					if (input.import == null) return
 					const lines = yield* setImport(db, migration, input.import).pipe(
 						Effect.catchTag("@maple/http/errors/MigrationConflictError", (error) =>

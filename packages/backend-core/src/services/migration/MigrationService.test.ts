@@ -1266,6 +1266,26 @@ describe("the check", () => {
 		),
 	)
 
+	it.effect("does not ask about decided alerts again when only a dashboard is accepted", () =>
+		withDb((db) =>
+			Effect.gen(function* () {
+				const migrations = yield* MigrationService
+				const id = yield* moved(db)
+				yield* goLive(db, "api", NOW - 2 * MIGRATION_DAY_MS)
+				const { item: differs } = yield* compare(DASHBOARD_REF, 1000, 2000)
+				yield* compare(ALERT_REF, 3, 3)
+				yield* sql(db, "update migrations set import_state = 'done', import_approved_at = now()")
+				yield* migrations.finishCheck(orgId, {})
+				yield* sql(db, "update migrations set alerts_decided_at = now()")
+				const accepted = yield* update(id, {
+					accept_items: [{ id: differs.id, checked_at: differs.check?.checked_at ?? "" }],
+					turns_on_accepted: true,
+				})
+				expect(accepted.next_step.code).toBe("offer_removal")
+			}),
+		),
+	)
+
 	it.effect("still asks about the alerts that match when a differing one is accepted first", () =>
 		withDb((db) =>
 			Effect.gen(function* () {
@@ -1624,6 +1644,23 @@ describe("the next step", () => {
 				expect(checked).toMatchObject({ finished_at: null, next_step: { code: "review_check" } })
 				// Nothing is left after that: the old tools stay in the code.
 				expect((yield* update(migration.id, { finish_review: true })).finished_at).not.toBeNull()
+			}),
+		),
+	)
+
+	it.effect("finishes when the change to live data alone leaves nothing to do", () =>
+		withDb((db) =>
+			Effect.gen(function* () {
+				yield* start()
+				yield* sql(
+					db,
+					"update migrations set scope = 'both', check_finished_at = now(), alerts_decided_at = now(), reviewed_at = now()",
+				)
+				yield* sql(
+					db,
+					"insert into migration_pull_requests select (jsonb_populate_record(null::migration_pull_requests, jsonb_build_object('org_id', org_id, 'migration_id', id, 'url', 'https://github.com/acme/shop/pull/2', 'purpose', 'remove', 'state', 'merged', 'state_changed_at', now(), 'created_at', now(), 'updated_at', now()))).* from migrations",
+				)
+				expect((yield* decide({ scope: "live" })).finished_at).not.toBeNull()
 			}),
 		),
 	)
