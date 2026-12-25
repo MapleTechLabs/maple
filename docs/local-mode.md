@@ -388,11 +388,13 @@ next start (before the listener binds) or by the next `maple delete`.
 
 **Checkpoints and archives.** A delete changes only the live store.
 `/local/status` reports `lastDeleteAtMs`, and the checkpoint refresh treats a
-delete like ingest, so the next tick replaces `current`. Until two refreshes
-have rotated `previous` as well, and for pinned or reset-preserved checkpoints,
-`maple restore` brings the deleted rows back. Run `maple checkpoint` right after
-a delete to refresh `current` at once. Parquet archives are immutable exports
-of earlier checkpoints and are not touched; remove an archived day with
+delete like ingest, so the next tick replaces `current`. A checkpoint that was
+already being taken when the delete ran still holds the deleted rows. Until two
+refreshes have rotated `previous` as well, and for pinned or reset-preserved
+checkpoints, `maple restore` brings the deleted rows back. Run `maple checkpoint`
+right after a delete to refresh `current` at once; if one was already running,
+wait for it to end first. Parquet archives are immutable exports of earlier
+checkpoints and are not touched; remove an archived day with
 `maple archive expire`. Re-archiving a day after a delete exports fewer rows,
 which `archive create` refuses without `--allow-shrink`. Retired days hold no
 live raw rows, so a delete never recomputes them.

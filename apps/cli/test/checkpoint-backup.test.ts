@@ -1,13 +1,19 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Array as Arr, Effect, Number as Num, Record as Rec, String as Str } from "effect"
+import { FetchHttpClient } from "effect/http"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { cancelCheckpointBackup } from "@maple/local-server/checkpoint-backup"
-import { openRestoredBackup, writeBackupConfig } from "@maple/local-server/checkpoints"
+import {
+	createCheckpoint,
+	openRestoredBackup,
+	readCheckpointState,
+	writeBackupConfig,
+} from "@maple/local-server/checkpoints"
 import { __testables, RequestQuiescenceGate } from "@maple/local-server/serve"
 import { type OpenedStore, openStore, serveCheckpointWith } from "./eventing-test-support"
 import { describeWithChdb } from "./libchdb-test-support"
@@ -122,6 +128,50 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 		expect(gate.leavesStoreClean()).toBe(true)
 		const [outcome] = await answer
 		expect(outcome?.status).toBe("rejected")
+	}, 60_000)
+
+	test("the checkpoint command fails when the server is stopped during the copy", async () => {
+		const gate = new RequestQuiescenceGate()
+		// The command refuses to start beside copies of other tests that no state file names.
+		rmSync(join(dataDir, "backups"), { recursive: true, force: true })
+		writeFileSync(`${dataDir}.maintenance-token`, `${TOKEN}\n`)
+		const started = Promise.withResolvers<string>()
+		const server = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			development: false,
+			fetch: async (req) => {
+				started.resolve(JSON.parse(await req.clone().text()).checkpointId)
+				return serveCheckpointWith(
+					control,
+					__testables.handleCheckpointBackup(db, dataDir, gate, TOKEN, req),
+				)
+			},
+			error: () => new Response("stopped", { status: 500 }),
+		})
+		const command = Effect.runPromise(
+			Effect.flip(
+				createCheckpoint({ dataDir, host: "127.0.0.1", port: server.port ?? 0 }).pipe(
+					Effect.provide(FetchHttpClient.layer),
+				),
+			),
+		)
+		try {
+			// A command that fails before its request ends the wait with its error.
+			const id = await Promise.race([started.promise, command.then((error) => Promise.reject(error))])
+			await copying(gate, id)
+			await gate.shutdown()
+			expect(await command).toMatchObject({
+				_tag: "@maple/cli/CheckpointCreateError",
+				stage: "backup",
+			})
+			expect(statusOf(id)).toMatch(/^BACKUP_(CANCELLED|FAILED)$/)
+			// No checkpoint was published.
+			const published = await readCheckpointState(dataDir).then(() => "published", String)
+			expect(published).toContain("checkpoint state missing")
+		} finally {
+			await server.stop(true)
+		}
 	}, 60_000)
 
 	test("stops the copy once the client has left, and the next checkpoint succeeds", async () => {

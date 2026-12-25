@@ -276,8 +276,8 @@ describe("request admission on shutdown", () => {
 			strictEqual(gate.leavesStoreClean(), false)
 		}
 		{
-			// reports the store unclean while a checkpoint copy may still be running, as when the
-			// shutdown limit ends the wait for its cancel
+			// waits for a checkpoint copy, but a copy that outlives the shutdown limit does not make
+			// the store unclean: it only reads
 			const gate = new __testables.RequestQuiescenceGate()
 			let copyEnded = () => {}
 			const copy = Effect.runPromiseExit(
@@ -294,7 +294,7 @@ describe("request admission on shutdown", () => {
 			const shutdown = gate.shutdown().then(() => (shutDown = true))
 			await yieldTurn()
 			strictEqual(shutDown, false)
-			strictEqual(gate.leavesStoreClean(), false)
+			strictEqual(gate.leavesStoreClean(), true)
 			copyEnded()
 			strictEqual(Exit.hasInterrupts(await copy), true)
 			await shutdown
