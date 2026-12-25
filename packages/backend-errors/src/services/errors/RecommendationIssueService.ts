@@ -206,7 +206,7 @@ export class RecommendationIssueService extends Context.Service<
 				detected,
 				existingLike,
 				mappingSourceKeys,
-				new Set(Arr.map(spanKeys, (row) => row.attributeKey)),
+				new Map(Arr.map(spanKeys, (row) => [row.attributeKey, row.usageCount] as const)),
 			)
 			const readStatus = new Map(Arr.map(existing, (row) => [row.id, row.status] as const))
 
