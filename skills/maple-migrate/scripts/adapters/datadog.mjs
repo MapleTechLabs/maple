@@ -440,12 +440,17 @@ const metricPlan = async (ctx) => {
 		})
 		metrics.push(...data.map(({ id, attributes }) => ({ id, type: attributes.metric_type })))
 	}
-	const own = new Set(metrics.map(({ id }) => id))
+	const taken = new Set(metrics.map(({ id }) => id))
 	const queries = metrics.flatMap(({ id, type }) =>
 		queriesFor(id, type, used.get(id)).map((query) => {
-			if (query.name === id || !own.has(query.name)) return query
-			ctx.log(`${query.query} is imported as ${query.name}_2, because Datadog has another metric called ${query.name}`)
-			return { ...query, name: `${query.name}_2` }
+			if (query.name === id) return query
+			let name = query.name
+			for (let next = 2; taken.has(name); next++) name = `${query.name}_${next}`
+			taken.add(name)
+			if (name !== query.name) {
+				ctx.log(`${query.query} is imported as ${name}, because Datadog has another metric called ${query.name}`)
+			}
+			return { ...query, name }
 		}),
 	)
 	const distributions = metrics.filter(({ type }) => /distribution|histogram/.test(type)).length

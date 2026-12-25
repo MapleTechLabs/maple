@@ -433,16 +433,18 @@ it("keeps a metric apart from another one that has the name of its highest value
 	const metrics = {
 		...METRICS,
 		"queue.size.max": { ...METRICS["queue.size"], series: [{ tags: ["host:i-0123"], value: 40 }] },
+		"queue.size.max_2": { ...METRICS["queue.size"], series: [{ tags: ["host:i-0123"], value: 50 }] },
 	}
 	const { run } = await setUp(makeFakeDatadog({ metrics }), maple)
 	const listed = await run("inventory")
-	expect(listed.output).toContain("is imported as queue.size.max_2")
+	expect(listed.output).toContain("is imported as queue.size.max_3")
 	expect(await run("upload", "--signal", "metrics")).toMatchObject({ code: 0 })
 	const values = new Map(
 		Arr.map(maple.recordsOf("datadog", "metrics"), (record) => [record.name, record.value]),
 	)
 	expect(values.get("queue.size.max")).toBe(40)
-	expect(values.get("queue.size.max_2")).toBe(24)
+	expect(values.get("queue.size.max_2")).toBe(50)
+	expect(values.get("queue.size.max_3")).toBe(24)
 })
 
 // With many metrics only some are read for the estimate. The refused one is not among those.
