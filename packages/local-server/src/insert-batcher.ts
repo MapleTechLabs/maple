@@ -9,11 +9,11 @@
 // the next tick and go into one insert. So a lone export waits for nothing,
 // and the busier the server, the larger each insert.
 
-import { Number as Num, Effect, Option, Result, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { ChdbClosedError, type Chdb } from "./chdb"
 import {
 	buildBatchedInsertStatements,
-	buildInsertStatements,
+	buildRowCheckSql,
 	hasInsertTemplate,
 	MAX_ESCAPED_PAYLOAD_BYTES,
 } from "./inserts"
@@ -35,14 +35,36 @@ export class LocalInsertError extends Schema.TaggedError<LocalInsertError>()("@m
 	datasource: Schema.String,
 	/** Rows committed before the failure. */
 	accepted: Schema.Number,
+	/** `cause` is about an insert shared with other exports, and may quote their rows. */
+	shared: Schema.Boolean,
 	cause: Schema.Defect(),
 }) {}
+
+/** The engine's error as the sender may see it: never one that can quote another sender's rows. */
+export const insertErrorCause = (error: LocalInsertError): unknown =>
+	error.shared ? "not stored, because an insert it shared with other exports failed" : error.cause
+
+/**
+ * Row checks after one failed insert. Finding one bad export among 256 takes 17, and
+ * they block the JS thread, so exports still unchecked after this many fail.
+ */
+export const MAX_ROW_CHECKS = 64
+
+interface InsertFailure {
+	readonly datasource: string
+	readonly cause: unknown
+	readonly shared: boolean
+}
+
+/** Running out of memory says nothing about the rows being read. */
+const isMemoryError = (cause: unknown): boolean =>
+	cause instanceof Error && Str.includes("MEMORY_LIMIT_EXCEEDED")(cause.message)
 
 interface QueuedExport {
 	readonly batches: ReadonlyArray<InsertBatch>
 	readonly settle: (outcome: Result.Result<number, LocalInsertError>) => void
 	accepted: number
-	failure: { readonly datasource: string; readonly cause: unknown } | undefined
+	failure: InsertFailure | undefined
 }
 
 /** One export's rows of one datasource, the unit a shared statement carries. */
@@ -102,13 +124,25 @@ export class InsertBatcher {
 		const unknown = Arr.findFirst(batches, (batch) => !hasInsertTemplate(batch.datasource))
 		if (Option.isSome(unknown))
 			return Promise.resolve(
-				Result.fail(failed(0, { datasource: unknown.value.datasource, cause: "no insert mapping" })),
+				Result.fail(
+					failed(0, {
+						datasource: unknown.value.datasource,
+						cause: "no insert mapping",
+						shared: false,
+					}),
+				),
 			)
 		if (batches.length === 0) return Promise.resolve(Result.succeed(0))
 		const first = batches[0]
 		if (this.#closed && first !== undefined)
 			return Promise.resolve(
-				Result.fail(failed(0, { datasource: first.datasource, cause: SERVER_SHUTTING_DOWN_CAUSE })),
+				Result.fail(
+					failed(0, {
+						datasource: first.datasource,
+						cause: SERVER_SHUTTING_DOWN_CAUSE,
+						shared: false,
+					}),
+				),
 			)
 		const { promise, resolve } = Promise.withResolvers<Result.Result<number, LocalInsertError>>()
 		// Each export inserts its datasources in name order, the one order flush can keep
@@ -159,7 +193,11 @@ export class InsertBatcher {
 			// Whatever throws here, every export still settles below rather than waiting forever.
 			const inserted = Result.try(() => this.#insertDatasource(datasource, parts))
 			if (Result.isFailure(inserted))
-				for (const { queued } of parts) queued.failure ??= { datasource, cause: inserted.failure }
+				failShared(
+					datasource,
+					Arr.filter(parts, ({ queued }) => queued.failure === undefined),
+					inserted.failure,
+				)
 		}
 		for (const owner of queue)
 			owner.settle(
@@ -183,9 +221,13 @@ export class InsertBatcher {
 				for (const { owner, rowCount } of statement.parts)
 					owner.queued.accepted = Num.sum(owner.queued.accepted, rowCount)
 			else if (statement.parts.length === 1 && statement.parts[0] !== undefined)
-				statement.parts[0].owner.queued.failure = { datasource, cause: inserted.failure }
+				statement.parts[0].owner.queued.failure = {
+					datasource,
+					cause: inserted.failure,
+					shared: false,
+				}
 			else
-				this.#retryInHalves(
+				this.#insertReadable(
 					datasource,
 					Arr.map(statement.parts, ({ owner }) => owner),
 					inserted.failure,
@@ -194,63 +236,72 @@ export class InsertBatcher {
 	}
 
 	/**
-	 * A shared statement fails whole, so halve it until only the export with a row the
-	 * engine refuses fails: a few inserts, not one per export. Two exports failing in a
-	 * row read as the table failing for everyone (memory), and the rest fail untried.
+	 * A shared statement fails whole. The engine reads every row before it writes one, so
+	 * a row it cannot read means nothing was stored: find the exports with such rows by
+	 * reading alone, in halves, then insert the others together. Any other failure may have
+	 * left rows in the table (a view that fails does), so nothing is inserted a second time.
 	 */
-	#retryInHalves(datasource: string, parts: ReadonlyArray<QueuedPart>, cause: unknown): void {
-		let failedInARow = 0
-		const retry = (half: ReadonlyArray<QueuedPart>): void => {
-			const first = half[0]
-			if (first === undefined) return
-			if (failedInARow >= 2) for (const part of half) part.queued.failure = { datasource, cause }
-			else if (half.length === 1)
-				failedInARow = this.#insertAlone(datasource, first) ? 0 : Num.increment(failedInARow)
-			else if (this.#insertTogether(datasource, half)) failedInARow = 0
-			else split(half)
-		}
-		const split = (whole: ReadonlyArray<QueuedPart>): void => {
-			const [left, right] = Arr.splitAt(whole, Math.ceil(Num.divideUnsafe(whole.length, 2)))
-			retry(left)
-			retry(right)
-		}
-		split(parts)
-	}
-
-	/** Part of a statement that failed, so it fits in one. */
-	#insertTogether(datasource: string, parts: ReadonlyArray<QueuedPart>): boolean {
-		return Arr.every(
-			buildBatchedInsertStatements(
+	#insertReadable(datasource: string, parts: ReadonlyArray<QueuedPart>, cause: unknown): void {
+		const readable: QueuedPart[] = []
+		let unreadable = 0
+		let checks = 0
+		const check = (half: ReadonlyArray<QueuedPart>): void => {
+			if (checks >= MAX_ROW_CHECKS) return failShared(datasource, half, cause)
+			checks = Num.increment(checks)
+			const sql = buildRowCheckSql(
 				datasource,
-				Arr.map(parts, (part) => ({ owner: part, ndjson: part.ndjson })),
-				this.#maxPayloadBytes,
-			),
-			(statement) => {
-				if (Result.isFailure(Result.try(() => this.#db.exec(statement.sql)))) return false
+				Arr.join(
+					Arr.map(half, ({ ndjson }) => ndjson),
+					"\n",
+				),
+			)
+			const read = Result.try(() => this.#db.exec(sql))
+			const [first] = half
+			if (Result.isSuccess(read)) readable.push(...half)
+			else if (half.length === 1 && first !== undefined) {
+				first.queued.failure = { datasource, cause: read.failure, shared: false }
+				if (!isMemoryError(read.failure)) unreadable = Num.increment(unreadable)
+			} else {
+				const [left, right] = Arr.splitAt(half, Math.ceil(Num.divideUnsafe(half.length, 2)))
+				check(left)
+				check(right)
+			}
+		}
+		check(parts)
+		if (unreadable === 0) return failShared(datasource, readable, cause)
+		const statements = buildBatchedInsertStatements(
+			datasource,
+			Arr.map(readable, (part) => ({ owner: part, ndjson: part.ndjson })),
+			this.#maxPayloadBytes,
+		)
+		for (const statement of statements) {
+			const inserted = Result.try(() => this.#db.exec(statement.sql))
+			if (Result.isFailure(inserted))
+				failShared(
+					datasource,
+					Arr.map(statement.parts, ({ owner }) => owner),
+					inserted.failure,
+				)
+			else
 				for (const { owner, rowCount } of statement.parts)
 					owner.queued.accepted = Num.sum(owner.queued.accepted, rowCount)
-				return true
-			},
-		)
-	}
-
-	#insertAlone(datasource: string, part: QueuedPart): boolean {
-		for (const statement of buildInsertStatements(datasource, part.ndjson, this.#maxPayloadBytes)) {
-			const inserted = Result.try(() => this.#db.exec(statement.sql))
-			if (Result.isFailure(inserted)) {
-				part.queued.failure = { datasource, cause: inserted.failure }
-				return false
-			}
-			part.queued.accepted = Num.sum(part.queued.accepted, statement.rowCount)
 		}
-		return true
 	}
 }
 
-const failed = (accepted: number, failure: { readonly datasource: string; readonly cause: unknown }) =>
+const failShared = (
+	datasource: string,
+	parts: ReadonlyArray<Pick<QueuedPart, "queued">>,
+	cause: unknown,
+): void => {
+	for (const { queued } of parts) queued.failure = { datasource, cause, shared: true }
+}
+
+const failed = (accepted: number, failure: InsertFailure) =>
 	new LocalInsertError({
 		message: `chDB insert (${failure.datasource}) failed`,
 		datasource: failure.datasource,
 		accepted,
+		shared: failure.shared,
 		cause: failure.cause,
 	})

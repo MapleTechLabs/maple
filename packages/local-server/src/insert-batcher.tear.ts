@@ -2,11 +2,11 @@ import { fail, g, generated, host, test } from "@maple/oracle/simulation"
 import { Array as Arr, Effect, Exit, Number as Num, Option, Schema, String as Str } from "effect"
 import { InsertBatcher, type LocalInsertError } from "./insert-batcher"
 
-// OTLP exports overlap while the engine refuses single rows, or everything for a while. Each export
-// gets one answer. A success means each of its rows was committed exactly once; a failure names how
-// many were, and those really are in the store. No export waits forever, and none loses rows to
-// another export's bad row. (Two bad exports in a row read as the table failing, and then the rest of
-// that insert may fail untried: `#retryInHalves` documents it, so it is allowed here.)
+// OTLP exports overlap while the engine refuses single rows, or everything for a while, or stores the
+// rows and then fails, as it does when a view fails. Each export gets one answer. A success means each
+// of its rows was stored exactly once; a failure names how many were committed, and those really are in
+// the store. No row is ever stored twice. No export waits forever, and none loses rows to another
+// export's bad row.
 const ROW = /row-(\d+)-(\d+)-(logs|traces)-(ok|bad)/g
 /** Two big rows exceed one statement's payload budget, so shared inserts split. */
 const MAX_PAYLOAD_BYTES = 200_000
@@ -18,13 +18,7 @@ const encodeRow = Schema.encodeSync(
 const datasourceOf = (name: string) => Str.split("-")(name)[3] ?? ""
 const isBad = Str.endsWith("-bad")
 
-/** A shared statement the engine refused, and how its exports fared in the halves and alone after it. */
-interface Retry {
-	readonly datasource: string
-	readonly owners: ReadonlySet<string>
-	readonly tries: Array<{ readonly owner: string; failed: boolean }>
-}
-type Engine = "up" | "refuses"
+type Engine = "up" | "refuses" | "stores-then-fails"
 interface Part {
 	readonly datasource: "logs" | "traces"
 	readonly rows: ReadonlyArray<{ readonly bad: boolean; readonly big: boolean }>
@@ -49,48 +43,13 @@ interface Snapshot {
 const open = (bug: string | undefined) => {
 	let engine: Engine = "up"
 	const committed = new Map<string, number>()
+	/** Rows a failed statement left behind. */
+	const leftBehind = new Map<string, number>()
 	let wrong: string | null = null
 	let waiting = 0
 	let exports = 0
 	let owesAll = false
 	let closed = false
-	let retries: Retry[] = []
-	const noteStatement = (rows: ReadonlyArray<RegExpMatchArray>, failed: boolean) => {
-		const owners = new Set(Arr.map(rows, (row) => row[1] ?? ""))
-		const datasource = rows[0]?.[3] ?? ""
-		if (owners.size > 1) {
-			// A half of a refused statement belongs to that statement's retry. One the engine takes
-			// ends a run of failures, as an export taken alone does.
-			const whole = Arr.findLast(
-				retries,
-				(retry) =>
-					retry.datasource === datasource &&
-					Arr.every(Array.from(owners), (owner) => retry.owners.has(owner)),
-			)
-			if (Option.isNone(whole)) {
-				if (failed) retries.push({ datasource, owners, tries: [] })
-			} else if (!failed) for (const owner of owners) whole.value.tries.push({ owner, failed })
-			return
-		}
-		const retry = retries.at(-1)
-		for (const owner of owners) {
-			if (retry === undefined || retry.datasource !== datasource || !retry.owners.has(owner)) return
-			const last = retry.tries.at(-1)
-			// A large export takes several statements.
-			if (last?.owner === owner) last.failed ||= failed
-			else retry.tries.push({ owner, failed })
-		}
-	}
-	/** Whether an export was left untried because the two tried before it both failed. */
-	const givenUp = (owner: string) =>
-		Arr.some(
-			retries,
-			({ owners, tries }) =>
-				owners.has(owner) &&
-				!Arr.some(tries, (tried) => tried.owner === owner) &&
-				tries.length >= 2 &&
-				Arr.every(Arr.takeRight(tries, 2), ({ failed }) => failed),
-		)
 	const batcher: InsertBatcher = new InsertBatcher(
 		{
 			exec(sql: string) {
@@ -99,16 +58,17 @@ const open = (bug: string | undefined) => {
 				batcher.flush()
 				const rows = Arr.fromIterable(Str.matchAll(ROW)(sql))
 				const bad = Arr.some(rows, (row) => row[4] === "bad")
-				noteStatement(rows, bad || engine === "refuses")
-				if (engine === "refuses") throw new Error("too many parts")
 				if (bad) throw new Error("cannot parse input")
-				for (const [name] of rows) committed.set(name, Num.increment(committed.get(name) ?? 0))
+				if (!Str.startsWith("INSERT")(sql)) return
+				if (engine === "refuses") throw new Error("too many parts")
+				const store = engine === "up" ? committed : leftBehind
+				for (const [name] of rows) store.set(name, Num.increment(store.get(name) ?? 0))
+				if (engine === "stores-then-fails") throw new Error("while pushing to view")
 			},
 		},
 		MAX_PAYLOAD_BYTES,
 	)
 	const judge = (
-		exportId: number,
 		names: ReadonlyArray<string>,
 		refusedAsClosed: boolean,
 		exit: Exit.Exit<number, LocalInsertError>,
@@ -139,9 +99,8 @@ const open = (bug: string | undefined) => {
 		if (answer.accepted !== stored) wrong ??= `answered ${answer.accepted} rows, ${stored} are stored`
 		if (answer.ok && stored !== names.length) wrong ??= `succeeded with ${stored} of ${names.length} rows`
 		const good = !Arr.some(names, isBad)
-		if (!answer.ok && good && engine === "up" && !refusedAsClosed && !givenUp(String(exportId)))
+		if (!answer.ok && good && engine === "up" && !refusedAsClosed)
 			wrong ??= "an export of good rows failed while the engine was up"
-		if (waiting === 0) retries = []
 	}
 	return {
 		async act(action: Action, advance: (ms: number) => Promise<void> | void) {
@@ -175,14 +134,17 @@ const open = (bug: string | undefined) => {
 				// The planted fault: the exporter's retry sends the same rows again.
 				if (bug === "double-export") void Effect.runPromiseExit(batcher.insert(batches))
 				void Effect.runPromiseExit(batcher.insert(batches)).then((exit) =>
-					judge(exportId, names, refusedAsClosed, exit),
+					judge(names, refusedAsClosed, exit),
 				)
 			}
 			return null
 		},
 		observe: (): Snapshot => ({
 			waiting,
-			twice: Arr.filter(Array.from(committed.values()), (count) => count > 1).length,
+			twice: Arr.filter(
+				[...committed.keys(), ...leftBehind.keys()],
+				(name) => Num.sum(committed.get(name) ?? 0, leftBehind.get(name) ?? 0) > 1,
+			).length,
 			wrong,
 			owesAll,
 		}),
@@ -210,7 +172,13 @@ const actions = g.frequency<Action>(
 			exports: g.array(oneExport, { minLen: 1, maxLen: 5 }),
 		}),
 	],
-	[1, g.object({ op: g.constant("engine" as const), engine: g.element(["up", "up", "refuses"] as const) })],
+	[
+		1,
+		g.object({
+			op: g.constant("engine" as const),
+			engine: g.element(["up", "up", "refuses", "stores-then-fails"] as const),
+		}),
+	],
 	[1, g.object({ op: g.constant("statement" as const) })],
 	[2, g.object({ op: g.constant("tick" as const) })],
 	[1, g.object({ op: g.constant("close" as const) })],
@@ -236,7 +204,7 @@ export default test({
 	},
 	check(w) {
 		const { waiting, twice, wrong, owesAll } = w.snapshots.app
-		if (twice > 0) fail(`${id}.twice`, `${twice} rows were committed twice`)
+		if (twice > 0) fail(`${id}.twice`, `${twice} rows were stored twice`)
 		if (wrong !== null) fail(`${id}.wrong-answer`, wrong)
 		if (owesAll && waiting > 0) fail(`${id}.unanswered`, `${waiting} exports still wait after a flush`)
 	},

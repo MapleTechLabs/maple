@@ -23,7 +23,9 @@ const mappings = insertMappings as InsertMappingsFile
 const escapeSqlLiteral = (value: string): string => Str.replace(/[\\']/g, "\\$&")(value)
 
 interface InsertTemplate {
-	readonly prefix: string
+	/** `INSERT INTO <table> (<columns>) `, in front of `select`. */
+	readonly insert: string
+	readonly select: string
 	readonly suffix: string
 }
 
@@ -34,10 +36,11 @@ const templates: Map<string, InsertTemplate> = (() => {
 		// Pin OrgId to the local tenant; every other select references a column
 		// produced by the format() table function.
 		const selects = Arr.map(mapping.selects, (s) => (s === mappings.orgPlaceholder ? orgLiteral : s))
-		const prefix =
-			`INSERT INTO ${mapping.table} (${Arr.join(mapping.columns, ", ")}) ` +
-			`SELECT ${Arr.join(selects, ", ")} FROM format(JSONEachRow, '${mapping.inputSchema}', '`
-		out.set(name, { prefix, suffix: "')" })
+		out.set(name, {
+			insert: `INSERT INTO ${mapping.table} (${Arr.join(mapping.columns, ", ")}) `,
+			select: `SELECT ${Arr.join(selects, ", ")} FROM format(JSONEachRow, '${mapping.inputSchema}', '`,
+			suffix: "')",
+		})
 	}
 	return out
 })()
@@ -48,7 +51,13 @@ const templates: Map<string, InsertTemplate> = (() => {
  */
 export function buildInsertSql(datasource: string, ndjson: string): string {
 	const template = templateFor(datasource)
-	return `${template.prefix}${escapeSqlLiteral(ndjson)}${template.suffix}`
+	return `${template.insert}${template.select}${escapeSqlLiteral(ndjson)}${template.suffix}`
+}
+
+/** The reading half of {@link buildInsertSql}: fails on a row the insert could not read, and writes nothing. */
+export function buildRowCheckSql(datasource: string, ndjson: string): string {
+	const template = templateFor(datasource)
+	return `${template.select}${escapeSqlLiteral(ndjson)}${template.suffix} FORMAT Null`
 }
 
 /**
@@ -101,7 +110,7 @@ const splitLines = (
 	const flush = () => {
 		if (chunk.length === 0) return
 		out.push({
-			sql: `${template.prefix}${Arr.join(chunk, "\n")}${template.suffix}`,
+			sql: `${template.insert}${template.select}${Arr.join(chunk, "\n")}${template.suffix}`,
 			rowCount: chunk.length,
 		})
 		chunk = []
@@ -166,7 +175,11 @@ export function buildBatchedInsertStatements<Owner>(
 	let bytes = 0
 	const flush = () => {
 		if (parts.length === 0) return
-		out.push({ sql: `${template.prefix}${Arr.join(data, "\n")}${template.suffix}`, rowCount, parts })
+		out.push({
+			sql: `${template.insert}${template.select}${Arr.join(data, "\n")}${template.suffix}`,
+			rowCount,
+			parts,
+		})
 		data = []
 		parts = []
 		rowCount = 0

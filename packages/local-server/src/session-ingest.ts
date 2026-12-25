@@ -16,7 +16,12 @@ import {
 } from "effect"
 import { gunzipSync } from "node:zlib"
 import insertMappings from "./schema/local-inserts.json"
-import { isInsertShutdownError, type InsertBatch, type LocalInsertError } from "./insert-batcher"
+import {
+	insertErrorCause,
+	isInsertShutdownError,
+	type InsertBatch,
+	type LocalInsertError,
+} from "./insert-batcher"
 import { encodeJson } from "./json"
 
 export const SESSION_REPLAYS_META_PATH = "/v1/sessionReplays/meta"
@@ -418,7 +423,10 @@ const insertRows = (inserts: Inserts, datasource: string, rows: ReadonlyArray<Ro
 				Effect.mapError((error) =>
 					isInsertShutdownError(error)
 						? reject(503, "server is shutting down")
-						: reject(500, `chDB insert (${error.datasource}): ${describe(error.cause)}`),
+						: reject(
+								500,
+								`chDB insert (${error.datasource}): ${describe(insertErrorCause(error))}`,
+							),
 				),
 			)
 
