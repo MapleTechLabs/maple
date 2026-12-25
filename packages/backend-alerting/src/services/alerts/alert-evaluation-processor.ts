@@ -97,9 +97,87 @@ export const makeAlertEvaluationProcessor = (options: {
 		)
 	})
 
-	const processEvaluation = Effect.fn("AlertsService.processEvaluation")(function* (
+	const planEvaluation = Effect.fnUntraced(function* (
 		row: StoredAlertRuleRow,
 		storedRule: NormalizedRule,
+		evaluation: EvaluatedRule,
+		groupKey: string,
+		timestamp: number,
+		prefetch: TickPrefetch,
+	) {
+		// The incident and its notifications name the threshold this check was judged against.
+		const normalized = withTierThresholds(storedRule, evaluation.tierThresholds)
+		// Both reads come from the tick-head prefetch rather than a query per
+		// group. Safe because this function is the only writer of either key
+		// and runs at most once per key per tick — see `loadTickPrefetch`.
+		const state = prefetch.stateFor(row.orgId, row.id, groupKey)
+		const openIncident = prefetch.openIncidentFor(row.orgId, row.id, groupKey)
+		// A rule a live flow reads opens no incident: its episodes start flow runs. A shadow
+		// flow only watches: the rule alerts as before and its episodes start shadow runs.
+		const flows = prefetch.flowsFor(row.orgId, row.id)
+		const routedFlows = Arr.filter(flows, (flow) => flow.mode === "live")
+		const shadowFlows = Arr.filter(flows, (flow) => flow.mode === "shadow")
+
+		const lifecycleInput: AlertLifecycleInput = {
+			policy: {
+				consecutiveBreachesRequired: normalized.consecutiveBreachesRequired,
+				breachWindow: normalized.breachesOutOf ?? normalized.consecutiveBreachesRequired,
+				consecutiveHealthyRequired: normalized.consecutiveHealthyRequired,
+				renotifyIntervalMinutes: reminderMinutesFor(normalized, groupKey),
+				severities: Arr.map(normalized.thresholds, (tier) => tier.severity),
+			},
+			evaluation,
+			state:
+				state == null
+					? null
+					: {
+							consecutiveBreaches: state.consecutiveBreaches,
+							consecutiveHealthy: state.consecutiveHealthy,
+							history: state.historyJson,
+						},
+			openIncident:
+				openIncident == null
+					? routedFlows.length > 0
+						? virtualSignalIncident(state, decodeAlertSeveritySync, normalized.severity)
+						: null
+					: {
+							severity: decodeAlertSeveritySync(openIncident.severity),
+							firstTriggeredAtMs: openIncident.firstTriggeredAt,
+							lastNotifiedAtMs: openIncident.lastNotifiedAt,
+							acknowledged: openIncident.acknowledgedAt !== null,
+							lastDeliveredEventType:
+								openIncident.lastDeliveredEventType == null
+									? null
+									: decodeAlertEventTypeSync(openIncident.lastDeliveredEventType),
+						},
+			nowMs: timestamp,
+		}
+
+		const lifecycle = yield* planAlertLifecycle(lifecycleInput)
+		// Nothing left but to buffer the state row and the check: no write, no flow, no notification.
+		const quiet =
+			lifecycle.transition === "none" &&
+			lifecycle.hold === null &&
+			flows.length === 0 &&
+			(openIncident === null
+				? prefetch.quietFor(row.orgId, row.id, groupKey).length === 0
+				: openIncident.errorIssueId !== null || (evaluation.anomaly?.errorIssueId ?? null) === null)
+		return {
+			normalized,
+			state,
+			openIncident,
+			flows,
+			routedFlows,
+			shadowFlows,
+			lifecycleInput,
+			lifecycle,
+			quiet,
+		}
+	})
+
+	const applyEvaluation = Effect.fnUntraced(function* (
+		plan: Effect.Success<ReturnType<typeof planEvaluation>>,
+		row: StoredAlertRuleRow,
 		evaluation: EvaluatedRule,
 		groupKey: string,
 		timestamp: number,
@@ -111,8 +189,7 @@ export const makeAlertEvaluationProcessor = (options: {
 		stateWrites: RuleStateWrites,
 		windowEndMs: number,
 	) {
-		// The incident and its notifications name the threshold this check was judged against.
-		const normalized = withTierThresholds(storedRule, evaluation.tierThresholds)
+		const { normalized, state, openIncident, flows, routedFlows, shadowFlows, lifecycleInput } = plan
 		// `timestamp` is the tick's claim on the rule. The claim can expire while
 		// this runs (slow notification enrichment, a late warehouse result), so
 		// every state and incident write goes through `writeUnderClaim`: once a
@@ -128,56 +205,10 @@ export const makeAlertEvaluationProcessor = (options: {
 		const heldOpenState = yield* Ref.make(Option.none<StateWriteFn>())
 
 		const evaluateTransition = Effect.fnUntraced(function* () {
-			// Both reads come from the tick-head prefetch rather than a query per
-			// group. Safe because this function is the only writer of either key
-			// and runs at most once per key per tick — see `loadTickPrefetch`.
-			const state = prefetch.stateFor(row.orgId, row.id, groupKey)
-			const openIncident = prefetch.openIncidentFor(row.orgId, row.id, groupKey)
-			// A rule a live flow reads opens no incident: its episodes start flow runs. A shadow
-			// flow only watches: the rule alerts as before and its episodes start shadow runs.
-			const flows = prefetch.flowsFor(row.orgId, row.id)
-			const routedFlows = Arr.filter(flows, (flow) => flow.mode === "live")
-			const shadowFlows = Arr.filter(flows, (flow) => flow.mode === "shadow")
-
 			const carriedIncidentId = openIncident?.id ?? null
 			const reportedAt = readsData(evaluation) ? timestamp : null
 
-			const lifecycleInput: AlertLifecycleInput = {
-				policy: {
-					consecutiveBreachesRequired: normalized.consecutiveBreachesRequired,
-					breachWindow: normalized.breachesOutOf ?? normalized.consecutiveBreachesRequired,
-					consecutiveHealthyRequired: normalized.consecutiveHealthyRequired,
-					renotifyIntervalMinutes: reminderMinutesFor(normalized, groupKey),
-					severities: Arr.map(normalized.thresholds, (tier) => tier.severity),
-				},
-				evaluation,
-				state:
-					state == null
-						? null
-						: {
-								consecutiveBreaches: state.consecutiveBreaches,
-								consecutiveHealthy: state.consecutiveHealthy,
-								history: state.historyJson,
-							},
-				openIncident:
-					openIncident == null
-						? routedFlows.length > 0
-							? virtualSignalIncident(state, decodeAlertSeveritySync, normalized.severity)
-							: null
-						: {
-								severity: decodeAlertSeveritySync(openIncident.severity),
-								firstTriggeredAtMs: openIncident.firstTriggeredAt,
-								lastNotifiedAtMs: openIncident.lastNotifiedAt,
-								acknowledged: openIncident.acknowledgedAt !== null,
-								lastDeliveredEventType:
-									openIncident.lastDeliveredEventType == null
-										? null
-										: decodeAlertEventTypeSync(openIncident.lastDeliveredEventType),
-							},
-				nowMs: timestamp,
-			}
-
-			let lifecycle = yield* planAlertLifecycle(lifecycleInput)
+			let lifecycle = plan.lifecycle
 			// Persist the counter/state decision before follow-up adapter work, as
 			// before extraction. A failed flap-history or liveness query must not
 			// discard an evaluation that already completed successfully.
@@ -522,6 +553,39 @@ export const makeAlertEvaluationProcessor = (options: {
 				: [false, buffer],
 		)
 		if (!staged) yield* Ref.update(pendingChecks, Chunk.append(checkRow))
+	})
+
+	/** Most groups are quiet on most ticks, so only one with something to do gets a span. */
+	const processEvaluation = Effect.fnUntraced(function* (
+		row: StoredAlertRuleRow,
+		storedRule: NormalizedRule,
+		evaluation: EvaluatedRule,
+		groupKey: string,
+		timestamp: number,
+		pendingChecks: Ref.Ref<Chunk.Chunk<AlertChecksRow>>,
+		issueBudget: Ref.Ref<number>,
+		pendingTriages: Ref.Ref<Chunk.Chunk<MaybeEnqueueTriageInput>>,
+		pushBudget: IncidentPushBudget,
+		prefetch: TickPrefetch,
+		stateWrites: RuleStateWrites,
+		windowEndMs: number,
+	) {
+		const plan = yield* planEvaluation(row, storedRule, evaluation, groupKey, timestamp, prefetch)
+		const applied = applyEvaluation(
+			plan,
+			row,
+			evaluation,
+			groupKey,
+			timestamp,
+			pendingChecks,
+			issueBudget,
+			pendingTriages,
+			pushBudget,
+			prefetch,
+			stateWrites,
+			windowEndMs,
+		)
+		yield* plan.quiet ? applied : applied.pipe(Effect.withSpan("AlertsService.processEvaluation"))
 	})
 
 	return {

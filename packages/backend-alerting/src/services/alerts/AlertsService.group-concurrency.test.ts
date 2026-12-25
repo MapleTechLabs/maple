@@ -240,6 +240,36 @@ describe("AlertsService concurrent group writes", () => {
 		)
 	})
 
+	it.effect("stores each quiet group's state without a span for it", () => {
+		const testDb = createTestDb(trackedDbs)
+		const services = serviceNames(12)
+		const { spans, tracer } = makeRecordingTracer()
+		const quietRows = Arr.map(services, (groupName) =>
+			tracesRow({ groupName, count: 200, errorRate: 1, estimatedSpanCount: 200 }),
+		)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_quiet_groups")
+			const userId = asUserId("user_quiet_groups")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createGroupedRule(alerts, orgId, userId, destination.id)
+
+			yield* alerts.runSchedulerTick().pipe(Effect.withTracer(tracer))
+
+			assert.lengthOf(spansNamed(spans, "AlertsService.processEvaluation"), 0)
+			assert.lengthOf(spansNamed(spans, "AlertsService.flushRuleStates"), 1)
+			const states = yield* Effect.promise(() =>
+				testDb.pglite.query(`select 1 from alert_rule_states where rule_id = $1`, [rule.id]),
+			)
+			assert.lengthOf(states.rows, services.length)
+		}).pipe(
+			Effect.provide(
+				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: quietRows }), { fetch: okFetch }),
+			),
+		)
+	})
+
 	// `interfere` runs through the Database service once `afterIncidents` incidents exist, so
 	// it lands between two group transactions, never inside one.
 	const interruptedBatch = (
