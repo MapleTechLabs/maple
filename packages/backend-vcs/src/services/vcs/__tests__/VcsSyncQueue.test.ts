@@ -6,15 +6,18 @@ import {
 	QueueSendError,
 	RepoScanQueueProducer,
 	VcsBackfillQueueProducer,
+	VcsCiQueueProducer,
 	VcsSyncQueueProducer,
 } from "@maple/backend-platform/bindings"
 import { ApiClusterWake } from "@maple/backend-platform/cluster-wake"
-import { Effect, Exit, Layer, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Exit, Layer, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	REPO_SCAN_QUEUE,
 	VCS_BACKFILL_QUEUE,
+	VCS_CI_QUEUE,
 	VCS_SYNC_QUEUE,
 	type VcsQueueName,
+	vcsQueueFor,
 	VcsSyncQueue,
 } from "@maple/backend-vcs/VcsSyncQueue"
 import { findError } from "./harness"
@@ -26,7 +29,7 @@ const kindOf = (body: unknown): string | undefined =>
 		? body.kind
 		: undefined
 
-// Fake producers for both queues that capture each chunk passed to `sendBatch`, and which queue
+// Fake producers for every queue that capture each chunk passed to `sendBatch`, and which queue
 // it went to. `reject` makes every call fail so the VcsQueueError path can be exercised.
 const fakeQueueEnv = (opts?: { reject?: boolean }) => {
 	const chunks: CapturedMessage[][] = []
@@ -44,6 +47,7 @@ const fakeQueueEnv = (opts?: { reject?: boolean }) => {
 	const layer = Layer.mergeAll(
 		Layer.succeed(VcsSyncQueueProducer, producer(VCS_SYNC_QUEUE)),
 		Layer.succeed(VcsBackfillQueueProducer, producer(VCS_BACKFILL_QUEUE)),
+		Layer.succeed(VcsCiQueueProducer, producer(VCS_CI_QUEUE)),
 		Layer.succeed(RepoScanQueueProducer, producer(REPO_SCAN_QUEUE)),
 	)
 	return { layer, chunks, sentTo }
@@ -80,11 +84,75 @@ const pushJob = (i: number, messageBytes: number): VcsSyncJob => ({
 })
 
 const provideQueue = (
-	layer: Layer.Layer<VcsSyncQueueProducer | VcsBackfillQueueProducer | RepoScanQueueProducer>,
+	layer: Layer.Layer<
+		VcsSyncQueueProducer | VcsBackfillQueueProducer | VcsCiQueueProducer | RepoScanQueueProducer
+	>,
 ) => Effect.provide(VcsSyncQueue.layer.pipe(Layer.provide(layer)))
+
+// Keyed by kind, so a new kind does not compile until someone picks its queue.
+const QUEUE_BY_KIND: Record<VcsSyncJob["kind"], VcsQueueName> = {
+	"installation-sync": VCS_SYNC_QUEUE,
+	push: VCS_SYNC_QUEUE,
+	"branch-event": VCS_SYNC_QUEUE,
+	"pull-request-event": VCS_SYNC_QUEUE,
+	"pull-request-comment": VCS_SYNC_QUEUE,
+	"pull-request-checklist": VCS_SYNC_QUEUE,
+	"pull-request-ci-approved": VCS_SYNC_QUEUE,
+	"audit-event": VCS_SYNC_QUEUE,
+	"rule-suite-scan": VCS_SYNC_QUEUE,
+	"sync-branches": VCS_BACKFILL_QUEUE,
+	"sync-commits": VCS_BACKFILL_QUEUE,
+	"dependency-scan": VCS_BACKFILL_QUEUE,
+	"workflow-run": VCS_CI_QUEUE,
+	"workflow-job": VCS_CI_QUEUE,
+	"repo-scan": REPO_SCAN_QUEUE,
+}
+
+const workflowRunJob: VcsSyncJob = {
+	kind: "workflow-run",
+	provider: "github",
+	externalInstallationId: "42",
+	externalRepoId: "7",
+	repoFullName: "octo/repo",
+	runId: "9001",
+	runAttempt: 1,
+	runNumber: 3,
+	workflowName: "CI",
+	workflowPath: null,
+	triggerEvent: "push",
+	conclusion: "success",
+	headBranch: "main",
+	headSha: null,
+	actorLogin: null,
+	pullRequestNumbers: [],
+	url: "https://github.com/octo/repo/actions/runs/9001",
+	startedAtMs: 1_700_000_000_000,
+	completedAtMs: 1_700_000_060_000,
+}
 
 // The incident behind the split: a scheduled sync's fan-out held webhook jobs back for 15 minutes.
 describe("VcsSyncQueue routing", () => {
+	it("gives every job kind its queue", () => {
+		const routed = Rec.map(QUEUE_BY_KIND, (_, kind) => vcsQueueFor({ kind }))
+		assert.deepStrictEqual(routed, QUEUE_BY_KIND)
+		assert.strictEqual(vcsQueueFor(installSyncJob(1)), VCS_BACKFILL_QUEUE)
+		assert.strictEqual(vcsQueueFor({ kind: "from-a-newer-version" }), VCS_SYNC_QUEUE)
+	})
+
+	it.effect("sends CI jobs to their own queue, apart from the webhooks in the same batch", () => {
+		const { layer, sentTo } = fakeQueueEnv()
+		return Effect.gen(function* () {
+			const queue = yield* VcsSyncQueue
+			yield* queue.sendBatch([workflowRunJob, pushJob(1, 10)])
+			yield* queue.send(workflowRunJob)
+			assert.deepStrictEqual(sentTo, [
+				{ queue: VCS_SYNC_QUEUE, kinds: ["push"] },
+				{ queue: VCS_CI_QUEUE, kinds: ["workflow-run"] },
+				{ queue: VCS_CI_QUEUE, kinds: ["workflow-run"] },
+			])
+		}).pipe(provideQueue(layer))
+	})
+
 	it.effect("keeps webhook deltas off the queue the bulk refreshes use", () => {
 		const { layer, sentTo } = fakeQueueEnv()
 		const connectSync: VcsSyncJob = { ...installSyncJob(9), reason: "created" }
