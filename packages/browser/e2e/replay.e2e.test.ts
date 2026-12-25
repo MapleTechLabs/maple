@@ -189,10 +189,10 @@ describe("session replay", () => {
 			.filter((e) => e.type === RRWEB.FullSnapshot)
 		expect(fullSnapshots.length).toBeGreaterThanOrEqual(2)
 		// The second page's recording starts from its own snapshot, so it plays on its own.
-		const secondPage = [...chunks]
-			.sort((a, b) => a.seq - b.seq)
-			.flatMap((chunk) => chunk.events)
-			.filter((event) => event.timestamp >= (fullSnapshots.at(-1)?.timestamp ?? 0))
+		// It opens with the Meta event, which can be a millisecond older than the snapshot.
+		const ordered = [...chunks].sort((a, b) => a.seq - b.seq).flatMap((chunk) => chunk.events)
+		const opening = ordered.map((event) => event.type).lastIndexOf(RRWEB.Meta)
+		const secondPage = ordered.slice(opening)
 		const seen = await replay(secondPage)
 		expect(seen.title).toBe("Second page")
 		expect(pageErrors).toEqual([])
