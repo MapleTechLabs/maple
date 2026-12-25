@@ -36,6 +36,10 @@ findings, `--graph all` for the whole graph, and `--limit` to cap ranked matches
 `file#name` IDs with `--focus`. Check the reported sites before proposing changes. A domain crossing
 can be intentional. See `docs/effect-architecture-plan.md` for the review sequence.
 
+## Style
+
+- A code comment is one to three lines, headers and JSDoc included. Longer reasoning goes in the PR.
+
 ## Guardrails
 
 Checks cannot catch these; they guard production and credentials.
