@@ -10,7 +10,8 @@ tinybird.config.json
 **/.migration
 .terraform
 .DS_Store
-.claude
+.claude/*
+!.claude/settings.json
 .opencode
 .env
 .env.local
