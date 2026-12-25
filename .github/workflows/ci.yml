@@ -31,6 +31,7 @@ jobs:
             ts: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.ts == 'true' }}
             tests: ${{ steps.tests.outputs.matrix }}
             has-tests: ${{ steps.tests.outputs.has-tests }}
+            kit-index: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.kit-index == 'true' }}
             cli: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.cli == 'true' || steps.tests.outputs.cli-affected == 'true' }}
             promql: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.promql == 'true' }}
             archive: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.archive == 'true' }}
@@ -113,6 +114,13 @@ jobs:
                         # Typechecked by `tsrs -p tsconfig.alchemy.json`; ingest's is the one the extglob drops.
                         - 'apps/*/alchemy.run.ts'
                         - 'apps/ingest/package.json'
+                      # Everything gen-ui-kit-index.ts reads. A stale index on main must not fail a PR
+                      # that cannot have caused it.
+                      kit-index:
+                        - 'packages/views/src/kit/**'
+                        - 'apps/web/src/kit/**'
+                        - 'apps/local-ui/src/kit/**'
+                        - 'scripts/gen-ui-kit-index.ts'
                       # Non-workspace files that affect the native local bundle; the workspace
                       # closure of `@maple/cli` + `@maple/local-ui` is computed by `plan-tests.ts`
                       # so backend/db/web edits no longer trigger the 14-minute native job.
@@ -365,7 +373,7 @@ jobs:
 
                   # packages/views/src/kit/INDEX.md is how agents find a kit component before building one.
                   - name: Validate the dashboard kit index
-                    if: ${{ matrix.shard == 'quality' }}
+                    if: ${{ matrix.shard == 'quality' && needs.changes.outputs.kit-index == 'true' }}
                     run: bun run ui:index:check
 
                   # Class strings copied across 3+ page files belong in the kit; the count only shrinks.
