@@ -461,6 +461,7 @@ const IN_MAPLE: V2Migration = {
 	connected_at: minutesAgo(Num.multiply(1.19, DAY)),
 	services: servicesLive(1530, 1525, 1519, 1490),
 	live_at: minutesAgo(1530),
+	import_approved_at: minutesAgo(1529),
 	import_started_at: minutesAgo(1529),
 	import_finished_at: minutesAgo(1290),
 	import_state: "done",
