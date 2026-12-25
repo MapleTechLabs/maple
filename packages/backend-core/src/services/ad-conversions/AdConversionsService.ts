@@ -1,6 +1,6 @@
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AdClickErasures, AdConversions } from "@maple/db/tables"
+import { AdClickErasures, AdConversions, OrgIngestKeys, OrgOnboardingState } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
 import type { UserId } from "@maple/domain/http"
 import { Number as Num, Array as Arr, Clock, Context, Duration, Effect, Layer, Schema } from "effect"
@@ -35,7 +35,43 @@ export class AdConversionsService extends Context.Service<AdConversionsService>(
 					Orm.sql`select pg_advisory_xact_lock(hashtext(${userId}), hashtext('ad_conversions'))`,
 				)
 
-			/** The sign-up of a user whose sign-up carried an ad click, unless the user is already deleted. */
+			/**
+			 * When the first org this user set up got its first data. The user is the one
+			 * `recordFirstDataReceived` credits: the row's, or the key's creator when the row names no one.
+			 */
+			const firstDataOf = (db: MapleDb, userId: UserId) =>
+				db
+					.run(
+						PG.from(OrgOnboardingState)
+							.leftJoin(OrgIngestKeys, "k", (row, key) => key.orgId.eq(row.orgId))
+							.select(($) => ({ at: $.firstDataReceivedAt }))
+							.where(($) => [
+								$.firstDataReceivedAt.isNotNull(),
+								PG.or(
+									$.userId.eq(userId),
+									PG.and($.userId.isNull(), $.k.createdBy.eq(userId)),
+								),
+							])
+							.orderBy(($) => [[$.firstDataReceivedAt, "asc"]])
+							.limit(1),
+					)
+					.pipe(Effect.map((rows) => rows[0]?.at ?? null))
+
+			/**
+			 * Adds the activation of a user whose org got its first data before the sign-up was recorded.
+			 * Run it after the sign-up commits: an activation that missed the sign-up was stamped before that,
+			 * so this read sees the stamp.
+			 */
+			const addMissedActivation = Effect.fnUntraced(function* (userId: UserId) {
+				const firstDataAt = yield* dbExecute((db) => firstDataOf(db, userId))
+				if (firstDataAt !== null) yield* recordActivation(userId, firstDataAt)
+			})
+
+			/**
+			 * The sign-up of a user whose sign-up carried an ad click, unless the user is already deleted.
+			 * First data can arrive before this webhook, so it then adds the activation missed. If that fails,
+			 * the sign-up is kept.
+			 */
 			const recordSignup = Effect.fn("AdConversionsService.recordSignup")(function* (
 				userId: UserId,
 				click: AdClick,
@@ -71,6 +107,13 @@ export class AdConversionsService extends Context.Service<AdConversionsService>(
 					),
 				)
 				yield* Effect.annotateCurrentSpan({ "maple.ad_conversion.recorded": recorded })
+				yield* addMissedActivation(userId).pipe(
+					Effect.catchTag("@maple/backend/ad-conversions/AdConversionPersistenceError", (error) =>
+						Effect.logError("Ad activation conversion was not recorded").pipe(
+							Effect.annotateLogs({ error: error.message }),
+						),
+					),
+				)
 			})
 
 			/** Activation, for a user with a recorded ad sign-up; returns whether one was recorded. */
