@@ -14,7 +14,7 @@ import { panelOf } from "./Parts"
 import { analyticsRowIcon, dimensionHasIcons } from "./RowIcons"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { columnClass } from "@maple/views/kit/column.helpers"
-import { Number as Num, Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option, Struct } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"
@@ -31,7 +31,13 @@ import { ControlledToggleGroup } from "@maple/views/kit/ToggleGroup"
 type H = Html.H<Message>
 type SortKey = "name" | "count" | "views"
 
-export type BreakdownRow = Readonly<{ name: string; count: number; views?: number; secondary?: string }>
+export type BreakdownRow = Readonly<{
+	name: string
+	count: number
+	views?: number
+	secondary?: string
+	host?: string
+}>
 
 export type UnreadRows = "loading" | Readonly<{ failure: LoadFailure; onRetry: Message }>
 
@@ -197,10 +203,10 @@ export const breakdownTable = (
 	const isRanked = options.isRanked
 	const showShare = isRanked || !hasViews
 	const hasIcons = dimension.renderIcon !== undefined || dimensionHasIcons(dimension.filterKey)
-	const onSelect = (name: string) =>
-		isRanked
-			? Message.ClickedExpandedRow({ key: dimension.filterKey, value: name })
-			: Message.ToggledFilter({ key: dimension.filterKey, value: name })
+	const onSelect = (row: BreakdownRow) => {
+		const filter = { key: dimension.filterKey, value: row.name, ...Struct.pick(row, ["host"]) }
+		return isRanked ? Message.ClickedExpandedRow(filter) : Message.ToggledFilter(filter)
+	}
 	const head = [
 		...(isRanked
 			? [ColumnHead(h, { label: "#", width: "w-6", align: "right", hidden: "max-sm:hidden" })]
@@ -265,7 +271,7 @@ export const breakdownTable = (
 					})
 						.key(row.secondary ? `${row.secondary}${row.name}` : row.name)
 						.attr("style", styleText(shareBarStyle(row.share)))
-						.on("click", onSelect(row.name))
+						.on("click", onSelect(row))
 						.children(
 							isRanked
 								? [

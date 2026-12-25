@@ -369,6 +369,7 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 						count: page.sessions,
 						views: page.pageViews,
 						secondary: page.host,
+						...(isMultiSite && { host: page.host }),
 					})),
 					filterKey: "pagePath",
 					noun: "page",

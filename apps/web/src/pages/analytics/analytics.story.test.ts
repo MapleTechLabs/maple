@@ -10,6 +10,7 @@ import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSec
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 
+import { Navigate } from "../../app-requests"
 import { GetSearchConsoleStatus } from "../../queries/analytics"
 import { AnalyticsPageNoDeps } from "./AnalyticsPage"
 import {
@@ -300,6 +301,31 @@ describe("web analytics drawn", () => {
 						"href",
 						"/replays?browser=Chrome&country=DE&page=%2Fpricing&timePreset=1w",
 					)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a page row on a list of several sites filters to its own site", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({ country: "DE" })
+					answered(s.loaded("breakdowns", BREAKDOWNS), "breakdowns")
+					answered(
+						s.loaded("pages", [
+							{ host: "acme.test", pagePath: "/pricing", pageViews: 300, sessions: 90 },
+							{ host: "docs.acme.test", pagePath: "/pricing", pageViews: 40, sessions: 20 },
+						]),
+						"pages",
+					)
+					s.click(HtmlLocator.role("button", { name: /^\/pricing\s*40/ }))
+					s.expectExact(
+						Navigate.make({
+							url: "/analytics?host=docs.acme.test&pagePath=%2Fpricing&country=DE",
+							isReplace: false,
+						}),
+					)
+					s.resolve(Navigate, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined())

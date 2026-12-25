@@ -62,7 +62,8 @@ export const AnalyticsMessage = UiSchema.TaggedEnum({
 	ClickedSearchSort: { table: SearchTable, key: SearchSortKey },
 	PickedSearchMetric: { metric: SearchConsoleSortKey },
 	/** A sidebar option or a breakdown row: the value toggles in or out of the URL. */
-	ToggledFilter: { key: FilterKey, value: Schema.String },
+	/** `host` is the site a page row belongs to, set when the list mixes several sites. */
+	ToggledFilter: { key: FilterKey, value: Schema.String, host: Schema.optionalKey(Schema.String) },
 	/** A sidebar section picked a single value (or cleared it). */
 	ChangedFilter: { key: FilterKey, value: Schema.UndefinedOr(Schema.String) },
 	ToggledTraffic: { which: Schema.Literals(["humans", "bots"]), isOn: Schema.Boolean },
@@ -77,7 +78,7 @@ export const AnalyticsMessage = UiSchema.TaggedEnum({
 		current: Schema.Struct({ key: PanelSortKey, dir: SortDir }),
 	},
 	ClickedExpandPanel: { panel: Schema.String },
-	ClickedExpandedRow: { key: FilterKey, value: Schema.String },
+	ClickedExpandedRow: { key: FilterKey, value: Schema.String, host: Schema.optionalKey(Schema.String) },
 	/** The expand dialog asked to close (Escape, the backdrop, its close button). */
 	ClosedExpandDialog: {},
 	ClosedRailSheet: {},

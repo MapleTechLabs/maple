@@ -303,6 +303,12 @@ const withFilter = (search: Search, key: FilterKey, value: string | undefined): 
 	[key]: value === "" ? undefined : value,
 })
 
+/** A row's filter, toggled. The same path on two sites is two pages, so a site's row sets its host too. */
+const withRowFilter = (search: Search, key: FilterKey, value: string, host: string | undefined): Search =>
+	host === undefined
+		? withFilter(search, key, toggleFilterValue(filtersOf(search)[key], value))
+		: withFilter(withFilter(search, key, value), "host", host)
+
 /** The window, the tab and the property stay; the filters go. */
 const clearedFilters = (search: Search): Search => ({
 	startTime: search.startTime,
@@ -407,12 +413,8 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 			return $.evolve({ searchSorts: { ...$.model.searchSorts, [table]: sort } })
 		},
 		PickedSearchMetric: ($, { metric }) => $.evolve({ searchMetric: metric }),
-		ToggledFilter: ($, { key, value }) =>
-			$.run(
-				navigate(
-					withFilter($.props.search, key, toggleFilterValue(filtersOf($.props.search)[key], value)),
-				),
-			),
+		ToggledFilter: ($, { key, value, host }) =>
+			$.run(navigate(withRowFilter($.props.search, key, value, host))),
 		ChangedFilter: ($, { key, value }) => $.run(navigate(withFilter($.props.search, key, value))),
 		ToggledTraffic: ($, { which, isOn }) =>
 			$.run(
@@ -434,12 +436,8 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 			return $.evolve(withPanel($.model, panel, { sortKey: next.key, sortDir: next.dir }))
 		},
 		ClickedExpandPanel: ($, { panel }) => $.evolve({ expandedPanel: panel }),
-		ClickedExpandedRow: ($, { key, value }) =>
-			$.evolve({ expandedPanel: null }).run(
-				navigate(
-					withFilter($.props.search, key, toggleFilterValue(filtersOf($.props.search)[key], value)),
-				),
-			),
+		ClickedExpandedRow: ($, { key, value, host }) =>
+			$.evolve({ expandedPanel: null }).run(navigate(withRowFilter($.props.search, key, value, host))),
 		ClosedExpandDialog: ($) => $.evolve({ expandedPanel: null }),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 		FailedFavicon: ($, { host }) =>
