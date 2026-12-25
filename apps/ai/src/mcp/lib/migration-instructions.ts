@@ -441,7 +441,7 @@ const INSTRUCTIONS = {
 				: "Everything is in Maple, and both tools hold a day of the same live data. Now compare them.",
 		doNow: [
 			...itemsToMove(migration),
-			`If the person just asked for the check, start. Otherwise ask first: "Everything is in Maple. May I compare it with your old tools now?"`,
+			`If the person just asked for the check, start. Otherwise ask first: "${migration.scope === "history" ? "Your history" : "Everything"} is in Maple. May I compare it with your old tools now?"`,
 			...compareItems(migration),
 		],
 	}),

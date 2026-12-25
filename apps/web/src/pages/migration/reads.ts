@@ -2,6 +2,7 @@
 import type { V2MigrationItem } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { failureOf, latestValueOf } from "../../queries/result"
 import type { MigrationQueries } from "./def"
 
@@ -18,10 +19,11 @@ export const readFailure = (reads: Reads): LoadFailure | null =>
 		),
 	)
 
-/** Where the next page starts, or null after the last one. */
+/** Where the next page starts, or null after the last one. While a page loads, where that one starts. */
 export const nextCursorOf = (reads: Reads): string | null =>
 	Option.getOrNull(
-		Option.flatMap(Arr.last(reads), (entry) =>
-			Option.fromNullishOr(latestValueOf(entry.result)?.nextCursor),
+		Option.flatMap(
+			Arr.last(Arr.filter(reads, (entry) => !AsyncResult.isInitial(entry.result))),
+			(entry) => Option.fromNullishOr(latestValueOf(entry.result)?.nextCursor),
 		),
 	)

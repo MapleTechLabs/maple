@@ -1243,6 +1243,33 @@ describe("the check", () => {
 		),
 	)
 
+	it.effect("still asks about the alerts that match when a differing one is accepted first", () =>
+		withDb((db) =>
+			Effect.gen(function* () {
+				const migrations = yield* MigrationService
+				const id = yield* moved(db)
+				yield* goLive(db, "api", NOW - 2 * MIGRATION_DAY_MS)
+				yield* compare(DASHBOARD_REF, 1000, 1000)
+				yield* compare(ALERT_REF, 3, 3)
+				const other = "5d0c4c57-8a53-4c2f-9e9d-4b600b9d6a3e"
+				yield* sql(
+					db,
+					`insert into alert_rules select (jsonb_populate_record(r, '{"id":"${other}","name":"Slow"}')).* from alert_rules r where id = '${RULE}'`,
+				)
+				yield* migrations.linkItems(orgId, [
+					{ ...alert, source_id: "8", name: "Slow", state: "created", maple_id: other },
+				])
+				const { item: differs } = yield* compare({ kind: "alert", sourceId: "8" }, 3, 9)
+				yield* sql(db, "update migrations set import_state = 'done', import_approved_at = now()")
+				expect((yield* migrations.finishCheck(orgId, {})).next_step.code).toBe("turn_on_alerts")
+				const accepted = yield* update(id, {
+					accept_items: [{ id: differs.id, checked_at: differs.check?.checked_at ?? "" }],
+				})
+				expect(accepted.next_step.code).toBe("turn_on_alerts")
+			}),
+		),
+	)
+
 	it.effect("turns on alerts that match or were accepted, and no other", () =>
 		withDb((db) =>
 			Effect.gen(function* () {

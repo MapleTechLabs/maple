@@ -23,6 +23,7 @@ import { Array as Arr, Effect, Option } from "effect"
 import { namesOf, writeActivity, type MigrationActivityLine } from "./migration-activity"
 import { endMigration, finishWhenDone } from "./migration-end"
 import { mergePullRequest } from "./migration-reports"
+import { loadAlertsReady } from "./migration-view"
 
 const conflict = (migration: MigrationRow, message: string) =>
 	Effect.fail(new MigrationConflictError({ message, migrationId: migration.id }))
@@ -230,15 +231,18 @@ const acceptItems = Effect.fnUntraced(function* (
 			`"${changed.value.name}" was compared again in the meantime. Look at its new numbers first.`,
 		)
 	}
+	const isDecision =
+		migration.checkFinishedAt !== null &&
+		migration.alertsDecidedAt === null &&
+		Arr.some(open, ({ kind }) => kind === "alert") &&
+		(yield* loadAlertsReady(db, migration.orgId, [migration.id])).length === 0
 	yield* db.run(
 		PG.update(MigrationItems)
 			.set({ checkState: "accepted", updatedAt: now })
 			.where(($) => [$.orgId.eq(migration.orgId), $.id.in_(...Arr.map(open, ({ id }) => id))]),
 	)
-	// Whoever looked at these alerts after the check also decided whether they send.
-	if (migration.checkFinishedAt !== null && Arr.some(open, ({ kind }) => kind === "alert")) {
-		yield* updateMigration(db, migration, { alertsDecidedAt: migration.alertsDecidedAt ?? now })
-	}
+	// Whoever looked at these alerts after the check also decided whether they send, unless others still wait.
+	if (isDecision) yield* updateMigration(db, migration, { alertsDecidedAt: now })
 	const names = namesOf(Arr.map(open, ({ name }) => name))
 	return [
 		{

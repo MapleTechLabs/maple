@@ -58,7 +58,7 @@ const arrivedRows = (parts: MigrationParts) =>
 		}),
 	)
 
-/** Null when the import brought nothing. */
+/** Null when there was nothing to import. What Maple had already counts as arrived. */
 export const historyEmail = (
 	parts: MigrationParts,
 	summary: V2MigrationSummary,
@@ -66,7 +66,7 @@ export const historyEmail = (
 	appUrl: string,
 ): Email | null => {
 	const arrived = arrivedRows(parts)
-	if (arrived.length === 0) return null
+	if (arrived.length === 0 && !Arr.some(parts.files, (file) => file.cut > 0)) return null
 	return {
 		title: "Your history is in Maple",
 		tone: "ok",

@@ -201,6 +201,27 @@ describe("MigrationEmailService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
+	it.effect("mails that the history is in also when Maple had all of it already", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seed(LIVE_AT + HOUR_MS, {
+				services: { api: NOT_LIVE_YET },
+				migration: { scope: "history" },
+			})
+			yield* Database.use((database) =>
+				database.execute((db) =>
+					db.run(
+						PG.update(MigrationFiles)
+							.set({ importedRecords: 0, cutRecords: 1000 })
+							.where(($) => [$.orgId.eq(ORG)]),
+					),
+				),
+			)
+			yield* sendDue
+			assert.deepStrictEqual(subjects(world), [HISTORY])
+		}).pipe(Effect.provide(world.layer))
+	})
+
 	it.effect("sends each email once when two pollers run at the same time", () => {
 		const world = makeWorld()
 		return Effect.gen(function* () {
