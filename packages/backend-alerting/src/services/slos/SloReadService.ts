@@ -5,6 +5,7 @@ import {
 	readBudgetHistory,
 	readBurnBatch,
 	readBurnWindows,
+	readPeriodTotals,
 	readStatuses,
 	readTotalsBatch,
 	readWindowTotals,
@@ -16,6 +17,7 @@ const make = Effect.gen(function* () {
 	const bind = bindWarehouse(warehouse)
 	return {
 		windowTotals: bind(readWindowTotals),
+		periodTotals: bind(readPeriodTotals),
 		burnWindows: bind(readBurnWindows),
 		budgetHistory: bind(readBudgetHistory),
 		statuses: bind(readStatuses),

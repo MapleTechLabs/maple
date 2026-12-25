@@ -15691,6 +15691,10 @@
       "name": "Retention"
     },
     {
+      "description": "Moving from other observability tools to Maple: a coding agent does the work, Maple imports the history and checks that both agree.",
+      "name": "Migrations"
+    },
+    {
       "description": "Activation steps a new org completes to earn a credit, and the claim that applies it.",
       "name": "Onboarding Checklist"
     },

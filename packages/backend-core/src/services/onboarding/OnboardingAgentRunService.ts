@@ -15,20 +15,10 @@ import {
 	type OnboardingAgentStage,
 } from "@maple/domain/onboarding-agent-run"
 import type { ApiKeyId, OrgId, UserId } from "@maple/primitives"
-import {
-	Number as Num,
-	Array as Arr,
-	Clock,
-	Context,
-	Effect,
-	Layer,
-	Option,
-	Schedule,
-	Schema,
-	String as Str,
-} from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Effect, Layer, Option, Schedule, Schema } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
+import { cleanLine } from "@maple/backend-core/text/clean-line"
 
 export interface OnboardingAgentReport {
 	readonly stage: OnboardingAgentStage
@@ -77,14 +67,6 @@ export const effectiveRunStatus = (row: OnboardingAgentRunRow, now: number): Onb
 		row.apiKeyId === null &&
 		Num.sum(Num.sum(row.createdAt, ONBOARDING_HANDOFF_TTL_MS), HANDOFF_CLAIM_GRACE_MS) <= now
 	return unclaimed || row.expiresAt <= now ? "expired" : row.status
-}
-
-// Control and format characters (bidi overrides, zero-width) go: the note is shown to the person.
-const cleanNote = (note: string | undefined): string | null => {
-	// Whitespace (newlines included) becomes one space first, so "a\nb" stays two words.
-	const spaced = Str.replace(/\s+/g, " ")(note ?? "")
-	const trimmed = Str.trim(Str.replace(/[\p{Cc}\p{Cf}]/gu, "")(spaced))
-	return trimmed === "" ? null : trimmed
 }
 
 /** Another report changed the run between the read and the write. Internal: retried, never surfaced. */
@@ -275,7 +257,7 @@ export class OnboardingAgentRunService extends Context.Service<
 					? {
 							stage: record.stage,
 							status: input.status,
-							note: cleanNote(input.note),
+							note: cleanLine(input.note),
 							updatedAt: now,
 						}
 					: record,

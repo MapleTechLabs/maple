@@ -18,11 +18,25 @@ import {
 	type UserId,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
+import { MIGRATION_CODE_TTL_MS } from "@maple/domain/migration/model"
 import { ONBOARDING_HANDOFF_TTL_MS } from "@maple/domain/onboarding-agent-run"
 import { generateApiKey, hashApiKey, hashLookupToken } from "@maple/backend-platform/credential-tokens"
 import { CliDeviceAuthorizations, type CliDeviceAuthorizationRow } from "@maple/db/tables"
-import { Number as Num, DateTime, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import {
+	Array as Arr,
+	Number as Num,
+	DateTime,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import { insertDelegatedKey } from "@maple/backend-core/org/api-key-rows"
+import { bindMigrationKey } from "@maple/backend-core/migration/migration-agent"
 import { bindHandoffKey } from "@maple/backend-core/onboarding/agent-run-handoff"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
@@ -46,20 +60,38 @@ const DEVICE_TTL_SECONDS = Num.multiply(15, 60)
  */
 const CLI_KEY_TTL_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(90, 24), 60), 60), 1000)
 const POLL_INTERVAL_SECONDS = 5
-/** Marks a handoff code for people and secret scanners; the whole string is the device code. */
-export const HANDOFF_CODE_PREFIX = "maple_ho_"
 export const HANDOFF_DEVICE_NAME = "Coding agent (onboarding)"
+export const MIGRATION_DEVICE_NAME = "Coding agent (migration)"
+/**
+ * What a handoff code connects an agent to. `deviceName` marks its row, `prefix` marks the code for
+ * people and secret scanners.
+ */
+const HANDOFFS = {
+	onboarding: {
+		deviceName: HANDOFF_DEVICE_NAME,
+		prefix: "maple_ho_",
+		ttlMs: ONBOARDING_HANDOFF_TTL_MS,
+	},
+	migration: {
+		deviceName: MIGRATION_DEVICE_NAME,
+		prefix: "maple_mg_",
+		ttlMs: MIGRATION_CODE_TTL_MS,
+	},
+} as const
+export type HandoffKind = keyof typeof HANDOFFS
+const handoffKindOf = (deviceName: string) =>
+	Arr.findFirst(Rec.keys(HANDOFFS), (kind) => HANDOFFS[kind].deviceName === deviceName)
 const USER_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-/** A typed-in device name never takes the handoff's, which marks a row single-use. */
+/** A typed-in device name never takes a handoff's, which marks a row single-use. */
 const deviceLabel = (deviceName: string) => {
 	const label = Str.slice(0, 120)(Str.trim(deviceName))
-	return label === "" || label === HANDOFF_DEVICE_NAME ? "Maple CLI" : label
+	return label === "" || Option.isSome(handoffKindOf(label)) ? "Maple CLI" : label
 }
 const normalizeUserCode = (value: string) => Str.replace(/[^A-Z0-9]/g, "")(Str.toUpperCase(value))
 const displayUserCode = (value: string) => `${Str.slice(0, 4)(value)}-${Str.slice(4, 8)(value)}`
 const decodeApiKeyId = Schema.decodeUnknownSync(ApiKeyId)
 
-/** A handoff's run closed or was replaced before the claim: the claim rolls back, the CLI hears expired. */
+/** A handoff's run or migration closed before the claim: the claim rolls back, the CLI hears expired. */
 class HandoffRunClosed extends Schema.TaggedError<HandoffRunClosed>()(
 	"@maple/backend/CliDeviceHandoffRunClosed",
 	{ message: Schema.String },
@@ -138,6 +170,7 @@ export class CliDeviceAuthService extends Context.Service<
 		 */
 		readonly createHandoff: (
 			identity: ApprovalIdentity,
+			kind: HandoffKind,
 		) => Effect.Effect<
 			{ readonly code: string; readonly codeHash: string; readonly expiresAt: number },
 			CliDevicePersistenceError | CliDeviceRateLimitError
@@ -381,7 +414,8 @@ export class CliDeviceAuthService extends Context.Service<
 				(message) => new CliDevicePersistenceError({ message }),
 			)
 			const now = yield* Clock.currentTimeMillis
-			const isHandoff = row.deviceName === HANDOFF_DEVICE_NAME
+			const handoff = handoffKindOf(row.deviceName)
+			const isHandoff = Option.isSome(handoff)
 			const won = yield* dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
@@ -402,17 +436,26 @@ export class CliDeviceAuthService extends Context.Service<
 								.returning("deviceCodeHash"),
 						)
 						if (claimed.length === 0) return false
-						// A handoff's key is the only credential that reports to the run it started,
-						// and only while that run is open: a replaced or closed run rolls the claim back.
-						if (isHandoff) {
-							const bound = yield* bindHandoffKey(
-								db,
-								approvedOrgId,
-								row.deviceCodeHash,
-								apiKeyId,
-								now,
-							)
-							if (bound.length !== 1) {
+						// A handoff's key belongs to the run or migration it was made for, and only while
+						// that is open: a replaced or closed one rolls the claim back.
+						if (Option.isSome(handoff)) {
+							const isBound =
+								handoff.value === "migration"
+									? yield* bindMigrationKey(
+											db,
+											approvedOrgId,
+											row.deviceCodeHash,
+											apiKeyId,
+											now,
+										)
+									: yield* bindHandoffKey(
+											db,
+											approvedOrgId,
+											row.deviceCodeHash,
+											apiKeyId,
+											now,
+										)
+							if (!isBound) {
 								return yield* new HandoffRunClosed({ message: "The handoff's run is closed" })
 							}
 						}
@@ -495,7 +538,7 @@ export class CliDeviceAuthService extends Context.Service<
 			}
 			if (row.value.deniedAt !== null) return new CliDeviceDeniedResponse({ status: "denied" })
 			// A handoff code travels through an agent's transcript: it signs in once, never again.
-			if (row.value.deviceName === HANDOFF_DEVICE_NAME && row.value.apiKeyId !== null) {
+			if (Option.isSome(handoffKindOf(row.value.deviceName)) && row.value.apiKeyId !== null) {
 				return new CliDeviceExpiredResponse({ status: "expired" })
 			}
 			if (row.value.approvedAt === null) {
@@ -506,12 +549,14 @@ export class CliDeviceAuthService extends Context.Service<
 
 		const createHandoff = Effect.fn("CliDeviceAuthService.createHandoff")(function* (
 			identity: ApprovalIdentity,
+			kind: HandoffKind,
 		) {
+			const { deviceName, prefix, ttlMs } = HANDOFFS[kind]
 			yield* checkRateLimit(`handoff:${identity.orgId}:${identity.userId}`)
 			const now = yield* Clock.currentTimeMillis
 			yield* purgeExpired(now)
-			const code = `${HANDOFF_CODE_PREFIX}${randomBytes(32).toString("base64url")}`
-			const expiresAt = Num.sum(now, ONBOARDING_HANDOFF_TTL_MS)
+			const code = `${prefix}${randomBytes(32).toString("base64url")}`
+			const expiresAt = Num.sum(now, ttlMs)
 			const codeHash = hashLookupToken("cli-device/device-code", code, apiKeyHmacKey)
 			const pinned = pinAuthority(identity)
 			yield* dbExecute((db) =>
@@ -520,7 +565,7 @@ export class CliDeviceAuthService extends Context.Service<
 						deviceCodeHash: codeHash,
 						// Never typed: a random user code keeps the unique index without a usable value.
 						userCodeHash: hashLookupToken("cli-device/user-code", randomUUID(), apiKeyHmacKey),
-						deviceName: HANDOFF_DEVICE_NAME,
+						deviceName,
 						approvedOrgId: identity.orgId,
 						approvedUserId: identity.userId,
 						approvedRoles: pinned.roles,

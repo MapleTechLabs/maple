@@ -25,6 +25,7 @@ import {
 	CostSourceId,
 	ErrorIssueVerificationId,
 	GcpConnectorId,
+	MigrationId,
 	IssueEscalationId,
 	OrgId,
 	SearchConsoleSiteId,
@@ -109,6 +110,12 @@ export const PollersClusterTrigger = Schema.Union([
 		reviewId: PrReviewId,
 		commentAttempt: Schema.Int,
 		dueAt: Schema.Int,
+	}),
+	/** One migration: finds its live services and imports its history. */
+	Schema.TaggedStruct("MigrationImport", {
+		orgId: OrgId,
+		migrationId: MigrationId,
+		dueAt: Schema.optional(Schema.Int),
 	}),
 ])
 export type PollersClusterTrigger = typeof PollersClusterTrigger.Type

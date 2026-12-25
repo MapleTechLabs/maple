@@ -110,6 +110,27 @@ it.effect("AlertRulesService", () =>
 			}).pipe(Effect.provide(makeLayer(testDb)))
 		}
 		{
+			// refuses a name another rule has, instead of failing at the database
+			const testDb = createTestDb(createdDbs)
+			yield* Effect.gen(function* () {
+				yield* Effect.promise(() => seedDestination(testDb))
+				yield* (yield* AlertRulesService).createRule(ORG, USER, ADMIN_ROLES, request)
+				const { upsertRuleRow } = makeAlertRulePersistence({
+					database: yield* Database,
+					runtime: yield* AlertRuntime,
+				})
+				yield* upsertRuleRow(ORG, USER, RULE, request)
+
+				const second = makeAlertRulePersistence({
+					database: yield* Database,
+					runtime: { ...runtime, makeUuid: () => "00000000-0000-4000-8000-000000000023" },
+				})
+				const error = yield* Effect.flip(second.createRule(ORG, USER, ADMIN_ROLES, request))
+				assert.strictEqual(error._tag, "@maple/http/errors/AlertValidationError")
+				assert.include(error.message, "already an alert rule named")
+			}).pipe(Effect.provide([makeLayer(testDb), testDb.layer, Layer.succeed(AlertRuntime, runtime)]))
+		}
+		{
 			// rejects destination ids that do not belong to the organization
 			const testDb = createTestDb(createdDbs)
 			yield* Effect.gen(function* () {
