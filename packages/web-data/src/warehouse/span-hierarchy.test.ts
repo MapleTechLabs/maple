@@ -50,6 +50,20 @@ describe("getSpanHierarchy", () => {
 		}).pipe(mockedWarehouse),
 	)
 
+	it.effect("keeps an API that reports no coverage apart from one that could not tell", () =>
+		Effect.gen(function* () {
+			const read = (answer: { readonly truncated?: boolean }) => {
+				runWarehouseQueryMock.mockReturnValue(Effect.succeed({ data: [spanRow], ...answer }))
+				return getSpanHierarchy({ data: { traceId: TRACE_ID } })
+			}
+			expect(yield* read({})).toMatchObject({ truncated: undefined, totalSpanCount: undefined })
+			expect(yield* read({ truncated: false })).toMatchObject({
+				truncated: false,
+				totalSpanCount: undefined,
+			})
+		}).pipe(mockedWarehouse),
+	)
+
 	it.effect("counts a whole trace by its stored rows, like a capped one", () =>
 		Effect.gen(function* () {
 			// A span delivered twice is one span shown and two rows stored.

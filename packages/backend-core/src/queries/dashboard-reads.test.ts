@@ -212,6 +212,27 @@ describe("makeDashboardReads.spanHierarchy", () => {
 			}),
 	)
 
+	it.effect("calls a trace cut when the wider read it needs does not answer", () =>
+		Effect.gen(function* () {
+			const { warehouse } = traceWarehouse({
+				recentProbe: [],
+				fullProbe: [],
+				nearProbe: LONG_TRACE,
+				spans: 2,
+				wide: 3,
+				stalled: "wide",
+			})
+			const fiber = yield* makeDashboardReads({ warehouse, queryEngine: makeQueryEngine([]) })
+				.spanHierarchy(tenant, { traceId: TRACE_ID, startTime: HINT_START, endTime: HINT_END })
+				.pipe(Effect.forkChild)
+			yield* TestClock.adjust("25 seconds")
+			const result = yield* Fiber.join(fiber)
+			expect(result.rows).toHaveLength(2)
+			expect(result.truncated).toBe(true)
+			expect(result.totalSpanCount).toBeUndefined()
+		}),
+	)
+
 	it.effect("reports no total when a capped trace's wider count does not answer", () =>
 		Effect.gen(function* () {
 			const { warehouse } = traceWarehouse({

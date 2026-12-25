@@ -489,21 +489,25 @@ it("trace page", async () => {
 		)
 	}
 	{
-		// a trace cut at the span cap says how many of its spans it shows, a whole one nothing
-		const cut = (totalSpanCount: number | undefined) =>
+		// a trace that is cut, or may be, says how many of its spans it shows, a whole one nothing
+		const shown = (truncated: boolean, totalSpanCount: number | undefined) =>
 			componentHtml(
 				TracePageNoDeps,
 				traceFixtureProps(),
 				traceFixtureLayer({
-					hierarchy: { ok: { ...FIXTURE_TRACE_DATA, truncated: true, totalSpanCount } },
+					hierarchy: { ok: { ...FIXTURE_TRACE_DATA, truncated, totalSpanCount } },
 				}),
 			)
-		const [whole, counted, uncounted] = await Promise.all([
+		const [olderApi, whole, counted, uncounted, unchecked] = await Promise.all([
 			componentHtml(TracePageNoDeps, traceFixtureProps(), traceFixtureLayer()),
-			cut(12_431),
-			cut(undefined),
+			shown(false, 4),
+			shown(true, 12_431),
+			shown(true, undefined),
+			shown(false, undefined),
 		])
+		assert.notInclude(olderApi, "Showing")
 		assert.notInclude(whole, "Showing")
+		assert.include(unchecked, "Showing 4 spans, the trace may have more")
 		assert.include(counted, "Showing 4 of 12,431 spans")
 		assert.include(uncounted, "Showing 4 spans of a larger trace")
 	}

@@ -503,7 +503,7 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 
 	/**
 	 * The spans of one trace, up to `SPAN_HIERARCHY_MAX_SPANS`, whether the window read holds
-	 * more, and how many it holds (`undefined` when a truncated trace could not be counted).
+	 * more, and how many it holds (`undefined` when not counted, or not known to be the whole trace).
 	 * The probes run inside the cache's compute, so a hit costs no warehouse read at all.
 	 */
 	const spanHierarchy = (tenant: TenantContext, payload: SpanHierarchyInput) =>
@@ -561,8 +561,8 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 						Effect.option,
 						Effect.map(Option.flatten),
 					)
-					// They are part of a longer trace, so their number is not the trace's.
-					if (Option.isNone(wide)) return { ...hinted, totalSpanCount: null }
+					// They are part of a longer trace, so it is cut, and their number is not the trace's.
+					if (Option.isNone(wide)) return { ...hinted, truncated: true, totalSpanCount: null }
 					// Past the cap the wide read holds only the trace's earliest spans, which may
 					// leave out the ones around the hint: keep those, and report the wider count.
 					return wide.value.truncated

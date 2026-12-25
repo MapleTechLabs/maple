@@ -62,7 +62,8 @@ export const TraceData = Schema.Struct({
 	truncated: Schema.optional(Schema.Boolean),
 	/**
 	 * Span rows stored in the window read; for a truncated trace that ran past its linked window,
-	 * the wider window, not the one `spans` came from. Absent when the count could not be read.
+	 * the wider window, not the one `spans` came from. Absent when the count could not be
+	 * read; beside `truncated: false`, whether `spans` is the whole trace is unknown.
 	 */
 	totalSpanCount: Schema.optional(Schema.Number),
 })
