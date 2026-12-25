@@ -3,7 +3,7 @@
  * headers per endpoint, tables of at most 20 fields and 100 rows, and `{"detail"}` errors.
  */
 import * as VendorFake from "@maple/backend-testing/vendor-fake"
-import { Array as Arr, Order, Record as Rec } from "effect"
+import { Array as Arr, Order, Record as Rec, Struct } from "effect"
 
 export const TOKEN = "sntrys_test_token_that_must_never_be_printed"
 export const ORG = "acme"
@@ -357,7 +357,12 @@ export const makeFakeSentry = (options: {
 						query === "is:unresolved"
 							? one.status === "unresolved"
 							: (one.issueCategory === "error") === (query === "issue.category:error")
-					return paged(request, inProjects(request, Arr.filter(options.issues ?? [], matches)))
+					// Without its stats an issue has no count and no dates either.
+					const isShort = request.search.get("collapse") === "stats"
+					const rows = Arr.map(Arr.filter(options.issues ?? [], matches), (one) =>
+						isShort ? Struct.omit(one, ["count", "firstSeen", "lastSeen"]) : one,
+					)
+					return paged(request, inProjects(request, rows))
 				}),
 			},
 			{ path: /\/issues\/404\/events\/latest\/$/, respond: () => detail(404, "No matching event") },

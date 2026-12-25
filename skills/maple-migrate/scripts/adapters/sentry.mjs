@@ -230,7 +230,7 @@ const issueRecord = async (issue, ctx) => {
 }
 
 const issuePages = (ctx, query = "issue.category:error") =>
-	pages(ctx, "issues/", { query, statsPeriod: "90d", sort: "new", limit: "100", collapse: "stats" })
+	pages(ctx, "issues/", { query, statsPeriod: "90d", sort: "new", limit: "100" })
 
 /** Those seen last first. Listed by age, because a new error would move the pages otherwise. */
 async function* issuesOf(ctx) {
