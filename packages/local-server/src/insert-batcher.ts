@@ -9,7 +9,7 @@
 // the next tick and go into one insert. So a lone export waits for nothing,
 // and the busier the server, the larger each insert.
 
-import { Number as Num, Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Result, Schema, Array as Arr } from "effect"
 import { ChdbClosedError, type Chdb } from "./chdb"
 import {
 	buildBatchedInsertStatements,
@@ -58,9 +58,27 @@ interface InsertFailure {
 	readonly shared: boolean
 }
 
-/** Running out of memory says nothing about the rows being read. */
-const isMemoryError = (cause: unknown): boolean =>
-	cause instanceof Error && Str.includes("MEMORY_LIMIT_EXCEEDED")(cause.message)
+/**
+ * The engine's codes for a row it cannot read, collected by reading bad rows of every input
+ * type. Any other code may be about the engine, and then rows may be stored already.
+ */
+const UNREADABLE_ROW_CODES: ReadonlySet<string> = new Set([
+	"25", // CANNOT_PARSE_ESCAPE_SEQUENCE
+	"26", // CANNOT_PARSE_QUOTED_STRING
+	"27", // CANNOT_PARSE_INPUT_ASSERTION_FAILED
+	"41", // CANNOT_PARSE_DATETIME
+	"72", // CANNOT_PARSE_NUMBER
+	"117", // INCORRECT_DATA
+	"130", // CANNOT_READ_ARRAY_FROM_TEXT
+	"467", // CANNOT_PARSE_BOOL
+])
+const ENGINE_ERROR_CODE = /^Code: (\d+)\./
+
+const isUnreadableRowError = (cause: unknown): boolean =>
+	cause instanceof Error &&
+	Option.exists(Option.fromNullishOr(ENGINE_ERROR_CODE.exec(cause.message)?.[1]), (code) =>
+		UNREADABLE_ROW_CODES.has(code),
+	)
 
 interface QueuedExport {
 	readonly batches: ReadonlyArray<InsertBatch>
@@ -244,6 +262,7 @@ export class InsertBatcher {
 	 * left rows in the table (a view that fails does), so nothing is inserted a second time.
 	 */
 	#insertReadable(datasource: string, parts: ReadonlyArray<QueuedPart>, cause: unknown): void {
+		if (!isUnreadableRowError(cause)) return failShared(datasource, parts, cause)
 		const readable: QueuedPart[] = []
 		let unreadable = 0
 		let checks = 0
@@ -261,8 +280,9 @@ export class InsertBatcher {
 			const [first] = half
 			if (Result.isSuccess(read)) readable.push(...half)
 			else if (half.length === 1 && first !== undefined) {
+				if (!isUnreadableRowError(read.failure)) return failShared(datasource, half, cause)
+				unreadable = Num.increment(unreadable)
 				first.queued.failure = { datasource, cause: read.failure, shared: false }
-				if (!isMemoryError(read.failure)) unreadable = Num.increment(unreadable)
 			} else {
 				const [left, right] = Arr.splitAt(half, Math.ceil(Num.divideUnsafe(half.length, 2)))
 				check(left)

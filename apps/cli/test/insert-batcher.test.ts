@@ -28,12 +28,14 @@ const rows = (...bodies: string[]) =>
 
 const isInsert = Str.startsWith("INSERT")
 
+const badRow = "Code: 27. DB::Exception: Cannot parse input (CANNOT_PARSE_INPUT_ASSERTION_FAILED)"
+
 const recording = (fails: (sql: string) => boolean = () => false) => {
 	const statements: string[] = []
 	const db = {
 		exec: (sql: string) => {
 			statements.push(sql)
-			if (fails(sql)) throw new Error("insert refused")
+			if (fails(sql)) throw new Error(badRow)
 		},
 	}
 	const batcher = new InsertBatcher(db)
@@ -147,27 +149,46 @@ test("InsertBatcher", async () => {
 		expect(Arr.filter(statements, isInsert)).toHaveLength(1)
 	}
 	{
-		// running out of memory while reading is no proof that nothing was stored
-		const statements: string[] = []
-		const batcher = new InsertBatcher({
-			exec: (sql) => {
-				statements.push(sql)
-				if (isInsert(sql) || Str.includes("b1")(sql))
-					throw new Error("Code: 241. DB::Exception: memory (MEMORY_LIMIT_EXCEEDED)")
-			},
-		})
-		await Promise.all(
-			Arr.map(["a1", "b1"], (body) =>
-				outcome(batcher.insert([{ datasource: "logs", ndjson: rows(body) }])),
-			),
-		)
-		expect(Arr.filter(statements, isInsert)).toHaveLength(1)
+		// only a bad row proves that nothing was stored: after any other error in a check, no second insert
+		const send = async (insertError: string, checkError: string) => {
+			const statements: string[] = []
+			const batcher = new InsertBatcher({
+				exec: (sql) => {
+					statements.push(sql)
+					if (isInsert(sql)) throw new Error(insertError)
+					if (Str.includes("b1")(sql)) throw new Error(checkError)
+				},
+			})
+			const errors = await Promise.all(
+				Arr.map(["a1", "b1", "c1"], (body) =>
+					Effect.runPromise(
+						Effect.flip(batcher.insert([{ datasource: "logs", ndjson: rows(body) }])),
+					),
+				),
+			)
+			// None is blamed for its rows: every check that found nothing wrong with them says so.
+			for (const error of errors) expect(error).toMatchObject({ accepted: 0, shared: true })
+			return Arr.filter(statements, isInsert).length
+		}
+		const viewFailed =
+			"Code: 395. DB::Exception: while pushing to view (FUNCTION_THROW_IF_VALUE_IS_NON_ZERO)"
+		// A view that parses a value fails with the code of a bad row.
+		for (const insertError of [viewFailed, badRow])
+			for (const checkError of [
+				"Code: 173. DB::Exception: Cannot allocate memory (CANNOT_ALLOCATE_MEMORY)",
+				"Code: 241. DB::Exception: Memory limit exceeded (MEMORY_LIMIT_EXCEEDED)",
+				"Code: 99999. DB::Exception: a code this list has never seen",
+				// Text of a row that names a bad row's code is not the engine's own code.
+				"Code: 173. DB::Exception: near 'Code: 27. DB::Exception'",
+				"the connection broke",
+			])
+				expect(await send(insertError, checkError)).toBe(1)
 	}
 	{
 		// an engine error quoting shared rows reaches no sender, one about its own rows does
 		const batcher = new InsertBatcher({
 			exec: (sql) => {
-				if (Str.includes("secret")(sql)) throw new Error(`cannot parse ${sql}`)
+				if (Str.includes("secret")(sql)) throw new Error(`${badRow} ${sql}`)
 				if (Str.startsWith("INSERT INTO traces")(sql)) throw new Error(`view failed for ${sql}`)
 			},
 		})
@@ -189,7 +210,7 @@ test("InsertBatcher", async () => {
 		// the one readable export left is inserted alone, so its sender gets the engine's error
 		const batcher = new InsertBatcher({
 			exec: (sql) => {
-				if (Str.includes("unreadable")(sql)) throw new Error("cannot parse input")
+				if (Str.includes("unreadable")(sql)) throw new Error(badRow)
 				if (isInsert(sql)) throw new Error("too many parts")
 			},
 		})
@@ -353,6 +374,38 @@ describeWithChdb("InsertBatcher against the engine", () => {
 			),
 		).toBe("1")
 		expect(count("traces")).toBe(4)
+	})
+
+	test("each kind of row the engine cannot read is recognised, and the rows around it are stored once", async () => {
+		const { startTime } = recentChdbDay()
+		const outcomes = await Effect.runPromise(
+			Effect.forEach(
+				[
+					["logs", "timestamp", `{"timestamp":"never"}`],
+					["logs", "timestamp", `{"timestamp":true}`],
+					["logs", "timestamp", `{"timestamp":"${startTime}","body":"\\ud800"}`],
+					["logs", "timestamp", `{"timestamp":"${startTime}","body":"open`],
+					["logs", "timestamp", `{"timestamp":"${startTime}","body":[}`],
+					["logs", "timestamp", `{"timestamp":"${startTime}","flags":-1}`],
+					["traces", "start_time", `{"start_time":"${startTime}","events_name":"text"}`],
+					["metrics_sum", "timestamp", `{"timestamp":"${startTime}","is_monotonic":"text"}`],
+				] as const,
+				([datasource, time, bad]) =>
+					Effect.promise(async () => {
+						const before = count(datasource)
+						const good = `{"${time}":"${startTime}"}`
+						const answers = await Promise.all(
+							Arr.map([good, bad, good], (ndjson) =>
+								outcome(inserts.insert([{ datasource, ndjson }])),
+							),
+						)
+						const accepted = Arr.map(answers, (answer) => answer.accepted)
+						return { bad, accepted, stored: count(datasource) - before }
+					}),
+			),
+		)
+		for (const { bad, accepted, stored } of outcomes)
+			expect({ bad, accepted, stored }).toEqual({ bad, accepted: [1, 0, 1], stored: 2 })
 	})
 
 	// JSON and then SQL escape these, so the payload grows well past its raw size.

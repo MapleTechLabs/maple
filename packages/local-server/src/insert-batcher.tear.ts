@@ -1,6 +1,6 @@
 import { fail, g, generated, host, test } from "@maple/oracle/simulation"
 import { Array as Arr, Effect, Exit, Number as Num, Option, Schema, String as Str } from "effect"
-import { InsertBatcher, type LocalInsertError } from "./insert-batcher"
+import { InsertBatcher, type LocalInsertError, MAX_ROW_CHECKS } from "./insert-batcher"
 
 // OTLP exports overlap while the engine refuses single rows, or everything for a while, or stores the
 // rows and then fails, as it does when a view fails. Each export gets one answer. A success means each
@@ -18,7 +18,13 @@ const encodeRow = Schema.encodeSync(
 const datasourceOf = (name: string) => Str.split("-")(name)[3] ?? ""
 const isBad = Str.endsWith("-bad")
 
-type Engine = "up" | "refuses" | "stores-then-fails"
+type Engine =
+	| "up"
+	| "refuses"
+	/** The insert fails with the error of a bad row, as a view that parses a value does. */
+	| "stores-then-fails"
+	/** The same, and then the engine has no memory to read the rows of every second export. */
+	| "stores-then-starves"
 interface Part {
 	readonly datasource: "logs" | "traces"
 	readonly rows: ReadonlyArray<{ readonly bad: boolean; readonly big: boolean }>
@@ -50,20 +56,38 @@ const open = (bug: string | undefined) => {
 	let exports = 0
 	let owesAll = false
 	let closed = false
+	let checks = 0
+	/** Rows of the last failed insert that no check has read yet. */
+	let unread = new Set<string>()
+	/** Rows still unread when the batcher had used all its checks. */
+	const overBudget = new Set<string>()
+	const refuse = (message: string, rows: ReadonlyArray<string>, reading: boolean) => {
+		if (!reading) unread = new Set(rows)
+		throw new Error(message)
+	}
 	const batcher: InsertBatcher = new InsertBatcher(
 		{
 			exec(sql: string) {
 				// Every statement flushes the batcher first, the batcher's own included
 				// (`Chdb.beforeEachStatement`).
 				batcher.flush()
-				const rows = Arr.fromIterable(Str.matchAll(ROW)(sql))
-				const bad = Arr.some(rows, (row) => row[4] === "bad")
-				if (bad) throw new Error("cannot parse input")
-				if (!Str.startsWith("INSERT")(sql)) return
-				if (engine === "refuses") throw new Error("too many parts")
+				const matches = Arr.fromIterable(Str.matchAll(ROW)(sql))
+				const names = Arr.map(matches, ([name]) => name)
+				const reading = !Str.startsWith("INSERT")(sql)
+				const bad = Arr.some(names, isBad)
+				const starved =
+					engine === "stores-then-starves" &&
+					Arr.some(matches, (row) => Num.remainder(Number(row[1]), 2) === 0)
+				checks = reading ? Num.increment(checks) : 0
+				if (reading && !bad && !starved) for (const name of names) unread.delete(name)
+				if (checks === MAX_ROW_CHECKS) for (const name of unread) overBudget.add(name)
+				if (bad) refuse("Code: 27. DB::Exception: cannot parse input", names, reading)
+				if (reading && starved) refuse("Code: 173. DB::Exception: cannot allocate", names, reading)
+				if (reading) return
+				if (engine === "refuses") refuse("Code: 252. DB::Exception: too many parts", names, reading)
 				const store = engine === "up" ? committed : leftBehind
-				for (const [name] of rows) store.set(name, Num.increment(store.get(name) ?? 0))
-				if (engine === "stores-then-fails") throw new Error("while pushing to view")
+				for (const name of names) store.set(name, Num.increment(store.get(name) ?? 0))
+				if (engine !== "up") refuse("Code: 27. DB::Exception: while pushing to view", names, reading)
 			},
 		},
 		MAX_PAYLOAD_BYTES,
@@ -99,7 +123,9 @@ const open = (bug: string | undefined) => {
 		if (answer.accepted !== stored) wrong ??= `answered ${answer.accepted} rows, ${stored} are stored`
 		if (answer.ok && stored !== names.length) wrong ??= `succeeded with ${stored} of ${names.length} rows`
 		const good = !Arr.some(names, isBad)
-		if (!answer.ok && good && engine === "up" && !refusedAsClosed)
+		// More bad exports than the checks can find: the rest fail unread, by design.
+		const unchecked = Arr.some(names, (name) => overBudget.has(name))
+		if (!answer.ok && good && engine === "up" && !refusedAsClosed && !unchecked)
 			wrong ??= "an export of good rows failed while the engine was up"
 	}
 	return {
@@ -176,7 +202,7 @@ const actions = g.frequency<Action>(
 		1,
 		g.object({
 			op: g.constant("engine" as const),
-			engine: g.element(["up", "up", "refuses", "stores-then-fails"] as const),
+			engine: g.element(["up", "up", "refuses", "stores-then-fails", "stores-then-starves"] as const),
 		}),
 	],
 	[1, g.object({ op: g.constant("statement" as const) })],
