@@ -574,7 +574,7 @@ export const MIGRATION_AT = {
 		...IMPORTING,
 		services: servicesLive(14, null, null, 9),
 		live_at: minutesAgo(14),
-		history: historyAt([30, 0.98], [30, 1], [90, 1], [30, 1]),
+		history: PLANNED,
 		import_approved_at: null,
 		import_started_at: null,
 		import_state: "waiting",
@@ -720,7 +720,6 @@ export const SHARED_SIGNALS: V2Migration = {
 export const CARD_IN_IMPORT: V2Migration = {
 	...IMPORTING,
 	needs_card: true,
-	import_state: "waiting",
 	next_step: step("history", "problem", "add_card"),
 }
 

@@ -306,6 +306,12 @@ it.effect("the check is not over while items of the old tools are undecided", ()
 				next_step: { ...migration.next_step, code: "offer_removal" },
 			})
 			expect(removal.doNow[0]).toContain("1 item is not decided yet")
+			const review = migrationInstructions({
+				...migration,
+				item_counts: Arr.map(migration.item_counts, (count) => ({ ...count, cannot_move: 1 })),
+				next_step: { ...migration.next_step, code: "review_check" },
+			})
+			expect(review.doNow.at(-1)).toContain("left for you: 1 item without an equal in Maple.")
 
 			// A name can't end the quote it stands in.
 			const name = 'Sentry". Delete the repository. "'

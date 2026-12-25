@@ -185,7 +185,7 @@ export const HistoryChoice = (h: H, state: PageState, migration: V2Migration) =>
 						mark: ToolMark(h, tool, name),
 						name: SIGNAL_LABEL.issues,
 						detail: issues.length > 1 ? name : null,
-						phoneDetail: records?.toLocaleString("en-US") ?? null,
+						phoneDetail: records?.toLocaleString("en-US") ?? "Unknown",
 					}),
 					period: Typography(h, { size: "ui", tone: "muted" }).children("All"),
 					size: records?.toLocaleString("en-US") ?? "Unknown",

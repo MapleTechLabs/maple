@@ -122,7 +122,8 @@ export const migrationUpdate: Update = {
 		if (failure !== null) {
 			return $.evolve({ pending: null }).run(toast("error", FAILED_CHANGE[kind], failure.message))
 		}
-		// Some rules failed, so Maple still asks: the sheet stays, with the alerts that were left out.
+		// Some rules failed, so the page asks about those again. Their differences are accepted by then,
+		// so a sheet about them has nothing left to show and closes too.
 		const isPartial = kind === "enable_alerts" && migration?.next_step.code === "turn_on_alerts"
 		// Only what asked for this change closes: another sheet or question may be open by now.
 		const next = $.evolve({

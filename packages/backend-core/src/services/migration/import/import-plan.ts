@@ -50,6 +50,17 @@ const inOrder = Order.combineAll<ImportFacts["pending"][number]>([
 	Order.mapInput(Order.String, (file) => `${file.signal} ${file.tool}`),
 ])
 
+/** Each day once, at the place it was first seen at. */
+const daysOf = (pending: ImportFacts["pending"]): ReadonlyArray<ImportDay> =>
+	Arr.fromIterable(
+		new Map(
+			Arr.map(Arr.sort(pending, inOrder), ({ tool, signal, day }) => [
+				keyOf({ tool, signal, day }),
+				{ tool, signal, day },
+			]),
+		).values(),
+	)
+
 export const planImport = (facts: ImportFacts): ImportPlan => {
 	const { migration, now } = facts
 	const moving = historyEndsOf(migration, movingServices(facts.services))
@@ -60,7 +71,12 @@ export const planImport = (facts: ImportFacts): ImportPlan => {
 			migration.readFinishedAt !== null &&
 			(migration.scope === "history" || (migration.scope === "both" && firstLive !== null)) &&
 			!Arr.some(facts.tools, offersHistory)
-		return { importable: [], unwanted: [], isComplete }
+		// Days sent before the person chose live data only, or left the tool out.
+		const isUnwanted = (day: ImportDay) =>
+			isComplete ||
+			migration.scope === "live" ||
+			Arr.some(facts.tools, (tool) => tool.tool === day.tool && tool.state === "skipped")
+		return { importable: [], unwanted: daysOf(Arr.filter(facts.pending, isUnwanted)), isComplete }
 	}
 	// Until live data arrives there is no end to import up to.
 	if (firstLive === null) return { importable: [], unwanted: [], isComplete: false }
@@ -108,14 +124,7 @@ export const planImport = (facts: ImportFacts): ImportPlan => {
 		return isComplete(day) && (isBeforeSwitch || range.settled) ? "import" : "wait"
 	}
 
-	// A key keeps the place it was first seen at.
-	const days = new Map(
-		Arr.map(Arr.sort(facts.pending, inOrder), ({ tool, signal, day }) => [
-			keyOf({ tool, signal, day }),
-			{ tool, signal, day },
-		]),
-	)
-	const judged = Arr.map(Arr.fromIterable(days.values()), (day) => ({ day, verdict: verdictOf(day) }))
+	const judged = Arr.map(daysOf(facts.pending), (day) => ({ day, verdict: verdictOf(day) }))
 	const inVerdict = (verdict: "import" | "wait" | "unwanted") =>
 		Arr.map(
 			Arr.filter(judged, (entry) => entry.verdict === verdict),

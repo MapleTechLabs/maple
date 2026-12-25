@@ -182,6 +182,16 @@ const uncheckedOf = (migration: V2Migration) => {
 }
 const differingOf = (migration: V2Migration) => checkTotals(migration).differs
 
+/** What the check left for the person, by kind. */
+const leftToReview = (migration: V2Migration): ReadonlyArray<string> => {
+	const differing = differingOf(migration)
+	const unmovable = Num.sumAll(Arr.map(migration.item_counts, (count) => count.cannot_move))
+	return [
+		...(differing === 0 ? [] : [`${numberOf(differing, "item")} with other numbers`]),
+		...(unmovable === 0 ? [] : [`${numberOf(unmovable, "item")} without an equal in Maple`]),
+	]
+}
+
 const FINISH_CHECK =
 	"Call `finish_migration_check`, with one line on what still differs and why in `summary`."
 
@@ -463,7 +473,7 @@ const INSTRUCTIONS = {
 		doNow: [
 			"When they ask you to change some of these, repair the objects in Maple and compare them again with `compare_migration_item`.",
 			endTurn(
-				`The check is done. The migration page shows the few things that are left for you: ${numberOf(differingOf(migration), "item")} with other numbers, and what has no equal in Maple. None of it blocks you.`,
+				`The check is done. The migration page shows the few things that are left for you: ${Arr.join(leftToReview(migration), " and ")}. None of it blocks you.`,
 			),
 		],
 	}),

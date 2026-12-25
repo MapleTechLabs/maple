@@ -58,7 +58,25 @@ describe("planImport", () => {
 		}
 		expect(planImport(facts(waiting))).toEqual({ importable: [], unwanted: [], isComplete: false })
 		const nothing = { ...waiting, tools: [{ tool: "sentry", state: "read" as const, signals: [] }] }
-		expect(planImport(facts(nothing)).isComplete).toBe(true)
+		expect(planImport(facts(nothing))).toEqual({
+			importable: [],
+			unwanted: [dayOf("2026-12-09")],
+			isComplete: true,
+		})
+	})
+
+	it("drops what was sent for a tool left out, or before only live data was to move", () => {
+		const migration = { ...started, importApprovedAt: null }
+		const twice = [pending("2026-12-09"), pending("2026-12-09")]
+		const other = { ...pending("2026-12-08"), tool: "posthog" }
+		const tools = [
+			{ tool: "sentry", state: "skipped" as const, signals: [signalOf("logs")] },
+			{ tool: "posthog", state: "read" as const, signals: [signalOf("logs")] },
+		]
+		const skipped = planImport(facts({ migration, tools, pending: [...twice, other] }))
+		expect(skipped).toEqual({ importable: [], unwanted: [dayOf("2026-12-09")], isComplete: false })
+		const live = planImport(facts({ migration: { ...migration, scope: "live" }, pending: twice }))
+		expect(live.unwanted).toEqual([dayOf("2026-12-09")])
 	})
 
 	it("ends a history without live data at the last full day before its start", () => {
