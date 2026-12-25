@@ -476,8 +476,8 @@ export function startEventSink(config: IngestConfig, sessionId: string): Session
 }
 
 /**
- * Watch page views: the initial load plus every SPA navigation (history
- * pushState/replaceState, popstate, hashchange).
+ * Watch page views: the initial load, every SPA navigation (history pushState/replaceState,
+ * popstate, hashchange) and a return from the back/forward cache, which loads nothing.
  */
 function installNavigationObserver(onNavigate: (url: string) => void): () => void {
 	if (typeof window === "undefined" || typeof history === "undefined") return () => {}
@@ -491,6 +491,12 @@ function installNavigationObserver(onNavigate: (url: string) => void): () => voi
 	}
 
 	emitNav() // initial page view
+
+	const onPageShow = (event: PageTransitionEvent): void => {
+		if (!event.persisted) return
+		lastUrl = ""
+		emitNav()
+	}
 
 	// One wrapper per page (see `patchMethod`): a router or another SDK that
 	// wrapped history after us keeps working when this sink stops.
@@ -515,11 +521,13 @@ function installNavigationObserver(onNavigate: (url: string) => void): () => voi
 	]
 	window.addEventListener("popstate", emitNav)
 	window.addEventListener("hashchange", emitNav)
+	window.addEventListener("pageshow", onPageShow)
 
 	return () => {
 		for (const off of unpatch) off()
 		window.removeEventListener("popstate", emitNav)
 		window.removeEventListener("hashchange", emitNav)
+		window.removeEventListener("pageshow", onPageShow)
 	}
 }
 
