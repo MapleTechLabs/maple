@@ -17,6 +17,8 @@ import {
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_SEARCH_MAX_HOURS })
 
 /** The short latency spellings agents send (`p95`), as the metric they mean. */
+const MAX_LIMIT = 500
+
 const METRIC_ALIASES = {
 	p50: "p50_duration",
 	median: "p50_duration",
@@ -47,7 +49,7 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 			metric: P.optionalOneOf(TracesMetric.literals, "What to rank by (default count)", METRIC_ALIASES),
 			environment: P.environment(),
 			...WINDOW.fields,
-			limit: P.limit({ default: 20, max: 500, noun: "operations" }),
+			limit: P.limit({ default: 20, max: MAX_LIMIT, noun: "operations" }),
 		}),
 		aliases: P.SERVICE_ALIASES,
 		untrustedOutput: true,
@@ -121,7 +123,7 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 			...(output.hasMore === true
 				? {
 						notices: [
-							`Only the top ${output.operations.length} by ${output.metric} are listed. Raise \`limit\` for more.`,
+							`Only the top ${output.operations.length} by ${output.metric} are listed${output.operations.length < MAX_LIMIT ? ". Raise `limit` for more." : ", the most this tool returns."}`,
 						],
 					}
 				: undefined),
