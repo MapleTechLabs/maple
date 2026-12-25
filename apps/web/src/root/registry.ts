@@ -158,6 +158,7 @@ export const nativeEntries: ReadonlyArray<PageEntry> = [
 	lazyPage(["Deployments"], () => import("../pages/deployments").then((m) => m.page.native)),
 
 	// Integrations, Investigations, Settings & Sources
+	lazyPage(["Migration"], () => import("../pages/migration").then((m) => m.page.native)),
 	lazyPage(["Integrations"], () => import("../pages/integrations").then((m) => m.page.native)),
 	lazyPages(["Investigations", "Investigation"], () =>
 		import("./sections/investigations").then((m) => m.entries),

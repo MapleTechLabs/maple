@@ -1,4 +1,5 @@
 /** Every service `/quick-start` asks for, live (its fixtures list the same set as fakes). */
+import { GetMigration } from "../queries/migration"
 import { ReadSetupKeys } from "../queries/overview"
 import { ListBillingPlans } from "../queries/settings-billing"
 import { connectLayers } from "../pages/sources/connect/ConnectPage"
@@ -9,6 +10,7 @@ import {
 	TrackCheckout,
 } from "../pages/onboarding/pricing/messages"
 import { agentHandoffLayers } from "../pages/onboarding/quick-start/AgentHandoff"
+import { migrationHandoffLayers } from "../pages/onboarding/quick-start/MigrationHandoff"
 import {
 	ChooseRegion,
 	FollowChosenRegion,
@@ -53,6 +55,8 @@ export const AgentHandoffLayers = [
 	InviteTeammate.layer,
 	TrackMemberInvited.layer,
 	...agentHandoffLayers,
+	...migrationHandoffLayers,
+	GetMigration.layer,
 	ListBillingPlans.layer,
 	AttachOnboardingPlan.layer,
 	RefreshCatalogPlans.layer,

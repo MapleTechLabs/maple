@@ -1,7 +1,12 @@
-import { describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
+import { orgOf } from "../../kit/org-switcher-fixtures"
 import { type NavFlags, navGroups, navPreview, partitionSubItems } from "./nav"
 import { canReadSmartAlerts, hasSmartAlerts } from "./state"
 import { Array as Arr, Option } from "effect"
+
+afterEach(() => {
+	vi.unstubAllEnvs()
+})
 
 const OFF: NavFlags = { security: false, alertFlows: false }
 
@@ -182,4 +187,40 @@ describe("canReadSmartAlerts", () => {
 		expect(hasSmartAlerts(viewer(["billing:manage"]), null, true)).toBe(false)
 		expect(hasSmartAlerts(null, null, false)).toBe(true)
 	})
+})
+
+test("the migration row stands under Overview only while there is something to follow", () => {
+	const first = (flags: NavFlags) =>
+		Arr.map(navGroups(flags)[0]?.items ?? [], (item) => ({ title: item.title, status: item.status }))
+	expect(first(OFF)).toEqual([{ title: "Overview", status: undefined }])
+	const status = { label: "Your turn", tone: "live" } as const
+	expect(first({ ...OFF, migration: status })).toEqual([
+		{ title: "Overview", status: undefined },
+		{ title: "Migration", status },
+	])
+})
+
+test("the migration row needs the org's rollout, whatever there is to follow", async () => {
+	vi.resetModules()
+	vi.stubEnv("VITE_MAPLE_AUTH_MODE", "clerk")
+	const { paletteFlaggedHrefs, shellNavGroups } = await import("./state")
+	const org = orgOf("org_acme", "Acme")
+	const viewer = (migrations: boolean) => ({
+		maybeUserId: Option.none(),
+		maybeUser: Option.none(),
+		maybeOrganization: Option.some({ ...org, flags: { ...org.flags, migrations } }),
+		memberships: [],
+		customer: undefined,
+		customerReadAtMs: 0,
+		maybeGrants: Option.none(),
+	})
+	const titles = (migrations: boolean) =>
+		Arr.flatMap(shellNavGroups(viewer(migrations), { label: "Your turn", tone: "live" }), (group) =>
+			Arr.map(group.items, (item) => item.title),
+		)
+	expect(titles(false)).not.toContain("Migration")
+	expect(titles(true)).toContain("Migration")
+	// The palette lists the page before there is a migration, so one can be started from it.
+	expect(paletteFlaggedHrefs(viewer(false))).not.toContain("/migration")
+	expect(paletteFlaggedHrefs(viewer(true))).toContain("/migration")
 })

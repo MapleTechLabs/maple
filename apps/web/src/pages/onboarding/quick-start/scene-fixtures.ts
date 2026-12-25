@@ -24,6 +24,7 @@ export const PROPS: QuickStartProps = {
 	orgName: "Acme",
 	timeZone: "UTC",
 	canEmailSetup: true,
+	hasMigrations: false,
 	connectContext: fixtureNativeContext({ orgId: "org_1", timeZone: "UTC" }),
 }
 

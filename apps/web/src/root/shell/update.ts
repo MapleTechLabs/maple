@@ -26,6 +26,7 @@ import {
 	onCallFailed,
 	onCallWoke,
 	readNamespaces,
+	readMigrationStatus,
 	readOnCall,
 	requestInfraSurfaces,
 	requestSidebarData,
@@ -241,6 +242,13 @@ const fold = (model: ShellState, message: ShellMessage): ShellStep => {
 			return forOrg(model, message.orgId, (current) => ({
 				...current,
 				alertsInboxCount: message.count,
+			}))
+		case "CheckMigration":
+			return readMigrationStatus(model)
+		case "UpdatedMigrationStatus":
+			return forOrg(model, message.orgId, (current) => ({
+				...current,
+				migrationStatus: message.status,
 			}))
 		case "SucceededLoadDashboards":
 			return forOrg(model, message.orgId, (current) => ({

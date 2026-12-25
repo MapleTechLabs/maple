@@ -29,6 +29,7 @@ import { onboardingScreen } from "./onboarding-loader"
 import { entryById, lazyEntryFor, type NativePageEntry, PageChannels, type PageEntry } from "./pages"
 import { enterLabMode, isLabMode } from "./session"
 import { initPreload } from "./preload"
+import type { NavStatus } from "./shell/nav"
 import { initShell, type ShellClerk } from "./shell/state"
 import { readShellFlags } from "./shell/storage"
 import { settle } from "./steps"
@@ -178,6 +179,8 @@ export interface NativeLabOptions {
 	readonly orgId: string
 	/** The signed-in viewer the shell and page draw for; `null` is the self-hosted root. */
 	readonly clerk: ShellClerk | null
+	/** The sidebar's migration row, `null` for none; left out where the page is not about it. */
+	readonly migrationStatus?: NavStatus | null | undefined
 	readonly stateBar?: ((h: Html.H<RootMessage>) => View.Content<RootMessage>) | undefined
 }
 
@@ -192,6 +195,7 @@ export const startNativeLab = (container: HTMLElement, entry: NativePageEntry, o
 			route: options.route,
 			session: Session.SignedIn({ maybeOrgId: Option.some(OrgId.make(options.orgId)) }),
 			clerk: ClerkPhase.Unused(),
+			shell: { ...base.shell, migrationStatus: options.migrationStatus ?? null },
 		}
 		yield* BrowserHost.mountEffect(Root, Effect.succeed({ initial }), container, {
 			key: "maple-lab-root",

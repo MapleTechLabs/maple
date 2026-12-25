@@ -19,7 +19,7 @@ import {
 	VcsRepositoryId,
 } from "@maple/domain/http"
 import { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
-import { PushSourcePlatform } from "@maple/primitives"
+import { MigrationId, PushSourcePlatform } from "@maple/primitives"
 import {
 	FunnelBreakdownBy,
 	FunnelKeyBy,
@@ -228,6 +228,7 @@ export const settingsTabValues = [
 	"data-sources",
 	"retention",
 	"setup-health",
+	"migrations",
 	"automation",
 ] as const
 
@@ -429,6 +430,13 @@ export const AlertFlowNewSearch = Schema.Struct({
 /** `/alerts/smart`: `decision` keeps the list to one kind of shadow decision. */
 export const SmartAlertsSearch = Schema.Struct({
 	decision: Schema.optional(SmartAlertsShadowDecisionKind),
+})
+
+/** `/migration`: `id` opens an earlier migration's report; without it the current one shows. */
+export const MigrationSearch = Schema.Struct({
+	id: Schema.optional(MigrationId),
+	/** `start`: the way into another migration once the last one is over. */
+	view: Schema.optional(Schema.Literal("start")),
 })
 
 /** `/settings/ingestion/rules/new`: `template` prefills the editor from an empty-state template. */

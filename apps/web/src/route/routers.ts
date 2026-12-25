@@ -190,6 +190,7 @@ const routers = {
 		search(Search.SmartAlertsSearch),
 		Route.mapTo(AppRoute.SmartAlerts),
 	),
+	Migration: pipe(path("migration"), search(Search.MigrationSearch), Route.mapTo(AppRoute.Migration)),
 	IngestRuleNew: pipe(
 		path("settings", "ingestion", "rules", "new"),
 		search(Search.IngestRuleNewSearch),
@@ -684,6 +685,7 @@ const appRouteParser = Route.oneOf(
 	routers.AlertFlow,
 	routers.AlertFlows,
 	routers.SmartAlerts,
+	routers.Migration,
 	routers.AlertsSection,
 	routers.AlertsCreate,
 	routers.AlertsUptimeNew,

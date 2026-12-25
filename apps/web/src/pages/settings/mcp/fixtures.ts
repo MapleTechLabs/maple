@@ -8,7 +8,8 @@ import { Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { ListMcpConnections, ListMcpTools } from "../../../queries/mcp-settings"
-import { ReadSessionGrants } from "../../../queries/session-grants"
+import { ReadSettingsSession } from "../../../queries/settings-session"
+import { sessionOf } from "../page/fixtures"
 import { CreateApiKey } from "../keys/create-key"
 import { MCP_NOW } from "./fixture-wire"
 import { makeMcpPage } from "./McpPage"
@@ -25,7 +26,7 @@ const fixtureData = (answers: McpAnswers) =>
 	Layer.mergeAll(
 		ListMcpConnections.toLayer(() => answers.connections ?? Effect.never),
 		ListMcpTools.toLayer(() => answers.tools ?? Effect.never),
-		ReadSessionGrants.toLayer(() => Effect.succeed(answers.grants ?? Policy.allPermissions)),
+		ReadSettingsSession.toLayer(() => Effect.succeed(sessionOf(answers.grants ?? Policy.allPermissions))),
 		RevokeMcpConnection.toLayer(() => Effect.never),
 		CreateApiKey.toLayer(() => Effect.never),
 	)

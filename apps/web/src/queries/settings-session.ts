@@ -7,7 +7,7 @@ import { NetworkErrorBody } from "@maple/web-data/lib/error-messages"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Duration, Effect, Schema } from "effect"
 import { BillingCustomerCache } from "../data/billing-customer"
-import { SessionTenant } from "../data/session-tenant"
+import { SESSION_RETRY, SessionTenant } from "../data/session-tenant"
 
 /** The permissions the session holds and the org's rollout flags the nav reads. */
 export const SettingsSession = Schema.Struct({
@@ -17,6 +17,8 @@ export const SettingsSession = Schema.Struct({
 	hasAiAutoTriage: Schema.Boolean,
 	/** The org's `dataSources` rollout flag. */
 	hasDataSources: Schema.Boolean,
+	/** The org's `migrations` rollout flag. */
+	hasMigrations: Schema.Boolean,
 })
 export type SettingsSession = typeof SettingsSession.Type
 
@@ -32,6 +34,7 @@ export class ReadSettingsSession extends Query.Service<ReadSettingsSession>()("m
 			SessionTenant,
 			(tenant) => () =>
 				tenant.get.pipe(
+					Effect.retry(SESSION_RETRY),
 					Effect.mapBoth({
 						onSuccess: (session): SettingsSession => {
 							const flags = organizationFlagsOf(window.Clerk?.organization?.publicMetadata)
@@ -40,6 +43,7 @@ export class ReadSettingsSession extends Query.Service<ReadSettingsSession>()("m
 								userId: session.userId,
 								hasAiAutoTriage: flags.aiAutoTriage,
 								hasDataSources: flags.dataSources,
+								hasMigrations: flags.migrations,
 							}
 						},
 						onFailure: toLoadFailure,

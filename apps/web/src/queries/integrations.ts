@@ -272,6 +272,17 @@ export class ReadDataSourcesFlag extends Query.Service<ReadDataSourcesFlag>()("m
 	)
 }
 
+/** The org's `migrations` rollout flag, for the settings rail beside the hub. */
+export class ReadMigrationsFlag extends Query.Service<ReadMigrationsFlag>()("maple/ReadMigrationsFlag", {
+	args: { orgId: Schema.String },
+	success: Schema.Boolean,
+	staleTime: "5 minutes",
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.sync(() => organizationFlagsOf(window.Clerk?.organization?.publicMetadata).migrations),
+	)
+}
+
 /** Every layer the hub's queries need. */
 export const integrationQueryLayers = [
 	CloudflareStatus.layer,
@@ -292,4 +303,5 @@ export const integrationQueryLayers = [
 	ReadIntegrationsClock.layer,
 	IntegrationsCustomer.layer,
 	ReadDataSourcesFlag.layer,
+	ReadMigrationsFlag.layer,
 ] as const

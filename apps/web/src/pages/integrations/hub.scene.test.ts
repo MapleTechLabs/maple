@@ -47,6 +47,19 @@ it("integrations hub", async () => {
 		),
 	).resolves.toBeUndefined()
 
+	// the settings rail lists migrations only in the org's rollout
+	const migrations = button("Migrations")
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const on = yield* givenHub({ statuses: ALL_ABSENT })
+				on.expect(migrations).toExist()
+				const off = yield* givenHub({ statuses: ALL_ABSENT, hasMigrations: false })
+				off.expect(migrations).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
+
 	// standalone PlanetScale targets are Prometheus sources, so their row searches for those
 	const standalone = { ...PROMETHEUS_TARGET, name: "acme-prod", target_type: "planetscale" as const }
 	await expect(

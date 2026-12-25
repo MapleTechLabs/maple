@@ -29,7 +29,7 @@ import { navigated, type RootServices } from "./commands"
 import { RootMessage, type RootModel } from "./model"
 import { PageChannels } from "./pages"
 import { linkIntents } from "./preload"
-import { isLabMode } from "./session"
+import { flagOf, isLabMode } from "./session"
 import { ShellMessage } from "./shell/message"
 import {
 	favoritesChanges,
@@ -151,15 +151,16 @@ const when = (condition: boolean, subscription: RootSubscription): ReadonlyArray
 	condition ? [subscription] : []
 
 export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscription> => {
+	// A lab stays on its route: its state bar's links load a fresh lab.
+	const isLab = isLabMode()
 	const shellOpen = isShellOpen(model)
 	const dashboardsOrg = dashboardsOrgOf(model)
 	const traceOrg = model.isPaletteOpen ? null : shellOrgOf(model)
 	const alertsOrg = isAlertsOpenAt(currentPathOf(model)) ? shellOrgOf(model) : null
+	const migrationOrg = !isLab && flagOf(model, "migrations") ? shellOrgOf(model) : null
 	const onCallAt = model.session._tag === "SignedIn" ? model.shell.onCallNextReadAtMs : null
 	const isBlocking = model.page?.isBlocking === true
 	const isOnTrial = getNoCardTrial(customerOf(model.customer), model.customer.readAtMs ?? 0) !== null
-	// A lab stays on its route: its state bar's links load a fresh lab.
-	const isLab = isLabMode()
 	return [
 		...when(!isLab, Subscription.make("popped-urls", poppedUrls)),
 		...when(!isLab, Subscription.make("link-clicks", linkClicks)),
@@ -209,6 +210,23 @@ export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscript
 						alertsInboxCounts(orgId, (count) =>
 							toShell(ShellMessage.UpdatedAlertsInboxCount({ orgId, count })),
 						),
+					),
+				]),
+		...(migrationOrg === null
+			? []
+			: [
+					Subscription.make(
+						"shell-migration",
+						// Without a migration only the page can start one, so elsewhere it is asked for rarely.
+						[
+							migrationOrg,
+							model.shell.migrationStatus !== null || model.route._tag === "Migration",
+						],
+						([, isWatched]) =>
+							Stream.concat(
+								Stream.succeed(undefined),
+								pollTicks(isWatched ? Duration.seconds(20) : Duration.minutes(10)),
+							).pipe(Stream.map(() => toShell(ShellMessage.CheckMigration()))),
 					),
 				]),
 		...(dashboardsOrg === null

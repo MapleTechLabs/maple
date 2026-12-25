@@ -80,8 +80,10 @@ export async function writeClipboardText(text: string): Promise<boolean> {
 
 /** A clipboard write opened in the user's gesture, for text that is still being produced. */
 export interface PendingClipboardWrite {
-	/** Supplies the text; call it exactly once, even on failure (with what should be copied then). */
+	/** Supplies the text; call it or `cancel` exactly once. */
 	readonly fill: (text: string) => void
+	/** Without a text: the clipboard keeps what it has. */
+	readonly cancel: () => void
 	/** Whether the browser took the write; `None` where it has no `ClipboardItem` (write later). */
 	readonly written: Option.Option<Promise<boolean>>
 }
@@ -92,29 +94,30 @@ export interface PendingClipboardWrite {
  * gesture, and the text arrives when `fill` is called.
  */
 export const openPendingClipboardWrite = (): PendingClipboardWrite => {
-	const text = Deferred.makeUnsafe<string>()
+	const text = Deferred.makeUnsafe<string, ClipboardWriteError>()
 	const canWrite =
 		typeof ClipboardItem !== "undefined" &&
 		typeof navigator !== "undefined" &&
 		typeof navigator.clipboard?.write === "function"
-	const written = canWrite
-		? trySync(() =>
-				navigator.clipboard
-					.write([
-						new ClipboardItem({
-							"text/plain": Effect.runPromise(
-								Effect.map(
-									Deferred.await(text),
-									(value) => new Blob([value], { type: "text/plain" }),
-								),
-							),
-						}),
-					])
-					.then(
-						() => true,
-						() => false,
-					),
-			)
-		: Option.none<Promise<boolean>>()
-	return { fill: (value) => void Deferred.doneUnsafe(text, Effect.succeed(value)), written }
+	const openWrite = () => {
+		const content = Effect.runPromise(
+			Effect.map(Deferred.await(text), (value) => new Blob([value], { type: "text/plain" })),
+		)
+		// A browser that refuses the write never looks at the content, and `cancel` fails it.
+		content.catch(() => undefined)
+		return navigator.clipboard.write([new ClipboardItem({ "text/plain": content })]).then(
+			() => true,
+			() => false,
+		)
+	}
+	const written = canWrite ? trySync(openWrite) : Option.none<Promise<boolean>>()
+	return {
+		fill: (value) => void Deferred.doneUnsafe(text, Effect.succeed(value)),
+		cancel: () =>
+			void Deferred.doneUnsafe(
+				text,
+				Effect.fail(new ClipboardWriteError({ message: "There is nothing to copy", cause: null })),
+			),
+		written,
+	}
 }

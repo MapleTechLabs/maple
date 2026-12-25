@@ -154,10 +154,10 @@ const TeamSection = (h: H, team: Team, isBusy: boolean) =>
 export const TeamStep = (
 	h: H,
 	team: Team,
-	orgName: string,
 	backTo: StepId,
 	setupEmail: SetupEmail | null,
 	setupLink: string,
+	doneLabel: string,
 ) => {
 	const isBusy = team.pending !== null
 	return VStack(h, { grow: true, className: STEP_BODY_CLASS }).children(
@@ -198,7 +198,7 @@ export const TeamStep = (
 			],
 			actions: [
 				Button(h, { size: "lg", isDisabled: isBusy }, [
-					Typography(h, { truncate: true, className: "max-w-64" }).children(`Go to ${orgName}`),
+					Typography(h, { truncate: true, className: "max-w-64" }).children(doneLabel),
 					Icon(h, "ArrowRightIcon", { size: 16 }),
 				]).on("click", QuickStartMessage.ClickedContinue({ step: "team" })),
 			],

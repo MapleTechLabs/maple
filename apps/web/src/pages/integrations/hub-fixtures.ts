@@ -7,6 +7,7 @@ import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import {
 	IntegrationsCustomer,
 	ReadDataSourcesFlag,
+	ReadMigrationsFlag,
 	ReadIntegrationsClock,
 	SearchConsoleSites,
 } from "../../queries/integrations"
@@ -68,6 +69,7 @@ export const hubFixtureData = (answers: HubAnswers) =>
 		IntegrationsCustomer.toLayer(() => Effect.never),
 		ReadSessionGrants.toLayer(() => Effect.succeed(answers.grants ?? Policy.allPermissions)),
 		ReadDataSourcesFlag.toLayer(() => Effect.succeed(answers.hasDataSources ?? true)),
+		ReadMigrationsFlag.toLayer(() => Effect.succeed(answers.hasMigrations ?? true)),
 		RetryStatuses.toLayer(() => Effect.void),
 		ConnectWindow.inert,
 		CompleteOAuthReturn.toLayer(() => Effect.succeed(null)),

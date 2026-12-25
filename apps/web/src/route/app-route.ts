@@ -46,6 +46,7 @@ export const AppRoute = defineTaggedUnion({
 	AlertFlow: { flowId: Schema.String },
 	AlertFlowRun: { runId: Schema.String },
 	SmartAlerts: { search: Search.SmartAlertsSearch },
+	Migration: { search: Search.MigrationSearch },
 	IngestRuleNew: { search: Search.IngestRuleNewSearch },
 	IngestRule: { ruleId: Schema.String },
 	BillingAiCredits: {},

@@ -22,9 +22,10 @@ import { RememberedBilling } from "../../kit/billing/remembered-billing"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import type { ClerkOrganization, ClerkUser } from "../../platform/clerk"
 import { LastApiTrace } from "../../platform/last-api-trace"
+import { FLAGGED_HREFS } from "./palette-entries"
 import { PinnedDashboardRow } from "./dashboards-shape"
 import { APP } from "@/app"
-import { type NavAudience, type NavGroup, NavSurface } from "./nav"
+import { type NavAudience, type NavGroup, NavStatus, NavSurface } from "./nav"
 import { OnCallSnapshot } from "./oncall"
 import { Platform } from "./shortcuts"
 import { Menu } from "../../shell/menu"
@@ -90,6 +91,8 @@ export const ShellState = Schema.Struct({
 	dashboards: DashboardsData.schema,
 	/** Read only while an alerts page is open; `null` until then. */
 	alertsInboxCount: Schema.NullOr(Schema.Number),
+	/** The Migration row's badge, `null` while there is no row. */
+	migrationStatus: Schema.NullOr(NavStatus),
 	onCall: OnCallData.schema,
 	collapsedNavGroups: Schema.Array(Schema.String),
 	/** The pill's clock: when an on-call event last happened, so ended shifts read as unknown. */
@@ -134,6 +137,7 @@ export const initShell = (flags: ShellFlags): ShellState => ({
 	rememberedBilling: flags.rememberedBilling ?? {},
 	dashboards: DashboardsData.Idle(),
 	alertsInboxCount: null,
+	migrationStatus: null,
 	onCall: OnCallData.Idle(),
 	collapsedNavGroups: flags.collapsedNavGroups ?? [],
 	onCallNowMs: 0,
@@ -272,9 +276,13 @@ export const hasSmartAlerts = (
 /**
  * The nav for the viewer: Security needs `security:manage` (members never see it), Flows the org's
  * `alertFlows` rollout, Deployments the `deployments` rollout and `deployments:read`; self-hosted
- * shows all three. Maple AI Alerts follows `canReadSmartAlerts`.
+ * shows all three. Maple AI Alerts follows `canReadSmartAlerts`. Migration needs the org's `migrations`
+ * rollout and a `migrationStatus` to report.
  */
-export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<NavGroup> => {
+export const shellNavGroups = (
+	clerk: ShellClerk | null = null,
+	migrationStatus: NavStatus | null = null,
+): ReadonlyArray<NavGroup> => {
 	const canReadSecurity =
 		!isClerkAuthEnabled ||
 		(clerk !== null &&
@@ -283,13 +291,38 @@ export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<N
 		!isClerkAuthEnabled ||
 		(clerk !== null &&
 			Option.exists(clerk.maybeOrganization, (organization) => organization.flags.alertFlows))
+	const hasMigrations =
+		!isClerkAuthEnabled ||
+		(clerk !== null &&
+			Option.exists(clerk.maybeOrganization, (organization) => organization.flags.migrations))
 	return APP.nav(
 		{
 			security: canReadSecurity,
 			alertFlows: hasAlertFlows,
 			smartAlerts: canReadSmartAlerts(clerk),
 			deployments: canReadDeployments(clerk),
+			migration: hasMigrations ? migrationStatus : null,
 		},
 		shellAudience(clerk),
 	)
 }
+
+/**
+ * The flagged pages the palette lists: the nav's, and Migration for every org in its rollout. The
+ * sidebar shows that row only while there is a migration to follow; the palette also starts one.
+ */
+export const paletteFlaggedHrefs = (clerk: ShellClerk | null): ReadonlyArray<string> =>
+	Arr.flatMap(shellNavGroups(clerk, { label: "", tone: "muted" }), (group) =>
+		Arr.flatMap(group.items, (item) =>
+			Arr.filter(
+				[
+					item.href,
+					...Arr.flatMap(item.subItems ?? [], (sub) => [
+						sub.href,
+						...Arr.map(sub.views ?? [], (view) => view.href),
+					]),
+				],
+				(href) => FLAGGED_HREFS.has(href),
+			),
+		),
+	)

@@ -17,6 +17,7 @@ import type { AuditLogTab } from "../audit-log/AuditLogTab"
 import type { AiTab } from "../ai/AiTab"
 import type { RetentionTab } from "../retention/RetentionTab"
 import { SETUP_HEALTH_DESCRIPTION, type SetupHealthTab } from "../setup-health/SetupHealthTab"
+import { MIGRATIONS_DESCRIPTION, type MigrationsTab } from "../migrations/MigrationsTab"
 import type { AutomationTab } from "../automation/AutomationTab"
 import type { DataSourcesTab } from "../data-sources/DataSourcesTab"
 import type { IngestionTab } from "../ingestion/IngestionTab"
@@ -40,6 +41,7 @@ export type SettingsTabs = Readonly<{
 	ai: typeof AiTab
 	retention: typeof RetentionTab
 	setupHealth: typeof SetupHealthTab
+	migrations: typeof MigrationsTab
 	automation: typeof AutomationTab
 	dataSources: typeof DataSourcesTab
 	ingestion: typeof IngestionTab
@@ -74,6 +76,8 @@ export const tabDescription = <M>(
 			return AUDIT_LOG_DESCRIPTION
 		case "setup-health":
 			return SETUP_HEALTH_DESCRIPTION
+		case "migrations":
+			return MIGRATIONS_DESCRIPTION
 		case "sso":
 			return SSO_DESCRIPTION
 		default:

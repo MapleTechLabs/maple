@@ -97,6 +97,10 @@ describe("command palette: a pasted trace ID", () => {
 })
 
 describe("command palette: settings pages", () => {
+	test("finds the migration page by what it does", () => {
+		expect(idsOf({ query: "migrate", visibleFlagged: ["/migration"] })).toContain("nav:Migration")
+	})
+
 	test("finds the monitors page by its other name", () => {
 		expect(idsOf({ query: "uptime checks" })[0]).toBe("nav:Alerts:Uptime")
 	})

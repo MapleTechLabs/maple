@@ -19,6 +19,7 @@ import * as dataPlatform from "../pages/settings/data-platform/fixture-data-plat
 import * as ingestion from "../pages/settings/ingestion/fixture-ingestion"
 import { retentionPolicy, retentionSources } from "../pages/settings/retention/fixture-retention"
 import * as sso from "../pages/settings/sso/fixture-sso"
+import { MIGRATION_SUMMARIES } from "../pages/migration/fixture-migration"
 import type { AuditPage } from "../queries/settings-audit"
 import { AppRoute } from "../route"
 import { nativeShellLab } from "./native-shell-lab"
@@ -152,6 +153,10 @@ const STATES = {
 	"sso-member": [as(MEMBER, ssoAnswers(sso.strippedSsoDocument())), {}],
 	"sso-enforce": [as(ADMIN, ssoAnswers(sso.connectedSsoDocument())), { sso: { isEnforceOpen: true } }],
 	"sso-token": [as(ADMIN, ssoAnswers(sso.fullSsoDocument())), { sso: { issuedToken: "scim_lab_token" } }],
+	migrations: [as(ADMIN, { migrations: Effect.succeed(MIGRATION_SUMMARIES) }), {}],
+	"migrations-empty": [as(ADMIN, { migrations: Effect.succeed([]) }), {}],
+	"migrations-loading": [as(ADMIN, { migrations: null }), {}],
+	"migrations-failed": [as(ADMIN, { migrations: DOWN() }), {}],
 	ingestion: [as(ADMIN, INGESTION), {}],
 	"ingestion-member": [as(MEMBER, INGESTION), {}],
 	"ingestion-rules-empty": [as(ADMIN, { ...INGESTION, ingestRules: Effect.succeed([]) }), {}],

@@ -14,7 +14,7 @@ import {
 	scheduleAfterAnswer,
 	scheduleAfterFailure,
 } from "./oncall"
-import { loadInfraSurfaces, loadNamespaces, loadOnCall, loadSources } from "./effects"
+import { loadInfraSurfaces, loadMigrationStatus, loadNamespaces, loadOnCall, loadSources } from "./effects"
 import { ShellMessage, ShellOut } from "./message"
 import {
 	DashboardsData,
@@ -119,6 +119,8 @@ export const enterOrg =
 			isInfraConfirmed: false,
 			dashboards: DashboardsData.Idle(),
 			alertsInboxCount: null,
+			// Without a previous org this is what the root started with: null, or a lab's row.
+			migrationStatus: Option.isNone(model.maybeOrgId) ? model.migrationStatus : null,
 			onCall: OnCallData.Idle(),
 			onCallNextReadAtMs: null,
 			onCallBackoffMs: 0,
@@ -221,6 +223,12 @@ export const requestSources = (model: ShellState, isRefresh: boolean): ShellStep
 				stayShell({ ...model, sources }, [work("LoadSources", loadSources(orgId, isRefresh))]),
 		},
 	)
+
+export const readMigrationStatus = (model: ShellState): ShellStep =>
+	Option.match(model.maybeOrgId, {
+		onNone: () => stayShell(model),
+		onSome: (orgId) => stayShell(model, [work("LoadMigrationStatus", loadMigrationStatus(orgId))]),
+	})
 
 /**
  * The namespace list reads with each menu open (cached while the snapped window holds). Listed

@@ -89,6 +89,7 @@ export const onboardingInputsOf = (model: RootModel): Option.Option<OnboardingIn
 		customer: model.customer,
 		timeZone: model.timeZone,
 		maybePendingTask: Option.flatMap(snapshot, (clerk) => clerk.maybePendingTask),
+		hasMigrations: flagOf(model, "migrations"),
 	})
 }
 
@@ -151,9 +152,9 @@ export const planGateOf = (model: RootModel): Option.Option<Gate> =>
 export const isWrongRegion = (model: RootModel): boolean =>
 	Option.exists(planGateOf(model), (gate) => gate.wrongRegion !== null)
 
-const flagOf = (
+export const flagOf = (
 	model: RootModel,
-	flag: "securityPosture" | "securityAudit" | "llmEvals" | "alertFlows" | "deployments",
+	flag: "securityPosture" | "securityAudit" | "llmEvals" | "alertFlows" | "deployments" | "migrations",
 ) =>
 	!isClerkAuthEnabled ||
 	isLabMode() ||

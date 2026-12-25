@@ -11,6 +11,7 @@ import { Array as Arr, Effect, Record as Rec, Result, Schema } from "effect"
 import { type LabAgentState, labAgentRun, labHandoff } from "../../../lab/onboarding-agent-fixture"
 import type { QuickStartState } from "../model/quick-start-state"
 import { Navigate, RefreshCustomer, ShowToast } from "../../../app-requests"
+import { CopyMigrationPrompt, GetMigration, WriteMigrationPrompt } from "../../../queries/migration"
 import { ReadSetupKeys, type SetupKeys } from "../../../queries/overview"
 import { ListBillingPlans } from "../../../queries/settings-billing"
 import { AttachOnboardingPlan, OpenCheckout, RefreshCatalogPlans, TrackCheckout } from "../pricing/messages"
@@ -39,6 +40,9 @@ import {
 	TrackConnectEvent,
 } from "./messages"
 import { QuickStartProps } from "./model"
+import { MIGRATION_AT } from "../../migration/fixture-migration"
+import { MigrationMessage } from "../../migration/messages"
+import { migrationPrompt } from "../../migration/prompt"
 import { QuickStartPage } from "./QuickStartPage"
 import { connectFixtureData } from "../../sources/connect/connect-fixtures"
 import { CONNECT_SOURCES } from "../../sources/connect/connect-states"
@@ -54,7 +58,11 @@ export type QuickStartFixture = Readonly<{
 	invitations: ReadonlyArray<string>
 	/** A new org's trial never answers, or is refused, so the plan cards take over. */
 	trial: "starting" | "refused"
+	/** The migration a copied prompt starts, and whether one is already open. */
+	migration: "none" | "open"
 }>
+
+const STARTED_MIGRATION = MIGRATION_AT.waiting_for_agent
 
 const PRESENT: SignalPresence = { status: "present", lastSeenMs: 1 }
 
@@ -142,6 +150,26 @@ const layersOf = (fixture: QuickStartFixture) =>
 		),
 		LoadAgentRun.toLayer(() =>
 			Effect.succeed(AgentMessage.SucceededLoadRun({ run: runOf(fixture.agent) })),
+		),
+		GetMigration.toLayer(() => Effect.succeed(fixture.migration === "open" ? STARTED_MIGRATION : null)),
+		CopyMigrationPrompt.toLayer(({ source, sentence }) =>
+			Effect.succeed(
+				MigrationMessage.SettledPrompt({
+					source,
+					clipboard: "written",
+					started: {
+						prompt: migrationPrompt(sentence, {
+							code: "maple_mg_lab",
+							apiUrl: "https://api.maple.dev",
+						}),
+						migration: STARTED_MIGRATION,
+					},
+					failure: null,
+				}),
+			),
+		),
+		WriteMigrationPrompt.toLayer(({ source }) =>
+			Effect.succeed(MigrationMessage.WrotePrompt({ source, isWritten: true })),
 		),
 		TrackAgentEvent.toLayer(() => Effect.succeed(AgentMessage.CompletedTrack())),
 		ListBillingPlans.toLayer(() => Effect.succeed([STARTUP])),

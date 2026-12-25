@@ -71,7 +71,7 @@ export class SessionTenant extends Context.Service<
  * A dropped connection is asked again twice, so one blip does not decide the page. A timeout, a
  * refusal or a wrong region would answer the same again, so those are not retried.
  */
-const SESSION_RETRY = {
+export const SESSION_RETRY = {
 	schedule: Schedule.exponential("400 millis"),
 	times: 2,
 	while: isRetryableTransportError,

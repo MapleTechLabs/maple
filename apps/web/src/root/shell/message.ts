@@ -6,6 +6,7 @@ import { Schema } from "effect"
 import { INTEGRATION_IDS } from "../../data/infra-surfaces"
 import { LastApiTrace } from "../../platform/last-api-trace"
 import { PinnedDashboardRow } from "./dashboards-shape"
+import { NavStatus } from "./nav"
 import { OnCallSnapshot } from "./oncall"
 import { Menu } from "../../shell/menu"
 
@@ -59,6 +60,9 @@ export const ShellMessage = UiSchema.TaggedEnum({
 	FailedLoadDashboards: { orgId: Schema.String },
 	/** The Alerts › Inbox count: open incidents nobody has acknowledged. */
 	UpdatedAlertsInboxCount: { orgId: Schema.String, count: Schema.Number },
+	CheckMigration: {},
+	/** Whose turn the org's migration is, or `null` without one to show. */
+	UpdatedMigrationStatus: { orgId: Schema.String, status: Schema.NullOr(NavStatus) },
 	/** `isFromCache`: the org's fresh "no schedules" answer stood in for the request. */
 	SucceededLoadOnCall: {
 		orgId: Schema.String,

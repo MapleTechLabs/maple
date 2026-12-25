@@ -1007,6 +1007,22 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/migration",
+		title: "Migration",
+		description:
+			"The /migration page inside the real shell over fixture reads: one item per next step the API can answer, then loading, failed, read-only, long names, the items and days sheets and the stop dialog (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/settings-native-migrations",
+		title: "Settings (Effect UI), Migrations",
+		description:
+			"The Effect UI /settings page on its Migrations tab inside the real shell (`?item=`): one open, one done and one stopped, none yet, loading and failing.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/settings-native-audit-log",
 		title: "Settings (Effect UI), Audit log",
 		description:
