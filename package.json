@@ -54,6 +54,7 @@
 		"clickhouse:schema:check": "bun run ./scripts/generate-clickhouse-schema.ts --check && bun run ./scripts/generate-clickhouse-schema-sql.ts --check && bun run ./scripts/generate-clickhouse-insert-mappings.ts --check && bun run ./scripts/lint-clickhouse-schema.ts && bun run ./scripts/check-local-schema-manifest.ts",
 		"local-schema:bump": "bun run ./scripts/bump-local-schema.ts",
 		"clickhouse:schema:lint": "bun run ./scripts/lint-clickhouse-schema.ts",
+		"eval:agents": "bun run ./scripts/agent-evals/run.ts",
 		"check:changed": "bun run ./scripts/check-changed.ts",
 		"check:tokens": "bun run ./scripts/check-token-drift.ts",
 		"secrets:drift": "bun run ./scripts/secret-drift.ts",

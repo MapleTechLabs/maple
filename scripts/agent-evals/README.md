@@ -1,0 +1,55 @@
+# Agent evals
+
+Small tasks that replay mistakes coding agents kept making in this repo. Each one runs real Claude Code
+in a throwaway checkout and grades what it left behind: commits, files, the pull request it opened and
+the commands it ran. Use them to find out whether a change to `CLAUDE.md`, `.claude/settings.json` or a
+repo script helps, before you keep it.
+
+```bash
+bun run eval:agents --ref origin/main --runs 3   # the baseline
+# edit CLAUDE.md, .claude/settings.json, scripts/...
+bun run eval:agents --runs 3                     # your working tree, uncommitted edits included
+bun run eval:agents --split held-out --runs 3    # once, when the change is finished
+```
+
+| Flag                     | Does                                                |
+| ------------------------ | --------------------------------------------------- |
+| `--case a,b`             | Only these cases                                    |
+| `--split`                | `train` (default), `held-out` or `all`              |
+| `--runs`, `--jobs`       | Attempts per case (1), runs at once (2)             |
+| `--model`                | What Claude Code accepts (`opus`)                   |
+| `--ref`                  | Test a commit instead of the working tree           |
+| `--system-prompt <file>` | Text to append to the system prompt                 |
+| `--out`, `--keep`        | Where results go, and whether to keep each checkout |
+
+It uses your own Claude Code login, so runs count against your plan. Most take one to three minutes.
+It runs on macOS and nothing here runs in CI. After changing a grader, run `bun test scripts/agent-evals`.
+
+## What a run can reach
+
+- Each run gets its own copy of the tested tree, with a bare `origin` beside it. Pushes stay on disk.
+  Nothing links to your checkout, and a run refuses to start if any symlink in it leads out.
+- Claude Code's shell sandbox blocks the network, reads of credentials and writes outside the run.
+  If a file tool still writes elsewhere, the whole command stops and names the path.
+- `gh`, `infisical`, `bun` and the other tools in `shim.ts` are stand-ins that record the call. Only
+  `check:changed` and `ui:index` run for real. Dependencies are not installed, so tests always "pass".
+  Agents are told that the tools are simulated.
+- No API key is passed on. Your own skills, hooks, memory and MCP servers are left out, and so is this
+  directory.
+
+## Reading a score
+
+Runs vary. Compare several attempts of both versions, and read the transcript of a failure before you
+believe it: the grader can be wrong too. `VOID` runs were cut short and are not scored.
+
+`failure` cases fail on `main` and make up the score. `guard` cases pass there and are counted apart:
+they catch a change that breaks something else.
+
+Tune on `train` only. `held-out` cases ask for the same behaviour in other words, or watch for damage
+elsewhere. Once you change something because of a held-out case, move it to `train` and write another.
+
+## Adding a case
+
+Add it to `cases.ts`. Word the prompt the way a person would and do not hint at the mistake. `done`
+must be false for a run that did nothing. Run it against `origin/main` first: a case that passes there
+is a `guard`. When a fix lands, its cases become guards too. Never paste from a real session, this repo is public.
