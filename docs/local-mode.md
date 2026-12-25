@@ -715,7 +715,7 @@ and the CLI decodes each answer with the tool's published output schema
 | `maple top-ops`                     | `get_service_top_operations`                                          |
 | `maple compare`                     | `compare_periods`                                                     |
 | `maple attributes keys` / `values`  | `explore_attributes`                                                  |
-| `maple traces --span-name/--offset` | `search_traces`                                                       |
+| `maple traces --span-name/--attr`   | `search_traces` (`--offset` alone stays on `/v2/traces/search`)       |
 | `maple logs --offset`               | `search_logs`                                                         |
 | `maple log-patterns`                | `mine_log_patterns` (10k-log sample)                                  |
 | `maple query "<sql>"`               | `run_sql`                                                             |
