@@ -2,6 +2,7 @@ import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { CredentialRow, CredentialRowEvents } from "../../../kit/CredentialRow"
@@ -141,3 +142,23 @@ describe("/settings Ingestion grants in the update", () => {
 		).resolves.toBeUndefined()
 	})
 })
+
+it("a failed telemetry read is not a first run", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(IngestionTab, props(Policy.grantsOf(["org:admin"])))
+				s.loadFailed("overview", toLoadFailure(new globalThis.Error("network")))
+				s.loaded("keys", fx.ingestKeys())
+				s.loaded("recommendations", [])
+				s.loaded("mappings", [])
+				s.loaded("rules", fx.ingestRules())
+				s.loaded("stats", fx.ingestRuleStats())
+				s.loaded("suggestions", fx.ingestRuleSuggestions())
+				s.loaded("quickStart", DEFAULT_QUICK_START_STATE)
+				s.expect(HtmlLocator.role("heading", { name: "Add another service" })).toExist()
+				s.loaded("overview", [])
+				s.expect(HtmlLocator.role("heading", { name: "Send your first telemetry" })).toExist()
+			}),
+		),
+	).resolves.toBeUndefined())

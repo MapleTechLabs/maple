@@ -236,8 +236,8 @@ const testTraceRow = (h: H, ctx: IngestionCtx, keys: SetupKeys) => {
 
 const addServiceSection = (h: H, ctx: IngestionCtx) => {
 	const connection = connectionOf(ctx)
-	// Collapsed while the first read is out, so a connected org never sees the first-run steps flash by.
-	const isFirstRun = !connection.isConnected && !connection.isChecking
+	// Only an answered read makes it a first run: loading or failed, the org may well be connected.
+	const isFirstRun = AsyncResult.isSuccess(ctx.queries.overview) && !connection.isConnected
 	const isOpen = isFirstRun || ctx.model.isSetupExpanded
 	const framework = frameworkOf(ctx)
 	return SettingsSection(
