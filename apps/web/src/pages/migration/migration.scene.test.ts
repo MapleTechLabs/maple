@@ -436,6 +436,34 @@ it("lists what has no equal in Maple, with the reason", async () => {
 	).resolves.toBeUndefined()
 })
 
+it("ends the loading of a list that turns out to have no entries", async () => {
+	const none = { data: [], nextCursor: null }
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.writing_adapter)
+				s.click(button(/^Datadog/u))
+				s.click(button(/^Dashboards/u))
+				s.expect(Locator.text("No dashboards listed")).toHaveCount(0)
+				s.loaded("toolItems", itemsRequest({ tool: "datadog", kind: "dashboard" }), none)
+				s.expect(Locator.text("No dashboards listed")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.review_check)
+				s.loaded("differing", none)
+				s.click(button(/^See list/u))
+				s.expect(Locator.text("Nothing in this list")).toHaveCount(0)
+				s.loaded("cannotMove", itemsRequest({ state: "cannot_move" }), none)
+				s.expect(Locator.text("Nothing in this list")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("repeats the reads of a list unless more pages of it are loaded", async () => {
 	const open = { tool: "datadog", tab: "dashboard/", isAll: true }
 	for (const [cursors, readsItems] of [

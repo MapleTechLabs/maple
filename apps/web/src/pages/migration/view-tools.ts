@@ -5,6 +5,7 @@ import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
+import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { ListFooter } from "@maple/views/kit/ListFooter"
@@ -26,13 +27,12 @@ import {
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
-import { AsyncResult } from "effect/reactivity"
 import type { MigrationQueries, PageState } from "./def"
 import { signalsOf, servicesOf, type ToolTab, toolTabs } from "./derive"
 import { amountLabel, kindCount, SIGNAL_LABEL } from "./format"
 import { MigrationMessage } from "./messages"
 import { FIRST_CELL, LAST_CELL, WIDE_CELL } from "./name-cell"
-import { itemsOf, nextCursorOf, readFailure } from "./reads"
+import { isReading, itemsOf, nextCursorOf, readFailure } from "./reads"
 import { ToolMark } from "./ToolMark"
 import type { H, Part } from "./view-parts"
 
@@ -249,7 +249,7 @@ const TabBody = (
 		case "Items": {
 			const items = itemsOf(reads)
 			const failure = readFailure(reads)
-			const isLoading = Arr.some(reads, (entry) => AsyncResult.isInitial(entry.result))
+			const isLoading = isReading(reads)
 			const cursor = nextCursorOf(reads)
 			const failed =
 				failure !== null &&
@@ -260,7 +260,13 @@ const TabBody = (
 					onRetry: MigrationMessage.ClickedRetry(),
 				})
 			if (items.length === 0)
-				return box(failure === null ? SkeletonList(h, { rows: SHOWN, label: "Loading" }) : failed)
+				return box(
+					failure !== null
+						? failed
+						: isLoading
+							? SkeletonList(h, { rows: SHOWN, label: "Loading" })
+							: EmptyMessage(h).children(`No ${Str.toLowerCase(tab.label)} listed`),
+				)
 			return VStack(h, { gap: "2" }).children(
 				box(itemsTable(h, tab, tool, Arr.take(items, limit)), failed, showAll),
 				isAll &&

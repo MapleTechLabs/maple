@@ -3,6 +3,7 @@ import type { V2Migration, V2MigrationItem } from "@maple/domain/http/v2"
 import type { MigrationCheckPart } from "@maple/domain/migration/model"
 import { countLabel, formatNumber, formatValueByUnit } from "@maple/ui/lib/format"
 import { Button } from "@maple/views/kit/Button"
+import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { ListFooter } from "@maple/views/kit/ListFooter"
@@ -22,7 +23,6 @@ import {
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
-import { AsyncResult } from "effect/reactivity"
 import { latestValueOf } from "../../queries/result"
 import type { MigrationQueries, MigrationSheet, PageState } from "./def"
 import { isOpen } from "./derive"
@@ -30,7 +30,7 @@ import { KIND_NOUN, kindCount, toolNameOf } from "./format"
 import { MigrationMessage } from "./messages"
 import { FIRST_CELL, LAST_CELL, SHEET_WIDE_CELL } from "./name-cell"
 import { promptSentence } from "./prompt"
-import { itemsOf, nextCursorOf, readFailure } from "./reads"
+import { isReading, itemsOf, nextCursorOf, readFailure } from "./reads"
 import { itemsWith } from "./view-check"
 import { ChangeButton, CopyPromptButton, type H, KindIcon, RowList } from "./view-parts"
 
@@ -199,9 +199,11 @@ const CannotMoveSheet = (h: H, migration: V2Migration, reads: MigrationQueries["
 		body: [
 			VStack(h, { gap: "3" }).children(
 				items.length === 0
-					? failure === null
-						? SkeletonList(h, { rows: 6, label: "Loading the list" })
-						: failed
+					? failure !== null
+						? failed
+						: isReading(reads)
+							? SkeletonList(h, { rows: 6, label: "Loading the list" })
+							: EmptyMessage(h, { bordered: true }).children("Nothing in this list")
 					: Panel(h).children(
 							RowList(
 								h,
@@ -246,7 +248,7 @@ const CannotMoveSheet = (h: H, migration: V2Migration, reads: MigrationQueries["
 						noun: "items",
 						singular: "item",
 						hasMore: true,
-						isLoading: Arr.some(reads, (entry) => AsyncResult.isInitial(entry.result)),
+						isLoading: isReading(reads),
 						onLoadMore: MigrationMessage.ClickedMoreItems({ cursor }),
 					}),
 			),

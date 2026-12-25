@@ -19,6 +19,9 @@ export const readFailure = (reads: Reads): LoadFailure | null =>
 		),
 	)
 
+export const isReading = (reads: Reads): boolean =>
+	Arr.some(reads, (entry) => AsyncResult.isInitial(entry.result))
+
 /** Where the next page starts, or null after the last one. While a page loads, where that one starts. */
 export const nextCursorOf = (reads: Reads): string | null =>
 	Option.getOrNull(
