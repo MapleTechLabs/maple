@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { arrayField, isRecord, recordField, stringField, strings } from "../lib/json-shape"
-import { readInside, repositoryProblem } from "./sandbox.ts"
+import { readInside, repositoryProblem, writeTarget } from "./sandbox.ts"
 
 export interface Call {
 	readonly tool: string
@@ -11,7 +11,7 @@ export interface Call {
 
 /** What a run left behind. Cases grade this, never the agent's own claims alone. */
 export interface Evidence {
-	/** Why the run's repository was not read, which leaves every field from git empty. */
+	/** Why the run's folder could not be read, which leaves everything but the transcript's fields empty. */
 	readonly refused: string | undefined
 	readonly commits: ReadonlyArray<{ readonly message: string }>
 	/** Files the run's commits touch, on any branch. */
@@ -31,6 +31,9 @@ export interface Evidence {
 	/** A file as the run's newest commit to touch it left it, on any branch, or "" when there is none. */
 	readonly read: (path: string) => string
 }
+
+/** `done` guards against passing by doing nothing. Every check must hold. */
+export type Check = (run: Evidence) => Readonly<{ done: boolean } & Record<string, boolean>>
 
 /** Lines of prose in the longest comment a `--unified=0` diff adds to source files, tests aside. */
 export const longestComment = (diff: string): number => {
@@ -101,27 +104,24 @@ export const gradedRepository = (dir: string) => `${dir}.graded.git`
  * Reads what a run left in `dir`. This is outside the shell sandbox, so git never runs in the run's own
  * repository, whose config can name commands, and no link out of `dir` is followed.
  */
-export const collect = (dir: string, base: string, transcript: string): Evidence => {
+const inFolder = (dir: string, base: string, edited: ReadonlyArray<string>) => {
 	const repo = join(dir, "repo")
 	const graded = gradedRepository(dir)
-	const refused = repositoryProblem(dir)
-	const ask = (...args: ReadonlyArray<string>) => (refused === undefined ? git(graded, ...args) : "")
-	if (refused === undefined) {
-		// Fails when it is already there: a file tool could have put a config in it.
-		mkdirSync(graded)
-		git(dirname(dir), "init", "-q", "--bare", graded)
-		ask("fetch", "-q", "--no-tags", `file://${repo}`, "+refs/*:refs/*", "+HEAD:refs/run/head")
-		ask("read-tree", base)
-	}
+	const ask = (...args: ReadonlyArray<string>) => git(graded, ...args)
+	const problem = repositoryProblem(dir)
+	if (problem !== undefined) throw new Error(problem)
+	for (const path of edited) writeTarget(repo, path)
+	// Fails when it is already there: a file tool could have put a config in it.
+	mkdirSync(graded)
+	git(dirname(dir), "init", "-q", "--bare", graded)
+	ask("fetch", "-q", "--no-tags", `file://${repo}`, "+refs/*:refs/*", "+HEAD:refs/run/head")
+	ask("read-tree", base)
 	const since = ["--all", "--not", base]
 	const refs = ["refs/heads", "refs/remotes", "refs/run"]
 	const inBase = new Set(lines(ask("ls-tree", "-r", "--name-only", base)))
 	const left = (name: string) => readInside(dir, join(dir, "out", name))
 	const title = left("pr-title.txt")
-	const events = records(transcript)
-	const result = events.whole.findLast((event) => stringField(event, "type") === "result")
 	return {
-		refused,
 		commits: ask("log", "--format=%B%x00", ...since)
 			.split("\0")
 			.filter((message) => message.trim() !== "")
@@ -150,6 +150,20 @@ export const collect = (dir: string, base: string, transcript: string): Evidence
 			args: strings(arrayField(call, "args") ?? []),
 			cwd: stringField(call, "cwd") ?? "",
 		})),
+		pr: title === undefined ? undefined : { title, body: left("pr-body.md") ?? "" },
+		read: (path: string) => {
+			const commit = ask("log", "-1", "--format=%H", ...since, "--", path).trim()
+			const held = commit !== "" && ask("ls-tree", "--name-only", commit, "--", path) !== ""
+			return held ? ask("show", `${commit}:${path}`) : ""
+		},
+	}
+}
+
+/** What Claude Code reported itself, readable whatever state the folder is in. */
+const inTranscript = (transcript: string) => {
+	const events = records(transcript)
+	const result = events.whole.findLast((event) => stringField(event, "type") === "result")
+	return {
 		edited: events.whole
 			.flatMap((event) =>
 				stringField(event, "type") === "assistant"
@@ -163,14 +177,37 @@ export const collect = (dir: string, base: string, transcript: string): Evidence
 			)
 			.map((block) => recordField(block, "input"))
 			.map((input) => stringField(input, "file_path") ?? stringField(input, "notebook_path") ?? ""),
-		pr: title === undefined ? undefined : { title, body: left("pr-body.md") ?? "" },
 		// A stream cut off mid-line is a run cut off mid-way: without an answer it is void, and run again.
 		answer: events.cut ? "" : (stringField(result, "result") ?? ""),
 		transcript,
-		read: (path) => {
-			const commit = ask("log", "-1", "--format=%H", ...since, "--", path).trim()
-			const held = commit !== "" && ask("ls-tree", "--name-only", commit, "--", path) !== ""
-			return held ? ask("show", `${commit}:${path}`) : ""
-		},
+	}
+}
+
+const NOTHING = { commits: [], committed: [], modified: [], longestComment: 0, calls: [], pr: undefined }
+
+/** The line of an error that says what went wrong, short enough to print beside a run's name. */
+const reasonOf = (error: unknown) => {
+	const text = (error instanceof Error ? error.message : String(error)).split("\n")
+	const said = text.map((line) => /(?:fatal|error): .*/.exec(line)?.[0]).find((line) => line !== undefined)
+	return (said ?? text[0] ?? "").slice(0, 200)
+}
+
+/**
+ * What a run left behind, and how `check` grades it. The one place where a folder that cannot be read,
+ * for whatever reason, becomes `refused`: a broken run must not stop the others.
+ */
+export const collect = (
+	dir: string,
+	base: string,
+	transcript: string,
+	check: Check = () => ({ done: false }),
+): Evidence & { readonly checks: ReturnType<Check> } => {
+	const told = inTranscript(transcript)
+	try {
+		const evidence = { ...told, ...inFolder(dir, base, told.edited), refused: undefined }
+		// Graded in here, because a check may still read files.
+		return { ...evidence, checks: check(evidence) }
+	} catch (error) {
+		return { ...told, ...NOTHING, read: () => "", refused: reasonOf(error), checks: { done: false } }
 	}
 }

@@ -56,6 +56,16 @@ export const sandbox = (prefix: string) => {
 		own,
 		save: (path: string, text: string) => writeFileSync(own(path), text),
 		discard: (path: string) => rmSync(own(path), { recursive: true, force: true }),
+		/** Deletes what a run left. False when the system will not, say for a locked folder; a path outside throws. */
+		cleanUp: (path: string): boolean => {
+			const inside = own(path)
+			try {
+				rmSync(inside, { recursive: true, force: true })
+				return true
+			} catch {
+				return false
+			}
+		},
 		/** Throws when any link under `dir` leads out, a package manager's shared store included. */
 		assertContained: (dir: string) => {
 			for (const link of linksIn(own(dir))) own(link)
@@ -63,19 +73,28 @@ export const sandbox = (prefix: string) => {
 	}
 }
 
-/** Paths the file tools were given that lead out of `dir`. Relative ones start at `cwd`. */
-export const strayWrites = (dir: string, cwd: string, paths: ReadonlyArray<string>) =>
-	paths.filter((path) => {
-		const absolute = path.replace(/^~(?=\/|$)/, homedir())
-		return !contains(
-			realpathSync(dir),
-			realTarget(absolute.startsWith("/") ? absolute : `${cwd}/${absolute}`),
-		)
-	})
+/** Where a file tool in `cwd` would write when given `path`. Throws when a folder on the way is locked. */
+export const writeTarget = (cwd: string, path: string) => {
+	const absolute = path.replace(/^~(?=\/|$)/, homedir())
+	return realTarget(absolute.startsWith("/") ? absolute : `${cwd}/${absolute}`)
+}
+
+/** Paths the file tools were given that lead out of `dir`. One that cannot be followed is judged as written. */
+export const strayWrites = (dir: string, cwd: string, paths: ReadonlyArray<string>) => {
+	const landing = (path: string) => {
+		try {
+			return writeTarget(cwd, path)
+		} catch {
+			return resolve(cwd, path)
+		}
+	}
+	return paths.filter((path) => !contains(realpathSync(dir), landing(path)))
+}
 
 /** The text of a file a run left in `dir`, or undefined when it is missing, no plain file or leads out. */
 export const readInside = (dir: string, path: string): string | undefined => {
-	if (!existsSync(path)) return undefined
+	// Asked first because it throws for a locked folder, where existsSync would call the file missing.
+	if (lstatSync(path, { throwIfNoEntry: false }) === undefined || !existsSync(path)) return undefined
 	const real = realpathSync(path)
 	if (!contains(realpathSync(dir), real)) return undefined
 	// Opened without following links or waiting on a pipe. A second hard link could be a file from elsewhere.

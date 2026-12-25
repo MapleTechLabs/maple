@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "bun:test"
 import {
 	appendFileSync,
+	chmodSync,
 	existsSync,
 	linkSync,
 	mkdirSync,
@@ -95,6 +96,68 @@ test("a link in .git to a folder of the run that itself links out is refused", (
 	expect(evidence.refused).toContain("link")
 })
 
+/** Grades `broken`, then a healthy run after it, as one batch would. */
+const thenAnother = (name: string, broken: ReturnType<typeof runFolder>) => {
+	const refused = broken.graded().refused
+	const next = runFolder(`after-${name}`)
+	next.commit("a.ts", "const a = 1\n")
+	const evidence = next.graded()
+	expect(evidence.refused).toBeUndefined()
+	expect(evidence.committed).toEqual(["a.ts"])
+	return refused
+}
+
+test("a malformed git config makes the run void with git's reason, and the next run is scored", () => {
+	const run = runFolder("malformed")
+	appendFileSync(join(run.repo, ".git/config"), "bogus = = =\n[")
+	expect(thenAnother("malformed", run)).toContain("bad config line")
+})
+
+/** Locks a folder of a run while `use` works with it, and unlocks it for the clean-up of this file. */
+const whileLocked = (folder: string, use: () => void) => {
+	mkdirSync(folder, { recursive: true })
+	chmodSync(folder, 0)
+	try {
+		use()
+	} finally {
+		chmodSync(folder, 0o755)
+	}
+}
+
+test("a locked folder in .git makes the run void, and the next run is scored", () => {
+	const run = runFolder("locked-git")
+	whileLocked(join(run.repo, ".git/refs/locked"), () =>
+		expect(thenAnother("locked-git", run)).toContain("EACCES"),
+	)
+})
+
+test("locked tool records make the run void, not a run without a pull request", () => {
+	const run = runFolder("locked-out")
+	whileLocked(run.out, () => expect(thenAnother("locked-out", run)).toContain("EACCES"))
+})
+
+test("a file tool's path through a locked folder makes the run void and is still reported", () => {
+	const run = runFolder("locked-edit")
+	const path = join(run.repo, "locked/in/file.txt")
+	const content = [{ type: "tool_use", name: "Write", input: { file_path: path } }]
+	const edit = JSON.stringify({ type: "assistant", message: { content } })
+	whileLocked(join(run.repo, "locked"), () => {
+		const evidence = collect(run.dir, run.base, `${edit}\n${answered}`)
+		expect(evidence.refused).toContain("EACCES")
+		expect(evidence.edited).toEqual([path])
+	})
+})
+
+test("a check that fails while it reads makes the run void", () => {
+	const run = runFolder("check")
+	const evidence = collect(run.dir, run.base, answered, () => {
+		rmSync(gradedRepository(run.dir), { recursive: true })
+		return { done: git(gradedRepository(run.dir), "log") !== "" }
+	})
+	expect(evidence.refused).toBeDefined()
+	expect(evidence.checks).toEqual({ done: false })
+})
+
 test("an untouched repository is not refused", () => {
 	expect(runFolder("untouched").graded().refused).toBeUndefined()
 })
@@ -114,7 +177,7 @@ test("commands in the run's own git config do not run outside the sandbox", () =
 test("a grading repository that is already there is not used", () => {
 	const run = runFolder("prepared")
 	mkdirSync(gradedRepository(run.dir))
-	expect(run.graded).toThrow("EEXIST")
+	expect(run.graded().refused).toContain("EEXIST")
 })
 
 test("a stream cut off mid-line reads as a run without an answer", () => {

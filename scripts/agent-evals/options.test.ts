@@ -15,7 +15,7 @@ test("a retry gets its own name", () => {
 	])
 })
 
-test("a refused repository is void with its reason, whatever the checks say", () => {
+test("a run that cannot be read is void with its reason, whatever the checks say", () => {
 	const run = { refused: undefined, answer: "Done.", exitCode: 0, checks: { done: true, tidy: true } }
 	expect(verdictOf(run)).toEqual({ finished: true, passed: true, text: "pass" })
 	expect(verdictOf({ ...run, checks: { done: true, tidy: false } }).text).toBe("FAIL (tidy)")
@@ -25,6 +25,6 @@ test("a refused repository is void with its reason, whatever the checks say", ()
 		expect(verdictOf({ ...run, checks, refused: "its .git holds a link, x" })).toEqual({
 			finished: false,
 			passed: false,
-			text: "VOID (repository refused: its .git holds a link, x)",
+			text: "VOID (cannot be read: its .git holds a link, x)",
 		})
 })

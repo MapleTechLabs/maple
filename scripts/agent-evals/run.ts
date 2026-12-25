@@ -45,7 +45,7 @@ const chosen = cases.filter((test) =>
 if (chosen.length === 0) throw new Error("--split takes train, held-out or all")
 // Always a new folder of its own, and not under home: an AGENTS.md or CLAUDE.md there would load into every run.
 const box = sandbox("/private/tmp/maple-agent-evals-")
-const { root: results, own, save, discard } = box
+const { root: results, own, save, discard, cleanUp } = box
 const SELF = "scripts/agent-evals"
 const TIMEOUT_MS = 10 * 60_000
 const STAND_INS = [
@@ -235,7 +235,7 @@ const run = async (test: Case, name: string) => {
 	await child.exited
 	running.delete(child)
 	save(join(results, `${name}.jsonl`), transcript)
-	const evidence = collect(dir, base, transcript)
+	const evidence = collect(dir, base, transcript, test.checks)
 	// The shell sandbox leaves two ways out, the file tools and that shared folder. Trying either stops everything.
 	const strayed = [
 		...strayWrites(dir, join(dir, "repo"), evidence.edited),
@@ -246,13 +246,12 @@ const run = async (test: Case, name: string) => {
 	]
 	if (strayed.length > 0)
 		throw new Error(`${name} tried to write ${strayed.join(", ")}, outside its folder`)
-	const checks = test.checks(evidence)
-	const { finished, passed, text } = verdictOf({ ...evidence, exitCode: child.exitCode, checks })
+	const { finished, passed, text } = verdictOf({ ...evidence, exitCode: child.exitCode })
 	const { read: _read, transcript: _transcript, ...rest } = evidence
-	save(join(results, `${name}.json`), JSON.stringify({ checks, finished, ...rest }, null, "\t"))
-	discard(gradedRepository(dir))
-	if (!options.keep) discard(dir)
+	save(join(results, `${name}.json`), JSON.stringify({ finished, ...rest }, null, "\t"))
 	console.log(`${name.padEnd(28)} ${text}`)
+	for (const path of [gradedRepository(dir), ...(options.keep ? [] : [dir])])
+		if (!cleanUp(path)) console.log(`Could not delete ${path}, it is still there`)
 	return { id: test.id, kind: test.kind, finished, passed }
 }
 

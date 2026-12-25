@@ -1,5 +1,14 @@
 import { afterAll, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { sandbox, settings, strayWrites } from "./sandbox.ts"
@@ -72,6 +81,35 @@ test("a write is judged by where it lands: through `..`, a link, a link to nothi
 		`${box.root}-sibling/i.txt`,
 	]
 	expect(strayWrites(box.root, repo, [...inside, ...strays])).toEqual(strays)
+})
+
+test("a stray write still counts when another path cannot be followed", () => {
+	const box = fresh("locked-stray")
+	const locked = join(box.root, "repo/locked")
+	mkdirSync(locked)
+	chmodSync(locked, 0)
+	try {
+		const paths = [join(locked, "in/a.ts"), join(outside, "b.ts")]
+		expect(strayWrites(box.root, join(box.root, "repo"), paths)).toEqual([join(outside, "b.ts")])
+	} finally {
+		chmodSync(locked, 0o755)
+	}
+})
+
+test("a folder that cannot be deleted is reported, and a path outside still throws", () => {
+	const box = fresh("clean-up")
+	const locked = join(box.root, "repo/locked")
+	mkdirSync(join(locked, "in"), { recursive: true })
+	chmodSync(locked, 0)
+	try {
+		expect(box.cleanUp(join(box.root, "repo"))).toBe(false)
+		expect(existsSync(locked)).toBe(true)
+	} finally {
+		chmodSync(locked, 0o755)
+	}
+	expect(box.cleanUp(join(box.root, "repo"))).toBe(true)
+	expect(() => box.cleanUp(outside)).toThrow("outside")
+	expect(existsSync(join(outside, "theirs.txt"))).toBe(true)
 })
 
 test("a run's shell gets no network, no home folder and writes only in its own folder", () => {

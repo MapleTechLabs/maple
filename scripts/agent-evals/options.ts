@@ -17,7 +17,7 @@ export const verdictOf = (run: {
 }) => {
 	const failed = Object.entries(run.checks).flatMap(([check, ok]) => (ok ? [] : [check]))
 	if (run.refused !== undefined)
-		return { finished: false, passed: false, text: `VOID (repository refused: ${run.refused})` }
+		return { finished: false, passed: false, text: `VOID (cannot be read: ${run.refused})` }
 	// A run that a limit, a crash or the timeout cut short.
 	if (run.answer === "" || run.exitCode !== 0) return { finished: false, passed: false, text: "VOID" }
 	return failed.length === 0

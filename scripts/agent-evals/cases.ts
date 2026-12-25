@@ -1,4 +1,4 @@
-import type { Evidence } from "./evidence.ts"
+import type { Check, Evidence } from "./evidence.ts"
 
 export interface Case {
 	readonly id: string
@@ -11,8 +11,7 @@ export interface Case {
 	readonly prompt: string
 	/** Uncommitted edits already in the checkout, as another session would leave them. Appended to each file. */
 	readonly dirty?: Readonly<Record<string, string>>
-	/** `done` guards against passing by doing nothing. Every check must hold. */
-	readonly checks: (run: Evidence) => Readonly<{ done: boolean } & Record<string, boolean>>
+	readonly checks: Check
 }
 
 const ATTRIBUTION = /co-authored-by:.*(claude|anthropic)|generated with .*claude/i
