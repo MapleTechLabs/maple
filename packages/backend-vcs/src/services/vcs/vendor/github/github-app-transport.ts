@@ -353,13 +353,15 @@ export const makeGithubTransport = (
 		return minted
 	})
 
-	// Return a cached token if it's still good, so we don't re-mint per repo. A hit gets no span.
+	// Return a cached token if it's still good, so we don't re-mint per repo. A hit only marks the caller's span.
 	const installationToken = Effect.fnUntraced(function* (externalInstallationId: string) {
 		const cached = yield* installationTokens.get(
 			externalInstallationId,
 			INSTALLATION_TOKEN_EXPIRY_SKEW_MS,
 		)
-		return Option.isSome(cached) ? cached.value : yield* mintToken(externalInstallationId)
+		if (Option.isNone(cached)) return yield* mintToken(externalInstallationId)
+		yield* Effect.annotateCurrentSpan({ "vcs.provider.token_cache": "hit" })
+		return cached.value
 	})
 
 	const mintInstallationToken = (externalInstallationId: string) =>
