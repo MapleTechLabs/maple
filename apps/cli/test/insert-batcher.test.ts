@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
-import { DateTime, Effect, Result, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Number as Num, Result, Array as Arr, String as Str } from "effect"
 import { Chdb } from "@maple/local-server/chdb"
 import {
 	insertErrorDetail,
@@ -136,39 +136,38 @@ test("InsertBatcher", async () => {
 		const scattered = await send((i) => i % 80 === 7)
 		expect([scattered.inserts.length, scattered.checks, scattered.goodFailed]).toEqual([2, 55, 0])
 		const all = await send(() => true)
-		expect([all.inserts.length, all.checks, all.goodFailed]).toEqual([1, MAX_ROW_CHECKS, 0])
+		expect([all.inserts.length, all.checks, all.goodFailed]).toEqual([3, MAX_ROW_CHECKS, 0])
 	}
 	{
-		// an insert of readable rows that fails is not run again: the table may have kept them
+		// when every insert fails, two exports are tried alone and the rest fail untried
 		const { statements, insert } = recording(isInsert)
 		const outcomes = await Promise.all(
 			Arr.map(["a", "b", "c", "d"], (body) => insert([{ datasource: "logs", ndjson: rows(body) }])),
 		)
 		for (const outcome of outcomes)
 			expect(outcome).toEqual({ accepted: 0, failure: { datasource: "logs" } })
-		expect(Arr.filter(statements, isInsert)).toHaveLength(1)
+		expect(Arr.filter(statements, isInsert)).toHaveLength(3)
 	}
 	{
-		// only a bad row proves that nothing was stored: after any other error in a check, no second insert
+		// a shared insert that fails for another reason than a bad row: each export goes in alone, once
 		const send = async (insertError: string, checkError: string) => {
 			const statements: string[] = []
 			const batcher = new InsertBatcher({
 				exec: (sql) => {
 					statements.push(sql)
-					if (isInsert(sql)) throw new Error(insertError)
-					if (Str.includes("b1")(sql)) throw new Error(checkError)
+					if (isInsert(sql) && Str.includes("a1")(sql) && Str.includes("b1")(sql))
+						throw new Error(insertError)
+					if (!isInsert(sql) && Str.includes("b1")(sql)) throw new Error(checkError)
 				},
 			})
-			const errors = await Promise.all(
+			const outcomes = await Promise.all(
 				Arr.map(["a1", "b1", "c1"], (body) =>
-					Effect.runPromise(
-						Effect.flip(batcher.insert([{ datasource: "logs", ndjson: rows(body) }])),
-					),
+					outcome(batcher.insert([{ datasource: "logs", ndjson: rows(body) }])),
 				),
 			)
-			// None is blamed for its rows: every check that found nothing wrong with them says so.
-			for (const error of errors) expect(error).toMatchObject({ accepted: 0, shared: true })
-			return Arr.filter(statements, isInsert).length
+			expect(outcomes).toEqual([{ accepted: 1 }, { accepted: 1 }, { accepted: 1 }])
+			const [, ...retries] = Arr.filter(statements, isInsert)
+			return Arr.map(["a1", "b1", "c1"], (body) => Arr.filter(retries, Str.includes(body)).length)
 		}
 		const viewFailed =
 			"Code: 395. DB::Exception: while pushing to view (FUNCTION_THROW_IF_VALUE_IS_NON_ZERO)"
@@ -182,7 +181,7 @@ test("InsertBatcher", async () => {
 				"Code: 173. DB::Exception: near 'Code: 27. DB::Exception'",
 				"the connection broke",
 			])
-				expect(await send(insertError, checkError)).toBe(1)
+				expect(await send(insertError, checkError)).toEqual([1, 1, 1])
 	}
 	{
 		// an engine error quoting shared rows reaches no sender, one about its own rows does
@@ -196,15 +195,19 @@ test("InsertBatcher", async () => {
 			Effect.runPromise(Effect.flip(batcher.insert([{ datasource, ndjson: rows(body) }]))).then(
 				(error) => insertErrorDetail(error, String),
 			)
-		const [own, a, b] = await Promise.all([
+		const [own, a, b, untried] = await Promise.all([
 			seen("logs", "secret-log"),
 			seen("traces", "span-a"),
 			seen("traces", "span-b"),
+			seen("traces", "span-c"),
 			outcome(batcher.insert([{ datasource: "logs", ndjson: rows("fine") }])),
 		])
 		expect(own).toContain("secret-log")
-		for (const message of [a, b])
-			expect(message).toMatch(/^an insert it shared with other exports failed/)
+		expect(a).toContain("span-a")
+		expect(a).not.toContain("span-b")
+		expect(b).toContain("span-b")
+		expect(b).not.toContain("span-a")
+		expect(untried).toMatch(/^an insert it shared with other exports failed/)
 	}
 	{
 		// the one readable export left is inserted alone, so its sender gets the engine's error
@@ -298,8 +301,13 @@ describeWithChdb("InsertBatcher against the engine", () => {
 		expect(await Promise.all(outcomes)).toEqual([{ accepted: 1 }, { accepted: 1 }, { accepted: 1 }])
 	})
 
-	const spanExport = (names: ReadonlyArray<string>) => {
-		const time = String(BigInt(DateTime.nowUnsafe().epochMilliseconds) * 1_000_000n)
+	/** One span per name, stamped now, or with `firstDay` each a day later than the one before. */
+	const spanExport = (names: ReadonlyArray<string>, firstDay?: number) => {
+		const now = DateTime.nowUnsafe()
+		const time = (i: number) => {
+			const at = firstDay === undefined ? now : DateTime.add(now, { days: Num.sum(firstDay, i) })
+			return String(BigInt(at.epochMilliseconds) * 1_000_000n)
+		}
 		return encodeTraces({
 			resourceSpans: [
 				{
@@ -311,8 +319,8 @@ describeWithChdb("InsertBatcher against the engine", () => {
 								spanId: Str.padStart(16, "b")(String(i)),
 								name,
 								kind: 2,
-								startTimeUnixNano: time,
-								endTimeUnixNano: time,
+								startTimeUnixNano: time(i),
+								endTimeUnixNano: time(i),
 								status: { code: 2 },
 							})),
 						},
@@ -354,9 +362,9 @@ describeWithChdb("InsertBatcher against the engine", () => {
 		expect(count("logs")).toBe(before + 70_000)
 	})
 
-	// The engine stores the block in `traces` before the views run, and keeps it when one of them
-	// fails. So a second insert of the same exports would store their spans twice.
-	test("exports whose shared insert fails in a view are not inserted again", async () => {
+	// The engine may or may not keep the rows of an insert that fails in a view, so the shared insert
+	// can leave one copy behind before the export goes in alone.
+	test("a view that fails for one export fails no other", async () => {
 		db.exec("CREATE TABLE refusing (x String) ENGINE = MergeTree ORDER BY x")
 		db.exec(
 			`CREATE MATERIALIZED VIEW refusing_mv TO refusing AS
@@ -365,15 +373,27 @@ describeWithChdb("InsertBatcher against the engine", () => {
 		const outcomes = await Promise.all(
 			Arr.map(["a", "b", "refused", "c"], (name) => outcome(inserts.insert(spanExport([name])))),
 		)
-		for (const result of outcomes)
-			expect(result).toEqual({ accepted: 0, failure: { datasource: "traces" } })
 		db.exec("DROP VIEW refusing_mv")
-		expect(
-			Str.trim(
-				db.query("SELECT max(n) FROM (SELECT count() AS n FROM traces GROUP BY SpanName)", "TSVRaw"),
-			),
-		).toBe("1")
-		expect(count("traces")).toBe(4)
+		expect(outcomes).toEqual([
+			{ accepted: 1 },
+			{ accepted: 1 },
+			{ accepted: 0, failure: { datasource: "traces" } },
+			{ accepted: 1 },
+		])
+		for (const name of ["a", "b", "c"])
+			expect([1, 2]).toContain(count(`traces WHERE SpanName = '${name}'`))
+	})
+
+	// The engine refuses an insert that touches more than 100 partitions, and there is one per day.
+	test("exports that only together cover too many days are all stored", async () => {
+		const days = (first: number) =>
+			spanExport(
+				Arr.makeBy(60, () => "days"),
+				first,
+			)
+		const outcomes = await Promise.all(Arr.map([0, 60], (first) => outcome(inserts.insert(days(first)))))
+		expect(outcomes).toEqual([{ accepted: 60 }, { accepted: 60 }])
+		expect(count("traces WHERE SpanName = 'days'")).toBe(120)
 	})
 
 	test("each kind of row the engine cannot read is recognised, and the rows around it are stored once", async () => {

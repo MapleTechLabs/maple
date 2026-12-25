@@ -13,6 +13,7 @@ import { Number as Num, Effect, Option, Result, Schema, Array as Arr } from "eff
 import { ChdbClosedError, type Chdb } from "./chdb"
 import {
 	buildBatchedInsertStatements,
+	buildInsertStatements,
 	buildRowCheckSql,
 	hasInsertTemplate,
 	MAX_ESCAPED_PAYLOAD_BYTES,
@@ -48,7 +49,7 @@ export const insertErrorDetail = (error: LocalInsertError, describe: (cause: unk
 
 /**
  * Row checks after one failed insert. Finding one bad export among 256 takes 17, and
- * they block the JS thread, so exports still unchecked after this many fail.
+ * they block the JS thread, so exports still unchecked after this many are retried alone.
  */
 export const MAX_ROW_CHECKS = 64
 
@@ -60,7 +61,7 @@ interface InsertFailure {
 
 /**
  * The engine's codes for a row it cannot read, collected by reading bad rows of every input
- * type. Any other code may be about the engine, and then rows may be stored already.
+ * type. Any other code may be about the engine or the whole statement.
  */
 const UNREADABLE_ROW_CODES: ReadonlySet<string> = new Set([
 	"25", // CANNOT_PARSE_ESCAPE_SEQUENCE
@@ -213,11 +214,8 @@ export class InsertBatcher {
 			// Whatever throws here, every export still settles below rather than waiting forever.
 			const inserted = Result.try(() => this.#insertDatasource(datasource, parts))
 			if (Result.isFailure(inserted))
-				failShared(
-					datasource,
-					Arr.filter(parts, ({ queued }) => queued.failure === undefined),
-					inserted.failure,
-				)
+				for (const { queued } of parts)
+					queued.failure ??= { datasource, cause: inserted.failure, shared: true }
 		}
 		for (const owner of queue)
 			owner.settle(
@@ -247,7 +245,7 @@ export class InsertBatcher {
 					shared: false,
 				}
 			else
-				this.#insertReadable(
+				this.#retry(
 					datasource,
 					Arr.map(statement.parts, ({ owner }) => owner),
 					inserted.failure,
@@ -258,16 +256,20 @@ export class InsertBatcher {
 	/**
 	 * A shared statement fails whole. The engine reads every row before it writes one, so
 	 * a row it cannot read means nothing was stored: find the exports with such rows by
-	 * reading alone, in halves, then insert the others together. Any other failure may have
-	 * left rows in the table (a view that fails does), so nothing is inserted a second time.
+	 * reading alone, in halves, and insert the others together. After any other failure
+	 * each export is inserted alone.
 	 */
-	#insertReadable(datasource: string, parts: ReadonlyArray<QueuedPart>, cause: unknown): void {
-		if (!isUnreadableRowError(cause)) return failShared(datasource, parts, cause)
+	#retry(datasource: string, parts: ReadonlyArray<QueuedPart>, cause: unknown): void {
+		if (!isUnreadableRowError(cause)) return this.#insertEachAlone(datasource, parts, cause)
 		const readable: QueuedPart[] = []
+		const unchecked: QueuedPart[] = []
 		let unreadable = 0
 		let checks = 0
 		const check = (half: ReadonlyArray<QueuedPart>): void => {
-			if (checks >= MAX_ROW_CHECKS) return failShared(datasource, half, cause)
+			if (checks >= MAX_ROW_CHECKS) {
+				unchecked.push(...half)
+				return
+			}
 			checks = Num.increment(checks)
 			const sql = buildRowCheckSql(
 				datasource,
@@ -280,9 +282,10 @@ export class InsertBatcher {
 			const [first] = half
 			if (Result.isSuccess(read)) readable.push(...half)
 			else if (half.length === 1 && first !== undefined) {
-				if (!isUnreadableRowError(read.failure)) return failShared(datasource, half, cause)
-				unreadable = Num.increment(unreadable)
-				first.queued.failure = { datasource, cause: read.failure, shared: false }
+				if (isUnreadableRowError(read.failure)) {
+					unreadable = Num.increment(unreadable)
+					first.queued.failure = { datasource, cause: read.failure, shared: false }
+				} else unchecked.push(first)
 			} else {
 				const [left, right] = Arr.splitAt(half, Math.ceil(Num.divideUnsafe(half.length, 2)))
 				check(left)
@@ -290,34 +293,34 @@ export class InsertBatcher {
 			}
 		}
 		check(parts)
-		if (unreadable === 0) return failShared(datasource, readable, cause)
-		const statements = buildBatchedInsertStatements(
-			datasource,
-			Arr.map(readable, (part) => ({ owner: part, ndjson: part.ndjson })),
-			this.#maxPayloadBytes,
-		)
-		for (const statement of statements) {
-			const inserted = Result.try(() => this.#db.exec(statement.sql))
-			if (Result.isFailure(inserted))
-				for (const { owner } of statement.parts)
-					owner.queued.failure = {
-						datasource,
-						cause: inserted.failure,
-						shared: statement.parts.length > 1,
-					}
-			else
-				for (const { owner, rowCount } of statement.parts)
-					owner.queued.accepted = Num.sum(owner.queued.accepted, rowCount)
+		if (unreadable === 0) return this.#insertEachAlone(datasource, parts, cause)
+		this.#insertDatasource(datasource, readable)
+		this.#insertEachAlone(datasource, unchecked, cause)
+	}
+
+	/**
+	 * Two failures in a row read as the table failing for everyone (too many parts,
+	 * memory), and the rest fail untried.
+	 */
+	#insertEachAlone(datasource: string, parts: ReadonlyArray<QueuedPart>, cause: unknown): void {
+		let failedInARow = 0
+		for (const part of parts) {
+			if (failedInARow >= 2) part.queued.failure = { datasource, cause, shared: true }
+			else failedInARow = this.#insertAlone(datasource, part) ? 0 : Num.increment(failedInARow)
 		}
 	}
-}
 
-const failShared = (
-	datasource: string,
-	parts: ReadonlyArray<Pick<QueuedPart, "queued">>,
-	cause: unknown,
-): void => {
-	for (const { queued } of parts) queued.failure = { datasource, cause, shared: true }
+	#insertAlone(datasource: string, part: QueuedPart): boolean {
+		for (const statement of buildInsertStatements(datasource, part.ndjson, this.#maxPayloadBytes)) {
+			const inserted = Result.try(() => this.#db.exec(statement.sql))
+			if (Result.isFailure(inserted)) {
+				part.queued.failure = { datasource, cause: inserted.failure, shared: false }
+				return false
+			}
+			part.queued.accepted = Num.sum(part.queued.accepted, statement.rowCount)
+		}
+		return true
+	}
 }
 
 const failed = (accepted: number, failure: InsertFailure) =>

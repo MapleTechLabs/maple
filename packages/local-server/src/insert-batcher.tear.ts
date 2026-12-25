@@ -2,11 +2,11 @@ import { fail, g, generated, host, test } from "@maple/oracle/simulation"
 import { Array as Arr, Effect, Exit, Number as Num, Option, Schema, String as Str } from "effect"
 import { InsertBatcher, type LocalInsertError, MAX_ROW_CHECKS } from "./insert-batcher"
 
-// OTLP exports overlap while the engine refuses single rows, or everything for a while, or stores the
-// rows and then fails, as it does when a view fails. Each export gets one answer. A success means each
-// of its rows was stored exactly once; a failure names how many were committed, and those really are in
-// the store. No row is ever stored twice. No export waits forever, and none loses rows to another
-// export's bad row.
+// OTLP exports overlap while the engine refuses single rows, or every shared insert, or everything for a
+// while, or stores the rows and then fails, as it can when a view fails. Each export gets one answer. A
+// success means each of its rows was committed exactly once; a failure names how many were committed, and
+// those really are in the store. A row gets a second copy only when a failed insert left the first one
+// behind. No export waits forever, and none loses rows to another export's bad row or shared insert.
 const ROW = /row-(\d+)-(\d+)-(logs|traces)-(ok|bad)/g
 /** Two big rows exceed one statement's payload budget, so shared inserts split. */
 const MAX_PAYLOAD_BYTES = 200_000
@@ -21,6 +21,8 @@ const isBad = Str.endsWith("-bad")
 type Engine =
 	| "up"
 	| "refuses"
+	/** Refuses inserts of more than one export, as when together they touch too many partitions. */
+	| "refuses-shared"
 	/** The insert fails with the error of a bad row, as a view that parses a value does. */
 	| "stores-then-fails"
 	/** The same, and then the engine has no memory to read the rows of every second export. */
@@ -84,10 +86,13 @@ const open = (bug: string | undefined) => {
 				if (bad) refuse("Code: 27. DB::Exception: cannot parse input", names, reading)
 				if (reading && starved) refuse("Code: 173. DB::Exception: cannot allocate", names, reading)
 				if (reading) return
-				if (engine === "refuses") refuse("Code: 252. DB::Exception: too many parts", names, reading)
-				const store = engine === "up" ? committed : leftBehind
+				const shared = new Set(Arr.map(matches, (row) => row[1])).size > 1
+				if (engine === "refuses" || (engine === "refuses-shared" && shared))
+					refuse("Code: 252. DB::Exception: too many parts", names, reading)
+				const works = engine === "up" || engine === "refuses-shared"
+				const store = works ? committed : leftBehind
 				for (const name of names) store.set(name, Num.increment(store.get(name) ?? 0))
-				if (engine !== "up") refuse("Code: 27. DB::Exception: while pushing to view", names, reading)
+				if (!works) refuse("Code: 27. DB::Exception: while pushing to view", names, reading)
 			},
 		},
 		MAX_PAYLOAD_BYTES,
@@ -123,9 +128,15 @@ const open = (bug: string | undefined) => {
 		if (answer.accepted !== stored) wrong ??= `answered ${answer.accepted} rows, ${stored} are stored`
 		if (answer.ok && stored !== names.length) wrong ??= `succeeded with ${stored} of ${names.length} rows`
 		const good = !Arr.some(names, isBad)
-		// More bad exports than the checks can find: the rest fail unread, by design.
+		// More bad exports than the checks can find: the rest go in alone until two fail in a row.
 		const unchecked = Arr.some(names, (name) => overBudget.has(name))
-		if (!answer.ok && good && engine === "up" && !refusedAsClosed && !unchecked)
+		if (
+			!answer.ok &&
+			good &&
+			(engine === "up" || engine === "refuses-shared") &&
+			!refusedAsClosed &&
+			!unchecked
+		)
 			wrong ??= "an export of good rows failed while the engine was up"
 	}
 	return {
@@ -169,7 +180,9 @@ const open = (bug: string | undefined) => {
 			waiting,
 			twice: Arr.filter(
 				[...committed.keys(), ...leftBehind.keys()],
-				(name) => Num.sum(committed.get(name) ?? 0, leftBehind.get(name) ?? 0) > 1,
+				(name) =>
+					(committed.get(name) ?? 0) > 1 ||
+					Num.sum(committed.get(name) ?? 0, leftBehind.get(name) ?? 0) > 2,
 			).length,
 			wrong,
 			owesAll,
@@ -202,7 +215,14 @@ const actions = g.frequency<Action>(
 		1,
 		g.object({
 			op: g.constant("engine" as const),
-			engine: g.element(["up", "up", "refuses", "stores-then-fails", "stores-then-starves"] as const),
+			engine: g.element([
+				"up",
+				"up",
+				"refuses",
+				"refuses-shared",
+				"stores-then-fails",
+				"stores-then-starves",
+			] as const),
 		}),
 	],
 	[1, g.object({ op: g.constant("statement" as const) })],
@@ -230,7 +250,7 @@ export default test({
 	},
 	check(w) {
 		const { waiting, twice, wrong, owesAll } = w.snapshots.app
-		if (twice > 0) fail(`${id}.twice`, `${twice} rows were stored twice`)
+		if (twice > 0) fail(`${id}.twice`, `${twice} rows were stored too often`)
 		if (wrong !== null) fail(`${id}.wrong-answer`, wrong)
 		if (owesAll && waiting > 0) fail(`${id}.unanswered`, `${waiting} exports still wait after a flush`)
 	},
