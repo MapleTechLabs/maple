@@ -134,6 +134,9 @@ const SeverityRule = (
 									entries: CONFIDENCE_ENTRIES,
 									size: "sm",
 									className: "w-24",
+									ariaLabel: `Minimum AI confidence for ${severity} severity`,
+									// Without a destination the severity escalates nowhere, and its row is not saved.
+									isDisabled: isLocked || draft[severity].destinationIds.length === 0,
 									renderValue: (value) => [value],
 								}),
 							),
