@@ -390,6 +390,13 @@ describe("find_errors", () => {
 		expect(text).toContain("Showing 1 of 40 fingerprints, 22,972 of 237,000 error occurrences")
 		expect(text).toContain("231,000 occurrences are error spans without an exception")
 	})
+
+	it("keeps its filters in the chart it suggests", async () => {
+		const text = markdown(await call("find_errors", { service: "api", environment: "production" }))
+		expect(text).toContain("Service: api · Environment: production")
+		expect(text).toMatch(/query_data [^`]*service="api" environments=\["production"\]/)
+		expect(text).not.toMatch(/error_detail [^`]*environment=/)
+	})
 })
 
 it("list_error_issues", async () => {

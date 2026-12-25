@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Option, Struct } from "effect"
 import { FindErrorsOutput } from "@maple/mcp-outputs"
 import {
 	findErrors,
@@ -12,7 +12,7 @@ import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { CurrentMcpTenant } from "../tenant"
 import { formatNumber, truncate } from "../lib/format"
 import * as P from "../lib/params"
-import { doc, windowArgs } from "../lib/tool-doc"
+import { doc } from "../lib/tool-doc"
 import { emptyResultHints } from "../lib/empty-result-hints"
 import { orFallback } from "../lib/fallback"
 
@@ -138,6 +138,7 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 			return {
 				timeRange: { start: st, end: et },
 				identity,
+				...Struct.pick(input, ["service", "environment"]),
 				errors: Arr.map(errors, (error) => ({
 					fingerprintHash: error.fingerprintHash,
 					label: labels.get(error.fingerprintHash) ?? error.label,
@@ -155,9 +156,15 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 		}),
 		render: (output) => {
 			const noun = output.identity === "unexpected" ? "unexpected-identity errors" : "errors"
+			// Neither next tool takes the single `environment` that windowArgs carries.
+			const window = { start_time: output.timeRange.start, end_time: output.timeRange.end }
 			return {
 				title: output.identity === "unexpected" ? "Unexpected Error Identities" : "Errors by Type",
-				scope: [["Time range", `${output.timeRange.start} to ${output.timeRange.end}`]],
+				scope: [
+					["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
+					["Service", output.service],
+					["Environment", output.environment],
+				],
 				...(output.errors.length === 0
 					? {
 							empty: {
@@ -199,7 +206,7 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 					...Arr.map(output.errors.slice(0, 3), (error) =>
 						doc.next(
 							"error_detail",
-							{ fingerprint: error.fingerprintHash, ...windowArgs(output) },
+							{ fingerprint: error.fingerprintHash, ...window },
 							`sample traces and logs for "${error.label}"`,
 						),
 					),
@@ -212,7 +219,14 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 										source: "traces",
 										kind: "timeseries",
 										metric: "error_rate",
-										...windowArgs(output),
+										service: output.service,
+										environments: Option.getOrUndefined(
+											Option.map(
+												Option.fromUndefinedOr(output.environment),
+												(environment) => [environment],
+											),
+										),
+										...window,
 									},
 									"chart the error rate trend",
 								),
