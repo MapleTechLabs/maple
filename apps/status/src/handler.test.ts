@@ -571,10 +571,21 @@ describe("break-glass updates", () => {
 				title,
 				scheduledStart: Date.UTC(2026, 10, 2, 8, 0),
 				scheduledEnd: Date.UTC(2026, 10, 2, 9, 30),
+				updates: [
+					{
+						id: `${id}-1`,
+						at: Date.UTC(2026, 9, 20),
+						status: "scheduled",
+						body: "Planned",
+						source: "dashboard",
+						overlayEntryId: null,
+					},
+				],
 			})
 		publish(
 			fake,
 			makeSnapshot({
+				generatedAt: Date.UTC(2026, 10, 1, 12, 0),
 				incidents: [planned("db", "Upgrade; writes pause"), planned("net", "Router swap")],
 			}),
 		)
@@ -587,6 +598,9 @@ describe("break-glass updates", () => {
 		expect(event).toContain("DTSTART:20261102T080000Z\r\nDTEND:20261102T093000Z\r\n")
 		expect(event).toContain("Upgrade\\; writes pause")
 		expect(event).not.toContain("Router swap")
+
+		// Stamped by the publish, not the older update: a reschedule posts none and must still replace the event.
+		expect(event).toContain("DTSTAMP:20261101T120000Z")
 
 		expect(await (await send(fake, `${PAGE}calendar.ics`)).text()).toContain("Router swap")
 		expect((await send(fake, `${PAGE}calendar.ics?incident=nope`)).status).toBe(404)

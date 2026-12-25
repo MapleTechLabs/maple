@@ -1,6 +1,6 @@
 import { foldIcsLine, icsDateTime, icsText } from "@maple/alerting-core/oncall-ics"
 import type { StatusPagePublicSnapshot, StatusPageSnapshotIncident } from "@maple/domain/status-page"
-import { Array as Arr, Number as Num } from "effect"
+import { Array as Arr } from "effect"
 import { pageTitle } from "./format"
 
 export const CALENDAR_PATH = "/calendar.ics"
@@ -12,22 +12,20 @@ const eventLines = (
 	incident: StatusPageSnapshotIncident,
 	start: number,
 	pageUrl: string,
-): ReadonlyArray<string> => {
-	const changedAt = Num.ReducerMax.combineAll([0, ...Arr.map(incident.updates, (update) => update.at)])
-	return [
-		"BEGIN:VEVENT",
-		// The same id on every render: a calendar moves the event it holds when the work is rescheduled.
-		`UID:${snapshot.pageId}-${incident.id}@maple.dev`,
-		`DTSTAMP:${icsDateTime(changedAt === 0 ? snapshot.generatedAt : changedAt)}`,
-		`DTSTART:${icsDateTime(start)}`,
-		...(incident.scheduledEnd === null ? [] : [`DTEND:${icsDateTime(incident.scheduledEnd)}`]),
-		`SUMMARY:${icsText(`${snapshot.page.name}: ${incident.title}`)}`,
-		`URL:${pageUrl}/#incident-${incident.id}`,
-		// Shown as free time: someone else's maintenance is not a meeting.
-		"TRANSP:TRANSPARENT",
-		"END:VEVENT",
-	]
-}
+): ReadonlyArray<string> => [
+	"BEGIN:VEVENT",
+	// The same id on every render: a calendar moves the event it holds when the work is rescheduled.
+	`UID:${snapshot.pageId}-${incident.id}@maple.dev`,
+	// Moves with every publish, so a calendar takes new dates even when no update was posted with them.
+	`DTSTAMP:${icsDateTime(snapshot.generatedAt)}`,
+	`DTSTART:${icsDateTime(start)}`,
+	...(incident.scheduledEnd === null ? [] : [`DTEND:${icsDateTime(incident.scheduledEnd)}`]),
+	`SUMMARY:${icsText(`${snapshot.page.name}: ${incident.title}`)}`,
+	`URL:${pageUrl}/#incident-${incident.id}`,
+	// Shown as free time: someone else's maintenance is not a meeting.
+	"TRANSP:TRANSPARENT",
+	"END:VEVENT",
+]
 
 /**
  * The page's planned maintenance as an iCalendar feed, or only the one `incidentId` names.
