@@ -144,3 +144,22 @@ extension MapleClient {
 		}
 	}
 }
+
+extension AlertRule {
+	/// The one service an incident of this rule is about. A rule scoped to several services runs
+	/// once per service and names it in the group key; so does a rule grouped by service. Any other
+	/// group key is a span name, an attribute or the like. Nil when there is no single service.
+	public func service(forGroup groupKey: String?) -> String? {
+		if serviceNames.count == 1 { return serviceNames[0] }
+		guard let groupKey else { return nil }
+		if serviceNames.contains(groupKey) { return groupBy == nil || groupBy == ["service.name"] ? groupKey : nil }
+		return serviceNames.isEmpty && groupBy == ["service.name"] && groupKey != "__total__" ? groupKey : nil
+	}
+
+	/// Whether an incident of this rule concerns `service`.
+	public func concerns(service: String, groupKey: String?) -> Bool {
+		if let named = self.service(forGroup: groupKey) { return named == service }
+		if serviceNames.isEmpty { return groupKey == nil && !excludeServiceNames.contains(service) }
+		return serviceNames.contains(service)
+	}
+}

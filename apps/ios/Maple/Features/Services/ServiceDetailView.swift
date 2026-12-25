@@ -147,11 +147,9 @@ final class ServiceDetailModel {
 		guard let ruleItems = try? await api.alertRules(limit: 100, cursor: nil).items else { return nil }
 		let rules = Dictionary(ruleItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 		return incidents.compactMap { incident in
-			guard let rule = rules[incident.ruleId] else { return nil }
-			let scoped = rule.serviceNames.contains(name)
-			let grouped = incident.groupKey == name
-			let global = rule.serviceNames.isEmpty && !rule.excludeServiceNames.contains(name) && incident.groupKey == nil
-			guard scoped || grouped || global else { return nil }
+			guard let rule = rules[incident.ruleId], rule.concerns(service: name, groupKey: incident.groupKey) else {
+				return nil
+			}
 			return IncidentCard(
 				incident: incident, serviceNames: rule.serviceNames, display: SignalDisplay(rule: rule), observations: []
 			)

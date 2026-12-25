@@ -40,4 +40,27 @@ struct AlertRuleDefinitionTests {
 		let params = try AlertRuleDefinition.createParams(from: Self.rule { $0["group_by"] = [String]() })
 		#expect(params.groupBy == nil)
 	}
+
+	@Test("An incident's service is the one its rule names or groups by")
+	func incidentService() throws {
+		func rule(services: [String] = [], groupBy: [String]? = nil) throws -> AlertRule {
+			try Self.rule {
+				$0["service_names"] = services
+				$0["group_by"] = groupBy ?? NSNull()
+			}
+		}
+		#expect(try rule(services: ["checkout"]).service(forGroup: nil) == "checkout")
+		#expect(try rule(groupBy: ["service.name"]).service(forGroup: "payments") == "payments")
+		// One incident per service, named in the group key, without a group-by.
+		#expect(try rule(services: ["checkout", "payments"]).service(forGroup: "payments") == "payments")
+		// A span name is not a service.
+		#expect(try rule(groupBy: ["span.name"]).service(forGroup: "GET /checkout") == nil)
+
+		let both = try rule(services: ["checkout", "payments"])
+		#expect(both.concerns(service: "payments", groupKey: "payments"))
+		#expect(!both.concerns(service: "checkout", groupKey: "payments"))
+		#expect(both.concerns(service: "checkout", groupKey: nil))
+		#expect(try rule().concerns(service: "checkout", groupKey: nil))
+		#expect(try !rule(groupBy: ["span.name"]).concerns(service: "checkout", groupKey: "GET /checkout"))
+	}
 }

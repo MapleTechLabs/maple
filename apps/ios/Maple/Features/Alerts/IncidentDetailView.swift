@@ -81,7 +81,7 @@ final class IncidentDetailModel {
 		let end = min(closed.addingTimeInterval(10 * 60), Date())
 		let start = max(opened.addingTimeInterval(-30 * 60), end.addingTimeInterval(-3 * 3600))
 		let window = ResolvedTimeWindow(start: snapMinute(start), end: snapMinute(end))
-		let serviceName = Self.serviceName(for: incident, rule: rule)
+		let serviceName = rule?.service(forGroup: incident.groupKey)
 
 		async let signalTask = ruleSignal(incident: incident, rule: rule, window: window)
 		async let deliveriesTask = api.alertDeliveries(incidentId: incident.id, limit: 50)
@@ -159,18 +159,6 @@ final class IncidentDetailModel {
 			return RuleSignal.Point(date: date, value: value, breached: check.status == .breached)
 		}
 		return signal
-	}
-
-	/// A grouped-by-service rule puts the service in the group key; a rule
-	/// scoped to one service names it. Anything broader has no single service.
-	private static func serviceName(for incident: AlertIncident, rule: AlertRule?) -> String? {
-		if let rule, rule.serviceNames.count == 1 { return rule.serviceNames[0] }
-		if let group = incident.groupKey, group != "__total__", let rule,
-			rule.groupBy != nil, rule.serviceNames.isEmpty || rule.serviceNames.contains(group)
-		{
-			return group
-		}
-		return nil
 	}
 
 	private func snapMinute(_ date: Date) -> Date {
