@@ -17,6 +17,7 @@ import { nativePageProps } from "../../../context"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	DashboardBoardSnapshot,
+	type LiveBoard,
 	LiveDashboardBoard,
 	LiveOrgDashboardTags,
 	ReadDashboardShares,
@@ -207,6 +208,10 @@ export const entryModel: ViewModel = {
 
 type Args = { readonly props: ViewProps; readonly model: ViewModel }
 
+/** The live board said what it is (or that there is none); nothing read over HTTP replaces that. */
+const hasLiveAnswer = (live: AsyncResult.AsyncResult<LiveBoard>): boolean =>
+	AsyncResult.isSuccess(live) && live.value._tag !== "Unavailable"
+
 export const ViewDef = Html.component({
 	name: "DashboardView",
 	props: ViewProps,
@@ -230,8 +235,10 @@ export const ViewDef = Html.component({
 		},
 		snapshot: {
 			query: DashboardBoardSnapshot,
-			args: ({ props, model }: Args) =>
-				model.isSnapshotRequested
+			// Raced with the live board until that answers. An edit session waits for live: it needs
+			// the writable board.
+			args: ({ props, model, queries }) =>
+				model.isSnapshotRequested || (props.search.mode !== "edit" && !hasLiveAnswer(queries.board))
 					? { dashboardId: props.dashboardId, attempt: model.syncAttempt }
 					: undefined,
 		},
@@ -290,16 +297,19 @@ export type BoardState =
 	| Readonly<{ _tag: "Loading" }>
 	| Readonly<{ _tag: "Failed"; failure: LoadFailure }>
 	| Readonly<{ _tag: "Missing" }>
-	/** `isSnapshot`: an HTTP read while live sync is down, drawn read-only. */
+	/** `isSnapshot`: read over HTTP before live sync answered, drawn read-only. */
 	| Readonly<{ _tag: "Ready"; document: DashboardDocument; isSnapshot: boolean }>
 
-/** The live board wins; the snapshot stands in only while live sync has not answered. */
+/**
+ * The live board wins; the snapshot stands in only while live sync has not answered. A failed
+ * snapshot counts only once the bounded wait passed: until then live may still answer.
+ */
 export const boardOf = (model: ViewModel, queries: Queries): BoardState => {
 	const live = queries.board
 	if (AsyncResult.isSuccess(live) && live.value._tag === "Document")
 		return { _tag: "Ready", document: live.value.document, isSnapshot: false }
 	if (AsyncResult.isSuccess(live) && live.value._tag === "Missing") return { _tag: "Missing" }
-	if (!model.isSnapshotRequested) return { _tag: "Loading" }
+	if (!model.isSnapshotRequested && !AsyncResult.isSuccess(queries.snapshot)) return { _tag: "Loading" }
 	return AsyncResult.matchWithError(queries.snapshot, {
 		onInitial: (): BoardState => ({ _tag: "Loading" }),
 		onSuccess: ({ value }): BoardState => ({ _tag: "Ready", document: value, isSnapshot: true }),

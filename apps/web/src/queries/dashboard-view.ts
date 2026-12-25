@@ -109,7 +109,10 @@ export class LiveOrgDashboardTags extends Query.StreamService<LiveOrgDashboardTa
 const decodeDashboardId = Schema.decodeUnknownEffect(DashboardId)
 const FALLBACK_TIMEOUT = "10 seconds"
 
-/** The board over plain HTTP while the shape stream is down; `attempt` reads it again. */
+/**
+ * The board over plain HTTP: raced with the live one on entry, and its stand-in while sync is down;
+ * `attempt` reads it again. Not kept once unwatched, so a return never opens on an old answer.
+ */
 export class DashboardBoardSnapshot extends Query.Service<DashboardBoardSnapshot>()(
 	"maple/DashboardBoardSnapshot",
 	{
@@ -117,6 +120,7 @@ export class DashboardBoardSnapshot extends Query.Service<DashboardBoardSnapshot
 		success: DashboardDocument,
 		error: LoadFailure,
 		staleTime: "Infinity",
+		idleTimeToLive: 0,
 	},
 ) {
 	static readonly layer = this.toLayer(
