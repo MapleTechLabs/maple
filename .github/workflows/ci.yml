@@ -812,35 +812,18 @@ jobs:
                   MAPLE_REQUIRE_LIBCHDB: "1"
                   MAPLE_TELEMETRY: off
               run: |
-                  files=(
-                    tenant-isolation scoped-delete ai-evaluations local-service-map-rollup
-                    checkpoint-merge-freeze local-store-traces-rekey local-query-guard
-                    local-query-guard.fuzz raw-sql-gate-reference funnel-scenarios retention-scenarios list-services-namespace
-                    person-properties users-identity user-analytics histogram-metrics
-                    exponential-histogram-metrics metric-distribution-exemplars metric-declared-units stale-metric-points
-                    release-verification profile-sample-types audit-trail-action-family
-                    profile-hotspots service-usage-profiles search-traces-filters trace-filters search-traces-any-span
-                    cloud-resources traces-numeric-aggregation search-console-reads
-                    ingest-rule-preview service-identity cost-service-links alert-preset-population
-                    span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention
-                    local-store-trace-index-retention self-managed-retention-sorting-key
-                    infra-metrics-hourly logs-attribute-group-by span-detail-fields span-log-fidelity
-                    trace-span-signals cookieless-visits trace-index-reads probe-delivery
-                    metric-catalog-unit metric-catalog-rollups smart-alert-context
-                    errors-spanless-readers
-                    dependency-edges
-                    local-store-dependency-edges
-                    service-dependencies
-                  )
+                  # Built from the files, so a new suite cannot be left out. The promql leg runs the two excluded.
+                  files=$(grep -l describeWithChdb test/*.test.ts \
+                    --exclude=promql-engine.test.ts --exclude=promql-source.test.ts)
                   log_dir="$RUNNER_TEMP/chdb-cli-logs"
                   mkdir -p "$log_dir"
-                  printf '%s\n' "${files[@]}" | xargs -P 4 -I {} bash -c '
+                  printf '%s\n' "$files" | xargs -P 4 -I {} bash -c '
                     file="$1"
-                    log="$2/$file.log"
-                    if bun test --timeout 30000 "test/$file.test.ts" >"$log" 2>&1; then
-                      echo "PASS test/$file.test.ts"
+                    log="$2/$(basename "$file" .test.ts).log"
+                    if bun test --timeout 30000 "$file" >"$log" 2>&1; then
+                      echo "PASS $file"
                     else
-                      echo "::error::FAIL test/$file.test.ts"
+                      echo "::error::FAIL $file"
                       cat "$log"
                       exit 1
                     fi
