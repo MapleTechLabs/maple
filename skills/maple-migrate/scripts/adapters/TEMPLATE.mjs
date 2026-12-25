@@ -18,7 +18,7 @@ const logRecord = (line, ctx) => ({
 	time: new Date(line.timestamp).toISOString(),
 	// Every record needs one.
 	service: line.app?.slice(0, 500) || "unknown_service",
-	environment: line.env?.slice(0, 500),
+	environment: line.env?.slice(0, 500) || null,
 	severity: SEVERITY[line.level],
 	// The spec has the longest length of each text.
 	body: line.message.slice(0, 256_000),
