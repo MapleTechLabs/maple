@@ -37,7 +37,7 @@ import { daysOf, previewDocument, previewTheme } from "../preview-model"
 import { PreviewFrame } from "../preview-view"
 import { statusPageAgentPrompt } from "./agent-prompt"
 import { BuilderMessage as Msg } from "./messages"
-import { type BuilderModel, orderedRows } from "./state"
+import { type BuilderModel, missingName, orderedRows } from "./state"
 import { type H, NumberedSteps } from "./view-form"
 
 const isSlug = Schema.is(StatusPageSlug)
@@ -159,7 +159,7 @@ export const FooterBar = (h: H, model: BuilderModel, isReady: boolean) =>
 		label: "Publish",
 		leading: [
 			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-				"Nothing is public until you publish.",
+				missingName(model) ?? "Nothing is public until you publish.",
 			),
 		],
 		actions: [
