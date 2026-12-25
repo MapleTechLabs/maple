@@ -23,6 +23,15 @@ on:
             - "packages/backend-core/src/services/warehouse/**"
             - "packages/backend-integrations/src/services/integrations/oauth/**"
             - "packages/backend-platform/src/platform/Crypto.ts"
+            - "packages/backend-platform/src/platform/SecretBox.ts"
+            - "packages/backend-platform/src/platform/SessionAuthConfig.ts"
+            - "packages/backend-platform/src/platform/credential-tokens.ts"
+            - "packages/backend-platform/src/platform/secret-slots.ts"
+            - "packages/backend-vcs/src/services/vcs/installation-tokens.ts"
+            - "apps/ai/src/platform/internal-service-token.ts"
+            - "apps/api/src/routes/auth.http.ts"
+            - "apps/api/src/routes/oauth-*.ts"
+            - "apps/electric-sync/src/auth/**"
             - "packages/backend-security/src/services/sandbox/**"
             - "packages/domain/src/raw-sql.ts"
             - "packages/infra/src/secrets.ts"
@@ -72,6 +81,15 @@ jobs:
                         - 'packages/backend-core/src/services/warehouse/**'
                         - 'packages/backend-integrations/src/services/integrations/oauth/**'
                         - 'packages/backend-platform/src/platform/Crypto.ts'
+                        - 'packages/backend-platform/src/platform/SecretBox.ts'
+                        - 'packages/backend-platform/src/platform/SessionAuthConfig.ts'
+                        - 'packages/backend-platform/src/platform/credential-tokens.ts'
+                        - 'packages/backend-platform/src/platform/secret-slots.ts'
+                        - 'packages/backend-vcs/src/services/vcs/installation-tokens.ts'
+                        - 'apps/ai/src/platform/internal-service-token.ts'
+                        - 'apps/api/src/routes/auth.http.ts'
+                        - 'apps/api/src/routes/oauth-*.ts'
+                        - 'apps/electric-sync/src/auth/**'
                         - 'packages/backend-security/src/services/sandbox/**'
                         - 'packages/domain/src/raw-sql.ts'
                         - 'packages/infra/src/secrets.ts'
