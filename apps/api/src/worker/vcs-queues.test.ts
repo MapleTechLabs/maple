@@ -1,3 +1,4 @@
+import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { Message } from "@cloudflare/workers-types"
 import { assert, describe, it } from "@effect/vitest"
 import {
@@ -7,12 +8,17 @@ import {
 	VcsCiQueueProducer,
 	VcsSyncQueueProducer,
 } from "@maple/backend-platform/bindings"
-import { VcsSyncQueue } from "@maple/backend-vcs/VcsSyncQueue"
+import { VcsSyncQueue, vcsQueueFor } from "@maple/backend-vcs/VcsSyncQueue"
 import { VcsSyncService, type VcsSyncServiceApi } from "@maple/backend-vcs/VcsSyncService"
+import { makeVcsSyncIsolateCaches } from "@maple/backend-vcs/vcs-sync-isolate-caches"
 import { type PullRequestEventJob, VcsSyncJob, type WorkflowJobJob } from "@maple/domain/http"
+import { Stack } from "alchemy/Stack"
+import { Stage } from "alchemy/Stage"
 import { Array as Arr, DateTime, Deferred, Effect, Layer, Option, Schema } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
+import { offlinePorts } from "../../test/offline-http-ports"
 import { processBatch, processPlacedBatch } from "../vcs-sync-runtime"
+import { registerQueueConsumers } from "./consumers"
 import { handOffVcsSyncBatch, serveVcsSyncBatch } from "./vcs-sync"
 import { SELF_BINDING, VCS_SYNC_HOP_SECRET } from "./vcs-sync-dispatch"
 
@@ -123,7 +129,42 @@ const memoryQueues = () => {
 	}
 }
 
+/** Runs the Worker's own registration against an in-memory stack and records each consumer. */
+const registeredConsumers = Effect.gen(function* () {
+	const consumers: Array<{ readonly queue: string; readonly props: Cloudflare.Queues.MessagesProps }> = []
+	const planTime = Layer.mergeAll(
+		Layer.succeed(Cloudflare.Queues.EventSource, (queue, props) =>
+			Effect.sync(() => {
+				consumers.push({ queue: queue.LogicalId, props })
+			}),
+		),
+		Layer.succeed(Cloudflare.Providers, {
+			kind: "ProviderCollection",
+			get: () => undefined,
+			providers: {},
+		}),
+		Layer.succeed(Stack, { name: "test", stage: "prd", resources: {}, bindings: {}, actions: {} }),
+		Layer.succeed(Stage, "prd"),
+	)
+	const caches = yield* makeVcsSyncIsolateCaches
+	yield* registerQueueConsumers(offlinePorts, {}, caches).pipe(Effect.provide(planTime))
+	return consumers
+})
+
 describe("CI jobs and webhooks on separate queues", () => {
+	it.effect("registers one consumer on the queue CI jobs are sent to, set up like the webhooks'", () =>
+		Effect.gen(function* () {
+			const consumers = yield* registeredConsumers
+			const settingsOn = (job: VcsSyncJob) => {
+				const own = Arr.filter(consumers, ({ queue }) => queue === vcsQueueFor(job))
+				return Arr.map(own, ({ props }) => props)
+			}
+			const ci = settingsOn(ciJob)
+			assert.strictEqual(ci.length, 1)
+			assert.deepStrictEqual(ci, settingsOn(pullRequestEvent))
+		}),
+	)
+
 	it.live("processes a pull request event while a CI job's log copy is still running", () =>
 		Effect.gen(function* () {
 			const queues = memoryQueues()
