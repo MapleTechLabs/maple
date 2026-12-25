@@ -206,4 +206,9 @@ it("alert silence tools", async () => {
 		const ended = await ok("list_alert_silences", { status: "ended" }, fresh())
 		expect(text(ended)).toContain("Old outage")
 	}
+	{
+		// the default view has no pages: an offset is refused, not ignored
+		const paged = await run("list_alert_silences", { offset: 50 }, fresh())
+		expect(paged._tag === "Failure" && paged.failure._tag).toBe("@maple/mcp/errors/McpInvalidInputError")
+	}
 })
