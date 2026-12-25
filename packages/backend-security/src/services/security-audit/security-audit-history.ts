@@ -533,7 +533,6 @@ export const makeAuditHistory = (
 						statusChangedAt: now,
 						// A person's triage is not the revalidation that closed it.
 						fixedRunId: null,
-						updatedAt: now,
 					})
 					.where(($) => [$.orgId.eq(orgId), $.targetId.eq(targetId), $.fingerprint.eq(fingerprint)])
 					.returning("id"),
