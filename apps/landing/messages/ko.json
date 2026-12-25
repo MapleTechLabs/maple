@@ -1447,7 +1447,7 @@
 	"uptime_setup_fact_2_title": "공개 엔드포인트만",
 	"uptime_setup_fact_2_body": "사설 주소와 루프백 주소는 거부됩니다. 내부 네트워크의 엔드포인트는 직접 운영하는 OpenTelemetry Collector에서 체크를 보내세요.",
 	"uptime_setup_fact_3_title": "브라우저 체크는 아직 없음",
-	"uptime_setup_fact_3_body": "현재는 HTTP, TCP, DNS, 하트비트를 지원합니다. 인증서 만료는 당분간 Collector 메트릭으로 확인합니다.",
+	"uptime_setup_fact_3_body": "현재는 HTTP, TCP, DNS, 다단계, 하트비트를 지원합니다. HTTPS 검사는 인증서가 만료되기 14일 전에도 경고합니다.",
 	"uptime_setup_link_checks": "업타임 체크 문서",
 	"uptime_setup_link_heartbeats": "하트비트 모니터 문서",
 	"uptime_trace_rule_1_title": "새로 배울 것 없음",

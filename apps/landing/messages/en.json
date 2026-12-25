@@ -1547,7 +1547,7 @@
 	"uptime_setup_fact_2_title": "Public endpoints only",
 	"uptime_setup_fact_2_body": "Private and loopback addresses are refused. For endpoints inside your network, send checks from your own OpenTelemetry Collector.",
 	"uptime_setup_fact_3_title": "No browser checks yet",
-	"uptime_setup_fact_3_body": "HTTP, TCP, DNS and heartbeats today. Certificate expiry is a Collector metric for now.",
+	"uptime_setup_fact_3_body": "HTTP, TCP, DNS, multi-step and heartbeats today. HTTPS checks also warn you 14 days before a certificate expires.",
 	"uptime_setup_link_checks": "Uptime checks docs",
 	"uptime_setup_link_heartbeats": "Heartbeat monitors docs",
 	"uptime_trace_rule_1_title": "Nothing new to learn",

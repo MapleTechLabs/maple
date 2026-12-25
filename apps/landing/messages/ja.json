@@ -1447,7 +1447,7 @@
 	"uptime_setup_fact_2_title": "公開エンドポイントのみ",
 	"uptime_setup_fact_2_body": "プライベートアドレスとループバックアドレスは拒否されます。社内ネットワークのエンドポイントは、自分の OpenTelemetry Collector からチェックを送ってください。",
 	"uptime_setup_fact_3_title": "ブラウザチェックはまだありません",
-	"uptime_setup_fact_3_body": "現在は HTTP、TCP、DNS、ハートビートに対応しています。証明書の有効期限は当面 Collector のメトリクスで監視します。",
+	"uptime_setup_fact_3_body": "現在は HTTP、TCP、DNS、マルチステップ、ハートビートに対応しています。HTTPS のチェックは、証明書の期限が切れる14日前にも警告します。",
 	"uptime_setup_link_checks": "アップタイムチェックのドキュメント",
 	"uptime_setup_link_heartbeats": "ハートビートモニターのドキュメント",
 	"uptime_trace_rule_1_title": "新しく覚えることはなし",
