@@ -403,5 +403,20 @@ describe("security audit log filters and paging", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
+
+		// failed sources have their own way to try again, beside the events that did load
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(AuditLogPageNoDeps, props())
+					s.loaded("grants", ADMIN)
+					s.loaded("clock", NOW)
+					s.loaded("events", [PAGE])
+					s.loadFailed("sources", toLoadFailure("offline"))
+					s.click(button("Try again")).expectExact(RetryAuditLog)
+					s.resolve(RetryAuditLog, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
 	})
 })
