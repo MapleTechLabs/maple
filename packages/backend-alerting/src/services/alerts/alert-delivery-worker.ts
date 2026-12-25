@@ -268,7 +268,7 @@ export const makeAlertDeliveryWorker = (options: {
 							: [
 									$.orgId.eq(scope.orgId),
 									$.destinationId.eq(scope.destinationId),
-									scope.ruleId === undefined ? undefined : $.ruleId.eq(scope.ruleId),
+									...(scope.ruleId === undefined ? [] : [$.ruleId.eq(scope.ruleId)]),
 								]),
 					])
 					.orderBy(["scheduledAt", "asc"])
@@ -967,7 +967,7 @@ export const makeAlertDeliveryWorker = (options: {
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.destinationId.eq(destinationId),
-							ruleId === undefined ? undefined : $.ruleId.eq(ruleId),
+							...(ruleId === undefined ? [] : [$.ruleId.eq(ruleId)]),
 							$.status.eq("queued"),
 						])
 						.orderBy(["scheduledAt", "asc"])
@@ -981,7 +981,7 @@ export const makeAlertDeliveryWorker = (options: {
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.destinationId.eq(destinationId),
-							ruleId === undefined ? undefined : $.ruleId.eq(ruleId),
+							...(ruleId === undefined ? [] : [$.ruleId.eq(ruleId)]),
 							$.status.eq("processing"),
 							$.claimExpiresAt.isNotNull(),
 						])

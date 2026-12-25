@@ -108,30 +108,31 @@ export const makeEarlyDeliveryWakes = Effect.gen(function* () {
 	// Owned by the tick: a child of the rule's own fiber would be interrupted when the rule ends.
 	const scope = yield* Scope.make()
 
+	const evaluateThenWake = Effect.fnUntraced(function* <E, R>(
+		wake: AlertingClusterWakeApi,
+		rule: { readonly orgId: OrgId; readonly id: AlertRuleId },
+		evaluate: Effect.Effect<void, E, R>,
+	) {
+		const queued = yield* Ref.make(Chunk.empty<AlertDestinationId>())
+		yield* evaluate.pipe(Effect.provideService(QueuedRuleDestinations, Option.some(queued)))
+		const queuedIds = yield* Ref.get(queued)
+		const destinationIds = Chunk.toReadonlyArray(queuedIds)
+		if (destinationIds.length === 0) return
+		const admitted = yield* Ref.modify(early, (rows) => admitEarlyWakes(rows, destinationIds))
+		if (admitted.length === 0) return
+		const fiber = yield* wakeRuleDeliveries(wake, rule.orgId, rule.id, admitted).pipe(
+			Effect.forkIn(scope, { startImmediately: true }),
+		)
+		yield* Ref.update(fibers, Chunk.append(fiber))
+	})
+
 	/** Runs one rule, then wakes what it queued once all its groups have committed. */
 	const wakeAfterRule =
 		(rule: { readonly orgId: OrgId; readonly id: AlertRuleId }) =>
 		<E, R>(evaluate: Effect.Effect<void, E, R>) =>
 			Option.match(cluster, {
 				onNone: () => evaluate,
-				onSome: (wake) =>
-					Effect.gen(function* () {
-						const queued = yield* Ref.make(Chunk.empty<AlertDestinationId>())
-						yield* evaluate.pipe(
-							Effect.provideService(QueuedRuleDestinations, Option.some(queued)),
-						)
-						const queuedIds = yield* Ref.get(queued)
-						const destinationIds = Chunk.toReadonlyArray(queuedIds)
-						if (destinationIds.length === 0) return
-						const admitted = yield* Ref.modify(early, (rows) =>
-							admitEarlyWakes(rows, destinationIds),
-						)
-						if (admitted.length === 0) return
-						const fiber = yield* wakeRuleDeliveries(wake, rule.orgId, rule.id, admitted).pipe(
-							Effect.forkIn(scope, { startImmediately: true }),
-						)
-						yield* Ref.update(fibers, Chunk.append(fiber))
-					}),
+				onSome: (wake) => evaluateThenWake(wake, rule, evaluate),
 			})
 
 	/** Runs the rule loop, then waits for its wakes so none outlives the tick. */
