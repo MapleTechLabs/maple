@@ -147,8 +147,32 @@ const operationFigures = (change: OperationChange): string => {
 		: `errors ${formatErrorRate(before.errorRate)} → ${formatErrorRate(after.errorRate)} · p95 ${formatLatency(before.p95DurationMs)} → ${formatLatency(after.p95DurationMs)}`
 }
 
-const operationRow = (h: H, change: OperationChange) =>
+/** The service's spans after the deploy, one operation's or all of them. */
+const afterTracesHref = (
+	serviceName: string,
+	check: DeployCheck,
+	dataEndMs: number,
+	spanNames?: ReadonlyArray<string>,
+) => {
+	const after = sidesOf(check, dataEndMs).after
+	return hrefOf(
+		AppRoute.Traces({
+			search: {
+				services: [serviceName],
+				spanNames,
+				// A service behind another one never starts a trace: list its spans.
+				rootOnly: false,
+				deploymentEnvs: check.environment === "" ? undefined : [check.environment],
+				startTime: formatWarehouseDateTime(after.startMs),
+				endTime: formatWarehouseDateTime(after.endMs),
+			},
+		}),
+	)
+}
+
+const operationRow = (h: H, change: OperationChange, href: string) =>
 	ListRow(h, {
+		href,
 		density: "compact",
 		className: PANEL_ROW_CLASS,
 		leading: Badge(h, {
@@ -167,7 +191,7 @@ const retry = Message.ClickedRetry({ target: "DeployPeek" })
  * The operations rollup has no commit, so its after side is every version serving then; and it
  * counts every span, not only the entry spans the comparison counts, so no share can be read off it.
  */
-const operationsSection = (h: H, model: Detail) =>
+const operationsSection = (h: H, model: Detail, check: DeployCheck, dataEndMs: number) =>
 	VStack(h, { gap: "2" }).children(
 		SectionHeading(h, { title: "Operations it moved" }),
 		AsyncData.matchData(AsyncData.all([model.deployBefore, model.deployAfter]), {
@@ -184,9 +208,20 @@ const operationsSection = (h: H, model: Detail) =>
 							),
 							VStack(h, { gap: "0" }).children(
 								Arr.map(changes.slice(0, OPERATIONS_SHOWN), (change) =>
-									operationRow(h, change),
+									operationRow(
+										h,
+										change,
+										afterTracesHref(model.serviceName, check, dataEndMs, [
+											change.spanName,
+										]),
+									),
 								),
 							),
+							changes.length <= OPERATIONS_SHOWN
+								? null
+								: Typography(h, { size: "2xs", tone: "muted", as: "p" }).children(
+										`${Num.subtract(changes.length, OPERATIONS_SHOWN)} more not shown`,
+									),
 						)
 			},
 		}),
@@ -275,31 +310,18 @@ const shippedSection = (h: H, model: Detail, check: DeployCheck, dataEndMs: numb
 	)
 }
 
-const footer = (h: H, serviceName: string, check: DeployCheck, dataEndMs: number) => {
-	const after = sidesOf(check, dataEndMs).after
-	return DialogFooter(h, "sheet", "flex-row items-center gap-3 border-t").children(
+const footer = (h: H, serviceName: string, check: DeployCheck, dataEndMs: number) =>
+	DialogFooter(h, "sheet", "flex-row items-center gap-3 border-t").children(
 		LinkButton(
 			h,
 			{
 				size: "sm",
 				variant: "outline",
-				href: hrefOf(
-					AppRoute.Traces({
-						search: {
-							services: [serviceName],
-							// A service behind another one never starts a trace: list its spans.
-							rootOnly: false,
-							deploymentEnvs: check.environment === "" ? undefined : [check.environment],
-							startTime: formatWarehouseDateTime(after.startMs),
-							endTime: formatWarehouseDateTime(after.endMs),
-						},
-					}),
-				),
+				href: afterTracesHref(serviceName, check, dataEndMs),
 			},
 			["Traces after the deploy", Icon(h, "ArrowRightIcon")],
 		),
 	)
-}
 
 /** The page's open issues an issue tag gives to this deploy. */
 const deployIssues = (model: Detail, deploys: ReadonlyArray<DeployCheck>, check: DeployCheck) =>
@@ -323,7 +345,7 @@ const content = (
 		header(h, model, check),
 		DialogPanel(h, "sheet", DIALOG_ID, { className: vstackClass({ gap: "6" }) }).children(
 			comparison(h, check, dataEndMs),
-			operationsSection(h, model),
+			operationsSection(h, model, check, dataEndMs),
 			issuesSection(h, deployIssues(model, deploys, check)),
 			shippedSection(h, model, check, dataEndMs),
 		),
