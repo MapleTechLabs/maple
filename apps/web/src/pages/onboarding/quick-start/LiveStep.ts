@@ -88,7 +88,11 @@ const startCards = (findings: LiveFindings | null): ReadonlyArray<StartCard> => 
 				? "Exceptions are grouped into issues as soon as one is thrown."
 				: `${findings.mostErrors.serviceName} fails ${percent(findings.mostErrors.errorRate)} of requests.`,
 		action: "Triage issues",
-		href: hrefOf(AppRoute.Errors({ search: {} })),
+		href: hrefOf(
+			AppRoute.Errors({
+				search: findings?.mostErrors == null ? {} : { service: findings.mostErrors.serviceName },
+			}),
+		),
 	},
 ]
 
