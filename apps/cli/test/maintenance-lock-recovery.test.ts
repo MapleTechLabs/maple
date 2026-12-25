@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest"
 import { randomUUID } from "node:crypto"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { maintenanceInProgress, withMaintenanceLock } from "@maple/local-server/checkpoints"
@@ -70,25 +80,54 @@ describe("maintenance lock recovery", () => {
 		})
 	})
 
-	it("waits for a holder that has the lock but has not written its record yet", async () => {
+	const withLater = async (act: () => void, run: () => Promise<void>): Promise<void> => {
+		const timer = setTimeout(act, 100)
+		try {
+			await run()
+		} finally {
+			clearTimeout(timer)
+		}
+	}
+
+	it("reports a holder whose record arrives just after its lock", async () => {
 		await withDataDir(async (dataDir) => {
 			const lockPath = lockPathOf(dataDir)
 			mkdirSync(lockPath, { mode: 0o700 })
-			setTimeout(() => writeOwner(lockPath, { pid: process.ppid }), 100)
-			await expect(withMaintenanceLock(dataDir, randomUUID(), async () => "ran")).rejects.toThrow(
-				/another Maple maintenance operation is active/,
+			await withLater(
+				() => writeOwner(lockPath, { pid: process.ppid }),
+				() =>
+					expect(withMaintenanceLock(dataDir, randomUUID(), async () => "ran")).rejects.toThrow(
+						/another Maple maintenance operation is active/,
+					),
 			)
 		})
+	})
 
-		// takes the lock when that holder was removing it
+	it("takes a lock without a record once its holder has removed it", async () => {
 		await withDataDir(async (dataDir) => {
 			const lockPath = lockPathOf(dataDir)
 			mkdirSync(lockPath, { mode: 0o700 })
-			setTimeout(() => rmSync(lockPath, { recursive: true }), 100)
-			await expect(withMaintenanceLock(dataDir, randomUUID(), async () => "ran")).resolves.toBe("ran")
+			await withLater(
+				() => rmSync(lockPath, { recursive: true }),
+				() =>
+					expect(withMaintenanceLock(dataDir, randomUUID(), async () => "ran")).resolves.toBe(
+						"ran",
+					),
+			)
 			expect(existsSync(lockPath)).toBe(false)
 		})
 	})
+
+	it("refuses a dangling symlink at the lock path and leaves it there", async () => {
+		await withDataDir(async (dataDir) => {
+			const lockPath = lockPathOf(dataDir)
+			symlinkSync(join(dataDir, "missing"), lockPath)
+			await expect(withMaintenanceLock(dataDir, randomUUID(), async () => "ran")).rejects.toThrow(
+				/ownership is uncertain/,
+			)
+			expect(lstatSync(lockPath).isSymbolicLink()).toBe(true)
+		})
+	}, 5_000)
 
 	// Another instance under our PID: a re-created container, or a sibling
 	// container sharing the store (both PID 1).

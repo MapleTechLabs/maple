@@ -1677,11 +1677,27 @@ interface MaintenanceLock {
 	readonly release: Effect.Effect<void, CheckpointFailure>
 }
 
-const claimLockDir = (lockPath: string): Effect.Effect<void, CheckpointFailure> =>
+/** Gone only when nothing is at the path: a dangling symlink is still there and blocks `mkdir`. */
+const lockIsGone = (lockPath: string): Effect.Effect<boolean> =>
+	fsCall(() => lstat(lockPath)).pipe(
+		Effect.as(false),
+		Effect.catch((error) => Effect.succeed(isMissing(error))),
+	)
+
+const uncertainOwnership = (lockPath: string) =>
+	stateError(`maintenance lock is present but ownership is uncertain: ${lockPath}`)
+
+const LOCK_CLAIM_RETRIES = 3
+
+/** Create the lock dir. One that went away while being judged is claimed again, a few times at most. */
+const claimLockDir = (
+	lockPath: string,
+	retriesLeft: number = LOCK_CLAIM_RETRIES,
+): Effect.Effect<void, CheckpointFailure> =>
 	fsCall(() => mkdir(lockPath, { mode: 0o700 })).pipe(
 		Effect.catchIf(
 			(error) => errnoCode(error.cause) === "EEXIST",
-			() => takeOverStaleLock(lockPath),
+			() => takeOverStaleLock(lockPath, retriesLeft),
 		),
 		Effect.asVoid,
 	)
@@ -1696,7 +1712,7 @@ const settledMaintenanceOwner = (
 ): Effect.Effect<LockHolder | "absent" | "uncertain"> =>
 	Effect.gen(function* () {
 		const owner = yield* readMaintenanceOwner(lockPath)
-		if (owner !== "absent" || pollsLeft === 0 || !existsSync(lockPath)) return owner
+		if (owner !== "absent" || pollsLeft === 0 || (yield* lockIsGone(lockPath))) return owner
 		if (yield* lockIsOlderThan(lockPath, ORPHANED_LOCK_GRACE_MS)) return owner
 		yield* Effect.sleep("50 millis")
 		return yield* settledMaintenanceOwner(lockPath, Num.decrement(pollsLeft))
@@ -1741,18 +1757,18 @@ const acquireMaintenance = (
 	})
 
 /** The lock dir already exists: refuse a live or unprovable owner, else quarantine it and retake. */
-const takeOverStaleLock = (lockPath: string): Effect.Effect<void, CheckpointFailure> =>
+const takeOverStaleLock = (lockPath: string, retriesLeft: number): Effect.Effect<void, CheckpointFailure> =>
 	Effect.gen(function* () {
 		const owner = yield* settledMaintenanceOwner(lockPath)
-		if (owner === "absent" && !existsSync(lockPath)) return yield* claimLockDir(lockPath)
+		if (owner === "absent" && (yield* lockIsGone(lockPath)))
+			return yield* retriesLeft > 0
+				? claimLockDir(lockPath, Num.decrement(retriesLeft))
+				: Effect.fail(uncertainOwnership(lockPath))
 		if (owner === "absent" || owner === "uncertain") {
 			// The owner record is written right after the lock dir, so an old lock
 			// with no record at all is a crash leftover, never a live holder.
 			const old = owner === "absent" && (yield* lockIsOlderThan(lockPath, ORPHANED_LOCK_GRACE_MS))
-			if (!old)
-				return yield* stateError(
-					`maintenance lock is present but ownership is uncertain: ${lockPath}`,
-				)
+			if (!old) return yield* uncertainOwnership(lockPath)
 		} else if (yield* maintenanceOwnerIsLive(owner, lockPath)) {
 			return yield* new MaintenanceLockBusyError({
 				lockPath,
