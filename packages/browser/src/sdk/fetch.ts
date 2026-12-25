@@ -103,8 +103,9 @@ export function instrumentFetch(config: FetchInstrumentationConfig): FetchInstru
 			const ok = response.status >= 200 && response.status < 400
 			const settleResponse = (): void =>
 				settle(response, ok ? response : { status: response.status, url })
-			// An event stream may never end: its span ends at the headers, and no clone holds its data.
-			if (isEventStream(response)) {
+			// A stream may never end: its span ends at the headers. A clone would also keep downloading
+			// after the app cancels its own copy, and leave that cancel pending until the stream ends.
+			if (isStream(response)) {
 				settleResponse()
 				return response
 			}
@@ -187,10 +188,20 @@ function readRequest(
 	}
 }
 
-/** `text/event-stream` by media type, whatever its case, spacing or parameters. */
-function isEventStream(response: Response): boolean {
-	const type = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase()
-	return type === "text/event-stream"
+const STREAM_TYPES: ReadonlySet<string | undefined> = new Set([
+	"text/event-stream",
+	"application/x-ndjson",
+	"application/ndjson",
+	"application/jsonl",
+	"application/x-jsonlines",
+	"application/json-seq",
+	"application/stream+json",
+	"multipart/x-mixed-replace",
+])
+
+/** A streaming media type, whatever its case, spacing or parameters. */
+function isStream(response: Response): boolean {
+	return STREAM_TYPES.has(response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase())
 }
 
 /** Onto the Request itself, or a wrapper over `init` carrying them without mutating or flattening `init`. */

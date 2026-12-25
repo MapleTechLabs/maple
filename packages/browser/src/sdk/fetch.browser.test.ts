@@ -260,6 +260,26 @@ describe("instrumentFetch", () => {
 		expect(span?.attributes["http.response.status_code"]).toBe(206)
 	})
 
+	it("lets the app cancel a stream of JSON lines", async () => {
+		const cancelled = vi.fn()
+		vi.stubGlobal("fetch", () => {
+			const stream = new ReadableStream<Uint8Array>({
+				start: (controller) => controller.enqueue(new TextEncoder().encode("{}\n")),
+				cancel: cancelled,
+			})
+			return Promise.resolve(
+				new Response(stream, { headers: { "content-type": "application/x-ndjson" } }),
+			)
+		})
+		setup()
+		const reader = (await fetch(`${location.origin}/api/lines`)).body?.getReader()
+		await reader?.read()
+		await reader?.cancel()
+
+		expect(cancelled).toHaveBeenCalledOnce()
+		expect(await finished(1)).toHaveLength(1)
+	})
+
 	it("still ends any other streamed response's span only once its body is read", async () => {
 		let close = (): void => {}
 		const stream = new ReadableStream<Uint8Array>({
