@@ -12,8 +12,9 @@ import { type OpenedStore, openStore, serveCheckpointWith } from "./eventing-tes
 import { describeWithChdb } from "./libchdb-test-support"
 
 const TOKEN = "maintenance-secret"
-/** Incompressible, so the copy is still running while the tests act on the store. */
-const FILLER_ROWS = 400_000
+const FILLER_ROWS = 60_000
+/** With this many bytes per second the filler keeps a copy running while the tests act on the store. */
+const COPY_SPEED = 15_000_000
 const FILLER = `INSERT INTO filler SELECT number, randomString(1000) FROM numbers(${FILLER_ROWS})`
 
 describeWithChdb("checkpoint copy beside live requests", () => {
@@ -38,13 +39,18 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 					 WHERE database = '${database}' AND engine LIKE '%MergeTree' ORDER BY name`,
 				),
 				(row): [string, number] => {
-					const [table = "", final = ""] = Str.split(" ")(row)
-					return [table, Number(scalar(`SELECT count() FROM ${database}.${table} ${final}`))]
+					const table = Str.replace(/ .*/, "")(row)
+					return [table, Number(scalar(`SELECT count() FROM ${database}.${row}`))]
 				},
 			),
 		)
 
-	const checkpoint = (gate: RequestQuiescenceGate, id: string, store = control, signal?: AbortSignal) => {
+	const checkpoint = (
+		gate: RequestQuiescenceGate,
+		id: string,
+		store = control,
+		signal: AbortSignal | null = null,
+	) => {
 		mkdirSync(join(dataDir, "backups", "snapshots", id), { recursive: true })
 		return serveCheckpointWith(
 			store,
@@ -57,7 +63,7 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 					method: "POST",
 					headers: { "x-maple-maintenance-token": TOKEN },
 					body: JSON.stringify({ checkpointId: id }),
-					...(signal === undefined ? {} : { signal }),
+					signal,
 				}),
 			),
 		)
@@ -67,7 +73,10 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 	const copying = async (gate: RequestQuiescenceGate, id: string): Promise<void> => {
 		const leave = gate.enter()
 		leave?.()
-		if (leave !== null && statusOf(id) === "CREATING_BACKUP") return
+		const status = statusOf(id)
+		if (leave !== null && status === "CREATING_BACKUP") return
+		if (status !== "" && status !== "CREATING_BACKUP")
+			throw new Error(`the copy ended early as ${status}`)
 		await pause(1)
 		return copying(gate, id)
 	}
@@ -87,6 +96,7 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 		writeBackupConfig(configFile)
 		db = Chdb.open({ dataDir, schemaSql, configFile })
 		db.exec("CREATE TABLE filler (n UInt64, data String) ENGINE = MergeTree ORDER BY n")
+		db.exec(`SET max_backup_bandwidth = ${COPY_SPEED}`)
 		control = await openStore(dataDir)
 	}, 60_000)
 
@@ -151,6 +161,7 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 		running = false
 		await writer
 
+		db.exec("SET max_backup_bandwidth = 0")
 		db.exec(`RESTORE DATABASE default AS restored FROM Disk('default', 'backups/snapshots/${id}/backup')`)
 		const restored = counts("restored")
 		expect(restored).toEqual(atCapture)
@@ -166,7 +177,8 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 			`${written} exports, ${writtenAtCapture} before the capture, ${refused} refused while the gate was closed`,
 		)
 		db.exec("DROP DATABASE restored")
-	}, 120_000)
+		db.exec(`SET max_backup_bandwidth = ${COPY_SPEED}`)
+	}, 60_000)
 
 	test("shutdown stops the copy, waits for it, and leaves the store clean", async () => {
 		db.exec(FILLER)
@@ -179,7 +191,7 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 		expect(gate.leavesStoreClean()).toBe(true)
 		const [outcome] = await answer
 		expect(outcome?.status).toBe("rejected")
-	}, 120_000)
+	}, 60_000)
 
 	test("stops the copy once the client has left, and the next checkpoint succeeds", async () => {
 		const gate = new RequestQuiescenceGate()
@@ -194,5 +206,5 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 		const next = randomUUID()
 		expect((await checkpoint(gate, next)).status).toBe(200)
 		expect(statusOf(next)).toBe("BACKUP_CREATED")
-	}, 120_000)
+	}, 60_000)
 })

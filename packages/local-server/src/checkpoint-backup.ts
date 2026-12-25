@@ -30,15 +30,15 @@ const engine = <A>(run: () => A): Effect.Effect<A, CheckpointBackupFailed> =>
 	Effect.try({ try: run, catch: (cause) => failure(messageOf(cause), cause) })
 
 /** `id` is a validated checkpoint id, safe inside a literal. */
-const readProgress = (db: Pick<Chdb, "query">, id: string) =>
-	engine(() =>
-		decodeProgress(
-			db.query(
-				"SELECT toString(status) AS status, num_files AS files, error, query_id AS queryId " +
-					`FROM system.backups WHERE id = '${id}'`,
-			),
+const progressOf = (db: Pick<Chdb, "query">, id: string): BackupProgress =>
+	decodeProgress(
+		db.query(
+			"SELECT toString(status) AS status, num_files AS files, error, query_id AS queryId " +
+				`FROM system.backups WHERE id = '${id}'`,
 		),
 	)
+
+const readProgress = (db: Pick<Chdb, "query">, id: string) => engine(() => progressOf(db, id))
 
 /**
  * The engine first lists the parts of every table, and only then writes files. So a first
@@ -47,23 +47,21 @@ const readProgress = (db: Pick<Chdb, "query">, id: string) =>
  */
 const partsListed = ({ status, files }: BackupProgress): boolean => status !== RUNNING || files > 0
 
-/** Start the copy, and return once later writes can no longer reach it. Run it with the store quiet. */
+/**
+ * Start the copy, and return once later writes can no longer reach it. Run it with the store
+ * quiet. It holds the JS thread, so requests that arrive meanwhile wait in the socket; yielding
+ * would answer them 503, and an exporter that does not retry would lose them.
+ */
 export const startCheckpointBackup = (
 	db: Pick<Chdb, "query" | "exec">,
 	id: string,
 ): Effect.Effect<void, CheckpointBackupFailed> =>
-	engine(() =>
+	engine(() => {
 		db.exec(
 			`BACKUP DATABASE default TO Disk('default', 'backups/snapshots/${id}/backup') SETTINGS id = '${id}' ASYNC`,
-		),
-	).pipe(
-		Effect.andThen(
-			readProgress(db, id).pipe(
-				Effect.repeat({ until: partsListed, schedule: Schedule.spaced(Duration.millis(5)) }),
-			),
-		),
-		Effect.asVoid,
-	)
+		)
+		while (!partsListed(progressOf(db, id))) Bun.sleepSync(2)
+	})
 
 /** Wait for the copy to end. Fails with the engine's error, or once `abandoned` says nobody wants it. */
 export const awaitCheckpointBackup = (
