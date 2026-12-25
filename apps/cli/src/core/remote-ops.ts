@@ -46,6 +46,32 @@ const V2_LIST_MAX = 100
 
 const clampListLimit = (limit: number): number => Num.ReducerMin.combine(limit, V2_LIST_MAX)
 
+/** Rows of a cursor-paged list until `wanted` of them or its end, so a cut page never reads as the whole list. */
+const pagedRows = <A, E, R>(
+	wanted: number,
+	readPage: (query: {
+		readonly limit: number
+		readonly cursor?: string
+	}) => Effect.Effect<{ readonly data: ReadonlyArray<A>; readonly next_cursor: string | null }, E, R>,
+	rows: ReadonlyArray<A> = [],
+	cursor: Option.Option<string> = Option.none(),
+): Effect.Effect<ReadonlyArray<A>, E, R> =>
+	Effect.flatMap(
+		readPage({
+			limit: clampListLimit(Num.subtract(wanted, rows.length)),
+			...Option.match(cursor, { onNone: () => undefined, onSome: (cursor) => ({ cursor }) }),
+		}),
+		(page) => {
+			const read = [...rows, ...page.data]
+			return page.next_cursor === null || page.data.length === 0 || read.length >= wanted
+				? Effect.succeed(read)
+				: pagedRows(wanted, readPage, read, Option.some(page.next_cursor))
+		},
+	)
+
+/** Far more services than an organization runs; it only bounds the paging. */
+const MAX_SERVICES = 2000
+
 /** v2 filters take branded ids; decode rather than cast so a bad value fails here. */
 const serviceName = (value: string) => Schema.decodeSync(ServiceName)(value)
 const traceId = (value: string) => Schema.decodeSync(TraceId)(value)
@@ -55,18 +81,20 @@ export const listServices = (
 	p: { range: Range; environment: Option.Option<string> },
 ) =>
 	Effect.map(
-		client.services.list({
-			query: {
-				...toV2Window(p.range),
-				limit: V2_LIST_MAX,
-				...Option.match(p.environment, {
-					onNone: () => undefined,
-					onSome: (deployment_environment) => ({ deployment_environment }),
-				}),
-			},
-		}),
+		pagedRows(MAX_SERVICES, (page) =>
+			client.services.list({
+				query: {
+					...toV2Window(p.range),
+					...page,
+					...Option.match(p.environment, {
+						onNone: () => undefined,
+						onSome: (deployment_environment) => ({ deployment_environment }),
+					}),
+				},
+			}),
+		),
 		(list) =>
-			Arr.map(list.data, (s): ServiceSummary => ({
+			Arr.map(list, (s): ServiceSummary => ({
 				name: s.name,
 				throughput: s.throughput,
 				errorCount: s.error_count,
@@ -442,19 +470,21 @@ export const listMetrics = (
 	},
 ) =>
 	Effect.map(
-		client.metrics.list({
-			query: {
-				...toV2Window(p.range),
-				limit: clampListLimit(p.limit),
-				...Option.match(p.service, {
-					onNone: () => undefined,
-					onSome: (service) => ({ service_name: serviceName(service) }),
-				}),
-				...Option.match(p.search, { onNone: () => undefined, onSome: (search) => ({ search }) }),
-			},
-		}),
+		pagedRows(p.limit, (page) =>
+			client.metrics.list({
+				query: {
+					...toV2Window(p.range),
+					...page,
+					...Option.match(p.service, {
+						onNone: () => undefined,
+						onSome: (service) => ({ service_name: serviceName(service) }),
+					}),
+					...Option.match(p.search, { onNone: () => undefined, onSome: (search) => ({ search }) }),
+				},
+			}),
+		),
 		(list) =>
-			Arr.map(list.data, (m): ListMetricsOutput => ({
+			Arr.map(list, (m): ListMetricsOutput => ({
 				metricName: m.name,
 				metricType: m.type,
 				serviceName: m.service_name,

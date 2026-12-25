@@ -132,6 +132,38 @@ describe("remote-ops request shapes", () => {
 		expect(url.searchParams.get("end_time")).toBe("2026-08-15T13:00:00.000Z")
 	})
 
+	it("listServices reads every page, so a name past the first hundred is still found", async () => {
+		const service = (index: number) => ({
+			object: "service",
+			name: `service-${index}`,
+			service_namespaces: [],
+			deployment_environments: [],
+			throughput: 1,
+			traced_throughput: 1,
+			span_count: 1,
+			has_sampling: false,
+			sampling_weight: 1,
+			error_count: 0,
+			error_rate: 0,
+			p50_latency_ms: 1,
+			p95_latency_ms: 1,
+			p99_latency_ms: 1,
+		})
+		const requests = stubV2((url) =>
+			new URL(url).searchParams.get("cursor") === "page-2"
+				? listEnvelope(Arr.makeBy(20, (index) => service(index + 100)))
+				: { ...listEnvelope(Arr.makeBy(100, service)), has_more: true, next_cursor: "page-2" },
+		)
+		const services = await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.listServices(v2, { range: RANGE, environment: Option.none() }),
+			),
+		)
+		expect(requests).toHaveLength(2)
+		expect(services).toHaveLength(120)
+		expect(services.at(-1)?.name).toBe("service-119")
+	})
+
 	it("searchTraces POSTs /v2/traces/search scoped to root spans", async () => {
 		const requests = stubV2(() => listEnvelope([]))
 		await Effect.runPromise(
