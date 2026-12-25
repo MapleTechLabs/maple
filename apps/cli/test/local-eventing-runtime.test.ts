@@ -1,4 +1,4 @@
-import { Effect, Result, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Result, Tracer, Array as Arr, Record as Rec, String as Str } from "effect"
 import { deepStrictEqual, ok, strictEqual, throws } from "node:assert"
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -647,6 +647,34 @@ describe("LocalEventingRuntime", () => {
 					failures: [],
 					typeMismatchFields: [],
 				})
+			} finally {
+				await store.close()
+			}
+		}))
+
+	it("starts the evaluation span only for a source with a projection", async () =>
+		withDataDir(async (dataDir) => {
+			const spans: Array<Tracer.NativeSpan> = []
+			const tracer = Tracer.make({
+				span(options) {
+					const span = new Tracer.NativeSpan(options)
+					spans.push(span)
+					return span
+				},
+			})
+			const evaluationSpans = () =>
+				Arr.filter(spans, (span) => span.name === "LocalEventing.evaluateOtlp").length
+			const store = await openStore(dataDir)
+			try {
+				const runtime = makeRuntime(store, exampleProjectors())
+				const traced = Effect.withTracer(runtime.evaluateOtlp("logs", exampleRecordObserved), tracer)
+
+				strictEqual(run(traced).events.length, 0)
+				strictEqual(evaluationSpans(), 0)
+
+				run(runtime.activate(projection()))
+				strictEqual(run(traced).events.length, 1)
+				strictEqual(evaluationSpans(), 1)
 			} finally {
 				await store.close()
 			}
