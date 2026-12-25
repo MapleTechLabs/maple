@@ -9,7 +9,6 @@ import {
 } from "@maple/domain/http"
 import { AlertDestinationId as DestinationId } from "@maple/primitives"
 import { AlertingClusterWake, type AlertingClusterTrigger } from "@maple/backend-platform/cluster-wake"
-import type { WarehouseQueryServiceApi } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { queryFirstRow, useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { AlertDeliveryService } from "./AlertDeliveryService"
 import { admitEarlyWakes } from "./alert-delivery-wakes"
@@ -28,6 +27,7 @@ import {
 	tracesRow,
 	type AlertServices,
 } from "./alerts-service-test-support"
+import { aroundWarehouseQueries } from "./alerts-warehouse-test-support"
 
 const freshDb = useFreshTestDb()
 const userId = asUserId("user_early_wake")
@@ -41,11 +41,15 @@ const breaching = (count: number) =>
 		),
 	})
 
+/** Fetch bodies arrive as a string or, from the Effect HTTP client, as bytes. */
+const requestBodyText = (body: RequestInit["body"]): string =>
+	body instanceof Uint8Array ? new TextDecoder().decode(body) : typeof body === "string" ? body : ""
+
 /** A webhook that counts the notifications it was sent. */
 const countingFetch = () => {
 	const sent: Array<string> = []
-	const fetchImpl: typeof fetch = async (input) => {
-		sent.push(String(input))
+	const fetchImpl: typeof fetch = async () => {
+		sent.push("sent")
 		return new Response("ok", { status: 200 })
 	}
 	return { sent, fetchImpl }
@@ -117,10 +121,9 @@ describe("AlertsService early delivery wakes", () => {
 		const fastOrg = asOrgId("org_early_wake_fast")
 		const delivered = Deferred.makeUnsafe<void>()
 		const events: Array<string> = []
-		const stub = breaching(1)
-		// The slow org's query answers only once the fast org's alert is out.
-		const gated = <A, E, R>(orgId: string, query: Effect.Effect<A, E, R>) =>
-			orgId === slowOrg
+		// The slow org's queries answer only once the fast org's alert is out.
+		const warehouse = aroundWarehouseQueries(breaching(1), ({ tenant }, query) =>
+			tenant.orgId === slowOrg
 				? Deferred.await(delivered).pipe(
 						Effect.timeoutOrElse({
 							duration: "5 seconds",
@@ -129,13 +132,8 @@ describe("AlertsService early delivery wakes", () => {
 						Effect.andThen(Effect.sync(() => events.push("slow query answered"))),
 						Effect.andThen(query),
 					)
-				: query
-		const warehouse: WarehouseQueryServiceApi = {
-			...stub,
-			compiledQuery: (tenant, ...rest) => gated(tenant.orgId, stub.compiledQuery(tenant, ...rest)),
-			compiledQueryWithCapabilities: (tenant, ...rest) =>
-				gated(tenant.orgId, stub.compiledQueryWithCapabilities(tenant, ...rest)),
-		}
+				: query,
+		)
 		return Effect.gen(function* () {
 			const alerts = yield* alertServices
 			const deliver = yield* drain
@@ -302,7 +300,7 @@ describe("AlertsService early delivery wakes", () => {
 		const testDb = freshDb()
 		const eventTypes: Array<string> = []
 		const fetchImpl: typeof fetch = async (_input, init) => {
-			eventTypes.push(/"eventType":"(\w+)"/.exec(String(init?.body))?.[1] ?? "unknown")
+			eventTypes.push(/"eventType":"(\w+)"/.exec(requestBodyText(init?.body))?.[1] ?? "unknown")
 			return new Response("ok", { status: 200 })
 		}
 		const orgId = asOrgId("org_early_wake_order")

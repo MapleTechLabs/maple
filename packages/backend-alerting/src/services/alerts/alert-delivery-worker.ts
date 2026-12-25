@@ -127,6 +127,40 @@ const toDeliveryAttemptFailure = (
 		error._tag === "@maple/http/errors/AlertDestinationStoredConfigInvalidError",
 })
 
+/** One destination's rows, or with `ruleId` only the ones that rule queued. */
+interface DestinationScope {
+	readonly orgId: OrgId
+	readonly destinationId: AlertDestinationRow["id"]
+	readonly ruleId: AlertRuleId | undefined
+}
+
+const inDestinationScope = (
+	$: PG.ColumnAccessor<typeof AlertDeliveryEvents.columns>,
+	scope: DestinationScope,
+) => [
+	$.orgId.eq(scope.orgId),
+	$.destinationId.eq(scope.destinationId),
+	...(scope.ruleId === undefined ? [] : [$.ruleId.eq(scope.ruleId)]),
+]
+
+/**
+ * When a drain's follow-up runs. It drains the whole destination. A rule's early send fails
+ * mid-spread, so its retry waits out the next tick's spread too, or it would split a burst still
+ * being queued.
+ */
+const followUpAt = (
+	scope: DestinationScope,
+	nextQueuedAt: number | null,
+	nextLeaseAt: number | null,
+	spreadMs: number,
+) => {
+	const nextAtMs =
+		nextQueuedAt !== null && nextLeaseAt !== null
+			? Num.ReducerMin.combine(nextQueuedAt, nextLeaseAt)
+			: (nextQueuedAt ?? nextLeaseAt)
+	return nextAtMs === null || scope.ruleId === undefined ? nextAtMs : Num.sum(nextAtMs, spreadMs)
+}
+
 /**
  * Claims, leases, dispatches, retries, batches (chat/email digests), and auto-disables alert
  * delivery queue rows.
@@ -250,11 +284,7 @@ export const makeAlertDeliveryWorker = (options: {
 
 	const processDeliveryBatch = Effect.fn("AlertsService.processDeliveryBatch")(function* (
 		deadline: number,
-		scope?: {
-			readonly orgId: OrgId
-			readonly destinationId: AlertDestinationRow["id"]
-			readonly ruleId?: AlertRuleId | undefined
-		},
+		scope?: DestinationScope,
 	) {
 		const currentTime = yield* now
 		const rows = yield* dbExecute((db) =>
@@ -263,13 +293,7 @@ export const makeAlertDeliveryWorker = (options: {
 					.select()
 					.where(($) => [
 						claimableDeliveryWhere($, currentTime),
-						...(scope === undefined
-							? []
-							: [
-									$.orgId.eq(scope.orgId),
-									$.destinationId.eq(scope.destinationId),
-									...(scope.ruleId === undefined ? [] : [$.ruleId.eq(scope.ruleId)]),
-								]),
+						...(scope === undefined ? [] : inDestinationScope($, scope)),
 					])
 					.orderBy(["scheduledAt", "asc"])
 					.limit(DELIVERY_DRAIN_LIMIT),
@@ -964,12 +988,7 @@ export const makeAlertDeliveryWorker = (options: {
 				db.run(
 					PG.from(AlertDeliveryEvents)
 						.select("scheduledAt")
-						.where(($) => [
-							$.orgId.eq(orgId),
-							$.destinationId.eq(destinationId),
-							...(ruleId === undefined ? [] : [$.ruleId.eq(ruleId)]),
-							$.status.eq("queued"),
-						])
+						.where(($) => [...inDestinationScope($, scope), $.status.eq("queued")])
 						.orderBy(["scheduledAt", "asc"])
 						.limit(1),
 				),
@@ -979,9 +998,7 @@ export const makeAlertDeliveryWorker = (options: {
 					PG.from(AlertDeliveryEvents)
 						.select("claimExpiresAt")
 						.where(($) => [
-							$.orgId.eq(orgId),
-							$.destinationId.eq(destinationId),
-							...(ruleId === undefined ? [] : [$.ruleId.eq(ruleId)]),
+							...inDestinationScope($, scope),
 							$.status.eq("processing"),
 							$.claimExpiresAt.isNotNull(),
 						])
@@ -992,18 +1009,7 @@ export const makeAlertDeliveryWorker = (options: {
 		])
 		const nextQueuedAt = nextQueuedRows[0]?.scheduledAt ?? null
 		const nextLeaseAt = nextLeasedRows[0]?.claimExpiresAt ?? null
-		const nextAtMs =
-			nextQueuedAt !== null && nextLeaseAt !== null
-				? Num.ReducerMin.combine(nextQueuedAt, nextLeaseAt)
-				: (nextQueuedAt ?? nextLeaseAt)
-		// The follow-up drains the whole destination. A rule's early send fails mid-spread, so its
-		// retry waits out the next tick's spread too, or it would split a burst still being queued.
-		return {
-			nextAtMs:
-				nextAtMs === null || ruleId === undefined
-					? nextAtMs
-					: Num.sum(nextAtMs, runtime.schedulerSpreadMs()),
-		}
+		return { nextAtMs: followUpAt(scope, nextQueuedAt, nextLeaseAt, runtime.schedulerSpreadMs()) }
 	})
 
 	/** Finds distinct `(orgId, destinationId)` pairs with claimable delivery rows right now. */
