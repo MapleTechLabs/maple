@@ -716,7 +716,8 @@ export class OrgClickHouseRuntimeConfig extends Context.Service<
 			return true
 		})
 
-		const resolveCachedSettings = Effect.fn("OrgClickHouseSettingsService.resolveCachedSettings")(
+		// Untraced: `resolveRuntimeConfig` wraps it, and a Postgres read has its own span.
+		const resolveCachedSettings = Effect.fnUntraced(
 			function* (orgId: OrgId) {
 				const nowMs = yield* Clock.currentTimeMillis
 				const memoized = runtimeConfigMemo.get(orgId)

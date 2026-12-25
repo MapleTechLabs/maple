@@ -21,7 +21,7 @@ export const trackedBranchOf = (repository: VcsRepo): string =>
 
 // Single gate for "should the engine act on this installation?" — rule lives in
 // isInstallationProcessable. Suspended/disconnected installations are skipped.
-export const ensureProcessable = Effect.fn("VcsSyncService.ensureProcessable")(function* (
+export const ensureProcessable = Effect.fnUntraced(function* (
 	installation: VcsInstallation,
 	kind: VcsSyncJob["kind"],
 ) {

@@ -216,8 +216,6 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 		expired: ReadonlyArray<ErrorIssueRow>,
 		systemActor: ActorDocument,
 	) {
-		if (expired.length === 0) return 0
-
 		yield* Effect.forEach(expired, (row) =>
 			Effect.gen(function* () {
 				const prevActorId = row.leaseHolderActorId
@@ -362,12 +360,12 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					)
 		const policy = preamble.policyRow ?? defaultPolicy(orgId, nowMs)
 
-		const leasesExpired = yield* expireLeasesForOrg(
-			orgId,
-			nowMs,
-			preamble.expiredLeases,
-			systemActor,
-		).pipe(Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
+		// Most ticks expire nothing, so the call and its span wait for a lease.
+		const leasesExpired = Arr.isReadonlyArrayNonEmpty(preamble.expiredLeases)
+			? yield* expireLeasesForOrg(orgId, nowMs, preamble.expiredLeases, systemActor).pipe(
+					Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)),
+				)
+			: 0
 
 		const woken = yield* Effect.forEach(preamble.wakeCandidates, (row) =>
 			applyTransition(orgId, systemActor.id, row, SYSTEM_WORKFLOW_MOVES.wake.to, {
