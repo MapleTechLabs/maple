@@ -352,10 +352,10 @@ const DEFAULT_TIMEOUT = 60_000
 const DEFAULT_RUNS = 100
 const DEFAULT_BASES = 3
 /**
- * Extra rounds a random seed may draw while a state is short. A rare state's chance miss is then not
- * a failure, an unreachable one still is. The fixed seed draws none, so it keeps the strict bar.
+ * Extra rounds, each a quarter of `runs`, a random seed may draw while a state is short. A rare state's
+ * chance miss is then not a failure, an unreachable one still is. The fixed seed draws none.
  */
-const EXTRA_ROUNDS = [1, 2, 3]
+const EXTRA_ROUNDS = Arr.range(1, 8)
 const MAX_SEED = 2_147_483_647
 /** One test of a law's suite: its name and the Effect that passes or fails it. @internal */
 export interface Case<S> {
@@ -640,7 +640,7 @@ export const cases = <H, P, X, O, E, R, F, S>(
 
 	/**
 	 * Generated histories on one seed, then the coverage `states` asks of the passing ones. While a
-	 * state is short, each of `extraRounds` draws `runs` more histories that may reach it.
+	 * state is short, each of `extraRounds` draws a quarter of `runs` more histories that may reach it.
 	 */
 	const generated = (
 		runSeed: number,
@@ -672,7 +672,7 @@ export const cases = <H, P, X, O, E, R, F, S>(
 				Effect.suspend(() =>
 					Arr.isReadonlyArrayNonEmpty(shortStates())
 						? checked(`seed ${runSeed}, extra round ${round}`, {
-								runs,
+								runs: Math.ceil(Num.multiply(runs, 0.25)),
 								seed: `${runSeed}+${round}`,
 							})
 						: Effect.succeed(0),

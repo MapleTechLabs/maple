@@ -155,7 +155,8 @@ describe("Oracle reach", () => {
 	it.effect("a state no history reaches still fails a random seed, with every history counted", () =>
 		Effect.gen(function* () {
 			const message = yield* failing(plain(big()), "generated: random seed", { ORACLE_SEED: "9" })
-			assert.include(message, "seed 9: 200 passing generated histories reached too few of big")
+			// 50 histories, then 8 rounds of 13.
+			assert.include(message, "seed 9: 154 passing generated histories reached too few of big")
 			assert.include(message, "big: 0 of 1  <- short")
 		}),
 	)
