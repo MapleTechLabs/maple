@@ -181,6 +181,8 @@ public struct MobileWidget: Identifiable, Hashable, Sendable {
 	public let y: Double
 	/// Grid width out of 12; two half-width stat tiles share a phone row.
 	public let w: Double
+	/// PromQL answers rates per second; every other source's rates are counts per bucket.
+	public let isPromQL: Bool
 
 	public var kind: Kind {
 		switch visualization {
@@ -207,6 +209,7 @@ public struct MobileWidget: Identifiable, Hashable, Sendable {
 		x = json["layout"]?["x"]?.number ?? 0
 		y = json["layout"]?["y"]?.number ?? 0
 		w = json["layout"]?["w"]?.number ?? 12
+		isPromQL = json["data_source"]?["kind"]?.string == "promql"
 	}
 
 	public init(
@@ -217,7 +220,8 @@ public struct MobileWidget: Identifiable, Hashable, Sendable {
 		transform: WidgetTransform? = nil,
 		x: Double = 0,
 		y: Double = 0,
-		w: Double = 12
+		w: Double = 12,
+		isPromQL: Bool = false
 	) {
 		self.id = id
 		self.visualization = visualization
@@ -230,6 +234,25 @@ public struct MobileWidget: Identifiable, Hashable, Sendable {
 		self.x = x
 		self.y = y
 		self.w = w
+		self.isPromQL = isPromQL
+	}
+}
+
+extension MobileWidget {
+	/// The web's `scaleRates`: a requests-per-second chart is read as counts per bucket, so each
+	/// value is divided by the bucket's width, the smallest gap between two buckets.
+	public func perSecond(_ rows: [[String: JSONValue]], date: (String) -> Date?) -> [[String: JSONValue]] {
+		guard unit == "requests_per_sec", !isPromQL else { return rows }
+		let buckets = Set(rows.compactMap { $0["bucket"]?.string.flatMap(date) }).sorted()
+		guard let width = zip(buckets, buckets.dropFirst()).map({ $1.timeIntervalSince($0) }).min() else {
+			return rows
+		}
+		return rows.map { row in
+			row.mapValues { value in
+				if case .number(let count) = value { return .number(count / width) }
+				return value
+			}
+		}
 	}
 }
 
