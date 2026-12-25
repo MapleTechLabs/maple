@@ -148,15 +148,15 @@ describe("Oracle reach", () => {
 					passing(plain(rare()), "generated: random seed", { ORACLE_SEED: String(seed) }),
 				),
 			)
-			assert.isBelow(missed.length, short.length / 5)
+			assert.isBelow(missed.length, short.length / 3)
 		}),
 	)
 
 	it.effect("a state no history reaches still fails a random seed, with every history counted", () =>
 		Effect.gen(function* () {
 			const message = yield* failing(plain(big()), "generated: random seed", { ORACLE_SEED: "9" })
-			// 50 histories, then 8 rounds of 13.
-			assert.include(message, "seed 9: 154 passing generated histories reached too few of big")
+			// 50 histories, then 4 rounds of 13.
+			assert.include(message, "seed 9: 102 passing generated histories reached too few of big")
 			assert.include(message, "big: 0 of 1  <- short")
 		}),
 	)
@@ -168,18 +168,21 @@ describe("Oracle reach", () => {
 		}),
 	)
 
-	it.effect("a law broken only in the extra histories fails, with a token that replays it", () =>
+	it.effect("a failure first found in an extra round replays from its token", () =>
 		Effect.gen(function* () {
-			let evaluated = 0
-			const late = Oracle.law({
+			const broken = Oracle.law({
 				...big(),
-				run: (n: number) => Effect.sync(() => (++evaluated > 50 ? n * 2 + 1 : n * 2)),
+				run: (n: number) => Effect.sync(() => (n >= 40 && n < 50 ? n * 2 + 1 : n * 2)),
 			})
-			const message = yield* failing(plain(late), "generated: random seed", { ORACLE_SEED: "9" })
-			assert.include(message, "ORACLE_REPLAY=")
+			// The first round of seed 185 has nothing from 40 to 49; its third extra round draws 46.
+			const message = yield* failing(plain(broken), "generated: random seed", { ORACLE_SEED: "185" })
+			assert.include(message, "seed 185, extra round 3")
+			// The shrunk input and its violation, up to the token.
+			const counterexample = (text: string) => /Shrunk input: [^]*(?=\nReplay: )/.exec(text)?.[0] ?? ""
+			assert.include(counterexample(message), "Shrunk input: 40\n")
 			const token = Option.getOrThrow(Option.fromNullishOr(/Replay: (\S+)/.exec(message)?.[1]))
-			const replayed = yield* failing(plain(late), "generated: seed 1", { ORACLE_REPLAY: token })
-			assert.include(replayed, "replay")
+			const replayed = yield* failing(plain(broken), "generated: seed 1", { ORACLE_REPLAY: token })
+			assert.strictEqual(counterexample(replayed), counterexample(message))
 		}),
 	)
 })

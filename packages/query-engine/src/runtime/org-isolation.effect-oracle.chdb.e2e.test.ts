@@ -834,7 +834,7 @@ const admitOtherOrgs: Rewrite = (sql, tenantOrg, otherOrgs) =>
 
 describe.skipIf(!chdbEnabled)("org isolation on chDB", () => {
 	layer(storesLayer, { timeout: 120_000 })("two chDB stores", (it) => {
-		// A seed takes about 72 s in CI, and up to three times that when it draws every extra round.
+		// A seed takes up to 79 s in CI, and about twice that when it draws every extra round.
 		Oracle.testIn(it, isolation, { timeout: 240_000 })
 
 		it.effect(

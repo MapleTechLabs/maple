@@ -355,7 +355,7 @@ const DEFAULT_BASES = 3
  * Extra rounds, each a quarter of `runs`, a random seed may draw while a state is short. A rare state's
  * chance miss is then not a failure, an unreachable one still is. The fixed seed draws none.
  */
-const EXTRA_ROUNDS = Arr.range(1, 8)
+const EXTRA_ROUNDS = Arr.range(1, 4)
 const MAX_SEED = 2_147_483_647
 /** One test of a law's suite: its name and the Effect that passes or fails it. @internal */
 export interface Case<S> {

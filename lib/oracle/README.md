@@ -113,9 +113,9 @@ reach a state, list it in `histories.constructedOnly` too; then the
 **constructed: reaches its constructed-only states** test asks a passing constructed edge to reach
 it instead. A failure lists the count per state.
 
-While a state is short, the random seed draws up to eight more rounds of a quarter of `runs` each, so
+While a state is short, the random seed draws up to four more rounds of a quarter of `runs` each, so
 a rare state is not a failure by chance; a state still short after them fails. A slow law's test
-timeout must leave room for three times its `runs`. The fixed seed draws none:
+timeout must leave room for `runs + 4 * ceil(runs / 4)` histories. The fixed seed draws none:
 a change that makes a state rarer meets the same `runs` there every time.
 
 A state the fixed seed misses is rare in the generator: widen the arbitrary, raise `runs`, or move it
