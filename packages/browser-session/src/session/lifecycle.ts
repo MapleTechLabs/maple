@@ -355,6 +355,13 @@ export function startSessionLifecycle(
 			else if (state._tag === "Running" && enterPaused()) void pause({ keepalive: true })
 			return
 		}
+		// A page restored from the back/forward cache can find a later page's session stored.
+		const stored = peekSession()
+		if (stored && stored.id !== current.id) {
+			endIdleRun()
+			current = stored
+			hooks.onSessionChange?.(stored.id)
+		}
 		// Back in view. The session may have gone idle while hidden — resolving it
 		// rotates in that case, and the rotation listener above re-arms under the
 		// new id, so this must not resume the expired one.
