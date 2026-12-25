@@ -698,7 +698,7 @@ const BreakdownBars = (h: H, state: DetailState, filterKey: string, format: (val
 		onData: (rows) => {
 			if (rows.length === 0)
 				return EmptyMessage(h).children("No values for this attribute in this window")
-			const max = Num.ReducerMax.combineAll([...Arr.map(rows, (row) => row.value), 1])
+			const max = Num.ReducerMax.combineAll(Arr.map(rows, (row) => row.value))
 			return h.div.class("space-y-1").children(
 				Arr.map(rows, (row) =>
 					Pressable(h, {
