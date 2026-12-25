@@ -9,9 +9,9 @@ when services moved out of API, leaving the longest suite unsharded.
 `scripts/ci/plan-tests.ts` discovers workspace test scripts from the root
 workspace patterns and tracked manifests. It sizes Vitest shards against a 140s
 estimated test budget and packs small suites into lanes with the same budget.
-Per-file rates for the large suites are measured from CI run 35725366619
-(api 2.3s, web 0.55s, …; backend was re-measured at 2.0s on run 42756486011 and 2.6s on run 43639788554, and on cold run 48774281317 backend at 3.2s and api at 4.1s); small suites that take over 10s cold carry their own measured rate (run 48777019599) and unknown suites get 0.2s/file,
-plus a per-suite startup cost. The planner
+Per-file rates come from cold full runs on 2026-12-24: the slowest of six runs for each suite, or
+the sum of the shards' p90 for a suite that was sharded (about 200 runs each). Suites without a
+rate get 0.2s/file, plus a per-suite startup cost. The planner
 counts tracked test/spec files other than the API and backend warehouse suites
 that require `CLICKHOUSE_E2E=1` or `TINYBIRD_LOCAL_E2E=1`. Their Vitest configs
 avoid importing these fully disabled files until the corresponding flag is set.
@@ -29,12 +29,10 @@ even when the same diff edits tests. A changed file outside every workspace
 root tsconfig), plans every suite. Before this, six of ten lanes on a typical PR were 100% Turbo
 cache hits (1-4s of work, run 38901779054) that still paid setup and a queue slot.
 
-The AI suite took 234s across 124 files on [run 50492083283](https://github.com/MapleTechLabs/maple/actions/runs/50492083283),
-leaving too little room for startup and other suites under the 240s limit.
-At 1.9s per file the planner splits it across two shards.
-
-A full plan produces 22 lanes, including eleven backend shards, three API shards,
-two web shards, two AI shards and four small lanes. A synthetic fivefold increase in files stays under GitHub's
+A full plan produces 16 lanes: two API shards, two alerting shards and twelve packed lanes. The
+earlier rates overstated most suites by two to three times (backend-core was planned at 401s and
+took 124s), which made 25 lanes and pushed a single full run past the 20-job limit. To retune,
+read the time between Turbo's task groups in the lane logs of a cold run. A synthetic fivefold increase in files stays under GitHub's
 256-job limit. The planner tests run in change detection and cover workspace
 ownership, contiguous shard
 coverage, bounded estimates, new workspaces, the matrix limit and the
