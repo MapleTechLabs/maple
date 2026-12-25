@@ -126,6 +126,8 @@ export class ObjectStoreError extends Schema.TaggedError<ObjectStoreError>()(
 	{
 		message: Schema.String,
 		cause: Schema.Defect(),
+		/** The store refused for a passing reason, so the same call may succeed a moment later. */
+		transient: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	},
 ) {}
 
