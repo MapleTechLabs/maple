@@ -33,6 +33,7 @@ import {
 	ENABLED_ORGANIZATION_FEATURE_FLAGS,
 } from "@maple/domain/organization-feature-flags"
 import { McpToolCallDeadline } from "./transport/stateless-http"
+import { MIGRATION_TOOLS } from "./tools/types"
 
 const freshDb = useFreshTestDb()
 
@@ -1153,6 +1154,7 @@ describe("MCP data sources per org", () => {
 				return {
 					instructed: Str.includes("list_data_sources")(initialized.result?.instructions ?? ""),
 					listed: Arr.filter(names, (name) => Str.includes("data_source")(name)),
+					migrationTools: Arr.filter(names, (name) => MIGRATION_TOOLS.has(name)).length,
 					otherTools: names.includes("inspect_trace"),
 				}
 			} finally {
@@ -1163,11 +1165,13 @@ describe("MCP data sources per org", () => {
 		expect(await seenBy(fixed(ENABLED_ORGANIZATION_FEATURE_FLAGS))).toEqual({
 			instructed: true,
 			listed: ["list_data_sources", "query_data_source"],
+			migrationTools: MIGRATION_TOOLS.size,
 			otherTools: true,
 		})
 		expect(await seenBy(fixed(DISABLED_ORGANIZATION_FEATURE_FLAGS))).toEqual({
 			instructed: false,
 			listed: [],
+			migrationTools: 0,
 			otherTools: true,
 		})
 		// Flags that cannot be read hide nothing, since the session would never see the tools again;
@@ -1175,6 +1179,7 @@ describe("MCP data sources per org", () => {
 		expect(await seenBy(OrganizationFeatureFlagsService.unreadable)).toEqual({
 			instructed: false,
 			listed: ["list_data_sources", "query_data_source"],
+			migrationTools: MIGRATION_TOOLS.size,
 			otherTools: true,
 		})
 	})

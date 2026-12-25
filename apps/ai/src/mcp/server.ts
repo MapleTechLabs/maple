@@ -12,6 +12,7 @@ import {
 	ALERT_FLOWS_TOOLS,
 	DATA_SOURCE_TOOLS,
 	LLM_EVALS_TOOLS,
+	MIGRATION_TOOLS,
 	refusalFor,
 	type McpToolResult,
 } from "./tools/types"
@@ -104,9 +105,9 @@ const toolsByName: ReadonlyMap<string, McpToolModule> = new Map(
 /**
  * Hides a tool from the `tools/list` of a caller the registry would refuse (a permission they lack,
  * a read-only key on a tool that changes data), and answers a call to it as unknown: a listed tool
- * invites the call. The data source and LLM evaluation tools are also hidden from an org outside the
- * `dataSources` / `llmEvals` / `alertFlows` rollout; flags that cannot be read in time hide nothing, since those
- * tools still refuse such an org.
+ * invites the call. The tools of a feature in rollout (`dataSources`, `llmEvals`, `alertFlows`,
+ * `migrations`) are also hidden from an org outside it; flags that cannot be read in time hide
+ * nothing, since those tools still refuse such an org.
  */
 const HiddenFromRefusedCallers = EffectMcpServer.visibility(
 	Effect.map(
@@ -129,7 +130,9 @@ const HiddenFromRefusedCallers = EffectMcpServer.visibility(
 							? "llmEvals"
 							: ALERT_FLOWS_TOOLS.has(target)
 								? "alertFlows"
-								: undefined
+								: MIGRATION_TOOLS.has(target)
+									? "migrations"
+									: undefined
 					if (flag === undefined) return true
 					if (tenant === undefined) return false
 					const flags = yield* flagsInTime(featureFlags, tenant.orgId)

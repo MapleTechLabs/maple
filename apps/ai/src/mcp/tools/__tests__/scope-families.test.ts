@@ -69,6 +69,14 @@ const REQUIRED = [
 	["delete_scrape_target", "scrape_targets:write"],
 	["onboarding_status_update", "onboarding:write"],
 	["get_ingest_setup", "ingest_keys:write"],
+	["get_migration", "migrations:write"],
+	["report_migration_tools", "migrations:write"],
+	["report_migration_services", "migrations:write"],
+	["link_migration_items", "migrations:write"],
+	["report_migration_pull_request", "migrations:write"],
+	["report_migration_problem", "migrations:write"],
+	["compare_migration_item", "migrations:write"],
+	["finish_migration_check", "migrations:write"],
 ] as const
 
 it("MCP tools outside the baseline scope families", async () => {

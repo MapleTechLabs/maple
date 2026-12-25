@@ -6,7 +6,15 @@
  * Heavy graphs stay behind dynamic imports (startup CPU limit, error 10021).
  */
 import { aiZoneRoutes } from "@maple/infra/ai-routes"
-import { mapleDbEnv, MapleStack, mapleWorkerProps, SandboxWorker } from "@maple/infra/cloudflare"
+import {
+	mapleDbEnv,
+	MapleStack,
+	mapleWorkerProps,
+	POLLERS_CLUSTER_BINDING,
+	POLLERS_CLUSTER_SECRET,
+	PollersWorker,
+	SandboxWorker,
+} from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { mapleWorkerBuild } from "@maple/infra/worker-build"
@@ -32,6 +40,7 @@ const props = Effect.gen(function* () {
 	const { devEnv, db } = stack
 	// Absent on stages without a sandbox; `SandboxClient` then reports the tools unavailable.
 	const sandbox = yield* Effect.serviceOption(SandboxWorker)
+	const pollers = yield* Effect.serviceOption(PollersWorker)
 	const env = yield* resolveWorkerEnv(
 		"ai",
 		aiConfiguredEnv({
@@ -57,6 +66,11 @@ const props = Effect.gen(function* () {
 		env: {
 			...mapleDbEnv(db, "ai"),
 			...(Option.isSome(sandbox) ? { SANDBOX: sandbox.value } : undefined),
+			...(Option.isSome(pollers) ? { [POLLERS_CLUSTER_BINDING]: pollers.value } : undefined),
+			...Option.match(Option.fromUndefinedOr(stack.clusterTriggerSecrets), {
+				onNone: () => undefined,
+				onSome: (secrets) => ({ [POLLERS_CLUSTER_SECRET]: secrets.pollers }),
+			}),
 			// Runs the agents' `run_code` programs, each in a fresh Dynamic Worker with no network.
 			CODE_LOADER: Cloudflare.WorkerLoader(),
 			...env,
