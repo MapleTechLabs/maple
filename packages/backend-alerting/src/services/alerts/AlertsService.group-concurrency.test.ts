@@ -269,6 +269,7 @@ describe("AlertsService concurrent group writes", () => {
 			yield* TestClock.adjust(Duration.minutes(1))
 			const second = yield* alerts.runSchedulerTick().pipe(Effect.withTracer(tracer))
 			assert.strictEqual(second.evaluatedCount, 1)
+			assert.strictEqual(second.evaluationFailureCount, 0)
 			assert.lengthOf(spansNamed(spans, "AlertsService.processEvaluation"), 0)
 			assert.lengthOf(spansNamed(spans, "AlertsService.flushRuleStates"), 1)
 		}).pipe(
