@@ -7,7 +7,7 @@ import { IconButton } from "@maple/views/kit/IconButton"
 import { Input } from "@maple/views/kit/Input"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import type { FieldState } from "@maple/views/kit/field.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Number as Num, String as Str } from "effect"
 import type { EditorState } from "./editor-state"
 import type { EditorH } from "./editor"
 import { WidgetEditorMessage as Msg } from "./messages"
@@ -36,6 +36,7 @@ export const thresholds = (h: EditorH, state: EditorState) =>
 						onInput: (color) => Msg.ChangedThresholdColor({ index, color }),
 					}),
 					Input(h, { id: `widget-editor-threshold-${index}`, type: "number", className: "h-8" })
+						.attr("aria-label", `Threshold ${Num.increment(index)} value`)
 						.value(threshold.value)
 						.on("input", ({ value }) => Msg.ChangedThresholdValue({ index, value })),
 					IconButton(

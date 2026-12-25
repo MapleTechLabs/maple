@@ -159,7 +159,7 @@ const labelled = (h: EditorH, label: string, className: string, children: Readon
 const listLimit = (h: EditorH, state: EditorState) =>
 	labelled(h, "Limit", "space-y-1.5", [
 		Input(h, { id: "widget-list-limit", type: "number", className: "w-32" })
-			.attrs({ placeholder: "25", min: "1", max: "200" })
+			.attrs({ placeholder: "25", min: "1", max: "200", "aria-label": "Limit" })
 			.value(state.listLimit)
 			.on("input", ({ value }) => product(ProductEdit.ChangedListLimit({ value }))),
 		Typography(h, { size: "3xs", tone: "muted", as: "p" }).children(
