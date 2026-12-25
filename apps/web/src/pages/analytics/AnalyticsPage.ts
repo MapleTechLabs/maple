@@ -304,10 +304,17 @@ const withFilter = (search: Search, key: FilterKey, value: string | undefined): 
 })
 
 /** A row's filter, toggled. The same path on two sites is two pages, so a site's row sets its host too. */
-const withRowFilter = (search: Search, key: FilterKey, value: string, host: string | undefined): Search =>
-	host === undefined
-		? withFilter(search, key, toggleFilterValue(filtersOf(search)[key], value))
-		: withFilter(withFilter(search, key, value), "host", host)
+export const withRowFilter = (
+	search: Search,
+	key: FilterKey,
+	value: string,
+	host: string | undefined,
+): Search => {
+	const filters = filtersOf(search)
+	if (host === undefined) return withFilter(search, key, toggleFilterValue(filters[key], value))
+	const isSet = filters[key] === value && filters.host === host
+	return withFilter(withFilter(search, key, isSet ? undefined : value), "host", isSet ? undefined : host)
+}
 
 /** The window, the tab and the property stay; the filters go. */
 const clearedFilters = (search: Search): Search => ({
