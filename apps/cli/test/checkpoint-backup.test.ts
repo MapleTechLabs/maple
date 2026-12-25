@@ -13,6 +13,8 @@ import { describeWithChdb } from "./libchdb-test-support"
 
 const TOKEN = "maintenance-secret"
 const FILLER_ROWS = 60_000
+/** Many files, since the engine looks for a cancelled copy only between two of them. */
+const FILLER_PARTS = 60
 /** With this many bytes per second the filler keeps a copy running while the tests act on the store. */
 const COPY_SPEED = 15_000_000
 const FILLER = `INSERT INTO filler SELECT number, randomString(1000) FROM numbers(${FILLER_ROWS})`
@@ -95,7 +97,9 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 		const configFile = join(root, "config.xml")
 		writeBackupConfig(configFile)
 		db = Chdb.open({ dataDir, schemaSql, configFile })
-		db.exec("CREATE TABLE filler (n UInt64, data String) ENGINE = MergeTree ORDER BY n")
+		db.exec(
+			`CREATE TABLE filler (n UInt64, data String) ENGINE = MergeTree PARTITION BY n % ${FILLER_PARTS} ORDER BY n`,
+		)
 		db.exec(`SET max_backup_bandwidth = ${COPY_SPEED}`)
 		control = await openStore(dataDir)
 	}, 60_000)
@@ -151,7 +155,7 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 
 		// The parts being copied go away under the copy: merged, and dropped.
 		db.exec("OPTIMIZE TABLE logs FINAL")
-		db.exec("ALTER TABLE filler DROP PARTITION tuple()")
+		db.exec("ALTER TABLE filler DROP PARTITION 0")
 		expect(statusOf(id)).toBe("CREATING_BACKUP")
 
 		const response = await answer
@@ -161,8 +165,10 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 		running = false
 		await writer
 
-		db.exec("SET max_backup_bandwidth = 0")
-		db.exec(`RESTORE DATABASE default AS restored FROM Disk('default', 'backups/snapshots/${id}/backup')`)
+		db.exec(
+			`RESTORE DATABASE default AS restored FROM Disk('default', 'backups/snapshots/${id}/backup')
+			 SETTINGS allow_different_database_def = true`,
+		)
 		const restored = counts("restored")
 		expect(restored).toEqual(atCapture)
 		expect(restored.filler).toBe(FILLER_ROWS)
@@ -177,7 +183,6 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 			`${written} exports, ${writtenAtCapture} before the capture, ${refused} refused while the gate was closed`,
 		)
 		db.exec("DROP DATABASE restored")
-		db.exec(`SET max_backup_bandwidth = ${COPY_SPEED}`)
 	}, 60_000)
 
 	test("shutdown stops the copy, waits for it, and leaves the store clean", async () => {
