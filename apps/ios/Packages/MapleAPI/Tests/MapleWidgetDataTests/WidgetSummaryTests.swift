@@ -271,12 +271,12 @@ struct WidgetSummaryThroughputTests {
 
 	@Test("ranks busiest first and caps what crosses the boundary")
 	func ranksAndCaps() {
-		let rows = (0..<20).map { service("svc-\($0)", throughput: Double($0)) }
+		let rows = (0..<60).map { service("svc-\($0)", throughput: Double($0)) }
 		let snapshot = payload(services: rows).throughputSnapshot()
 		#expect(snapshot.services.count == ThroughputSnapshot.maximumServices)
-		#expect(snapshot.services.first?.name == "svc-19")
+		#expect(snapshot.services.first?.name == "svc-59")
 		// The total still counts every service, including the uncharted ones.
-		#expect(snapshot.overall.throughputPerSecond == 190)
+		#expect(snapshot.overall.throughputPerSecond == 1770)
 	}
 
 	@Test("reports the window the server used, in minutes")
