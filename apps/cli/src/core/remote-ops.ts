@@ -73,9 +73,6 @@ const pagedRows = <A, E, R>(
 /** A hundred pages; the MCP trace search stops at the same offset. */
 const MAX_TRACE_OFFSET = 10_000
 
-/** Far more services than an organization runs; it only bounds the paging. */
-const MAX_SERVICES = 2000
-
 /** v2 filters take branded ids; decode rather than cast so a bad value fails here. */
 const serviceName = (value: string) => Schema.decodeSync(ServiceName)(value)
 const traceId = (value: string) => Schema.decodeSync(TraceId)(value)
@@ -85,7 +82,7 @@ export const listServices = (
 	p: { range: Range; environment: Option.Option<string> },
 ) =>
 	Effect.map(
-		pagedRows(MAX_SERVICES, (page) =>
+		pagedRows(Number.POSITIVE_INFINITY, (page) =>
 			client.services.list({
 				query: {
 					...toV2Window(p.range),

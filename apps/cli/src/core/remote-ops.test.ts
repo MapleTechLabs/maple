@@ -149,19 +149,21 @@ describe("remote-ops request shapes", () => {
 			p95_latency_ms: 1,
 			p99_latency_ms: 1,
 		})
-		const requests = stubV2((url) =>
-			new URL(url).searchParams.get("cursor") === "page-2"
-				? listEnvelope(Arr.makeBy(20, (index) => service(index + 100)))
-				: { ...listEnvelope(Arr.makeBy(100, service)), has_more: true, next_cursor: "page-2" },
-		)
+		const requests = stubV2((url) => {
+			const page = Number(new URL(url).searchParams.get("cursor") ?? "0")
+			const rows = Arr.makeBy(page === 21 ? 20 : 100, (index) => service(page * 100 + index))
+			return page === 21
+				? listEnvelope(rows)
+				: { ...listEnvelope(rows), has_more: true, next_cursor: String(page + 1) }
+		})
 		const services = await Effect.runPromise(
 			Effect.flatMap(v2Client, (v2) =>
 				Remote.listServices(v2, { range: RANGE, environment: Option.none() }),
 			),
 		)
-		expect(requests).toHaveLength(2)
-		expect(services).toHaveLength(120)
-		expect(services.at(-1)?.name).toBe("service-119")
+		expect(requests).toHaveLength(22)
+		expect(services).toHaveLength(2120)
+		expect(services.at(-1)?.name).toBe("service-2119")
 	})
 
 	it("searchTraces POSTs /v2/traces/search scoped to root spans", async () => {
