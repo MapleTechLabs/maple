@@ -276,6 +276,7 @@ const addServiceSection = (h: H, ctx: IngestionCtx) => {
 								props: {
 									surface: "ingestion_settings",
 									publicKey: connection.keys.publicKey ?? "",
+									isKeyPending: AsyncResult.isInitial(ctx.queries.keys),
 									showsProgress: true,
 									isCompact: false,
 								},
