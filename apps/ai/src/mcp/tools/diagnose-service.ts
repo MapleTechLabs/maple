@@ -36,6 +36,10 @@ const platformEntity = (kind: string) => {
 	}
 }
 
+/** A workload's use of its limit. Without pod metrics nothing is known, a missing limit included. */
+const ofLimit = (podCount: number, value: number | undefined): string =>
+	value === undefined ? (podCount > 0 ? "no limit" : "no data") : formatPercent(value)
+
 export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 	server.define({
 		name: "diagnose_service",
@@ -208,8 +212,8 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 							`${w.kind}/${w.name}`,
 							w.namespace,
 							formatNumber(w.podCount),
-							w.cpu === undefined ? "no limit" : formatPercent(w.cpu),
-							w.memory === undefined ? "no limit" : formatPercent(w.memory),
+							ofLimit(w.podCount, w.cpu),
+							ofLimit(w.podCount, w.memory),
 						]),
 					),
 				)

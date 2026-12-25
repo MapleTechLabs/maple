@@ -4,7 +4,7 @@ import { from, param, array, string } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import type { DeploymentTrafficRequest } from "@maple/domain/http"
-import { CHNumber } from "../schema"
+import { CHNumber, CHNumberOrZero } from "../schema"
 import { orgIdParam } from "../tables"
 import { PLACEHOLDER_COMMIT_SHAS } from "./releases"
 
@@ -13,7 +13,7 @@ export const deploymentTrafficRowSchema = Schema.Struct({
 	spans: CHNumber,
 	errors: CHNumber,
 	errorTypes: Schema.Array(Schema.String),
-	p95Ms: CHNumber,
+	p95Ms: CHNumberOrZero,
 	versioned: CHNumber,
 	matched: CHNumber,
 	lastRevision: Schema.String,

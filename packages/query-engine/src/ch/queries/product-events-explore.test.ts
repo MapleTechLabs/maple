@@ -35,8 +35,8 @@ it("productEventsTimeseriesQuery", () => {
 		"if(isFinite(toFloat64OrNull(product_events.Attributes['amount'])), toFloat64OrNull(product_events.Attributes['amount']), NULL)"
 	// No values reads 0 whichever the aggregate answers for an empty set: NULL or NaN.
 	expect.soft(sqlFor("sum")).toContain(`ifNull(ifNotFinite(sum(${value}), 0), 0) AS value`)
-	expect.soft(sqlFor("avg")).toContain(`ifNull(ifNotFinite(avg(${value}), 0), 0) AS value`)
-	expect.soft(sqlFor("p95")).toContain(`ifNull(ifNotFinite(quantile(0.95)(${value}), 0), 0) AS value`)
+	expect.soft(sqlFor("avg")).toContain(`ifNull(ifNotFinite(avgOrNull(${value}), 0), 0) AS value`)
+	expect.soft(sqlFor("p95")).toContain(`ifNull(ifNotFinite(quantileOrNull(0.95)(${value}), 0), 0) AS value`)
 	// The sample count is the rows that carry a number, not every row in the bucket.
 	expect.soft(sqlFor("sum")).toContain(`countIf(${value} IS NOT NULL) AS eventCount`)
 

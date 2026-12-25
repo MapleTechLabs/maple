@@ -351,4 +351,26 @@ it("diagnose_service", async () => {
 		expect(output.infrastructure).toBeUndefined()
 		expect(output.infrastructureError).toBeUndefined()
 	}
+	{
+		// says "no limit" only for a workload whose pods were seen, "no data" for one without pod metrics
+		const workload = {
+			serviceName: "checkout",
+			workloadKind: "deployment",
+			namespace: "shop",
+			clusterName: "",
+			avgCpuLimitUtilization: null,
+			avgMemoryLimitUtilization: null,
+		}
+		rules.unshift({
+			match: (sql) => Str.includes("avgCpuLimitUtilization")(sql),
+			rows: [
+				{ ...workload, workloadName: "seen", podCount: 2 },
+				{ ...workload, workloadName: "unseen", podCount: 0 },
+			],
+		})
+		const text = markdown(await call("diagnose_service", { service: "checkout" }))
+		rules.shift()
+		expect(text).toMatch(/deployment\/seen \| shop \| 2 \| no limit \| no limit/)
+		expect(text).toMatch(/deployment\/unseen \| shop \| 0 \| no data \| no data/)
+	}
 })
