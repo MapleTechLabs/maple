@@ -486,6 +486,9 @@ it("asking for regressed issues leaves the Closed list, which holds none", async
 	// An older link holds both: every way out of the filter stays on the Open list it showed.
 	const both: Search = { view: "closed", regressed: true }
 	await expect(goesTo(both, "/errors")).resolves.toBeUndefined()
+	// `resolved` is the view's old name in links.
+	await expect(goesTo({ view: "resolved" }, "/errors?regressed=true")).resolves.toBeUndefined()
+	await expect(goesTo({ view: "resolved", regressed: true }, "/errors")).resolves.toBeUndefined()
 	await expect(
 		goesTo(both, "/errors", HubMessage.RemovedFilterChip({ param: "regressed" })),
 	).resolves.toBeUndefined()

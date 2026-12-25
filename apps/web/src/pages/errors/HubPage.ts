@@ -93,6 +93,7 @@ import {
 	DEFAULT_SEVERITY_FILTER,
 	HUB_SORTS,
 	HUB_VIEWS,
+	hubViewOf,
 	SEVERITY_FILTERS,
 } from "./hub-params"
 import { issueHref, rowActionsOf, rowTargetsOf } from "./hub-rows"
@@ -540,7 +541,7 @@ export const CLEARED_ERROR_FILTERS = {
 
 /** Regressed issues are open ones: with that filter a stored Closed list shows Open, and stays there without it. */
 const leftClosed = (search: Search): Partial<Search> | undefined =>
-	search.view === "closed" ? { view: undefined } : undefined
+	hubViewOf(search.view) === "closed" ? { view: undefined } : undefined
 
 const withoutRegressed = (search: Search): Partial<Search> => ({
 	regressed: undefined,
