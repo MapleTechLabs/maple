@@ -563,6 +563,35 @@ describe("break-glass updates", () => {
 		expect(overlayEntries(fake)[0]).toMatchObject({ status: "investigating", impact: "major" })
 	})
 
+	it("offers planned maintenance as a calendar file, whole or one at a time", async () => {
+		const planned = (id: string, title: string) =>
+			makeIncident(id, {
+				kind: "maintenance",
+				status: "scheduled",
+				title,
+				scheduledStart: Date.UTC(2026, 10, 2, 8, 0),
+				scheduledEnd: Date.UTC(2026, 10, 2, 9, 30),
+			})
+		publish(
+			fake,
+			makeSnapshot({
+				incidents: [planned("db", "Upgrade; writes pause"), planned("net", "Router swap")],
+			}),
+		)
+		const page = await (await send(fake, PAGE)).text()
+		expect(page).toContain(`href="/calendar.ics?incident=db">Add to calendar</a>`)
+
+		const one = await send(fake, `${PAGE}calendar.ics?incident=db`)
+		expect(one.headers.get("content-type")).toBe("text/calendar; charset=utf-8")
+		const event = await one.text()
+		expect(event).toContain("DTSTART:20261102T080000Z\r\nDTEND:20261102T093000Z\r\n")
+		expect(event).toContain("Upgrade\\; writes pause")
+		expect(event).not.toContain("Router swap")
+
+		expect(await (await send(fake, `${PAGE}calendar.ics`)).text()).toContain("Router swap")
+		expect((await send(fake, `${PAGE}calendar.ics?incident=nope`)).status).toBe(404)
+	})
+
 	it("rejects a status that does not fit the incident's kind", async () => {
 		publish(
 			fake,

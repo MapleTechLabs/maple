@@ -104,6 +104,7 @@ export const pageStyles = `
 section.list{margin-top:32px}
 .list h2{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:0 0 12px}
 .incident h3{font-size:15px;margin:0 0 2px;display:flex;gap:8px;align-items:center;overflow-wrap:anywhere}
+.incident>.meta a{color:var(--fg);text-underline-offset:2px}
 .updates{list-style:none;margin:12px 0 0;padding:0}
 .updates>li{padding:10px 0 0;margin-top:10px;border-top:1px solid var(--line)}
 .body{overflow-wrap:anywhere;margin:2px 0}

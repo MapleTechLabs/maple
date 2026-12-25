@@ -55,4 +55,4 @@ failing is `degraded`. A bad `days` is a 400 with `{ "error": "…" }`.
 ## Other routes
 
 `/badge.svg` (the overall status as a badge), `/feed.atom` and `/feed.rss` (incidents and
-maintenance).
+maintenance), `/calendar.ics` (planned maintenance as iCalendar, one of it with `?incident=<id>`).

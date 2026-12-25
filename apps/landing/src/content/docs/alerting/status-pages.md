@@ -196,6 +196,7 @@ A public page has a **Subscribe to updates** link in its header. It lists the fe
 | --------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `/feed.rss`           | RSS 2.0, one item per incident update, newest first                                                        |
 | `/feed.atom`          | Atom, the same items                                                                                       |
+| `/calendar.ics`       | Planned maintenance as a calendar to subscribe to. `?incident=` limits it to one                           |
 | `/api/v1/status.json` | Overall status, components, open incidents and planned maintenance, in the statuspage.io summary format    |
 | `/api/v1/uptime.json` | Daily uptime per component. `?days=` takes 1 to 365 (default 90); `?component=` limits it to one component |
 | `/badge.svg`          | A badge with the current status                                                                            |
