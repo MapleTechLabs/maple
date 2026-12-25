@@ -803,6 +803,7 @@ jobs:
                     trace-span-signals cookieless-visits trace-index-reads probe-delivery
                     metric-catalog-unit metric-catalog-rollups smart-alert-context
                     errors-spanless-readers
+                    checkpoint-backup
                     dependency-edges
                     local-store-dependency-edges
                     service-dependencies

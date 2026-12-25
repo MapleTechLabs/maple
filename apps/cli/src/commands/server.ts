@@ -668,10 +668,10 @@ const takeCheckpointQuietly = (
  * Refresh the store's restore point on an interval for as long as the server
  * runs, so a crash costs at most one interval of telemetry.
  *
- * `BACKUP` runs on the server's own JS thread and stalls ingest and queries
- * while it runs, so an idle server skips it: once this process has a
- * checkpoint, a tick with nothing ingested or deleted since that checkpoint
- * started (`/local/status` `lastIngestAtMs`/`lastDeleteAtMs`) has nothing new to protect. Consecutive
+ * A refresh copies and re-reads the whole store, so an idle server skips it: once
+ * this process has a checkpoint, a tick with nothing ingested or deleted since that
+ * checkpoint started (`/local/status` `lastIngestAtMs`/`lastDeleteAtMs`) has nothing
+ * new to protect. Consecutive
  * failures back the interval off (`checkpointRefreshBackoff`).
  */
 const checkpointRefreshLoop = (

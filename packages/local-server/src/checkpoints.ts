@@ -712,11 +712,10 @@ export const postCheckpointBackup = (
 			),
 		)
 	})
-	// Deliberately NO client-side timeout. The server runs BACKUP through a
-	// synchronous db.exec that cannot observe cancellation, so a timeout here
-	// unwound checkpoint creation and released the maintenance lock while chDB
-	// was still writing the snapshot — a retry would then quarantine/rename the
-	// directory a live BACKUP was writing into. A large store legitimately backs
+	// Deliberately NO client-side timeout. The server only notices a client that
+	// left at its next progress check, so a timeout here would release the
+	// maintenance lock while chDB was still writing the snapshot, and a retry would
+	// then rename the directory it writes into. A large store legitimately backs
 	// up for minutes; a dead server surfaces as a connection error instead.
 }
 
@@ -1602,7 +1601,7 @@ type LockHolder = typeof LockHolderSchema.Type
 const decodeLockHolder = Schema.decodeUnknownOption(Schema.fromJsonString(LockHolderSchema))
 
 /** Is a checkpoint/restore/archive operation holding this store's maintenance lock? Read
- *  from disk, since the server itself may be too busy in `BACKUP` to answer. */
+ *  from disk, so it also answers when the server does not. */
 export const maintenanceInProgress = (dataDir: string): boolean =>
 	Effect.runSync(
 		Effect.try({

@@ -40,6 +40,7 @@ import {
 	readRawTelemetryRetentionDays,
 	rawTelemetryTtlStatements,
 } from "./chdb"
+import { awaitCheckpointBackup, cancelCheckpointBackup, startCheckpointBackup } from "./checkpoint-backup"
 import { InsertBatcher, isInsertShutdownError } from "./insert-batcher"
 import {
 	eventingControlSnapshotPath,
@@ -1115,6 +1116,8 @@ export class RequestQuiescenceGate {
 	#exclusiveSettled: Promise<void> = Promise.resolve()
 	#drained: Array<() => void> = []
 	readonly #fibers = new Set<Fiber.Fiber<unknown, unknown>>()
+	/** The one operation running beside admitted requests. */
+	#alongside: Fiber.Fiber<unknown, unknown> | undefined
 
 	/** Admit work; with its `fiber`, shutdown interrupts it instead of waiting for it. */
 	enter(fiber?: Fiber.Fiber<unknown, unknown>): (() => void) | null {
@@ -1138,6 +1141,24 @@ export class RequestQuiescenceGate {
 		return Effect.runPromise(this.exclusiveEffect(Effect.promise(work), "wait"))
 	}
 
+	/** Run `work` beside admitted requests, one at a time; it may close the gate for a part of itself.
+	 *  Shutdown interrupts it and waits until it has stopped. */
+	alongside<A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E | MaintenanceInProgressError, R> {
+		return Effect.acquireUseRelease(
+			Effect.withFiber((fiber) => {
+				if (this.#alongside !== undefined || this.#shuttingDown)
+					return Effect.fail(MaintenanceInProgressError.create())
+				this.#alongside = fiber
+				return Effect.void
+			}),
+			() => work,
+			() =>
+				Effect.sync(() => {
+					this.#alongside = undefined
+				}),
+		)
+	}
+
 	/** Whether closing the engine now leaves the store consistent: no maintenance is or was cut off mid-way. */
 	leavesStoreClean(): boolean {
 		return !this.#maintenanceWorking && !this.#maintenanceInterrupted
@@ -1146,7 +1167,12 @@ export class RequestQuiescenceGate {
 	/** Close admission for good, interrupt fiber-run work, and wait for everything admitted to stop. */
 	async shutdown(): Promise<{ readonly maintenanceInterrupted: boolean }> {
 		this.#shuttingDown = true
-		await Effect.runPromise(Fiber.interruptAll([...this.#fibers]))
+		await Effect.runPromise(
+			Fiber.interruptAll([
+				...this.#fibers,
+				...(this.#alongside === undefined ? [] : [this.#alongside]),
+			]),
+		)
 		await Promise.all([this.#drain(), this.#exclusiveSettled])
 		return { maintenanceInterrupted: this.#maintenanceInterrupted }
 	}
@@ -1462,12 +1488,6 @@ const handleScopedDelete = (
 	)
 }
 
-/** The chDB half of a checkpoint backup failed. */
-class CheckpointBackupFailed extends Schema.TaggedError<CheckpointBackupFailed>()(
-	"@maple/cli/CheckpointBackupFailed",
-	{ message: Schema.String, cause: Schema.Defect() },
-) {}
-
 /** Typed, authenticated replacement for sending BACKUP through /local/query. */
 const handleCheckpointBackup = (
 	db: Chdb,
@@ -1489,24 +1509,26 @@ const handleCheckpointBackup = (
 		if (Result.isFailure(decoded)) return text("invalid checkpoint fields", 400)
 		const checkpointId = Str.toLowerCase(decoded.success.checkpointId)
 		const controlStore = yield* LocalEventingControlStore
-		// The gate has drained every admitted request, so neither database changes between captures.
-		const controlBytes = yield* gate.exclusiveEffect(
-			controlStore.captureSnapshot.pipe(
-				Effect.tap(() =>
-					Effect.try({
-						try: () =>
-							db.exec(
-								`BACKUP DATABASE default TO Disk('default', 'backups/snapshots/${checkpointId}/backup')`,
-							),
-						catch: (cause) =>
-							new CheckpointBackupFailed({ message: describeThrown(cause), cause }),
-					}),
+		// The gate has drained every admitted request and stays closed until the engine has listed
+		// what it copies, so neither database changes between captures. New requests then run
+		// beside the copy itself.
+		const capture = gate.exclusiveEffect(
+			controlStore.captureSnapshot.pipe(Effect.tap(() => startCheckpointBackup(db, checkpointId))),
+			"wait",
+		)
+		const control = yield* gate.alongside(
+			Effect.uninterruptibleMask((restore) =>
+				capture.pipe(
+					Effect.tap(() =>
+						restore(awaitCheckpointBackup(db, checkpointId, () => req.signal.aborted)),
+					),
+					Effect.onError(() => cancelCheckpointBackup(db, checkpointId)),
+				),
+			).pipe(
+				Effect.flatMap((bytes) =>
+					writeControlSnapshot(eventingControlSnapshotPath(dataDir, checkpointId), bytes),
 				),
 			),
-		)
-		const control = yield* writeControlSnapshot(
-			eventingControlSnapshotPath(dataDir, checkpointId),
-			controlBytes,
 		)
 		return json({ checkpointId, control })
 	}).pipe(
@@ -1906,9 +1928,12 @@ const statusResponse = (status: ServerStatus): Response =>
 		lastDeleteAtMs: status.lastDeleteAtMs,
 	})
 
-/** The part of Bun's `Server` the handler uses: the connection's peer address. */
-interface PeerAddress {
+/** The part of Bun's `Server` the handler uses. */
+interface RequestServer {
+	/** The connection's peer address. */
 	readonly requestIP: (req: Request) => { readonly address: string } | null
+	/** Seconds a connection may stay silent, 0 for no limit. */
+	readonly timeout: (req: Request, seconds: number) => void
 }
 
 /** The `Bun.serve` fetch handler, closed over the chDB connection. Each ingest
@@ -1916,7 +1941,7 @@ interface PeerAddress {
  *  `/local/status` and `OPTIONS` are skipped (no health-check noise). */
 const makeFetch =
 	(context: ServerContext) =>
-	async (req: Request, server: PeerAddress): Promise<Response> => {
+	async (req: Request, server: RequestServer): Promise<Response> => {
 		const { db, options, runSpan, authority, gate, maintenanceToken, consumerToken } = context
 		const url = new URL(req.url)
 		const origin = req.headers.get("origin")
@@ -2030,10 +2055,13 @@ const makeFetch =
 				return respond(
 					await runSpan(handleOutboxAdministration(gate, maintenanceToken, req, "accept-gap")),
 				)
-			if (url.pathname === "/local/checkpoint/backup")
+			if (url.pathname === "/local/checkpoint/backup") {
+				// Nothing is sent until the copy ends, and Bun closes a silent connection after 10s.
+				server.timeout(req, 0)
 				return respond(
 					await runSpan(handleCheckpointBackup(db, options.dataDir, gate, maintenanceToken, req)),
 				)
+			}
 			if (url.pathname === "/local/eventing/projections")
 				return respond(await runSpan(handleProjectionActivation(gate, maintenanceToken, req)))
 			if (url.pathname === "/local/eventing/consumers")
