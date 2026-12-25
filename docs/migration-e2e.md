@@ -1,8 +1,9 @@
 # Migration end to end
 
 `scripts/migration-e2e.ts` moves an organization to Maple on a local stack: it starts a migration, runs
-`run.mjs` the way a coding agent does, sends live telemetry, imports the history, compares every row in
-the warehouse with what the runner uploaded, compares a dashboard and an alert, and finishes. One service
+`run.mjs` the way a coding agent does, sends live telemetry, imports the history, compares the rows in
+the warehouse with what the runner uploaded (the main fields of each, and of a log body the first 200
+characters), compares a dashboard and an alert, and finishes. One service
 goes live only after the history of the others is in. At the end it migrates the same tools a second
 time, which must import nothing. Only the old tool can be a fake. Everything after it is the real API,
 pollers, ingest gateway and warehouse.
@@ -32,12 +33,12 @@ bun --env-file=<stack env> scripts/migration-e2e.ts --fake
 
 Between 00:00 and 01:00 UTC the runner waits: it sends a day one hour after it ended.
 
-- `--fake` starts fakes of all four tools. `--adapter posthog --fake` takes one.
+- `--fake` starts fakes of all the tools Maple has an adapter for. `--adapter posthog --fake` takes one.
 - With a real account, name the tool and give its access:
   `SENTRY_AUTH_TOKEN=… SENTRY_ORG=<slug> bun --env-file=<stack env> scripts/migration-e2e.ts --adapter sentry`. It only
   reads from the tool. `--days` sets how much history to move (7).
 - `--api` is the API's address when it is not `http://127.0.0.1:3472`.
-- `--after-step '<command>'` runs a command after each step, with the step's name in `E2E_STEP` and the
+- `--after-step '<command>'` runs a command at each `afterStep(…)` of the script, with its name in `E2E_STEP` and the
   temporary repository in `E2E_REPO`. Use it to take screenshots, or to stop the pollers at
   `half-imported`. The steps of the second migration begin with `again-`.
 

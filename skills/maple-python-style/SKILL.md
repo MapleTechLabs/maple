@@ -68,7 +68,7 @@ If logs are claimed as OTLP-forwarded, configure all of:
 
 - An OTel `LoggerProvider` + `OTLPLogExporter`
 - `set_logger_provider(logger_provider)` from `opentelemetry.logs`
-- After that, `LoggingInstrumentor().instrument(inject_trace_context=True, log_code_attributes=True)`: it adds the `LoggingHandler` to the root logger that sends the records with their trace. The first argument keeps log formats working that name `otelTraceID`, the second adds file, function and line. A second handler sends every record twice: in an app that adds a `LoggingHandler` of its own, remove that one, or keep it and pass `enable_log_auto_instrumentation=False` here. Leave out `set_logging_format=True`: it calls `logging.basicConfig`, which changes the format and level of an app that has set neither.
+- After that, `LoggingInstrumentor().instrument(inject_trace_context=True, log_code_attributes=True)`: it adds the `LoggingHandler` to the root logger that sends the records with their trace. The first argument keeps log formats working that name `otelTraceID`, the second adds file, function and line. A second handler sends every record twice: an app that has a `LoggingHandler` of its own keeps it, and passes `enable_log_auto_instrumentation=False` here. Leave out `set_logging_format=True`: it calls `logging.basicConfig`, which changes the format and level of an app that has set neither.
 
 These names are from SDK 1.46. Older versions have `opentelemetry._logs`, `opentelemetry.sdk._logs` and `opentelemetry.exporter.otlp.proto.http._log_exporter`, and where the instrumentation adds no handler, add `LoggingHandler` from `opentelemetry.sdk._logs` by hand.
 

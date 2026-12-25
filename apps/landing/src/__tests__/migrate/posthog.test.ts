@@ -346,6 +346,26 @@ it("leaves out spans without a valid id and says so", async () => {
 	expect(maple.recordsOf("posthog", "traces")).toMatchObject([{ span_id: "0000000000000001" }])
 })
 
+it("cuts names that are longer than Maple takes", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
+	const noon = daysAgo(1)
+	const long = "x".repeat(501)
+	const resource_attributes = { "service.name": long, "deployment.environment": long }
+	const { run } = await setUp(
+		makeFakePosthog({
+			logs: [{ ...log(1, noon), resource_attributes }],
+			spans: [{ ...span(0, noon), service_name: long, resource_attributes }],
+		}),
+		maple,
+	)
+	await run("inventory")
+	const uploaded = await run("upload")
+	expect(uploaded, uploaded.output).toMatchObject({ code: 0 })
+	const cut = { service: "x".repeat(500), environment: "x".repeat(500) }
+	expect(maple.recordsOf("posthog", "logs")).toMatchObject([cut])
+	expect(maple.recordsOf("posthog", "traces")).toMatchObject([cut])
+})
+
 it("says that it still waits for a long export", async () => {
 	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
 	const posthog = makeFakePosthog({ events: [event(1, daysAgo(1))], runningPolls: 9 })
