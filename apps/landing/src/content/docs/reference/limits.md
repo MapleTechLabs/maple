@@ -69,6 +69,7 @@ The dashboard, the API and the MCP tools share these limits.
 | Breakdowns with no filter (product events are exempt) | 24 hours                                    |
 | Attribute and metric discovery                        | 30 days                                     |
 | Log pattern mining                                    | 24 hours                                    |
+| Services, environments and the service map in the API | 365 days                                    |
 | Other queries                                         | 32 days                                     |
 | [PromQL](/docs/reference/prometheus) lookback range   | 400 days (5M samples loaded, 500K returned) |
 
