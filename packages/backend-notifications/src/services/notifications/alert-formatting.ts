@@ -95,10 +95,8 @@ export const truncate = (value: string, max: number): string => {
 	return `${Str.slice(0, isPairSplit ? Num.decrement(cut) : cut)(value)}…`
 }
 
-/**
- * Thousands separators: an unpunctuated `1041923` is unreadable at a glance. A small value keeps
- * its first digits, so 0.004 seconds against 0.002 does not read "0 > 0".
- */
+// Thousands separators: an unpunctuated `1041923` is unreadable at a glance. A small value keeps
+// its first digits, so 0.004 seconds against 0.002 does not read "0 > 0".
 const grouped = (value: number): string =>
 	new Intl.NumberFormat(
 		"en-US",
@@ -157,11 +155,17 @@ export const formatEventTypeLabel = (type: string) => {
 	return map[type] ?? type
 }
 
+/** Unlike `toPrecision`, never in exponent form. */
+const TWO_DIGITS = new Intl.NumberFormat("en-US", {
+	minimumSignificantDigits: 2,
+	maximumSignificantDigits: 2,
+})
+
 /** Digits grow as a rate shrinks, so 0.04% against a 0.02% threshold does not read "0% > 0%". */
 const formatRatio = (ratio: number): string => {
 	const percent = Num.multiply(ratio, 100)
 	const size = Math.abs(percent)
-	if (size > 0 && size < 0.01) return `${percent.toPrecision(2)}%`
+	if (size > 0 && size < 0.01) return `${TWO_DIGITS.format(percent)}%`
 	return `${round(percent, size < 1 ? 2 : 1)}%`
 }
 
