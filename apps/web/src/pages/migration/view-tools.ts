@@ -52,7 +52,7 @@ const NONE = "–"
 /** Tools name their own groups in the plural, such as "Log pipelines". */
 const groupNoun = (count: number, name: string): string => {
 	const plural = Str.toLowerCase(name)
-	return count === 1 ? Str.replace(/s$/u, "")(plural) : plural
+	return count === 1 ? Str.replace(/s$/u, "")(Str.replace(/ies$/u, "ys")(plural)) : plural
 }
 
 /** "12 services, 1,284 errors, 4 dashboards, 410 GB of logs". */

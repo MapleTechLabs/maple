@@ -242,6 +242,25 @@ it("stops the migration once the question is answered", async () => {
 	).resolves.toBeUndefined()
 })
 
+it("names a group of one in the singular", async () => {
+	const migration = MIGRATION_AT.writing_adapter
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing({
+					...migration,
+					item_counts: Arr.map(migration.item_counts, (count) =>
+						count.kind_name === null
+							? count
+							: { ...count, found: 1, kind_name: "Routing policies" },
+					),
+				})
+				s.expect(Locator.text("1 routing policy")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("opens a tool to what the agent reported, a few entries at first", async () => {
 	const dashboards = Arr.filter(MIGRATION_ITEMS, ({ kind }) => kind === "dashboard")
 	await expect(

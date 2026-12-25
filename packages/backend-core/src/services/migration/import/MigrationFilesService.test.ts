@@ -333,7 +333,7 @@ describe("MigrationFilesService", () => {
 			const otherDay = fileOf([{ ...log("a"), time: `${nextDay}T10:00:00Z` }], { day: nextDay })
 			const busy = yield* Effect.flip(upload(otherDay))
 			assert.strictEqual(busy._tag, "@maple/http/errors/MigrationImportBusyError")
-			assert.include(busy.message, "waits and goes on by itself")
+			assert.include(busy.message, "waits in Maple to be imported")
 			const setApproved = (importApprovedAt: number | null) =>
 				Database.use((database) =>
 					database.execute((db) =>

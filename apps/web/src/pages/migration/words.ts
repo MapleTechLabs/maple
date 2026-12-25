@@ -130,18 +130,21 @@ const markMerged = ({ url }: V2MigrationPullRequest): NowAction => ({
 	url,
 })
 
+/** A closed one was replaced by another, so nobody has to look at it. */
+const notClosed = (pullRequests: ReadonlyArray<V2MigrationPullRequest>) =>
+	Arr.filter(pullRequests, (entry) => entry.state !== "closed")
+const isOnlyOne = (pullRequests: ReadonlyArray<V2MigrationPullRequest>): boolean =>
+	notClosed(pullRequests).length === 1
+
 /** Each one with its repository, so it is clear which are left. */
 const pullRequestRows = (pullRequests: ReadonlyArray<V2MigrationPullRequest>): ReadonlyArray<NowRow> =>
-	Arr.map(
-		Arr.filter(pullRequests, (entry) => entry.state !== "closed"),
-		(entry) => ({
-			title: pullRequestRepository(entry.url),
-			detail: pullRequestNumber(entry.url) ?? entry.title ?? "",
-			...(entry.state === "merged"
-				? { done: "Merged" }
-				: { action: openPullRequest(entry), other: markMerged(entry) }),
-		}),
-	)
+	Arr.map(notClosed(pullRequests), (entry) => ({
+		title: pullRequestRepository(entry.url),
+		detail: pullRequestNumber(entry.url) ?? entry.title ?? "",
+		...(entry.state === "merged"
+			? { done: "Merged" }
+			: { action: openPullRequest(entry), other: markMerged(entry) }),
+	}))
 
 const leaveOut = ({ id, name }: V2MigrationTool): NowAction => ({
 	_tag: "SkipTool",
@@ -324,7 +327,7 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 				main: copy("Copy prompt", { _tag: "FixPullRequest" }),
 			}
 		case "merge_pull_request": {
-			const isOne = sends.length === 1
+			const isOne = isOnlyOne(sends)
 			return {
 				title: "Merge to send live data to Maple",
 				detail: "Your current tools keep receiving everything.",
@@ -456,7 +459,7 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 				],
 			}
 		case "merge_removal": {
-			const isOne = removals.length === 1
+			const isOne = isOnlyOne(removals)
 			return {
 				title: `Merge to remove your old ${tools.length === 1 ? "tool" : "tools"}`,
 				detail: "Mute the alerts there first. They can fire when the data stops.",

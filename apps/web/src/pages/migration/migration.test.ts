@@ -94,6 +94,17 @@ describe("the words for a next step", () => {
 		])
 	})
 
+	it("leaves a closed pull request out once another one waits", () => {
+		const waiting = MIGRATION_AT.merge_pull_request
+		const closed = Arr.map(waiting.pull_requests, (entry) => ({
+			...entry,
+			url: "https://github.com/acme/shop/pull/2180",
+			state: "closed" as const,
+		}))
+		const replaced = { ...waiting, pull_requests: [...closed, ...waiting.pull_requests] }
+		expect(nowText("merge_pull_request", replaced, CLOCK)).toEqual(textAt("merge_pull_request"))
+	})
+
 	it("lists only the services that send nothing yet, and goes on to a history there is", () => {
 		const going = MIGRATION_AT.services_going_live
 		const { title, main, rows } = nowText("services_going_live", going, CLOCK)
