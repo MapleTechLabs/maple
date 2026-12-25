@@ -196,7 +196,12 @@ export function summarizePods(counts: PodCounts): SourceSummary {
 			{ key: "saturated", count: saturatedPods },
 			{ key: "unbounded", count: unboundedPods },
 		],
-		headline: saturatedPods > 0 ? `${countLabel(saturatedPods, "pod")} at limit` : "no pod at its limit",
+		headline:
+			saturatedPods > 0
+				? `${countLabel(saturatedPods, "pod")} at limit`
+				: unboundedPods > 0
+					? `${countLabel(unboundedPods, "pod")} with no limits`
+					: "no pod at its limit",
 		headlineTone: worstTone(findings),
 		findings,
 	}

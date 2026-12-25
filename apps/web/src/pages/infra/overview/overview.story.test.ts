@@ -14,7 +14,7 @@ import { CLOUDFLARE_ONLY, NOW, READINGS, WINDOW } from "./fixture-data"
 import { overviewFixtureProps } from "./fixtures"
 import { OverviewPageNoDeps } from "./OverviewPage"
 import { SOURCE_IDS, type SourceId } from "./sources"
-import { summarizeVercel } from "./summaries"
+import { summarizePods, summarizeVercel } from "./summaries"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -176,4 +176,12 @@ it("a source with more problems than it lists says how many, and links to all of
 			}),
 		),
 	).resolves.toBeUndefined()
+})
+
+it("pods with no limits are the headline until one is at its limit", () => {
+	const headline = (saturatedPods: number, unboundedPods: number) =>
+		summarizePods({ livePods: 8, endedPods: 0, saturatedPods, elevatedPods: 0, unboundedPods }).headline
+	expect(headline(0, 0)).toBe("no pod at its limit")
+	expect(headline(0, 3)).toBe("3 pods with no limits")
+	expect(headline(1, 3)).toBe("1 pod at limit")
 })
