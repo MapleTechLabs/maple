@@ -118,6 +118,6 @@ maple archive retire-live 2026-09-20 --apply
 
 `archive create` exports the day from the current checkpoint (or the one you pass with `--checkpoint-id`), then checks row counts and checksums before the archive appears in `archive list`. The checkpoint is not deleted while the export runs. Days past their retention are refused, since the checkpoint no longer holds them.
 
-Exporting the same day again, for example after late data arrives, writes a new copy that replaces the old one in `archive list`. If the new copy has fewer rows, it is refused unless you pass `--allow-shrink`. The old files stay on disk until `maple archive gc --apply` removes them (without `--apply`, gc only reports what it would delete).
+Exporting the same day again, for example after late data arrives, writes a new copy that replaces the old one in `archive list`. If the new copy has fewer rows, it is refused unless you pass `--allow-shrink`. The old files stay on disk until `maple archive gc --apply` removes them (without `--apply`, gc only reports what it would delete). gc keeps the newest replaced copy of each signal and day; pass `--keep 0` to remove that one too.
 
 Every subcommand and flag is in the [CLI reference](/docs/reference/cli#maple-archive). The on-disk layout and the recovery rules for interrupted runs are in the [local telemetry archives design doc](https://github.com/MapleTechLabs/maple/blob/main/docs/local-telemetry-archives.md).
