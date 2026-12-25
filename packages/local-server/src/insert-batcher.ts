@@ -277,11 +277,12 @@ export class InsertBatcher {
 		for (const statement of statements) {
 			const inserted = Result.try(() => this.#db.exec(statement.sql))
 			if (Result.isFailure(inserted))
-				failShared(
-					datasource,
-					Arr.map(statement.parts, ({ owner }) => owner),
-					inserted.failure,
-				)
+				for (const { owner } of statement.parts)
+					owner.queued.failure = {
+						datasource,
+						cause: inserted.failure,
+						shared: statement.parts.length > 1,
+					}
 			else
 				for (const { owner, rowCount } of statement.parts)
 					owner.queued.accepted = Num.sum(owner.queued.accepted, rowCount)

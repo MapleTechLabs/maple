@@ -12,9 +12,13 @@ import {
 	InsertBatcher,
 	MAX_ROW_CHECKS,
 } from "@maple/local-server/insert-batcher"
-import { buildInsertStatements, MAX_ESCAPED_PAYLOAD_BYTES } from "@maple/local-server/inserts"
+import {
+	buildBatchedInsertStatements,
+	buildInsertStatements,
+	MAX_ESCAPED_PAYLOAD_BYTES,
+} from "@maple/local-server/inserts"
 import { encodeLogs, encodeTraces } from "@maple/local-server/otlp/encode"
-import { describeWithChdb } from "./libchdb-test-support"
+import { describeWithChdb, recentChdbDay } from "./libchdb-test-support"
 
 const rows = (...bodies: string[]) =>
 	Arr.join(
@@ -181,6 +185,20 @@ test("InsertBatcher", async () => {
 		for (const message of [a, b]) expect(message).toMatch(/^not stored, because an insert it shared/)
 	}
 	{
+		// the one readable export left is inserted alone, so its sender gets the engine's error
+		const batcher = new InsertBatcher({
+			exec: (sql) => {
+				if (Str.includes("unreadable")(sql)) throw new Error("cannot parse input")
+				if (isInsert(sql)) throw new Error("too many parts")
+			},
+		})
+		const [, alone] = await Promise.all([
+			outcome(batcher.insert([{ datasource: "logs", ndjson: rows("unreadable") }])),
+			Effect.runPromise(Effect.flip(batcher.insert([{ datasource: "logs", ndjson: rows("fine") }]))),
+		])
+		expect(String(insertErrorCause(alone))).toContain("too many parts")
+	}
+	{
 		// an export naming a datasource with no insert mapping fails at once and holds up no other
 		const { statements, insert } = recording()
 		const [unknown, known] = await Promise.all([
@@ -283,20 +301,35 @@ describeWithChdb("InsertBatcher against the engine", () => {
 	}
 	const count = (table: string) => Number(Str.trim(db.query(`SELECT count() FROM ${table}`, "TSVRaw")))
 
+	// More rows than one engine block (65,409), the unreadable one last: an engine that stored a
+	// first block before it read the rest would leave rows behind, and the second insert repeat them.
 	test("an export the engine cannot read fails alone, and the others are stored once", async () => {
 		const before = count("logs")
-		const bad = Arr.map(logExport("bad"), (batch) => ({ ...batch, ndjson: `{"timestamp":"never"}` }))
+		const { startTime } = recentChdbDay()
+		const good = Arr.map(["a", "b"], (name) => [
+			{
+				datasource: "logs",
+				ndjson: Arr.join(
+					Arr.makeBy(35_000, (i) => `{"timestamp":"${startTime}","body":"${name}${i}"}`),
+					"\n",
+				),
+			},
+		])
+		const bad = [{ datasource: "logs", ndjson: `{"timestamp":"never"}` }]
+		const statements = buildBatchedInsertStatements(
+			"logs",
+			Arr.map(Arr.flatten([...good, bad]), ({ ndjson }) => ({ owner: undefined, ndjson })),
+		)
+		expect(statements).toHaveLength(1)
 		const outcomes = await Promise.all(
-			Arr.map([logExport("good 1"), bad, logExport("good 2")], (batches) =>
-				outcome(inserts.insert(batches)),
-			),
+			Arr.map([...good, bad], (batches) => outcome(inserts.insert(batches))),
 		)
 		expect(outcomes).toEqual([
-			{ accepted: 1 },
+			{ accepted: 35_000 },
+			{ accepted: 35_000 },
 			{ accepted: 0, failure: { datasource: "logs" } },
-			{ accepted: 1 },
 		])
-		expect(count("logs")).toBe(before + 2)
+		expect(count("logs")).toBe(before + 70_000)
 	})
 
 	// The engine stores the block in `traces` before the views run, and keeps it when one of them
