@@ -135,7 +135,12 @@ const ChipsRow = (h: H, model: Model) => {
 				.children(chip.label, " ✕"),
 		),
 		TextLinkButton(h, { tone: "muted", size: "3xs", weight: "medium", className: "px-1" })
-			.on("click", Message.ClickedClearFilters())
+			.on(
+				"click",
+				tabOf(model.search) === "search"
+					? Message.ChangedFilter({ key: "eventName", value: undefined })
+					: Message.ClickedClearFilters(),
+			)
 			.children("Clear all"),
 	)
 }
