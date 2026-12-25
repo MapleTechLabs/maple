@@ -9,7 +9,18 @@ import {
 	type AlertRuleStateRow,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { Number as Num, Array as Arr, Chunk, Effect, Exit, HashMap, Metric, Ref, Schema } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Chunk,
+	Effect,
+	Exit,
+	HashMap,
+	Metric,
+	Ref,
+	Schema,
+	String as Str,
+} from "effect"
 import * as AlertingMetrics from "@maple/backend-platform/observability/AlertingMetrics"
 import { msToSqlTimestamp } from "@maple/backend-platform/time"
 import type { DatabaseApi } from "@maple/backend-platform/DatabaseLive"
@@ -253,6 +264,7 @@ export const makeAlertRuleClaims = (options: {
 	/**
 	 * The scope a query rule carries in its query, since its own service fields are empty. Trace
 	 * queries only: the per-service probe counts spans, so it cannot vouch for logs or metrics.
+	 * It takes exact environments, so any other environment filter keeps the organisation check.
 	 */
 	const queryScopeOf = (
 		rule: NormalizedRule,
@@ -261,14 +273,27 @@ export const makeAlertRuleClaims = (options: {
 		readonly environments: ReadonlyArray<string>
 		readonly isPerService: boolean
 	} => {
+		const noScope = { services: [], environments: [], isPerService: false }
 		const query = rule.compiledPlan.query
 		if (rule.signalType !== "builder_query" || query?.kind !== "timeseries" || query.source !== "traces")
-			return { services: [], environments: [], isPerService: false }
-		const { serviceName, environments = [], matchModes } = query.filters ?? {}
+			return noScope
+		const {
+			serviceName,
+			environments = [],
+			excludedEnvironments = [],
+			resourceAttributeFilters = [],
+			matchModes,
+		} = query.filters ?? {}
+		if (
+			matchModes?.deploymentEnv === "contains" ||
+			excludedEnvironments.length > 0 ||
+			Arr.some(resourceAttributeFilters, ({ key }) => Str.startsWith("deployment.environment")(key))
+		)
+			return noScope
 		return {
 			services:
 				serviceName === undefined || matchModes?.serviceName === "contains" ? [] : [serviceName],
-			environments: matchModes?.deploymentEnv === "contains" ? [] : environments,
+			environments,
 			isPerService: query.groupBy?.length === 1 && query.groupBy[0] === "service",
 		}
 	}

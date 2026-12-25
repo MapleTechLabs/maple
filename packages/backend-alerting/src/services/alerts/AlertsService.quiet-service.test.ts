@@ -70,7 +70,8 @@ const withIncident = (signal: typeof BUILT_IN | ReturnType<typeof queryRule>, gr
 			const context = options?.context ?? ""
 			if (context === "telemetryLiveness") {
 				const isQuiet = state.checkout === "silent" && startOf(sql()) > START
-				probes.push(Str.includes("checkout")(sql()) ? "checkout" : "another service")
+				const service = Str.includes("checkout")(sql()) ? "checkout" : "another service"
+				probes.push(Str.includes("production")(sql()) ? `${service} in production` : service)
 				return Effect.succeed([totals(isQuiet ? 0 : 200)])
 			}
 			if (context === "telemetryLivenessPulse") {
@@ -122,16 +123,22 @@ const withIncident = (signal: typeof BUILT_IN | ReturnType<typeof queryRule>, gr
 	})
 
 it.effect.each([
-	["built-in, split by service", BUILT_IN, "checkout"],
-	["query, split by service", SPLIT, "checkout"],
-	["query, filtered to the service", FILTERED, "all"],
-] as const)("an incident stays open while its service sends nothing: %s", ([, signal, groupName]) =>
+	["built-in, split by service", BUILT_IN, "checkout", "checkout"],
+	["query, split by service", SPLIT, "checkout", "checkout"],
+	["query, filtered to the service", FILTERED, "all", "checkout"],
+	[
+		"query, split by service in one environment",
+		queryRule('deployment.environment = "production"', ["service.name"]),
+		"checkout",
+		"checkout in production",
+	],
+] as const)("an incident stays open while its service sends nothing: %s", ([, signal, groupName, probed]) =>
 	Effect.gen(function* () {
 		const { state, probes, checkAfter } = yield* withIncident(signal, groupName)
 		state.checkout = "silent"
 		assert.deepStrictEqual(yield* checkAfter(10), ["open"])
 		assert.deepStrictEqual(yield* checkAfter(1), ["open"])
-		assert.deepStrictEqual(Arr.dedupe(probes), ["checkout"])
+		assert.deepStrictEqual(Arr.dedupe(probes), [probed])
 	}),
 )
 
@@ -140,6 +147,21 @@ it.effect.each([
 	["a service filter that is not exact", queryRule('service.name contains "check"'), "all"],
 	["split by more than the service", queryRule("", ["service.name", "span.name"]), "checkout"],
 	["logs split by service", LOGS, "checkout"],
+	[
+		"an environment left out",
+		queryRule('deployment.environment != "staging"', ["service.name"]),
+		"checkout",
+	],
+	[
+		"an environment filter that is not exact",
+		queryRule('service.name = "checkout" AND deployment.environment contains "prod"'),
+		"all",
+	],
+	[
+		"an environment read as a resource attribute",
+		queryRule('resource.deployment.environment = "production"', ["service.name"]),
+		"checkout",
+	],
 ] as const)("a query rule still asks about the whole organisation: %s", ([, signal, groupName]) =>
 	Effect.gen(function* () {
 		const { state, probes, checkAfter } = yield* withIncident(signal, groupName)
