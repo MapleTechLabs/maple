@@ -262,7 +262,9 @@ impl<P: SpanProcessor> SpanProcessor for SkipMemoryHits<P> {
     }
 
     fn on_end(&self, span: SpanData) {
-        if !is_memory_hit(&span) {
+        if is_memory_hit(&span) {
+            metrics::self_trace_span_dropped(span.name.into_owned());
+        } else {
             self.0.on_end(span);
         }
     }
