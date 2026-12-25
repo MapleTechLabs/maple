@@ -55,10 +55,10 @@ rejects.
 `scripts/ci/plan-tests.ts --with-targets` also computes reachability for `cli`
 (`@maple/cli`, `@maple/local-ui`) and `workers` (`@maple/api`, `@maple/ai`) from the
 workspace dependency graph so backend/db/web edits skip `local-checkpoint-native`, and
-UI/browser/local-server edits skip `workers-e2e`. Inside `local-checkpoint-native`, the
-chDB-backed CLI test files and the PromQL compliance suite (`PROMQL_SHARD=1/6..6/6`,
-`otel`, and `promql-source`) run 4-wide across the 4-vCPU runner, and the PromQL step runs
-only when PromQL, query-engine, or local-warehouse paths change. In `clickhouse-schema-e2e`,
+UI/browser/local-server edits skip `workers-e2e`. `local-checkpoint-native` has one leg each for
+the native probes, the chDB-backed CLI test files and the PromQL compliance suite
+(`PROMQL_SHARD=1/6..6/6`, `otel`, and `promql-source`). The two test legs run 4-wide across the
+4-vCPU runner, and the PromQL leg exists only when PromQL, query-engine, or local-warehouse paths change. In `clickhouse-schema-e2e`,
 `clickhouse-cli apply` runs once into a template database (`CLICKHOUSE_E2E_TEMPLATE_DB`),
 and each suite clones that migrated schema into its own isolated database in ~1s.
 
