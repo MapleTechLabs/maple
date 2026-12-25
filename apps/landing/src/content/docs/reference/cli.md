@@ -691,7 +691,7 @@ Every query command works in remote mode, `maple query` included. The server com
 
 ### `maple auth login`
 
-Sign in to a hosted Maple workspace. Opens your browser to approve the CLI; the credential is stored in the macOS keychain where available, otherwise in `~/.maple/config.json` (mode `0600`). `maple login` is a shorthand for the same command.
+Sign in to a hosted Maple workspace. Opens your browser to approve the CLI; the credential is stored in the macOS keychain, or on Linux in the Secret Service through `secret-tool`, where available, otherwise in `~/.maple/config.json` (mode `0600`). `maple login` is a shorthand for the same command.
 
 | Flag              | Description                                                                                          |
 | ----------------- | ---------------------------------------------------------------------------------------------------- |
