@@ -150,7 +150,10 @@ export const entriesFor = (
 			})
 
 /** Other words people search a page by, beside its titles. */
-const PAGE_KEYWORDS: ReadonlyMap<string, string> = new Map([["/alerts/uptime", "uptime checks"]])
+const PAGE_KEYWORDS: ReadonlyMap<string, string> = new Map([
+	["/alerts/uptime", "uptime checks"],
+	["/migration", "migrate import move switch"],
+])
 
 /** Every section, its children and their views, deduplicated by title and href. */
 const navigationEntries = (): ReadonlyArray<PaletteEntry> => {

@@ -11,7 +11,6 @@ import * as AsyncData from "@maple/views/data/async-data"
 import { getNoCardTrial } from "../kit/billing/plan-gating"
 import { hasMultipleRegions } from "../platform/region"
 import { onCallStatusOf } from "./shell/oncall"
-import { FLAGGED_HREFS } from "./shell/palette-entries"
 import { resolveSourceLink } from "./shell/source-link"
 import { OrgSwitcher, OrgSwitcherLayout } from "../kit/OrgSwitcher"
 import { BillingBanners } from "../shell/BillingBanners"
@@ -41,6 +40,7 @@ import { ShellMessage } from "./shell/message"
 import {
 	hidesTopbarConnect,
 	iosPromptUser,
+	paletteFlaggedHrefs,
 	pinnedNamespaceOf,
 	canManageBilling,
 	type ShellClerk,
@@ -332,20 +332,7 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 					dashboards: Option.getOrElse(AsyncData.getData(shell.dashboards), () => []),
 					favorites: shell.dashboardFavorites,
 					theme: shell.theme,
-					visibleFlagged: Arr.flatMap(shellNavGroups(clerk, shell.migrationStatus), (group) =>
-						Arr.flatMap(group.items, (item) =>
-							Arr.filter(
-								[
-									item.href,
-									...Arr.flatMap(item.subItems ?? [], (sub) => [
-										sub.href,
-										...Arr.map(sub.views ?? [], (view) => view.href),
-									]),
-								],
-								(href) => FLAGGED_HREFS.has(href),
-							),
-						),
-					),
+					visibleFlagged: paletteFlaggedHrefs(clerk),
 					audience: shellAudience(clerk),
 					lastApiTrace: shell.lastApiTrace,
 				},
