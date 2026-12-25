@@ -72,9 +72,9 @@ describe("pollers Effect root", () => {
 		}),
 	)
 
-	it("removes 1-minute and 5-minute integration crons now served by Effect Cluster and keeps hops <= 6", () => {
+	it("keeps integration polling off the crons, only first_data on five minutes, and hops <= 6", () => {
 		expect.soft(POLLERS_CRONS).not.toContain("* * * * *")
-		expect.soft(POLLERS_CRONS).not.toContain("*/5 * * * *")
+		expect.soft(scheduleFor("*/5 * * * *")?.lanes).toEqual(["first_data"])
 		expect.soft(POLLERS_CRONS).not.toContain("2-59/5 * * * *")
 		expect.soft(MAX_CONCURRENT_HOPS).toBeLessThanOrEqual(6)
 		const lanes = Arr.flatMap(POLLERS_CRONS, (cron) => scheduleFor(cron)?.lanes ?? [])
@@ -99,6 +99,28 @@ describe("pollers Effect root", () => {
 		expect.soft(clampDeadlineMs("*/15 * * * *", 10_000)).toBe(10_000)
 		expect.soft(clampDeadlineMs("*/15 * * * *", 999_999)).toBe(600_000)
 	})
+
+	it.effect("sweeps first data every five minutes and checks overdue findings hourly", () =>
+		Effect.gen(function* () {
+			const ticksOf = (cron: string) =>
+				Effect.gen(function* () {
+					const calls: Array<string> = []
+					yield* Effect.forEach(
+						scheduleFor(cron)?.lanes ?? [],
+						(lane) => selectLaneProgram(cron, lane, recordingTicks(calls)),
+						{ discard: true },
+					)
+					return calls
+				})
+			expect(yield* ticksOf("*/5 * * * *")).toEqual(["firstData"])
+			const hourly = yield* ticksOf("0 * * * *")
+			expect(hourly).toContain("securityOverdue")
+			expect(hourly).not.toContain("firstData")
+			expect(yield* ticksOf("*/15 * * * *")).not.toContain("securityOverdue")
+			// Ends before the next fire, so two sweeps of one schedule do not overlap.
+			expect(deadlineMsFor("*/5 * * * *")).toBe(240_000)
+		}),
+	)
 
 	it.effect("honors a tighter remaining fire budget and defers when exhausted", () =>
 		Effect.gen(function* () {

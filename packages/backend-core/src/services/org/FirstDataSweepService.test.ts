@@ -195,6 +195,30 @@ describe("FirstDataSweepService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
+	it.effect("emits one event per org when two sweeps run at once", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW)
+			yield* seed(testDb, WITH_DATA, NOW - 2 * DAY, null)
+			yield* seedIngestKey(testDb, KEY_ONLY, KEY_ONLY_CREATED_AT)
+
+			const sweep = yield* FirstDataSweepService
+			const both = yield* Effect.all([sweep.runTick(), sweep.runTick()], { concurrency: 2 })
+			// Both read the orgs as unstamped, so the stamp itself decides who emits.
+			assert.deepStrictEqual(
+				Arr.map(both, (result) => result.candidates),
+				[2, 2],
+			)
+			assert.deepStrictEqual(
+				Arr.sort(
+					Arr.map(emitted, (event) => event.groupId ?? ""),
+					Order.String,
+				),
+				[KEY_ONLY, WITH_DATA],
+			)
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
 	it.effect("does not count onboarding's test trace as an org's first data", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {

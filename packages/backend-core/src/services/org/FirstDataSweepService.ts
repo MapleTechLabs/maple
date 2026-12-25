@@ -29,19 +29,20 @@ import { firstDataSeen } from "./first-data"
 export const FIRST_DATA_SWEEP_WINDOW = Duration.days(30)
 /**
  * Bounds one tick's warehouse reads. Applied after the due check, not in SQL, so newer orgs
- * cannot crowd older ones out: an older org is due on a staggered sixth of ticks.
+ * cannot crowd older ones out: an older org is due on one of every 72 ticks.
  */
 export const FIRST_DATA_SWEEP_LIMIT = 100
 /** Safety cap on the 30-day candidate read; signups per window are far below it. */
 const CANDIDATE_ROWS_CAP = 5_000
 const PROBE_CONCURRENCY = 4
-/** Probed every hourly tick while this young; most orgs that send data do it in the first days. */
+/** Probed every tick while this young; most orgs that send data do it in the first days. */
 const EAGER_AGE = Duration.days(3)
-/** After that, every this many ticks, so an abandoned signup costs ~170 probes, not 720. */
-const LATE_EVERY_TICKS = 6
-const HOUR_MS = 3_600_000
+/** The pollers' `first_data` cron interval. */
+const TICK_MS = Duration.toMillis(Duration.minutes(5))
+/** After that, once every six hours, so an abandoned signup costs ~110 probes, not ~7,800. */
+const LATE_EVERY_TICKS = 72
 
-/** Spreads late probes across the hours instead of all orgs landing on the same tick. */
+/** Spreads late probes across the ticks instead of all orgs landing on the same one. */
 const orgSlot = (orgId: string): number =>
 	Arr.reduce(Str.split("")(orgId), 0, (hash, char) =>
 		Num.remainder(
@@ -53,10 +54,13 @@ const orgSlot = (orgId: string): number =>
 		),
 	)
 
-/** Whether an org first seen at `sinceMs` is probed on the tick at `nowMs`. */
+/**
+ * Whether an org first seen at `sinceMs` is probed on the tick at `nowMs`. A missed tick leaves its
+ * older orgs for their next turn, six hours later.
+ */
 export const isProbeDue = (orgId: string, sinceMs: number, nowMs: number): boolean =>
 	Num.subtract(nowMs, sinceMs) < Duration.toMillis(EAGER_AGE) ||
-	Num.remainder(Num.sum(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS)), orgSlot(orgId)), LATE_EVERY_TICKS) ===
+	Num.remainder(Num.sum(Math.floor(Num.divideUnsafe(nowMs, TICK_MS)), orgSlot(orgId)), LATE_EVERY_TICKS) ===
 		0
 
 interface Candidate {

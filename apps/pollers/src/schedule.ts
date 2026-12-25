@@ -24,6 +24,11 @@ interface CronSchedule {
 export const MAX_CONCURRENT_HOPS = 6
 
 export const POLLERS_SCHEDULE = {
+	// `first_data` stamps recent orgs whose first telemetry has landed; a new org is waiting on it.
+	"*/5 * * * *": {
+		lanes: ["first_data"],
+		deadline: "4 minutes",
+	},
 	// `digest` runs weekly ops + web analytics email digests.
 	// `session_checks` writes finished agent sessions' checks as evaluation scores (`llmEvals` orgs).
 	// `warehouse_quarantine` counts the rows Tinybird refused in the last hour.
@@ -32,11 +37,12 @@ export const POLLERS_SCHEDULE = {
 		deadline: "10 minutes",
 	},
 	// `secret_reseal` moves stored credentials onto the current key (docs/secret-encryption.md).
-	// `first_data` stamps recent orgs whose first telemetry has landed + security overdue notices.
+	// `security_overdue` sends the daily overdue finding notices. Its service acts during one whole UTC
+	// hour, so a faster cron would retry failed notices more often.
 	// `cluster_reconcile` reconciles provider cost sources and idempotently seeds any active
 	// integration targets or waiting post-merge reviews into Effect Cluster.
 	"0 * * * *": {
-		lanes: ["secret_reseal", "first_data", "cluster_reconcile"],
+		lanes: ["secret_reseal", "security_overdue", "cluster_reconcile"],
 		deadline: "15 minutes",
 	},
 } as const satisfies Record<string, CronSchedule>

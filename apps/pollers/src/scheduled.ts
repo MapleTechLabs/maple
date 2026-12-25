@@ -127,13 +127,15 @@ const laneLayerFactories = (
 		warehouse_quarantine: () =>
 			WarehouseQuarantineService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
 		first_data: () =>
-			Layer.mergeAll(FirstDataSweepService.layer, SecurityFindingOverdueService.layer).pipe(
+			FirstDataSweepService.layer.pipe(
+				Layer.provide(ProductEventsLive),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		security_overdue: () =>
+			SecurityFindingOverdueService.layer.pipe(
 				Layer.provide(
-					Layer.mergeAll(
-						OrganizationFeatureFlagsService.layer,
-						ProductEventsLive,
-						LinearOAuthClientSecret.layer,
-					),
+					Layer.mergeAll(OrganizationFeatureFlagsService.layer, LinearOAuthClientSecret.layer),
 				),
 				Layer.provide(base),
 				Layer.provideMerge(dbConnection),
@@ -290,7 +292,8 @@ const LANE_TICKS = {
 	secret_reseal: ["secretReseal"],
 	session_checks: ["sessionChecks"],
 	warehouse_quarantine: ["warehouseQuarantine"],
-	first_data: ["firstData", "securityOverdue"],
+	first_data: ["firstData"],
+	security_overdue: ["securityOverdue"],
 	cluster_reconcile: ["clusterReconcile"],
 } as const satisfies Record<PollerTickLane, ReadonlyArray<PollerTickName>>
 
@@ -591,6 +594,8 @@ const runLane = (
 			return runWith(lane, layers.warehouse_quarantine(), scheduledTicks)
 		case "first_data":
 			return runWith(lane, layers.first_data(), scheduledTicks)
+		case "security_overdue":
+			return runWith(lane, layers.security_overdue(), scheduledTicks)
 		case "cluster_reconcile":
 			return runWith(lane, layers.cluster_reconcile(), {
 				clusterReconcile:
