@@ -336,7 +336,9 @@ const view: Impl["view"] = (h, model) => {
 									model.unsavedEdit !== null || model.layoutWrite?._tag === "Failed",
 									ViewMessage.ClickedRetryPersistence(),
 								),
+							// Only once live sync is late: on entry the snapshot is just the first answer.
 							board.isSnapshot &&
+								model.isSnapshotRequested &&
 								SnapshotBanner(h, "this dashboard", ViewMessage.ClickedRetrySync()),
 							...(previewed === null
 								? Board(h, frame, board.document)

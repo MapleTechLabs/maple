@@ -1,5 +1,6 @@
 /** The dashboard view's update: reads are queries, the URL owns the viewer controls, writes are Commands. */
 import { Number as Num, Array as Arr, Option } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { Navigate, ReconnectOrgCollections } from "../../../app-requests"
 import { AppRoute, hrefOf } from "../../../route"
 import {
@@ -63,16 +64,29 @@ const reload = ($: $, clockRead: "AutoRefresh" | "Reload") => {
 }
 
 export const update: Impl["update"] = {
-	TimedOutLiveBoard: ($) => $.evolve({ isSnapshotRequested: true }).run(ReconnectOrgCollections.make({})),
+	// The board read on entry stands in. If that read brought no board, the fallback is a new one: the
+	// API may be back since. An edit session read none on entry.
+	TimedOutLiveBoard: ($) => {
+		const isReadAgain =
+			!$.model.isSnapshotRequested &&
+			$.props.search.mode !== "edit" &&
+			!AsyncResult.isSuccess($.queries.snapshot)
+		return $.evolve({
+			isSnapshotRequested: true,
+			snapshotAttempt: Num.sum($.model.snapshotAttempt, isReadAgain ? 1 : 0),
+		}).run(ReconnectOrgCollections.make({}))
+	},
 	// A shown snapshot stays up while the collections reconnect (the live board takes over when it
 	// answers); otherwise a fresh bounded wait on the live board.
 	ClickedRetrySync: ($) => {
 		const board = boardOf($.model, $.queries)
 		return board._tag === "Ready" && board.isSnapshot
 			? $.run(ReconnectOrgCollections.make({}))
-			: $.evolve({ syncAttempt: Num.increment($.model.syncAttempt), isSnapshotRequested: false }).run(
-					ReconnectOrgCollections.make({}),
-				)
+			: $.evolve({
+					syncAttempt: Num.increment($.model.syncAttempt),
+					snapshotAttempt: Num.increment($.model.snapshotAttempt),
+					isSnapshotRequested: false,
+				}).run(ReconnectOrgCollections.make({}))
 	},
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 	// A new width may change the tier: a move begun on the old one ends where it began.
