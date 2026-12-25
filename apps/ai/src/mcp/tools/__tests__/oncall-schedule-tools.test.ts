@@ -262,6 +262,10 @@ it("on-call schedule tools", async () => {
 		expect(text(gap)).toContain(
 			"Ben Brook (user_ben) from 2026-11-12T17:00:00.000Z until 2026-11-13T08:00:00.000Z",
 		)
+		// an override names its ID, which remove_override needs
+		expect(
+			text(await ok("who_is_on_call", { schedule: SCHEDULE_ID, at: "2026-11-12 18:00:00" })),
+		).toContain(`through an override (${OVERRIDE_ID})`)
 		const last = await ok("who_is_on_call", { schedule: SCHEDULE_ID, at: "2026-11-14 10:00:00" })
 		const output = Schema.decodeUnknownSync(WhoIsOnCallOutput)(last.structuredContent)
 		expect([output.onCall?.user.userId, output.next]).toEqual(["user_ana", null])
