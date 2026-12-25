@@ -500,7 +500,7 @@ visitor id off entirely and purges any id already stored. `privacy.captureUserEm
 
 ## Privacy & masking
 
-`maskAllInputs` is **on by default**, so every `<input>` value is masked before it leaves the browser. Set `maskAllText: true` to also mask all rendered text.
+`maskAllInputs` is **on by default**, so every `<input>` value is masked before it leaves the browser. Set `maskAllText: true` to also mask all rendered text. Console levels you list in `logs.captureConsole` are still sent with their text.
 
 For finer control, use rrweb's attribute hooks to block specific elements or subtrees from capture:
 
