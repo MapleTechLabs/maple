@@ -7,6 +7,7 @@ import { stripClass } from "@maple/views/kit/rule.helpers"
 import { ColumnHead, DataTable, DataTableEmpty } from "../../kit/DataTable"
 import { ExpandTableFooter } from "../../kit/ExpandTableFooter"
 import { sortRowsByField } from "../../kit/table-sort"
+import { filtersOf } from "./reads"
 import { AnalyticsMessage as Message, type FilterKey } from "./messages"
 import type { PanelState } from "./rows"
 import type { Model } from "./Parts"
@@ -201,6 +202,7 @@ export const breakdownTable = (
 ) => {
 	const { dimension, hasViews, label } = view
 	const isRanked = options.isRanked
+	const pickedHost = filtersOf(model.search).host
 	const showShare = isRanked || !hasViews
 	const hasIcons = dimension.renderIcon !== undefined || dimensionHasIcons(dimension.filterKey)
 	const onSelect = (row: BreakdownRow) => {
@@ -251,7 +253,10 @@ export const breakdownTable = (
 		view.rows.length === 0
 			? [DataTableEmpty(h, [`No ${dimension.noun} matches that filter`])]
 			: Arr.map(view.rows, (row, index) => {
-					const isSelected = options.selected === row.name
+					// The same path on another site is another page, unless no site is picked.
+					const isSelected =
+						options.selected === row.name &&
+						(row.host === undefined || pickedHost === undefined || row.host === pickedHost)
 					const rowIcon =
 						dimension.renderIcon !== undefined
 							? dimension.renderIcon(h, row)
