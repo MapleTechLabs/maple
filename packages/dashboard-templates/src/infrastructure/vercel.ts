@@ -32,7 +32,8 @@ function logsSql(projectName?: string): string {
 const REQUEST_SQL = `LogAttributes['http.request.method'] != ''`
 const STATUS_SQL = `toUInt16OrZero(LogAttributes['http.response.status_code'])`
 const CACHE_SQL = `LogAttributes['vercel.cache']`
-const CACHE_HIT_RATIO_SQL = `countIf(${CACHE_SQL} = 'HIT') / nullIf(countIf(${CACHE_SQL} != ''), 0)`
+/** Counts everything Vercel answers from its cache, like the Vercel infrastructure page. */
+const CACHE_HIT_RATIO_SQL = `countIf(${CACHE_SQL} IN ('HIT', 'STALE', 'PRERENDER')) / nullIf(countIf(${CACHE_SQL} != ''), 0)`
 
 const GATEWAY_SQL = `$__orgFilter AND $__timeFilter(Timestamp) AND ServiceName = 'ai-gateway' AND SpanKind = 'Server' AND ResourceAttributes['service.namespace'] = 'vercel'`
 const spanNumber = (key: string) => `sum(toFloat64OrZero(SpanAttributes['${key}']))`
