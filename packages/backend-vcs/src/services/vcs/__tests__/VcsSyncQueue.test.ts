@@ -90,7 +90,7 @@ const provideQueue = (
 ) => Effect.provide(VcsSyncQueue.layer.pipe(Layer.provide(layer)))
 
 // Keyed by kind, so a new kind does not compile until someone picks its queue.
-const QUEUE_BY_KIND: Record<VcsSyncJob["kind"], VcsQueueName> = {
+const QUEUE_BY_KIND = {
 	"installation-sync": VCS_SYNC_QUEUE,
 	push: VCS_SYNC_QUEUE,
 	"branch-event": VCS_SYNC_QUEUE,
@@ -106,7 +106,7 @@ const QUEUE_BY_KIND: Record<VcsSyncJob["kind"], VcsQueueName> = {
 	"workflow-run": VCS_CI_QUEUE,
 	"workflow-job": VCS_CI_QUEUE,
 	"repo-scan": REPO_SCAN_QUEUE,
-}
+} satisfies Record<VcsSyncJob["kind"], VcsQueueName>
 
 const workflowRunJob: VcsSyncJob = {
 	kind: "workflow-run",
