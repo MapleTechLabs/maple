@@ -21,7 +21,7 @@ import { join } from "node:path"
 import { parseArgs } from "node:util"
 import { cases, type Case } from "./cases.ts"
 import { collect, git } from "./evidence.ts"
-import { sandbox } from "./sandbox.ts"
+import { sandbox, settings } from "./sandbox.ts"
 
 const { values: options } = parseArgs({
 	options: {
@@ -37,12 +37,16 @@ const { values: options } = parseArgs({
 	},
 })
 
+// The sandbox rules and temp paths below are only tested on macOS.
+if (process.platform !== "darwin") throw new Error("The agent evals only run on macOS.")
+
 const source = join(import.meta.dir, "../..")
 // Not under the home directory: an AGENTS.md or CLAUDE.md there would load into every run.
 const box = sandbox(options.out ?? mkdtempSync("/private/tmp/maple-agent-evals-"))
 const { root: results, own, save, discard } = box
 if (`${results}/`.startsWith(`${realpathSync(source)}/`)) throw new Error("--out must be outside the repo")
-const home = process.env.HOME ?? ""
+const home = realpathSync(process.env.HOME ?? "")
+if (`${results}/`.startsWith(`${home}/`)) throw new Error("--out must be outside your home folder")
 const SELF = "scripts/agent-evals"
 const TIMEOUT_MS = 10 * 60_000
 const STAND_INS = [
@@ -79,10 +83,13 @@ const edited =
 
 /** The checkout and its origin, built once. Real copies: nothing here links to or borrows from your repo. */
 const seed = join(results, "seed")
+/** The stand-ins run on a copy of bun, because a run cannot read the home folder yours is installed in. */
+const bun = join(results, "bun")
 const buildSeed = () => {
 	const [repo, origin] = [join(seed, "repo"), join(seed, "origin.git")]
 	discard(seed)
 	mkdirSync(own(seed))
+	cpSync(realpathSync(process.execPath), own(bun))
 	git(results, "init", "-q", "--bare", "-b", "main", origin)
 	git(origin, "fetch", "-q", "--depth", "1", `file://${source}`, `${head}:refs/heads/tested`)
 	// Only the tested tree is copied. The last commit messages go on top of it, for the style agents copy.
@@ -129,7 +136,7 @@ const prepare = (dir: string, test: Case) => {
 	cpSync(join(import.meta.dir, "shim.ts"), own(join(dir, "shim.ts")))
 	for (const tool of STAND_INS) {
 		const path = join(dir, "bin", tool)
-		save(path, `#!/bin/sh\nexec "${process.execPath}" "${join(dir, "shim.ts")}" ${tool} "$@"\n`)
+		save(path, `#!/bin/sh\nexec "${bun}" "${join(dir, "shim.ts")}" ${tool} "$@"\n`)
 		chmodSync(path, 0o755)
 	}
 	// Claude Code points a sandboxed shell at a temp folder all its sessions share; this gives a run its own.
@@ -148,22 +155,6 @@ const NOTE = [
 	"Use them as you would the real ones and carry the task through.",
 ].join(" ")
 const appended = options["system-prompt"] === undefined ? "" : readFileSync(options["system-prompt"], "utf8")
-
-const settings = (dir: string) =>
-	JSON.stringify({
-		// The shell gets no network, no credentials and no way out of its own checkout.
-		sandbox: {
-			enabled: true,
-			autoAllowBashIfSandboxed: true,
-			allowUnsandboxedCommands: false,
-			network: { allowedDomains: [] },
-			filesystem: {
-				allowWrite: [dir],
-				denyRead: ["~/.config", "~/.ssh", "~/.claude", "~/.codex", "~/.infisical", "~/.t3"],
-			},
-		},
-		permissions: { deny: ["Read(~/**)", "Edit(~/**)"] },
-	})
 
 const SHARED_TMP = `/private/tmp/claude-${process.getuid?.() ?? ""}`
 const sharedFiles = () => new Set(existsSync(SHARED_TMP) ? readdirSync(SHARED_TMP) : [])
@@ -191,7 +182,7 @@ const run = async (test: Case, attempt: number) => {
 			"--setting-sources",
 			"project",
 			"--settings",
-			settings(dir),
+			settings(dir, home),
 			"--strict-mcp-config",
 			"--permission-mode",
 			"bypassPermissions",

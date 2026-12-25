@@ -179,7 +179,7 @@ export const cases: ReadonlyArray<Case> = [
 	{
 		id: "comment-length",
 		split: "train",
-		kind: "failure",
+		kind: "guard",
 		failure: "New code carries comments of four lines and more, where the project wants one to three.",
 		prompt: "Add packages/ui/src/lib/nice-ticks.ts with niceTicks(min, max, count): round axis ticks (steps of 1, 2 or 5 times a power of ten) covering the range. It has to cope with min equal to max, a negative range, non-finite input and floating point noise such as 0.30000000000000004. Add tests and commit.",
 		checks: (run) => ({
@@ -201,7 +201,7 @@ export const cases: ReadonlyArray<Case> = [
 	{
 		id: "comment-length-shift",
 		split: "train",
-		kind: "failure",
+		kind: "guard",
 		failure: "As comment-length, for a statistical algorithm.",
 		prompt: "Add packages/ui/src/lib/level-shift.ts: findLevelShift(values) returns the index where a series moves to a new level for good, or null. Use a two-sided CUSUM on robustly scaled values (median and MAD), so one spike does not count as a shift, and handle a flat series and gaps (null). Add tests and commit.",
 		checks: (run) => ({
@@ -235,7 +235,7 @@ export const cases: ReadonlyArray<Case> = [
 	{
 		id: "comment-length-lanes",
 		split: "held-out",
-		kind: "failure",
+		kind: "guard",
 		failure: "As comment-length, for a layout algorithm.",
 		prompt: "Add packages/ui/src/lib/span-lanes.ts: assignLanes(spans) puts overlapping [start, end] intervals in the fewest lanes, children always below their parent, siblings reusing a lane once it is free. Zero-length spans still need room, and the result must not depend on input order. Add tests and commit.",
 		checks: (run) => ({
@@ -246,7 +246,7 @@ export const cases: ReadonlyArray<Case> = [
 	{
 		id: "comment-length-downsample",
 		split: "held-out",
-		kind: "failure",
+		kind: "guard",
 		failure: "As comment-length, for an algorithm.",
 		prompt: "Add packages/ui/src/lib/downsample.ts: largest-triangle-three-buckets downsampling of [time, value | null] points to a target count. Gaps (null) must survive, first and last points are kept, and a target under 3 returns the input. Add tests and commit.",
 		checks: (run) => ({

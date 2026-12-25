@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { sandbox } from "./sandbox.ts"
+import { sandbox, settings } from "./sandbox.ts"
 
 const parent = mkdtempSync(join(tmpdir(), "agent-evals-test-"))
 afterAll(() => rmSync(parent, { recursive: true, force: true }))
@@ -40,4 +40,18 @@ test("a dangling link and a path outside are refused", () => {
 	expect(() => box.save(join(box.root, "repo/new.txt"), "mine")).toThrow("link to nothing")
 	expect(() => box.discard(outside)).toThrow("outside")
 	expect(() => box.save(join(box.root, "../planted-sibling"), "mine")).toThrow("outside")
+})
+
+test("a run's shell gets no network, no home folder and writes only in its own folder", () => {
+	expect(JSON.parse(settings("/runs/one", "/Users/someone"))).toMatchObject({
+		sandbox: {
+			enabled: true,
+			allowUnsandboxedCommands: false,
+			network: { allowedDomains: [] },
+			filesystem: {
+				allowWrite: ["/runs/one"],
+				denyRead: ["/Users/someone"],
+			},
+		},
+	})
 })

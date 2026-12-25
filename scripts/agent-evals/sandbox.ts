@@ -38,3 +38,23 @@ export const sandbox = (folder: string) => {
 		},
 	}
 }
+
+/** Claude Code settings for one run in `dir`, by someone whose home folder is `home`. */
+export const settings = (dir: string, home: string) =>
+	JSON.stringify({
+		// The shell gets no network, nothing from the home folder and writes only in its own folder.
+		sandbox: {
+			enabled: true,
+			autoAllowBashIfSandboxed: true,
+			allowUnsandboxedCommands: false,
+			network: { allowedDomains: [] },
+			filesystem: {
+				allowWrite: [dir],
+				denyRead: [home],
+			},
+		},
+		// The sandbox lets a shell talk to the keychain service, so the command for it is refused by name.
+		permissions: {
+			deny: ["Read(~/**)", "Edit(~/**)", "Bash(security:*)", "Bash(/usr/bin/security:*)"],
+		},
+	})

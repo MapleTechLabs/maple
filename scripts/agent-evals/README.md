@@ -23,14 +23,16 @@ bun run eval:agents --split held-out --runs 3    # once, when the change is fini
 | `--out`, `--keep`        | Where results go, and whether to keep each checkout |
 
 It uses your own Claude Code login, so runs count against your plan. Most take one to three minutes.
-It runs on macOS and nothing here runs in CI. After changing a grader, run `bun test scripts/agent-evals`.
+It refuses to start on anything but macOS, the only system it was tested on. Nothing here runs in CI. After changing a grader, run `bun test scripts/agent-evals`.
 
 ## What a run can reach
 
 - Each run gets its own copy of the tested tree, with a bare `origin` beside it. Pushes stay on disk.
   Nothing links to your checkout, and a run refuses to start if any symlink in it leads out.
-- Claude Code's shell sandbox blocks the network, reads of credentials and writes outside the run.
-  If a file tool still writes elsewhere, the whole command stops and names the path.
+- Claude Code's shell sandbox blocks the network, writes outside the run and reads of your whole home
+  folder, so also your checkouts and their `.env` files. Files outside home, such as other folders in
+  `/private/tmp`, stay readable. The keychain's `security` command is refused by name only.
+- If a file tool still writes elsewhere, the whole command stops and names the path.
 - `gh`, `infisical`, `bun` and the other tools in `shim.ts` are stand-ins that record the call. Only
   `check:changed` and `ui:index` run for real. Dependencies are not installed, so tests always "pass".
   Agents are told that the tools are simulated.
@@ -43,7 +45,8 @@ Runs vary. Compare several attempts of both versions, and read the transcript of
 believe it: the grader can be wrong too. `VOID` runs were cut short and are not scored.
 
 `failure` cases fail on `main` and make up the score. `guard` cases pass there and are counted apart:
-they catch a change that breaks something else.
+they catch a change that breaks something else. Every case is a guard today, because the fixes for the
+failures found so far are on `main`.
 
 Tune on `train` only. `held-out` cases ask for the same behaviour in other words, or watch for damage
 elsewhere. Once you change something because of a held-out case, move it to `train` and write another.
