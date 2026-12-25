@@ -494,7 +494,11 @@ const createChatRules = (alerts: AlertServices, orgId: OrgId) =>
 			}),
 		)
 		return yield* Effect.forEach(chatRuleNames, (name, index) =>
-			createRule(alerts, orgId, channel.id, { name, serviceNames: [`chat-svc-${index}`] }),
+			createRule(alerts, orgId, channel.id, {
+				name,
+				groupBy: null,
+				serviceNames: [`chat-svc-${index}`],
+			}),
 		)
 	})
 
@@ -555,7 +559,7 @@ describe("AlertsService early wakes to a chat channel", () => {
 					[failing],
 				),
 			)
-			yield* TestClock.adjust("10 minutes")
+			yield* TestClock.adjust("1 minute")
 			yield* tickWith(alerts, deliver)
 			assert.deepStrictEqual(chat.sizes(), [1, 1, 1, 4, 1])
 			assert.deepStrictEqual(chat.named(), chatRuleNames)
@@ -592,7 +596,7 @@ describe("AlertsService early wakes to a chat channel", () => {
 			assert.strictEqual(yield* countDeliveries(testDb, "status = 'queued'"), 4)
 
 			gate.hanging = false
-			yield* TestClock.adjust("10 minutes")
+			yield* TestClock.adjust("1 minute")
 			yield* tickWith(alerts, deliver)
 
 			// The last rule's alert goes out early, then the four left over as one digest.
