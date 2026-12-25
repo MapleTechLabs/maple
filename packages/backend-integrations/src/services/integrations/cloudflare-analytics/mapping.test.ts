@@ -47,6 +47,17 @@ describe("seriesKey", () => {
 		]
 		assert.strictEqual(new Set(Arr.map(sets, key)).size, sets.length)
 	})
+
+	it("keeps another time, metric or service apart", () => {
+		const row = { timestamp: BUCKET_TS, metric_name: "m", service_name: "s", metric_attributes: {} }
+		const rows = [
+			row,
+			{ ...row, timestamp: "2026-07-02 12:05:00.000" },
+			{ ...row, metric_name: "n" },
+			{ ...row, service_name: "t" },
+		]
+		assert.strictEqual(new Set(Arr.map(rows, seriesKey)).size, rows.length)
+	})
 })
 
 describe("mapHttpGroups", () => {
@@ -343,6 +354,32 @@ describe("mapDnsGroups", () => {
 		assert.isTrue(names.has("other"))
 		assert.isTrue(Arr.every(sumRows, (row) => row.metric_name === CF_METRIC.dnsQueries))
 		assert.isTrue(Arr.every(sumRows, (row) => row.metric_attributes["dns.response_code"] === "NOERROR"))
+	})
+
+	it("adds the names past the cap into one point per bucket", () => {
+		const group = (queryName: string, count: number, datetimeFiveMinutes: string) => ({
+			count,
+			avg: { sampleInterval: 1 },
+			dimensions: { datetimeFiveMinutes, queryName, responseCode: "NOERROR" },
+		})
+		const kept = Arr.makeBy(MAX_DNS_QUERY_NAMES, (i) => group(`kept${i}.example.com`, 100, BUCKET))
+		const tail = Arr.flatMap([BUCKET, "2026-07-02T12:05:00Z"], (bucket) =>
+			Arr.makeBy(5, (index) => group(`tail${index}.example.com`, 2, bucket)),
+		)
+		const { sumRows } = mapDnsGroups({
+			orgId: "org_test",
+			zoneId: "zone-1",
+			zoneName: "example.com",
+			groups: [...kept, ...tail],
+		})
+		const other = Arr.filter(sumRows, (row) => row.metric_attributes["dns.query_name"] === OTHER_BUCKET)
+		assert.deepStrictEqual(
+			Arr.map(other, (row) => [row.timestamp, row.value]),
+			[
+				[BUCKET_TS, 10],
+				["2026-07-02 12:05:00.000", 10],
+			],
+		)
 	})
 })
 
