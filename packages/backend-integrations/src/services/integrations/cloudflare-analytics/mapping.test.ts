@@ -9,6 +9,9 @@ import {
 	mapQueueBacklogGroups,
 	mapQueueConsumersGroups,
 	MAX_DNS_QUERY_NAMES,
+	MAX_HTTP_PATHS,
+	OTHER_BUCKET,
+	seriesKey,
 } from "./mapping"
 import { mapHttpDimensionGroups, mapHttpPathGroups, normalizePath, normalizeProtocol } from "./mapping"
 import { topTrafficFilterVariables, topTrafficQuery } from "./queries"
@@ -16,6 +19,46 @@ import { Array as Arr, String as Str, Option } from "effect"
 
 const BUCKET = "2026-07-02T12:00:00Z"
 const BUCKET_TS = "2026-07-02 12:00:00.000"
+
+describe("seriesKey", () => {
+	const key = (metric_attributes: Record<string, string>) =>
+		seriesKey({ timestamp: BUCKET_TS, metric_name: "m", service_name: "s", metric_attributes })
+
+	it("ignores the order of the attributes", () => {
+		assert.strictEqual(key({ a: "1", b: "2", c: "3" }), key({ c: "3", a: "1", b: "2" }))
+	})
+
+	it("gives different attribute sets different keys, also when values hold the separator", () => {
+		const sets: ReadonlyArray<Record<string, string>> = [
+			{},
+			{ a: "" },
+			{ "": "a" },
+			{ a: "b" },
+			{ b: "a" },
+			{ ab: "" },
+			{ a: "1", b: "2" },
+			{ a: "2", b: "1" },
+			{ a: "11:b1:2" },
+			{ a: "1:b1:2" },
+			{ a: "1", "b1:2": "" },
+			{ "a1:1": "b1:2" },
+			{ a: "1,b:2" },
+			{ a: '1","b":"2' },
+		]
+		assert.strictEqual(new Set(Arr.map(sets, key)).size, sets.length)
+	})
+
+	it("keeps another time, metric or service apart", () => {
+		const row = { timestamp: BUCKET_TS, metric_name: "m", service_name: "s", metric_attributes: {} }
+		const rows = [
+			row,
+			{ ...row, timestamp: "2026-07-02 12:05:00.000" },
+			{ ...row, metric_name: "n" },
+			{ ...row, service_name: "t" },
+		]
+		assert.strictEqual(new Set(Arr.map(rows, seriesKey)).size, rows.length)
+	})
+})
 
 describe("mapHttpGroups", () => {
 	const input = {
@@ -126,6 +169,22 @@ describe("mapHttpPathGroups", () => {
 			assert.strictEqual(row.service_name, "cloudflare/example.com")
 			assert.strictEqual(row.scope_name, SCOPE_NAME)
 		}
+	})
+
+	it("adds the paths past the cap into one point per metric", () => {
+		const kept = Arr.makeBy(MAX_HTTP_PATHS, (index) => group(`/kept/${index}`, 100, 10))
+		const tail = Arr.makeBy(30, (index) => group(`/tail/${index}`, 1, 5))
+		const { sumRows } = mapHttpPathGroups({ ...base, groups: [...kept, ...tail], errors: [] })
+		const requests = Arr.filter(sumRows, (row) => row.metric_name === CF_METRIC.requestsByPath)
+		assert.strictEqual(requests.length, MAX_HTTP_PATHS + 1)
+		const other = Arr.filter(sumRows, (row) => row.metric_attributes["url.path"] === OTHER_BUCKET)
+		assert.deepStrictEqual(
+			Arr.map(other, (row) => [row.metric_name, row.value]),
+			[
+				[CF_METRIC.requestsByPath, 300],
+				[CF_METRIC.bytesByPath, 150],
+			],
+		)
 	})
 })
 
@@ -295,6 +354,32 @@ describe("mapDnsGroups", () => {
 		assert.isTrue(names.has("other"))
 		assert.isTrue(Arr.every(sumRows, (row) => row.metric_name === CF_METRIC.dnsQueries))
 		assert.isTrue(Arr.every(sumRows, (row) => row.metric_attributes["dns.response_code"] === "NOERROR"))
+	})
+
+	it("adds the names past the cap into one point per bucket", () => {
+		const group = (queryName: string, count: number, datetimeFiveMinutes: string) => ({
+			count,
+			avg: { sampleInterval: 1 },
+			dimensions: { datetimeFiveMinutes, queryName, responseCode: "NOERROR" },
+		})
+		const kept = Arr.makeBy(MAX_DNS_QUERY_NAMES, (i) => group(`kept${i}.example.com`, 100, BUCKET))
+		const tail = Arr.flatMap([BUCKET, "2026-07-02T12:05:00Z"], (bucket) =>
+			Arr.makeBy(5, (index) => group(`tail${index}.example.com`, 2, bucket)),
+		)
+		const { sumRows } = mapDnsGroups({
+			orgId: "org_test",
+			zoneId: "zone-1",
+			zoneName: "example.com",
+			groups: [...kept, ...tail],
+		})
+		const other = Arr.filter(sumRows, (row) => row.metric_attributes["dns.query_name"] === OTHER_BUCKET)
+		assert.deepStrictEqual(
+			Arr.map(other, (row) => [row.timestamp, row.value]),
+			[
+				[BUCKET_TS, 10],
+				["2026-07-02 12:05:00.000", 10],
+			],
+		)
 	})
 })
 

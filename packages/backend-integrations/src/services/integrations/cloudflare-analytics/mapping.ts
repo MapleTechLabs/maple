@@ -33,7 +33,7 @@ import type {
 } from "./queries"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { CF_ATTR, CF_METRIC } from "@maple/query-engine-integrations/cloudflare"
-import { Number as Num, Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
 
 type Attrs = Record<string, string>
 
@@ -94,6 +94,36 @@ const sumRow = (options: Parameters<typeof baseRow>[0]): MetricSumRow => ({
 	aggregation_temporality: DELTA_TEMPORALITY,
 	is_monotonic: true,
 })
+
+const byAttributeName = Order.mapInput(Order.String, ([name]: readonly [string, string]) => name)
+
+/** Length first, so a value that contains a separator cannot run into the next part. */
+const keyPart = (text: string): string => `${text.length}:${text}`
+
+/** Same bucket, metric, service and attributes in any order: same key. Any difference: another key. */
+export const seriesKey = (
+	row: Pick<MetricSumRow, "timestamp" | "metric_name" | "service_name" | "metric_attributes">,
+): string => {
+	const attributes = Arr.map(
+		Arr.sort(Rec.toEntries(row.metric_attributes), byAttributeName),
+		([name, value]) => `${keyPart(name)}${keyPart(value)}`,
+	)
+	return `${keyPart(row.timestamp)}${keyPart(row.metric_name)}${keyPart(row.service_name)}${Arr.join(attributes, "")}`
+}
+
+/**
+ * One row per series and bucket: groups that fold to the same attributes ("other", a status class)
+ * add up. Only for these delta sums; a gauge or quantile cannot be added.
+ */
+const mergeSumRows = (rows: ReadonlyArray<MetricSumRow>): MetricSumRow[] => {
+	const merged = new Map<string, MetricSumRow>()
+	for (const row of rows) {
+		const key = seriesKey(row)
+		const seen = merged.get(key)
+		merged.set(key, seen === undefined ? row : { ...seen, value: Num.sum(seen.value, row.value) })
+	}
+	return [...merged.values()]
+}
 
 /** Collapse a raw edge status (e.g. 503) into its class ("5xx"); out-of-range → "unknown". */
 export const statusClass = (status: number | null | undefined): string => {
@@ -247,7 +277,7 @@ export const mapHttpGroups = (input: MapHttpGroupsInput): CloudflareMetricRows =
 		}
 	}
 
-	return { sumRows, gaugeRows }
+	return { sumRows: mergeSumRows(sumRows), gaugeRows }
 }
 
 /** Weight-rank an unbounded dimension across a window and fold the tail into {@link OTHER_BUCKET}. */
@@ -350,7 +380,7 @@ export const mapHttpPathGroups = (input: MapHttpPathGroupsInput): CloudflareMetr
 		)
 	}
 
-	return { sumRows, gaugeRows: [] }
+	return { sumRows: mergeSumRows(sumRows), gaugeRows: [] }
 }
 
 export interface MapHttpDimensionGroupsInput {
@@ -434,7 +464,7 @@ export const mapHttpDimensionGroups = (input: MapHttpDimensionGroupsInput): Clou
 		)
 	}
 
-	return { sumRows, gaugeRows: [] }
+	return { sumRows: mergeSumRows(sumRows), gaugeRows: [] }
 }
 
 export interface MapFirewallGroupsInput {
@@ -484,7 +514,7 @@ export const mapFirewallGroups = (input: MapFirewallGroupsInput): CloudflareMetr
 		)
 	}
 
-	return { sumRows, gaugeRows: [] }
+	return { sumRows: mergeSumRows(sumRows), gaugeRows: [] }
 }
 
 export interface MapDnsGroupsInput {
@@ -531,7 +561,7 @@ export const mapDnsGroups = (input: MapDnsGroupsInput): CloudflareMetricRows => 
 		)
 	}
 
-	return { sumRows, gaugeRows: [] }
+	return { sumRows: mergeSumRows(sumRows), gaugeRows: [] }
 }
 
 const queueResourceAttrs = (orgId: string, accountId: string, queueId: string): Attrs => ({
