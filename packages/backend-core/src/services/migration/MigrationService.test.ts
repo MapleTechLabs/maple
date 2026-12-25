@@ -1243,6 +1243,29 @@ describe("the check", () => {
 		),
 	)
 
+	it.effect("asks about an accepted alert until it is on, also when the others were decided", () =>
+		withDb((db) =>
+			Effect.gen(function* () {
+				const migrations = yield* MigrationService
+				const id = yield* moved(db)
+				yield* goLive(db, "api", NOW - 2 * MIGRATION_DAY_MS)
+				yield* compare(DASHBOARD_REF, 1000, 1000)
+				const { item: differs } = yield* compare(ALERT_REF, 3, 9)
+				yield* sql(db, "update migrations set import_state = 'done', import_approved_at = now()")
+				yield* migrations.finishCheck(orgId, {})
+				yield* sql(db, "update migrations set alerts_decided_at = now()")
+				const accepted = yield* update(id, {
+					accept_items: [{ id: differs.id, checked_at: differs.check?.checked_at ?? "" }],
+					turns_on_accepted: true,
+				})
+				expect(accepted.next_step.code).toBe("turn_on_alerts")
+				yield* sql(db, "update alert_rules set enabled = true")
+				const on = yield* migrations.alertsTurnedOn(orgId, id, { names: ["a"], isDecided: true })
+				expect(on.next_step.code).toBe("offer_removal")
+			}),
+		),
+	)
+
 	it.effect("still asks about the alerts that match when a differing one is accepted first", () =>
 		withDb((db) =>
 			Effect.gen(function* () {

@@ -297,10 +297,13 @@ export class TurnOnDifferingAlerts extends Command.Service<TurnOnDifferingAlerts
 				({ id, items }) =>
 					Effect.gen(function* () {
 						const accepted = yield* client.migrations
-							.update({ params: { id }, payload: { accept_items: items } })
+							.update({
+								params: { id },
+								payload: { accept_items: items, turns_on_accepted: true },
+							})
 							.pipe(settledChange("accept"))
 						if (accepted.failure !== null) return accepted
-						// The decision is saved by now, so a failure here is about the alerts alone.
+						// Accepted by now, so a failure here is about the alerts alone, and the page asks about them again.
 						return yield* client.migrations
 							.enableAlerts({
 								params: { id },

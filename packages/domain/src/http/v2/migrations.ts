@@ -390,6 +390,10 @@ export const V2MigrationUpdateParams = Schema.Struct({
 		description:
 			"The differences of these items are fine. `checked_at` names the comparison that was looked at: when one was compared again since, all are refused.",
 	}),
+	turns_on_accepted: Schema.optionalKey(Schema.Literal(true)).annotate({
+		description:
+			"The alerts in `accept_items` are turned on next, with `enable_alerts`. Without it they stay off, and nobody is asked about them again.",
+	}),
 	finish_review: Schema.optionalKey(Schema.Literal(true)).annotate({
 		description: "Nothing the check left is worth another look.",
 	}),

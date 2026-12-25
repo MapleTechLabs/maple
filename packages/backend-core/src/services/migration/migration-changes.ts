@@ -204,6 +204,7 @@ const acceptItems = Effect.fnUntraced(function* (
 	db: MapleDb,
 	migration: MigrationRow,
 	seen: Change<"accept_items">,
+	turnsOn: boolean,
 	now: number,
 ) {
 	const ids = Arr.dedupe(Arr.map(seen, ({ id }) => id))
@@ -232,6 +233,7 @@ const acceptItems = Effect.fnUntraced(function* (
 		)
 	}
 	const isDecision =
+		!turnsOn &&
 		migration.checkFinishedAt !== null &&
 		migration.alertsDecidedAt === null &&
 		Arr.some(open, ({ kind }) => kind === "alert") &&
@@ -243,6 +245,8 @@ const acceptItems = Effect.fnUntraced(function* (
 	)
 	// Whoever looked at these alerts after the check also decided whether they send, unless others still wait.
 	if (isDecision) yield* updateMigration(db, migration, { alertsDecidedAt: now })
+	// Open until they are on, so an alert that can't be turned on is asked about again.
+	if (turnsOn) yield* updateMigration(db, migration, { alertsDecidedAt: null })
 	const names = namesOf(Arr.map(open, ({ name }) => name))
 	return [
 		{
@@ -305,7 +309,9 @@ export const applyMigrationChange = Effect.fnUntraced(function* (
 				: setImport(db, migration, change.import),
 		change.skip_tool === undefined ? unchanged : skipTool(db, migration, change.skip_tool, now),
 		change.skip_service === undefined ? unchanged : skipService(db, migration, change.skip_service, now),
-		change.accept_items === undefined ? unchanged : acceptItems(db, migration, change.accept_items, now),
+		change.accept_items === undefined
+			? unchanged
+			: acceptItems(db, migration, change.accept_items, change.turns_on_accepted === true, now),
 		change.finish_review === undefined ? unchanged : finishReview(db, migration, now),
 	])
 	yield* writeActivity(db, migration, "person", now, Arr.flatten(lines))
