@@ -161,9 +161,6 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 			await pause(1)
 			return write()
 		}
-		const writer = write()
-		await pause(300)
-
 		let atCapture: Record<string, number> = {}
 		let writtenAtCapture = 0
 		const store = {
@@ -175,26 +172,32 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 				}),
 			),
 		}
-		const answer = checkpoint(gate, id, store)
-		await copying(gate, id)
+		const writer = write()
+		try {
+			await pause(300)
+			const answer = checkpoint(gate, id, store)
+			await copying(gate, id)
 
-		// One copy at a time, and the refusal leaves the running one alone.
-		const second = randomUUID()
-		const refusal = await checkpoint(gate, second)
-		expect(refusal.status).toBe(409)
-		expect(statusOf(second)).toBe("")
+			// One copy at a time, and the refusal leaves the running one alone.
+			const second = randomUUID()
+			const refusal = await checkpoint(gate, second)
+			expect(refusal.status).toBe(409)
+			expect(statusOf(second)).toBe("")
 
-		// The parts being copied go away under the copy: merged, and dropped.
-		db.exec("OPTIMIZE TABLE logs FINAL")
-		db.exec("ALTER TABLE filler DROP PARTITION 0")
-		expect(statusOf(id)).toBe("CREATING_BACKUP")
+			// The parts being copied go away under the copy: merged, and dropped.
+			db.exec("OPTIMIZE TABLE logs FINAL")
+			db.exec("ALTER TABLE filler DROP PARTITION 0")
+			expect(statusOf(id)).toBe("CREATING_BACKUP")
 
-		const response = await answer
-		expect(await response.text()).toContain(id)
-		expect(response.status).toBe(200)
-		expect(statusOf(id)).toBe("BACKUP_CREATED")
-		running = false
-		await writer
+			const response = await answer
+			expect(await response.text()).toContain(id)
+			expect(response.status).toBe(200)
+			expect(statusOf(id)).toBe("BACKUP_CREATED")
+		} finally {
+			// Also after a failed step, or the writer would go on into a closed database.
+			running = false
+			await writer
+		}
 
 		expect(Number(scalar("SELECT count() FROM logs"))).toBe(written)
 

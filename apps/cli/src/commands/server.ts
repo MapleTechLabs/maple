@@ -666,7 +666,8 @@ const takeCheckpointQuietly = (
 
 /**
  * Refresh the store's restore point on an interval for as long as the server
- * runs, so a crash costs at most one interval of telemetry.
+ * runs. Exports accepted while a checkpoint is taken are not in it, so a crash
+ * can cost one interval plus the time a checkpoint takes, more after failures.
  *
  * A refresh copies and re-reads the whole store, so an idle server skips it: once
  * this process has a checkpoint, a tick with nothing ingested or deleted since that

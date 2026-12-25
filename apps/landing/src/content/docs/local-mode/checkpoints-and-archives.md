@@ -19,7 +19,7 @@ When a destructive step is uncertain, the CLI stops and prints the paths it kept
 
 ## Checkpoints
 
-A checkpoint is a snapshot of the store that has been test-restored before it is kept. The running server takes one every 30 minutes by default, so a crash loses at most 30 minutes of telemetry. Change the cadence with `maple start --checkpoint-interval` (`45s`, `2h`, or `off` to disable).
+A checkpoint is a snapshot of the store that has been test-restored before it is kept. The running server takes one every 30 minutes by default, and Maple keeps accepting telemetry meanwhile. What arrives after a checkpoint has started is only in the next one, so a crash can lose 30 minutes of telemetry plus the time a checkpoint takes, or more if checkpoints fail. Change the cadence with `maple start --checkpoint-interval` (`45s`, `2h`, or `off` to disable).
 
 ```bash
 maple start

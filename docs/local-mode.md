@@ -222,8 +222,9 @@ Stores created with a non-`data` name before this rule adopt their old files onc
     - `wipe`: discard the live telemetry, keep and pin the checkpoints, and
       bootstrap fresh.
 
-    Live telemetry since the last checkpoint is **not recoverable** after an
-    unclean kill of chDB. `maple start` refreshes a checkpoint every 30 minutes by
+    Live telemetry that arrived after the last finished checkpoint was started is
+    **not recoverable** after an unclean kill of chDB. That can be one interval plus
+    the time a checkpoint takes. `maple start` refreshes a checkpoint every 30 minutes by
     default (`--checkpoint-interval`, `off` to disable), skips a tick when nothing
     was ingested since its last checkpoint, and backs off after repeated failures.
     `maple checkpoint` creates one on demand.
