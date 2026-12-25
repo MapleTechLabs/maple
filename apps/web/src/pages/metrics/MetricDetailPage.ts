@@ -564,10 +564,10 @@ export const metricDetailImpl = {
 			return $.evolve({ distributionChart, selectedCell, selectedScope: scope })
 		},
 		ClearedCellSelection: ($) => $.evolve({ selectedCell: null }),
-		ClickedExemplar: ($, { traceId, spanId }) =>
+		ClickedExemplar: ($, { traceId, spanId, timestamp }) =>
 			$.run(
 				Navigate.make({
-					url: hrefOf(AppRoute.Trace({ traceId, search: { spanId } })),
+					url: hrefOf(AppRoute.Trace({ traceId, search: { spanId, t: timestamp } })),
 					isReplace: false,
 				}),
 			),

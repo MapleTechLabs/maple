@@ -1,4 +1,5 @@
 /** `/mcp-servers/$service/sessions/$sessionId`: one session's requests. Route changes arrive as props. */
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"
@@ -192,7 +193,13 @@ export const McpSessionPageNoDeps = McpSessionDef.make({
 								),
 							})
 						: SessionBody(h, response, {
-								traceHref: (traceId) => hrefOf(AppRoute.Trace({ traceId, search: {} })),
+								traceHref: (traceId, timeMs) =>
+									hrefOf(
+										AppRoute.Trace({
+											traceId,
+											search: { t: formatWarehouseDateTime(timeMs) },
+										}),
+									),
 								agentSessionHref: (id) =>
 									hrefOf(AppRoute.AgentSession({ sessionId: id, search: {} })),
 								toolHref: (tool) => toolHref(service, tool, search),

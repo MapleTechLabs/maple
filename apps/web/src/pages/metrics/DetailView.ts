@@ -368,6 +368,7 @@ const ExemplarDots = (
 								MetricDetailMessage.ClickedExemplar({
 									traceId: exemplar.traceId,
 									spanId: exemplar.spanId,
+									timestamp: exemplar.timestamp,
 								}),
 						},
 					),
@@ -595,7 +596,10 @@ const ExemplarTable = (
 						TableCell(h).children(
 							RowLink(h, {
 								href: hrefOf(
-									AppRoute.Trace({ traceId: row.traceId, search: { spanId: row.spanId } }),
+									AppRoute.Trace({
+										traceId: row.traceId,
+										search: { spanId: row.spanId, t: row.timestamp },
+									}),
 								),
 								label: `Open the trace behind ${format(row.value)}`,
 							}).children(
