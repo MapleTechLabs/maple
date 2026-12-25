@@ -126,6 +126,61 @@ describe("Oracle reach", () => {
 			assert.include(message, "small: 50 of 1000")
 		}),
 	)
+
+	// Draws lean to the ends of a range, so 20 runs miss its middle on some seeds and not on others.
+	const rare = (extra: Partial<Oracle.Reaching<number>> = {}) =>
+		Oracle.law({
+			...doubling,
+			histories: { ...ints, arbitrary: Gen.int(0, 100), runs: 20, states: ["middle"], ...extra },
+			reached: (n: number) => (n >= 45 && n <= 55 ? ["middle"] : []),
+		})
+	const SEEDS = Arr.range(1, 200)
+
+	it.effect("a random seed draws more histories before it calls a state missing", () =>
+		Effect.gen(function* () {
+			// The fixed seed gets no extra histories, so running it on each seed shows which ones fall short.
+			const short = yield* Effect.filter(SEEDS, (seed) =>
+				Effect.isFailure(passing(plain(rare({ seed })), `generated: seed ${seed}`)),
+			)
+			assert.isAbove(short.length, 10)
+			const missed = yield* Effect.filter(short, (seed) =>
+				Effect.isFailure(
+					passing(plain(rare()), "generated: random seed", { ORACLE_SEED: String(seed) }),
+				),
+			)
+			assert.isBelow(missed.length, short.length / 5)
+		}),
+	)
+
+	it.effect("a state no history reaches still fails a random seed, with every history counted", () =>
+		Effect.gen(function* () {
+			const message = yield* failing(plain(big()), "generated: random seed", { ORACLE_SEED: "9" })
+			assert.include(message, "seed 9: 200 passing generated histories reached too few of big")
+			assert.include(message, "big: 0 of 1  <- short")
+		}),
+	)
+
+	it.effect("the fixed seed gets no extra histories", () =>
+		Effect.gen(function* () {
+			const message = yield* failing(plain(big()), "generated: seed 1")
+			assert.include(message, "seed 1: 50 passing generated histories reached too few of big")
+		}),
+	)
+
+	it.effect("a law broken only in the extra histories fails, with a token that replays it", () =>
+		Effect.gen(function* () {
+			let evaluated = 0
+			const late = Oracle.law({
+				...big(),
+				run: (n: number) => Effect.sync(() => (++evaluated > 50 ? n * 2 + 1 : n * 2)),
+			})
+			const message = yield* failing(plain(late), "generated: random seed", { ORACLE_SEED: "9" })
+			assert.include(message, "ORACLE_REPLAY=")
+			const token = Option.getOrThrow(Option.fromNullishOr(/Replay: (\S+)/.exec(message)?.[1]))
+			const replayed = yield* failing(plain(late), "generated: seed 1", { ORACLE_REPLAY: token })
+			assert.include(replayed, "replay")
+		}),
+	)
 })
 
 describe("Oracle sampled bases", () => {
