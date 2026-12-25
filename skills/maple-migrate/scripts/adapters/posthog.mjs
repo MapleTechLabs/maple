@@ -284,13 +284,13 @@ const hexId = (id, length) => {
 	return hex.length === length && /[1-9a-f]/.test(hex) ? hex : null
 }
 const environmentOf = (resource) =>
-	resource["deployment.environment.name"] || resource["deployment.environment"] || null
+	cut(resource["deployment.environment.name"] || resource["deployment.environment"], 500) || null
 
 const logRecord = (row, ctx) => ({
 	type: "log",
 	time: utc(row.timestamp),
 	// OpenTelemetry's own name for a process that did not say who it is.
-	service: row.resource_attributes["service.name"] || "unknown_service",
+	service: cut(row.resource_attributes["service.name"], 500) || "unknown_service",
 	environment: environmentOf(row.resource_attributes),
 	severity:
 		["trace", "debug", "info", "warn", "error", "fatal"].find((name) =>
@@ -317,7 +317,7 @@ const spanRecord = (row, ctx) => {
 		parent_span_id: hexId(row.parent_span_id, 16),
 		name: cut(row.name, 500) || "unnamed",
 		kind: [null, "internal", "server", "client", "producer", "consumer"][row.kind] ?? null,
-		service: row.service_name || "unknown_service",
+		service: cut(row.service_name, 500) || "unknown_service",
 		environment: environmentOf(row.resource_attributes),
 		time: utc(row.timestamp),
 		duration_ms: row.duration_nano / 1e6,

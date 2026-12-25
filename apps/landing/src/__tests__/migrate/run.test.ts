@@ -661,6 +661,11 @@ it("says that issues asked for by an older day are sent as they are now", async 
 		`toy issues have no past days: they are sent as they are now, as ${dayBefore(0)}`,
 	)
 	expect(ran.output).toContain(`toy issues ${dayBefore(0)} sent records=2`)
+
+	// The day alone is what Maple tells the agent to send again when it refused the file.
+	maple.files.clear()
+	const again = await run(["upload", ...TOY, "--day", dayBefore(0), "--again"], env)
+	expect(again.output).toContain(`toy issues ${dayBefore(0)} sent records=2`)
 })
 
 it("counts the issues of the other tools again after a restart, and says nothing about missing history", async () => {
