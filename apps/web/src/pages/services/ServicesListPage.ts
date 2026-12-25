@@ -639,6 +639,7 @@ export const ServicesListPageNoDeps = ServicesListDef.make({
 			$.run(
 				navigateTo({
 					...windowOnly($.props.search),
+					groupBy: $.props.search.groupBy,
 					sortBy: $.props.search.sortBy,
 					sortDir: $.props.search.sortDir,
 				}),
