@@ -91,8 +91,8 @@ const SPANS = {
 	counted: (body) => body.data?.[0]?.attributes.compute.c0,
 }
 
-const filterOf = (start, end, tier) => ({
-	query: "*",
+const filterOf = (start, end, tier, query = "*") => ({
+	query,
 	from: start.toISOString(),
 	to: end.toISOString(),
 	...(tier && { storage_tier: tier }),
@@ -113,18 +113,20 @@ const complete = async (ctx, path, body) => {
 	throw Object.assign(new Error(`Datadog did not finish ${path} in time, six times in a row`), { status: 504 })
 }
 
-const page = (ctx, kind, { start, end, tier, cursor, sort = "timestamp", limit = kind.limit }) =>
+const page = (ctx, kind, { start, end, tier, query, cursor, sort = "timestamp", limit = kind.limit }) =>
 	complete(
 		ctx,
 		`${kind.path}/events/search`,
 		kind.search({
-			filter: filterOf(start, end, tier),
+			filter: filterOf(start, end, tier, query),
 			sort,
 			page: { limit, ...(cursor && { cursor }) },
 		}),
 	)
 
-const timeOf = ({ attributes }) => new Date(attributes.timestamp ?? attributes.start_timestamp)
+/** The time Datadog searches and sorts by. That of a span is its end. */
+const timeOf = ({ attributes }) => new Date(attributes.timestamp ?? attributes.end_timestamp)
+const startOf = ({ attributes }) => new Date(attributes.start_timestamp)
 
 /** Every entry of a time range, oldest first unless `sort` says otherwise. */
 async function* entriesOf(ctx, kind, range) {
@@ -156,6 +158,33 @@ const countBefore = async (ctx, kind, start, end, tier) => {
 		late += 1
 	}
 	return count - late
+}
+
+const MINUTE_MS = 60_000
+/**
+ * The spans that began before a moment and ended up to a day after it. One that ended an hour later
+ * took at least that hour, so only the first minute is read in full.
+ */
+async function* spansOver(ctx, moment) {
+	const steps = [0, MINUTE_MS, 60 * MINUTE_MS, DAY_MS]
+	for (const [index, from] of steps.slice(0, -1).entries()) {
+		const start = new Date(moment.getTime() + from)
+		const end = new Date(Math.min(moment.getTime() + steps[index + 1], Date.now()))
+		if (start >= end) return
+		// In nanoseconds, and a second less, as the times are rounded.
+		const query = from === 0 ? "*" : `@duration:>${(from - 1000) * 1e6}`
+		for await (const span of entriesOf(ctx, SPANS, { start, end, query })) {
+			if (startOf(span) < moment && timeOf(span) >= start && timeOf(span) < end) yield span
+		}
+	}
+}
+
+/** The spans that began in a range, as Maple files them. */
+const countSpans = async (ctx, start, end) => {
+	let count = await countBefore(ctx, SPANS, start, end)
+	for await (const _ of spansOver(ctx, start)) count -= 1
+	for await (const _ of spansOver(ctx, end)) count += 1
+	return count
 }
 
 let tiers
@@ -1046,7 +1075,10 @@ export default {
 			}
 		} else if (signal === "traces") {
 			for await (const entry of entriesOf(ctx, SPANS, { start, end })) {
-				if (isWithin(entry)) yield spanRecord(entry, ctx)
+				if (isWithin(entry) && startOf(entry) >= start) yield spanRecord(entry, ctx)
+			}
+			for await (const entry of spansOver(ctx, end)) {
+				if (startOf(entry) >= start) yield spanRecord(entry, ctx)
 			}
 		} else if (signal === "metrics") {
 			for (const metric of (await metricPlan(ctx)).queries) yield* pointsOf(ctx, metric, start, end)
@@ -1061,7 +1093,7 @@ export default {
 	},
 
 	async count({ signal, start, end }, ctx) {
-		if (signal === "traces") return countBefore(ctx, SPANS, start, end)
+		if (signal === "traces") return countSpans(ctx, start, end)
 		if (signal !== "logs") return null
 		let sum = 0
 		for (const tier of await logTiers(ctx)) sum += await countBefore(ctx, LOGS, start, end, tier)

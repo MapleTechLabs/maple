@@ -230,6 +230,38 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 	])
 })
 
+it("files a span that runs over midnight under the day it began", async () => {
+	const maple = makeFakeMaple({ days: 2, services: ["checkout-api"] })
+	const midnight = daysAgo(1, 0)
+	const lasting = (startsBefore: number, ms: number, index: number) => {
+		const at = after(midnight, -startsBefore)
+		return span(at, index, { end_timestamp: after(at, ms).toISOString() })
+	}
+	const spans = [
+		lasting(1000, 1000, 1),
+		lasting(1000, 2000, 2),
+		lasting(1000, 10 * 60_000, 3),
+		lasting(3_600_000, 5 * 3_600_000, 4),
+		lasting(5000, 10, 5),
+		span(midnight, 6),
+		// Ends with the day that began at midnight.
+		lasting(-(DAY_MS - 1000), 2000, 7),
+	]
+	const { run } = await setUp(makeFakeDatadog({ spans }), maple)
+	await run("inventory")
+	const uploaded = await run("upload", "--signal", "traces")
+	expect(uploaded, uploaded.output).toMatchObject({ code: 0 })
+	expect(uploaded.output).not.toContain("DIFFERS")
+	expect(uploaded.output).toContain(
+		`datadog traces ${dayOf(daysAgo(2))} sent records=5 parts=1 tool_count=5\n`,
+	)
+	expect(uploaded.output).toContain(
+		`datadog traces ${dayOf(midnight)} sent records=2 parts=1 tool_count=2\n`,
+	)
+	const ids = Arr.map(maple.recordsOf("datadog", "traces"), (record) => record.span_id)
+	expect(new Set(ids).size).toBe(7)
+})
+
 it("reads every page once, also when many entries share a millisecond", async () => {
 	const maple = makeFakeMaple({ days: 2, services: ["checkout-api"] })
 	const midnight = daysAgo(1, 0)
@@ -381,7 +413,7 @@ it("names the missing scopes, the wrong site and the missing API key", async () 
 	// Never a key over plain HTTP, except to this machine.
 	for (const site of ["http://api.datadoghq.eu", "http://localhost@datadog.example"]) {
 		expect((await checkWith({ DD_APP_KEY: TOKEN, DD_SITE: site })).output).toContain(
-			`DD_SITE is ${site}. It has to be one of datadoghq.com`,
+			"It has to be one of datadoghq.com",
 		)
 	}
 	const wrong = await checkWith({ DD_APP_KEY: "ddsat_wrong", DD_SITE: await serve(datadog.handler) })

@@ -206,8 +206,11 @@ const usage = {
 
 const readBody = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Any))
 const refused = (status: number, message: string) => VendorFake.json({ errors: [message] }, status)
+/** Datadog searches and sorts spans by their end. */
 const timeOf = (entry: Entry) =>
-	new Date(String(entry.attributes.timestamp ?? entry.attributes.start_timestamp)).getTime()
+	new Date(String(entry.attributes.timestamp ?? entry.attributes.end_timestamp)).getTime()
+const lengthOf = (entry: Entry) =>
+	timeOf(entry) - new Date(String(entry.attributes.start_timestamp)).getTime()
 const byTime = Arr.sort(Order.mapInput(Order.Number, timeOf))
 
 export const makeFakeDatadog = (options: {
@@ -260,13 +263,21 @@ export const makeFakeDatadog = (options: {
 		"x-ratelimit-name": path.slice(1).replaceAll("/", "_"),
 	})
 
-	const within = (entries: ReadonlyArray<Entry>, filter: { readonly from: string; readonly to: string }) =>
-		Arr.filter(
+	const within = (
+		entries: ReadonlyArray<Entry>,
+		filter: { readonly from: string; readonly to: string; readonly query: string },
+	) => {
+		// Of the search syntax it knows "everything" and "longer than".
+		const longer = filter.query === "*" ? "-1" : /^@duration:>(\d+)$/.exec(filter.query)?.[1]
+		if (longer === undefined) throw new Error(`This fake can't search for ${filter.query}`)
+		return Arr.filter(
 			entries,
 			(entry) =>
+				(filter.query === "*" || lengthOf(entry) * 1e6 > Number(longer)) &&
 				timeOf(entry) >= new Date(filter.from).getTime() &&
 				timeOf(entry) <= new Date(filter.to).getTime(),
 		)
+	}
 
 	const search = (
 		entries: ReadonlyArray<Entry>,
