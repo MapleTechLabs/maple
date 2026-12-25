@@ -281,7 +281,7 @@ fn only_plain_memory_hits_are_left_out_of_self_traces() {
 
     assert!(exported("ingest.decode", &[HIT], 20, Status::Unset), "another stage");
     assert!(exported(AUTH, &[("maple.ingest.cache_hit", false)], 20, Status::Unset), "a miss");
-    assert!(exported(AUTH, &[HIT], 1_000, Status::Unset), "a slow hit");
+    assert!(exported(AUTH, &[HIT], 250, Status::Unset), "a slow hit");
     assert!(exported(AUTH, &[HIT], 20, Status::Ok), "a refused key");
     assert!(exported(AUTH, &[HIT], 20, Status::error("down")), "an error");
     assert!(exported(AUTH, &[HIT, ("maple.ingest.auth.stale", true)], 20, Status::Unset));

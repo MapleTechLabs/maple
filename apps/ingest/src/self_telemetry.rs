@@ -248,8 +248,9 @@ impl ShouldSample for SelfTraceSampler {
     }
 }
 
-/// A slower check waited on something, so its span is worth keeping.
-const MEMORY_HIT_MAX: Duration = Duration::from_millis(1);
+/// A slower check waited on something, so its span is worth keeping. Well under the fastest
+/// key store query (about 0.9 ms), so a dropped span is never the parent of one.
+const MEMORY_HIT_MAX: Duration = Duration::from_micros(250);
 
 /// Drops the auth and entitlement spans of a check answered from memory: nearly every
 /// request has both, and the server span already names the org and the key.
