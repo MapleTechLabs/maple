@@ -6,7 +6,8 @@ import { join } from "node:path"
 import { Array as Arr, Effect, Number as Num, Record as Rec, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
-import { writeBackupConfig } from "@maple/local-server/checkpoints"
+import { cancelCheckpointBackup } from "@maple/local-server/checkpoint-backup"
+import { openRestoredBackup, writeBackupConfig } from "@maple/local-server/checkpoints"
 import { __testables, RequestQuiescenceGate } from "@maple/local-server/serve"
 import { type OpenedStore, openStore, serveCheckpointWith } from "./eventing-test-support"
 import { describeWithChdb } from "./libchdb-test-support"
@@ -33,16 +34,16 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 	const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 	/** Rows per table. Merges may fold the rows of a merging engine at any time, so those count with FINAL. */
-	const counts = (database: string): Record<string, number> =>
+	const counts = (): Record<string, number> =>
 		Rec.fromEntries(
 			Arr.map(
 				lines(
 					`SELECT name || ' ' || (engine = 'MergeTree' ? '' : 'FINAL') FROM system.tables
-					 WHERE database = '${database}' AND engine LIKE '%MergeTree' ORDER BY name`,
+					 WHERE database = 'default' AND engine LIKE '%MergeTree' ORDER BY name`,
 				),
 				(row): [string, number] => {
 					const table = Str.replace(/ .*/, "")(row)
-					return [table, Number(scalar(`SELECT count() FROM ${database}.${row}`))]
+					return [table, Number(scalar(`SELECT count() FROM ${row}`))]
 				},
 			),
 		)
@@ -100,6 +101,7 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 		db.exec(
 			`CREATE TABLE filler (n UInt64, data String) ENGINE = MergeTree PARTITION BY n % ${FILLER_PARTS} ORDER BY n`,
 		)
+		db.exec(FILLER)
 		db.exec(`SET max_backup_bandwidth = ${COPY_SPEED}`)
 		control = await openStore(dataDir)
 	}, 60_000)
@@ -110,8 +112,37 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 		rmSync(root, { recursive: true, force: true })
 	})
 
+	test("shutdown stops the copy, waits for it, and leaves the store clean", async () => {
+		const gate = new RequestQuiescenceGate()
+		const id = randomUUID()
+		const answer = Promise.allSettled([checkpoint(gate, id)])
+		await copying(gate, id)
+		await gate.shutdown()
+		expect(statusOf(id)).toMatch(/^BACKUP_(CANCELLED|FAILED)$/)
+		expect(gate.leavesStoreClean()).toBe(true)
+		const [outcome] = await answer
+		expect(outcome?.status).toBe("rejected")
+	}, 60_000)
+
+	test("stops the copy once the client has left, and the next checkpoint succeeds", async () => {
+		const gate = new RequestQuiescenceGate()
+		const id = randomUUID()
+		const client = new AbortController()
+		const answer = checkpoint(gate, id, control, client.signal)
+		await copying(gate, id)
+		client.abort()
+		expect((await answer).status).toBe(400)
+		expect(statusOf(id)).toMatch(/^BACKUP_(CANCELLED|FAILED)$/)
+
+		const next = randomUUID()
+		expect((await checkpoint(gate, next)).status).toBe(200)
+		expect(statusOf(next)).toBe("BACKUP_CREATED")
+		// A cancel that comes after the copy ended changes nothing.
+		await Effect.runPromise(cancelCheckpointBackup(db, next))
+		expect(statusOf(next)).toBe("BACKUP_CREATED")
+	}, 60_000)
+
 	test("holds exactly the rows stored when the control database was captured", async () => {
-		db.exec(FILLER)
 		const gate = new RequestQuiescenceGate()
 		const id = randomUUID()
 		let written = 0
@@ -139,7 +170,7 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 			...control,
 			captureSnapshot: Effect.tap(control.captureSnapshot, () =>
 				Effect.sync(() => {
-					atCapture = counts("default")
+					atCapture = counts()
 					writtenAtCapture = written
 				}),
 			),
@@ -165,11 +196,16 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 		running = false
 		await writer
 
-		db.exec(
-			`RESTORE DATABASE default AS restored FROM Disk('default', 'backups/snapshots/${id}/backup')
-			 SETTINGS allow_different_database_def = true`,
+		expect(Number(scalar("SELECT count() FROM logs"))).toBe(written)
+
+		// Restored into a store of its own, by the code `maple restore` runs. One process has one connection.
+		db.close()
+		const restoreConfig = join(root, "restore.xml")
+		writeBackupConfig(restoreConfig, dataDir)
+		db = await Effect.runPromise(
+			openRestoredBackup(restoreConfig, `backups/snapshots/${id}/backup`, join(root, "restored")),
 		)
-		const restored = counts("restored")
+		const restored = counts()
 		expect(restored).toEqual(atCapture)
 		expect(restored.filler).toBe(FILLER_ROWS)
 		expect(restored.logs).toBe(writtenAtCapture)
@@ -178,38 +214,8 @@ describeWithChdb("checkpoint copy beside live requests", () => {
 		// Without these the test would pass on a store nobody wrote to.
 		expect(writtenAtCapture).toBeGreaterThan(0)
 		expect(written).toBeGreaterThan(writtenAtCapture)
-		expect(Number(scalar("SELECT count() FROM logs"))).toBe(written)
 		console.log(
 			`${written} exports, ${writtenAtCapture} before the capture, ${refused} refused while the gate was closed`,
 		)
-		db.exec("DROP DATABASE restored")
-	}, 60_000)
-
-	test("shutdown stops the copy, waits for it, and leaves the store clean", async () => {
-		db.exec(FILLER)
-		const gate = new RequestQuiescenceGate()
-		const id = randomUUID()
-		const answer = Promise.allSettled([checkpoint(gate, id)])
-		await copying(gate, id)
-		await gate.shutdown()
-		expect(statusOf(id)).toMatch(/^BACKUP_(CANCELLED|FAILED)$/)
-		expect(gate.leavesStoreClean()).toBe(true)
-		const [outcome] = await answer
-		expect(outcome?.status).toBe("rejected")
-	}, 60_000)
-
-	test("stops the copy once the client has left, and the next checkpoint succeeds", async () => {
-		const gate = new RequestQuiescenceGate()
-		const id = randomUUID()
-		const client = new AbortController()
-		const answer = checkpoint(gate, id, control, client.signal)
-		await copying(gate, id)
-		client.abort()
-		expect((await answer).status).toBe(400)
-		expect(statusOf(id)).toMatch(/^BACKUP_(CANCELLED|FAILED)$/)
-
-		const next = randomUUID()
-		expect((await checkpoint(gate, next)).status).toBe(200)
-		expect(statusOf(next)).toBe("BACKUP_CREATED")
 	}, 60_000)
 })
