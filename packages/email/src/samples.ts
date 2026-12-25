@@ -1,5 +1,6 @@
 /** Sample props for the local preview renders (`bun run --cwd packages/email preview`). */
 import type { AlertNotificationProps } from "./alert-notification"
+import type { MigrationEmailProps } from "./migration"
 import type { SetupGuideProps } from "./setup-guide"
 import type {
 	Delta,
@@ -505,4 +506,51 @@ export const setupGuideProps: SetupGuideProps = {
 		"\n",
 	),
 	setupUrl: "https://app.maple.dev/quick-start",
+}
+
+export const migrationHistoryProps: MigrationEmailProps = {
+	orgName: "Acme",
+	title: "Your history is in Maple",
+	tone: "ok",
+	text: "The import finished. Look around as much as you like.",
+	rows: [
+		{ label: "Logs", value: "409.6 GB, 30 days" },
+		{ label: "Metrics", value: "38.2 GB, 90 days" },
+		{ label: "Product events", value: "2.0M, 30 days" },
+		{ label: "Errors", value: "1,284" },
+		{ label: "Usage", value: "$103" },
+		{ label: "Next", value: "Compare from 24 December, 14:40 UTC" },
+	],
+	link: { url: "https://app.maple.dev", label: "Open Maple" },
+}
+
+export const migrationCheckProps: MigrationEmailProps = {
+	orgName: "Acme",
+	title: "One prompt left",
+	tone: "accent",
+	text: "Maple and your old tools now hold the same day of data. Paste this into your coding agent to compare every dashboard and alert.",
+	prompt: {
+		text: Arr.join(
+			[
+				"Finish the Maple migration of this project: compare Maple with the old tools and repair what differs.",
+				"Follow https://maple.dev/migrate.md",
+			],
+			"\n",
+		),
+		note: "If your agent asks for a migration code, copy the prompt from the migration page instead.",
+	},
+	link: { url: "https://app.maple.dev/migration", label: "Open the migration" },
+}
+
+export const migrationProblemProps: MigrationEmailProps = {
+	orgName: "Acme",
+	title: "label-printer sends nothing",
+	tone: "problem",
+	text: "Pull request #2184 is merged and 14 of 15 services are live. label-printer is not. The migration waits for it.",
+	rows: [
+		{ label: "Most often", value: "The new version is not deployed" },
+		{ label: "Or", value: "The ingest key is missing there" },
+		{ label: "Until then", value: "It still sends to Datadog" },
+	],
+	link: { url: "https://app.maple.dev/migration", label: "See how to fix it" },
 }

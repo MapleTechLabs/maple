@@ -12,12 +12,16 @@ import {
 	setupGuideProps,
 	criticalDigestProps,
 	healthyDigestProps,
+	migrationCheckProps,
+	migrationHistoryProps,
+	migrationProblemProps,
 	multiEnvDigestProps,
 	scopedDigestProps,
 	quietWebAnalyticsDigestProps,
 	watchDigestProps,
 	webAnalyticsDigestProps,
 } from "../src/samples"
+import { renderMigrationEmail } from "../src/migration"
 import { renderSetupGuide } from "../src/setup-guide"
 import { renderWeeklyDigest } from "../src/weekly-digest"
 import { renderWebAnalyticsDigest } from "../src/web-analytics-digest"
@@ -35,6 +39,9 @@ const variants: ReadonlyArray<{ name: string; html: string }> = [
 	{ name: "web-analytics-digest-quiet", html: renderWebAnalyticsDigest(quietWebAnalyticsDigestProps) },
 	{ name: "alert-notification", html: renderAlertNotification(alertNotificationProps) },
 	{ name: "setup-guide", html: renderSetupGuide(setupGuideProps) },
+	{ name: "migration-history", html: renderMigrationEmail(migrationHistoryProps) },
+	{ name: "migration-check", html: renderMigrationEmail(migrationCheckProps) },
+	{ name: "migration-problem", html: renderMigrationEmail(migrationProblemProps) },
 ]
 
 // Icons are served from maple.dev once the landing site deploys; point the

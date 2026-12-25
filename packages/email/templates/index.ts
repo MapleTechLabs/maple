@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * The four emails. Each is a page, with `[[token]]` values and `[[#slot]]`
+ * The five emails. Each is a page, with `[[token]]` values and `[[#slot]]`
  * holes, plus the fragments the runtime splices into those holes. Fragment
  * names are what `src/*.ts` looks up in the generated `FRAGMENTS`.
  */
@@ -140,6 +140,15 @@ const alertNotification: Template = {
 	fragments: { detailRow: one(C.detailRow) },
 }
 
+/** A prompt to copy, line by line. */
+const promptPanel = (h: H) =>
+	C.panel(h, [
+		h.div
+			.class("px-4 py-3 font-mono text-[12px] leading-[20px] text-maple-fg")
+			.attr("style", "white-space:pre-wrap;word-break:break-word")
+			.children("[[prompt]]"),
+	])
+
 const setupGuide: Template = {
 	output: "setup-guide.ts",
 	page: (h) =>
@@ -152,12 +161,7 @@ const setupGuide: Template = {
 					.children(
 						"Paste this into Claude Code, Codex or Cursor, in the repo you want to see. It adds traces, logs and metrics, and checks that a real request arrives.",
 					),
-				C.panel(h, [
-					h.div
-						.class("px-4 py-3 font-mono text-[12px] leading-[20px] text-maple-fg")
-						.attr("style", "white-space:pre-wrap;word-break:break-word")
-						.children("[[prompt]]"),
-				]),
+				promptPanel(h),
 			]),
 			C.section(h, "px-6 pt-5", [
 				h.p
@@ -172,9 +176,49 @@ const setupGuide: Template = {
 	fragments: {},
 }
 
+const migrationText = (h: H, text: string, extraClass = "") =>
+	h.p.class(`m-0 font-mono text-[13px] leading-[21px] ${extraClass}`).children(text)
+
+const migration: Template = {
+	output: "migration.ts",
+	page: (h) =>
+		C.shell(h, [
+			C.header(h, "[[title]]", ["Migration of [[orgName]]"]),
+			C.divider(h, "[[accentColor]]"),
+			C.section(h, "px-6 pt-5", [migrationText(h, "[[text]]", "text-maple-fg")]),
+			"[[#details]]",
+			"[[#prompt]]",
+			C.section(h, "px-6 pb-2 pt-4", [C.cta(h, "[[linkUrl]]", "[[linkLabel]]")]),
+			C.footer(h, ["Sent once, because you started this migration in Maple."]),
+		]),
+	fragments: {
+		details: one((h) =>
+			C.section(h, "px-6 pt-4", [
+				C.panel(h, [h.table.class("w-full border-collapse").children(h.tbody(rowsSlot(h, "rows")))]),
+			]),
+		),
+		detailRow: one((h) => {
+			const cell = (className: string, text: string) =>
+				h.td
+					.class(`px-4 py-2.5 align-top font-mono text-[12px] leading-[20px] ${className}`)
+					.attr("style", "border-bottom:[[rowBorder]]")
+					.children(text)
+			return h.tr(
+				cell("whitespace-nowrap text-maple-fg-muted", "[[label]]"),
+				cell("text-right text-maple-fg", "[[value]]"),
+			)
+		}),
+		prompt: (h) => [
+			C.section(h, "px-6 pt-4", [promptPanel(h)]),
+			C.section(h, "px-6 pt-4", [migrationText(h, "[[promptNote]]", "text-maple-fg-muted")]),
+		],
+	},
+}
+
 export const TEMPLATES: ReadonlyArray<Template> = [
 	weeklyDigest,
 	webAnalyticsDigest,
 	alertNotification,
 	setupGuide,
+	migration,
 ]

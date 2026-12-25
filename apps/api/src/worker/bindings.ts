@@ -8,7 +8,13 @@
  */
 import { StatusPageStore } from "@maple/backend-alerting/status-pages/StatusPageStore"
 import { StatusSnapshotsBucket, StatusSnapshotsKv } from "@maple/infra/cloudflare"
-import { AuditIntakeQueue, MapleDb, ReplayBlobs, SourceMapsBucket } from "@maple/infra/cloudflare"
+import {
+	AuditIntakeQueue,
+	MapleDb,
+	MigrationUploadsBucket,
+	ReplayBlobs,
+	SourceMapsBucket,
+} from "@maple/infra/cloudflare"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { dischargeRuntimeContext } from "@maple/infra/worker-runtime"
 import { Effect, Layer } from "effect"
@@ -23,6 +29,7 @@ import {
 	DataSourceSqlQueryLimit,
 	EmailSender,
 	McpOAuthRateLimit,
+	MigrationUploadBucket,
 	PlanetScaleWebhookQueueProducer,
 	ReplayBlobBucket,
 	SchemaApplyWorkflow,
@@ -101,6 +108,8 @@ export const bindApiClients = Effect.gen(function* () {
 		statusBucket: yield* Cloudflare.R2.ReadWriteBucket(StatusSnapshotsBucket),
 		// Uploaded source maps: the v2 upload writes them, symbolication reads them.
 		sourceMaps: yield* Cloudflare.R2.ReadWriteBucket(SourceMapsBucket),
+		// Migration files: the v2 upload writes them, the pollers Worker imports them.
+		migrationUploads: yield* Cloudflare.R2.ReadWriteBucket(MigrationUploadsBucket),
 		apiV2RateLimit: yield* Cloudflare.RateLimit("API_V2_RATE_LIMITER", {
 			namespaceId: 2026071801,
 			simple: { limit: API_V2_RATE_LIMIT_REQUESTS, period: API_V2_RATE_LIMIT_PERIOD_SECONDS },
@@ -206,6 +215,7 @@ export const apiPorts = (
 		Layer.succeed(DataSourceSqlQueryLimit, limiter(clients.dataSourceSqlQueryLimit)),
 		Layer.succeed(ReplayBlobBucket, objectStore(clients.replayBlobs)),
 		sourceMapBucketLayer(writableObjectStore(clients.sourceMaps)),
+		Layer.succeed(MigrationUploadBucket, writableObjectStore(clients.migrationUploads)),
 		Layer.unwrap(
 			dischargeRuntimeContext(Effect.all([clients.statusKv.raw, clients.statusBucket.raw])).pipe(
 				Effect.map(([kv, bucket]) => StatusPageStore.fromBindings(kv, bucket)),

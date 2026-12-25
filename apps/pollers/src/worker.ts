@@ -1,7 +1,7 @@
 /**
  * The pollers Worker (alchemy single-module form): hosts Effect Cluster Entities and Workflows for
- * all third-party integration pollers, Search Console imports, cloud cost syncs, and post-merge PR
- * reviews, plus periodic sweep crons (digests, session checks, secret reseal, first data, and hourly
+ * all third-party integration pollers, Search Console imports, cloud cost syncs, migrations' history
+ * imports, and post-merge PR reviews, plus periodic sweep crons (digests, session checks, secret reseal, first data, and hourly
  * cluster reconciliation). Ticks and entity handlers live in `./scheduled`, imported lazily to keep
  * the backend graph off startup.
  */
@@ -14,6 +14,7 @@ import {
 	mapleDbEnv,
 	MapleStack,
 	mapleWorkerProps,
+	MigrationUploadsBucket,
 	POLLERS_CLUSTER_SECRET,
 	productionGateFor,
 } from "@maple/infra/cloudflare"
@@ -92,6 +93,15 @@ const props = Effect.gen(function* () {
 const cronGateFor = (env: Record<string, unknown>) =>
 	productionGateFor(env, ["MAPLE_POLLERS_ALLOW_NONPROD", "MAPLE_ALERTING_ALLOW_NONPROD"])
 
+const cronsEnabled = (env: Record<string, unknown>) => Effect.map(cronGateFor(env), (gate) => gate.enabled)
+
+/** A migration's import touches only the stage's own data, which a PR preview shares with nobody. */
+const migrationsEnabled = (env: Record<string, unknown>) =>
+	Effect.map(
+		cronGateFor(env),
+		(gate) => gate.enabled || Option.exists(gate.environment, (name) => /^pr-\d+$/.test(name)),
+	)
+
 const logWakeFailure = (wake: PostMergeWake, retrying: boolean, cause?: string) =>
 	Effect.logWarning(
 		retrying
@@ -115,8 +125,10 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 		const scheduled = yield* cachedRecoverable(Effect.promise(() => import("./scheduled")))
 		// Shares alerting's background Hyperdrive pool on prd, never starving api's pool.
 		yield* MapleDb
-		// `send_email`, prd only; handed to each fire's graph as `EmailSender` (digests & overdue notices).
+		// `send_email`, prd only; handed to each fire's graph as `EmailSender` (digests, overdue notices & migrations).
 		const email = yield* bindEmailSender
+		// History files of migrations: api stores them, the import reads and deletes them.
+		const migrationUploads = yield* Cloudflare.R2.ReadWriteBucket(MigrationUploadsBucket)
 		const loggedNonProdSkip = yield* Ref.make(false)
 		const http = yield* HttpClient.HttpClient
 		const isolateColo = yield* isolateColoCache(
@@ -136,9 +148,10 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 			disabledFallback: A,
 			retryFallback: Effect.Effect<A>,
 			effect: Effect.Effect<A, E>,
+			enabled = cronsEnabled(environment),
 		): Effect.Effect<A> =>
 			Effect.gen(function* () {
-				if (!(yield* cronGateFor(environment)).enabled) return disabledFallback
+				if (!(yield* enabled)) return disabledFallback
 				return yield* effect
 			}).pipe(
 				Effect.timeout("4 minutes"),
@@ -222,6 +235,17 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 					Effect.flatMap(scheduled, ({ runIntegrationWake }) =>
 						runIntegrationWake(environment, target),
 					),
+				),
+			migrationImport: (orgId, migrationId) =>
+				withEntityBoundary(
+					"pollers.cluster.migration_import",
+					{ "maple.org_id": orgId, "maple.migration.id": migrationId },
+					{ nextAtMs: null },
+					retryNextAt(Num.multiply(5, 60_000)),
+					Effect.flatMap(scheduled, ({ runMigrationImportWake }) =>
+						runMigrationImportWake(environment, migrationUploads, email, orgId, migrationId),
+					),
+					migrationsEnabled(environment),
 				),
 		})
 
@@ -366,7 +390,8 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 					env,
 					secretName: POLLERS_CLUSTER_SECRET,
 					schema: PollersClusterTrigger,
-					enabled: Effect.map(cronGateFor(env), (gate) => gate.enabled),
+					enabled: ({ _tag }) =>
+						_tag === "MigrationImport" ? migrationsEnabled(env) : cronsEnabled(env),
 					onTrigger: (trigger) =>
 						cluster.provide(dispatchPollersClusterTrigger(trigger)).pipe(
 							Effect.withSpan("pollers.cluster.trigger", {
@@ -402,6 +427,7 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 	}).pipe(
 		Effect.provide([
 			Cloudflare.Hyperdrive.ConnectBinding,
+			Cloudflare.R2.ReadWriteBucketBinding,
 			Cloudflare.Email.SendBinding,
 			Cloudflare.Workers.CronEventSourceLive,
 			FetchHttpClient.layer,

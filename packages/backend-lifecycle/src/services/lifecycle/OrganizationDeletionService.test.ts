@@ -395,6 +395,7 @@ describe("OrganizationDeletionService.delete", () => {
 					assert.isTrue(Arr.every(queued, (row) => row.orgId === ORG_A))
 					assert.deepStrictEqual(Arr.dedupe(Arr.map(queued, (row) => row.kind)), [
 						"chat_session",
+						"migration_uploads",
 						"replay_blobs",
 						"source_maps",
 						"warehouse",

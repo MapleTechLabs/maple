@@ -373,6 +373,8 @@ describe("MapleApiV2 OpenAPI", () => {
 			"POST /v2/metrics/timeseries",
 			"POST /v2/migrations",
 			"POST /v2/migrations/{id}/alerts/enable",
+			"POST /v2/migrations/{id}/days",
+			"POST /v2/migrations/{id}/files",
 			"POST /v2/mobile_devices/test_page",
 			"POST /v2/onboarding/agent_run",
 			"POST /v2/onboarding/agent_run/status",

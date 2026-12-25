@@ -12,7 +12,7 @@ import {
 } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { ApiKeyResponse, OrgId, RoleName, UserId } from "@maple/domain/http"
+import { type ApiKeyId, ApiKeyResponse, OrgId, RoleName, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { API_CORS_OPTIONS } from "@maple/backend-platform/http/api-cors"
@@ -28,7 +28,7 @@ import { ApiV2RateLimiter, type RateLimiterApi } from "@maple/backend-core/auth/
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { HttpV2ApiKeysLive } from "./api-keys.http"
 import { HttpV2OrganizationLive } from "./organization.http"
-import { Phase1ResourceStubsLayer } from "./v2-test-support"
+import { giveToMigration, Phase1ResourceStubsLayer } from "./v2-test-support"
 
 /**
  * End-to-end HTTP tests for the v2 pilot: a real router (auth middleware, v2
@@ -228,6 +228,7 @@ const makeHarness = (
 		bootstrapMemberKey,
 		bootstrapDeviceKey,
 		bootstrapSession,
+		giveToMigration: (id: ApiKeyId) => runtime.runPromise(giveToMigration(ORG, id)),
 		resolveKey,
 		ORG,
 		USER,
@@ -748,6 +749,53 @@ describe("v2 api_keys over HTTP", () => {
 			expect((await roll(shorter.id)).status).toBe(200)
 			await harness.dispose()
 		}
+	})
+
+	it("mints and rolls nothing for the key of a migration's agent", async () => {
+		const harness = makeHarness()
+		const agent = await harness.bootstrapKey()
+		const other = await harness.bootstrapKey()
+		await harness.giveToMigration(agent.id)
+
+		const minted = await harness.request("POST", "/v2/api_keys", {
+			token: agent.secret,
+			body: { name: "outlives-the-migration" },
+		})
+		expect(minted.status).toBe(403)
+		expect(minted.body.error.message).toContain("ends with the migration")
+
+		const { body: keys } = await harness.request("GET", "/v2/api_keys", { token: agent.secret })
+		expect(keys.data).toHaveLength(2)
+		const statuses = await Promise.all(
+			Arr.map(keys.data as ReadonlyArray<{ id: string }>, async ({ id }) => {
+				const rolled = await harness.request("POST", `/v2/api_keys/${id}/roll`, {
+					token: agent.secret,
+				})
+				return rolled.status
+			}),
+		)
+		expect(statuses).toEqual([403, 403])
+		expect((await harness.request("GET", "/v2/api_keys", { token: other.secret })).status).toBe(200)
+		await harness.dispose()
+	})
+
+	it("keeps the successor of a migration's key a migration's key", async () => {
+		const harness = makeHarness()
+		const agent = await harness.bootstrapKey()
+		await harness.giveToMigration(agent.id)
+		const { body: keys } = await harness.request("GET", "/v2/api_keys", { token: agent.secret })
+		const other = await harness.bootstrapKey()
+		const rolled = await harness.request("POST", `/v2/api_keys/${keys.data[0].id}/roll`, {
+			token: other.secret,
+		})
+		expect(rolled.status).toBe(200)
+		const minted = await harness.request("POST", "/v2/api_keys", {
+			token: rolled.body.secret,
+			body: { name: "outlives-the-migration" },
+		})
+		expect(minted.status).toBe(403)
+		expect(minted.body.error.message).toContain("ends with the migration")
+		await harness.dispose()
 	})
 
 	it("keeps a key minted with an admin's expiring key inside its lifetime and pinned to its roles", async () => {

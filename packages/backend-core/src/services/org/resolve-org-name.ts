@@ -8,7 +8,7 @@ import { type AuthEnv, clerkModeApi } from "@maple/auth"
  * Best-effort: an email must never fail because a name lookup did, so it falls
  * back to the raw orgId on any error or when Clerk isn't configured.
  */
-export const resolveOrgName = Effect.fn("Digest.resolveOrgName")(function* (
+export const resolveOrgName = Effect.fn("resolveOrgName")(function* (
 	env: Pick<AuthEnv, "CLERK_SECRET_KEY" | "MAPLE_AUTH_MODE">,
 	orgId: OrgId,
 ) {
