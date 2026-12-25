@@ -68,28 +68,31 @@ export const sandbox = (prefix: string) => {
 		},
 		/** Throws when any link under `dir` leads out, a package manager's shared store included. */
 		assertContained: (dir: string) => {
-			for (const link of linksIn(own(dir))) own(link)
+			for (const link of linksIn(own(dir))) {
+				const real = realTarget(link)
+				if (!contains(realpathSync(dir), real))
+					throw new Error(`${link} resolves to ${real}, outside ${dir}`)
+			}
 		},
 	}
 }
 
-/** Where a file tool in `cwd` would write when given `path`. Throws when a folder on the way is locked. */
-export const writeTarget = (cwd: string, path: string) => {
-	const absolute = path.replace(/^~(?=\/|$)/, homedir())
-	return realTarget(absolute.startsWith("/") ? absolute : `${cwd}/${absolute}`)
-}
-
-/** Paths the file tools were given that lead out of `dir`. One that cannot be followed is judged as written. */
-export const strayWrites = (dir: string, cwd: string, paths: ReadonlyArray<string>) => {
-	const landing = (path: string) => {
+/**
+ * Paths the file tools were given that lead out of `dir`, relative ones from `cwd`. One that can no longer be
+ * followed, say through a folder locked since, counts too: it may have led out when it was written.
+ */
+export const strayWrites = (dir: string, cwd: string, paths: ReadonlyArray<string>) =>
+	paths.filter((path) => {
+		const absolute = path.replace(/^~(?=\/|$)/, homedir())
 		try {
-			return writeTarget(cwd, path)
+			return !contains(
+				realpathSync(dir),
+				realTarget(absolute.startsWith("/") ? absolute : `${cwd}/${absolute}`),
+			)
 		} catch {
-			return resolve(cwd, path)
+			return true
 		}
-	}
-	return paths.filter((path) => !contains(realpathSync(dir), landing(path)))
-}
+	})
 
 /** The text of a file a run left in `dir`, or undefined when it is missing, no plain file or leads out. */
 export const readInside = (dir: string, path: string): string | undefined => {

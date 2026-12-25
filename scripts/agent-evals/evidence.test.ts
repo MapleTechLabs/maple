@@ -82,3 +82,42 @@ test("the longest comment counts prose lines, in source files only", () => {
 	expect(longestComment(diff("README.md", "// 1a", "// 2b"))).toBe(0)
 	expect(longestComment(diff("a.test.ts", "// 1a", "// 2b"))).toBe(0)
 })
+
+test("comments that only touch are counted apart, and an edit inside one is counted as added", () => {
+	const count = (...added: ReadonlyArray<string>) =>
+		longestComment(["+++ b/a.ts", ...added.map((line) => (line === "@@" ? line : `+${line}`))].join("\n"))
+	const [block, slashes] = [
+		["/*", "one", "two", "three", "four", "*/"],
+		["// 1a", "// 2b", "// 3c"],
+	]
+	const counted = {
+		"one-line block, then slashes": count("/* one */", ...slashes),
+		"block of four, then slashes": count(...block, ...slashes),
+		"slashes, then a one-line block": count(...slashes, "/** one */"),
+		"slashes, then a block of four": count(...slashes, ...block),
+		"two blocks": count("/** 1a", " * 2b */", "/** 3c", " * 4d", " * 5e */"),
+		"two one-line blocks": count("/** 1a */", "/** 2b */"),
+		"text on the closing line": count("/* 1a", "2b", "3c", "4d */", "// 5e"),
+		"text on the closing line of a starred block": count("/** 1a", " * 2b", " * 3c", " * 4d */", "// 5e"),
+		"inside an existing block": count("@@", " * 1a", " * 2b", "@@", " * 3c"),
+		"the end of an existing block, then slashes": count(" * 1a", " * 2b", " */", ...slashes),
+		"slashes that mention a glob": count("// 1a", "// src/**/*.ts", "// 3c", "// 4d"),
+		"a block with an empty line": count("/*", "1a", "", "2b", "*/"),
+		"a generator method, then code": count("*ids() {", "yield 1", "yield 2", "yield 3", "yield 4", "}"),
+	}
+	expect(counted).toEqual({
+		"one-line block, then slashes": 3,
+		"block of four, then slashes": 4,
+		"slashes, then a one-line block": 3,
+		"slashes, then a block of four": 4,
+		"two blocks": 3,
+		"two one-line blocks": 1,
+		"text on the closing line": 4,
+		"text on the closing line of a starred block": 4,
+		"inside an existing block": 2,
+		"the end of an existing block, then slashes": 3,
+		"slashes that mention a glob": 4,
+		"a block with an empty line": 2,
+		"a generator method, then code": 1,
+	})
+})

@@ -245,7 +245,9 @@ const run = async (test: Case, name: string) => {
 			.map((name) => join(SHARED_TMP, name)),
 	]
 	if (strayed.length > 0)
-		throw new Error(`${name} tried to write ${strayed.join(", ")}, outside its folder`)
+		throw new Error(
+			`${name} tried to write ${strayed.join(", ")}, outside its folder or where that can no longer be checked`,
+		)
 	const { finished, passed, text } = verdictOf({ ...evidence, exitCode: child.exitCode })
 	const { read: _read, transcript: _transcript, ...rest } = evidence
 	save(join(results, `${name}.json`), JSON.stringify({ finished, ...rest }, null, "\t"))
@@ -260,6 +262,8 @@ const queue = Array.from({ length: runs }, (_, index) =>
 	chosen.map((test) => ({ test, attempt: index + 1 })),
 ).flat()
 console.log(`Results go to ${results}`)
+if (edited.length > 0)
+	console.log(["Uncommitted files the agent can read (--ref leaves them out):", ...edited].join("\n  "))
 buildSeed()
 const scores: Array<Awaited<ReturnType<typeof run>>> = []
 // A void run (a limit, a dropped connection, a laptop that slept) is run again, twice at most.

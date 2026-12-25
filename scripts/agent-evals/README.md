@@ -22,6 +22,9 @@ bun run eval:agents --split held-out --runs 3    # once, when the change is fini
 | `--system-prompt <file>` | Text to append to the system prompt       |
 | `--keep`                 | Keep each run's checkout to look at       |
 
+Without `--ref`, the agent can read your changed files and any untracked ones git does not ignore; the start
+of the output lists them.
+
 It uses your own Claude Code login, so runs count against your plan. Most take one to three minutes.
 Every command makes a new folder in `/private/tmp`, prints its name and deletes only inside it. Copy the
 transcripts and scores from there if you want to keep them.
@@ -35,8 +38,8 @@ It refuses to start on anything but macOS, the only system it was tested on. Not
 - Claude Code's shell sandbox blocks the network, writes outside the run and reads of your whole home
   folder, so also your checkouts and their `.env` files. Files outside home, such as other folders in
   `/private/tmp`, stay readable. The keychain's `security` command is refused by name only.
-- After a run, the paths its file tools were given are checked. If one leads out of the run's folder, the
-  whole command stops and names it. This is a check afterwards, not a guarantee: it cannot undo a write, or
+- After a run, the paths its file tools were given are checked. If one leads out of the run's folder, or
+  can no longer be followed, the whole command stops and names it. This is a check afterwards, not a guarantee: it cannot undo a write, or
   see a link that was removed again.
 - `gh`, `infisical`, `bun` and the other tools in `shim.ts` are stand-ins that record the call. Dependencies
   are not installed, so tests always "pass". `check:changed` and `ui:index` run for real, but the format,

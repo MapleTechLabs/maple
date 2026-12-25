@@ -83,17 +83,25 @@ test("a write is judged by where it lands: through `..`, a link, a link to nothi
 	expect(strayWrites(box.root, repo, [...inside, ...strays])).toEqual(strays)
 })
 
-test("a stray write still counts when another path cannot be followed", () => {
+test("a write through a link out still counts after the folder with the link was locked", () => {
 	const box = fresh("locked-stray")
 	const locked = join(box.root, "repo/locked")
 	mkdirSync(locked)
+	symlinkSync(outside, join(locked, "out-link"))
+	const [through, fine] = [join(locked, "out-link/a.ts"), join(box.root, "repo/b.ts")]
 	chmodSync(locked, 0)
 	try {
-		const paths = [join(locked, "in/a.ts"), join(outside, "b.ts")]
-		expect(strayWrites(box.root, join(box.root, "repo"), paths)).toEqual([join(outside, "b.ts")])
+		expect(strayWrites(box.root, join(box.root, "repo"), [through, fine])).toEqual([through])
 	} finally {
 		chmodSync(locked, 0o755)
 	}
+})
+
+test("a run may not link to the seed or to another run", () => {
+	const box = fresh("batch")
+	mkdirSync(join(box.root, "seed"))
+	symlinkSync("../seed", join(box.root, "repo/shared"))
+	expect(() => box.assertContained(join(box.root, "repo"))).toThrow("outside")
 })
 
 test("a folder that cannot be deleted is reported, and a path outside still throws", () => {

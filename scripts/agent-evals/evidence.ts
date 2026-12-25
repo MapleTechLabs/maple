@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { arrayField, isRecord, recordField, stringField, strings } from "../lib/json-shape"
-import { readInside, repositoryProblem, writeTarget } from "./sandbox.ts"
+import { readInside, repositoryProblem } from "./sandbox.ts"
 
 export interface Call {
 	readonly tool: string
@@ -37,21 +37,26 @@ export type Check = (run: Evidence) => Readonly<{ done: boolean } & Record<strin
 
 /** Lines of prose in the longest comment a `--unified=0` diff adds to source files, tests aside. */
 export const longestComment = (diff: string): number => {
-	let [longest, current, source, inBlock] = [0, 0, false, false]
+	let [longest, current, source] = [0, 0, false]
+	let comment: "block" | "stars" | "slashes" | undefined
+	// `stars` is an edit in the middle of a block. Its lines count, but do not make what follows a comment.
+	const kindOf = (text: string) => {
+		if (comment === "block" || /^\{?\/\*/.test(text)) return "block"
+		if (text.startsWith("*")) return "stars"
+		return text.startsWith("//") ? "slashes" : undefined
+	}
 	for (const line of diff.split("\n")) {
 		if (line.startsWith("+++ ")) source = /\.(?:[cm]?[jt]sx?|rs)$/.test(line) && !/\.test\./.test(line)
 		const added = line.startsWith("+") && !line.startsWith("+++ ") ? line.slice(1).trim() : undefined
-		const opens = added !== undefined && !inBlock && /^\{?\/\*/.test(added)
-		// `*` starts a comment line even outside a block: the edit may be in the middle of one.
-		if (added === undefined || !(inBlock || opens || /^(?:\/\/|\*)/.test(added))) {
-			current = 0
-			inBlock = false
-			continue
-		}
+		const kind = added === undefined ? undefined : kindOf(added)
+		if (kind !== comment) current = 0
+		comment = kind
+		if (added === undefined || kind === undefined) continue
 		const [prose = ""] = added.replace(/^(?:\{?\/\*+|\/\/+|\*(?!\/))/, "").split("*/")
 		if (source && /\w/.test(prose)) current += 1
-		inBlock = (inBlock || opens) && !added.includes("*/")
 		longest = Math.max(longest, current)
+		// The closing line still counts for its block. What follows is another comment.
+		if (kind !== "slashes" && added.includes("*/")) comment = undefined
 	}
 	return longest
 }
@@ -104,13 +109,12 @@ export const gradedRepository = (dir: string) => `${dir}.graded.git`
  * Reads what a run left in `dir`. This is outside the shell sandbox, so git never runs in the run's own
  * repository, whose config can name commands, and no link out of `dir` is followed.
  */
-const inFolder = (dir: string, base: string, edited: ReadonlyArray<string>) => {
+const inFolder = (dir: string, base: string) => {
 	const repo = join(dir, "repo")
 	const graded = gradedRepository(dir)
 	const ask = (...args: ReadonlyArray<string>) => git(graded, ...args)
 	const problem = repositoryProblem(dir)
 	if (problem !== undefined) throw new Error(problem)
-	for (const path of edited) writeTarget(repo, path)
 	// Fails when it is already there: a file tool could have put a config in it.
 	mkdirSync(graded)
 	git(dirname(dir), "init", "-q", "--bare", graded)
@@ -204,7 +208,7 @@ export const collect = (
 ): Evidence & { readonly checks: ReturnType<Check> } => {
 	const told = inTranscript(transcript)
 	try {
-		const evidence = { ...told, ...inFolder(dir, base, told.edited), refused: undefined }
+		const evidence = { ...told, ...inFolder(dir, base), refused: undefined }
 		// Graded in here, because a check may still read files.
 		return { ...evidence, checks: check(evidence) }
 	} catch (error) {

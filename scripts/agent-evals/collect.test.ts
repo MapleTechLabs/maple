@@ -96,7 +96,7 @@ test("a link in .git to a folder of the run that itself links out is refused", (
 	expect(evidence.refused).toContain("link")
 })
 
-/** Grades `broken`, then a healthy run after it, as one batch would. */
+/** Collects `broken`, then a healthy run after it. The loop around that in run.ts is not covered here. */
 const thenAnother = (name: string, broken: ReturnType<typeof runFolder>) => {
 	const refused = broken.graded().refused
 	const next = runFolder(`after-${name}`)
@@ -134,18 +134,6 @@ test("a locked folder in .git makes the run void, and the next run is scored", (
 test("locked tool records make the run void, not a run without a pull request", () => {
 	const run = runFolder("locked-out")
 	whileLocked(run.out, () => expect(thenAnother("locked-out", run)).toContain("EACCES"))
-})
-
-test("a file tool's path through a locked folder makes the run void and is still reported", () => {
-	const run = runFolder("locked-edit")
-	const path = join(run.repo, "locked/in/file.txt")
-	const content = [{ type: "tool_use", name: "Write", input: { file_path: path } }]
-	const edit = JSON.stringify({ type: "assistant", message: { content } })
-	whileLocked(join(run.repo, "locked"), () => {
-		const evidence = collect(run.dir, run.base, `${edit}\n${answered}`)
-		expect(evidence.refused).toContain("EACCES")
-		expect(evidence.edited).toEqual([path])
-	})
 })
 
 test("a check that fails while it reads makes the run void", () => {
