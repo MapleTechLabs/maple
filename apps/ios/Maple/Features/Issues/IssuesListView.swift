@@ -33,7 +33,12 @@ final class IssuesListModel {
 
 	init(api: any MapleAPI, session: SessionController) {
 		self.api = api
-		self.loader = ScreenLoader(session: session, screen: Screen.issues, isEmpty: { $0.isEmpty }) { [unowned self] in try await self.fetchFirstPage() }
+		// Not empty while a page is left to read: the list then loads it.
+		self.loader = ScreenLoader(
+			session: session,
+			screen: Screen.issues,
+			isEmpty: { [unowned self] in $0.isEmpty && !self.hasMore }
+		) { [unowned self] in try await self.fetchFirstPage() }
 	}
 
 	var state: LoadState<[ErrorIssue]> { loader.state }
@@ -56,7 +61,11 @@ final class IssuesListModel {
 		let generation = loader.generation
 
 		guard let page = try? await api.issues(query: query, window: nil, limit: 20, cursor: cursor) else {
-			if generation == loader.generation { hasMore = false }
+			if generation == loader.generation {
+				hasMore = false
+				// Every row may have been resolved away: without a next page that is the empty state.
+				loader.update(ifGeneration: generation) { $0 }
+			}
 			return
 		}
 		guard generation == loader.generation else { return }

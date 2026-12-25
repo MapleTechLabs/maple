@@ -216,11 +216,11 @@ final class ScreenLoader<Value: Sendable> {
 		}
 	}
 
-	/// Replace the loaded value in place — used by pagination to append a
-	/// page. Ignored if a newer load has taken over since `generation` was
-	/// read, or if the screen is no longer showing content.
+	/// Replace the loaded value in place: pagination appends a page, a row action drops a row.
+	/// Ignored once a newer load took over since `generation` was read, or without content.
 	func update(ifGeneration expected: Int, _ transform: (Value) -> Value) {
 		guard expected == generation, case .loaded(let value) = state else { return }
-		state = .loaded(transform(value))
+		let next = transform(value)
+		state = isEmpty(next) ? .empty : .loaded(next)
 	}
 }
