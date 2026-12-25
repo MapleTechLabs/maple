@@ -190,7 +190,7 @@ const ingestKey = Config.Redacted("MAPLE_INGEST_KEY").pipe(
 	Config.withDefault(Redacted.make(DEFAULT_INGEST_KEY)),
 )
 
-const makeTelemetryLayer = Effect.gen(function* () {
+const makeTelemetryLayer = Effect.fnUntraced(function* (signals: "all" | "traces") {
 	const endpoint = yield* resolveEndpoint
 	const environment = yield* resolveEnvironment
 	const key = yield* ingestKey
@@ -217,15 +217,26 @@ const makeTelemetryLayer = Effect.gen(function* () {
 			compression: "gzip",
 			shutdownTimeout: "3 seconds",
 		}),
-		OtlpMetrics.layer({
-			url: `${endpoint}/v1/metrics`,
-			resource,
-			headers,
-			compression: "gzip",
-			shutdownTimeout: "3 seconds",
-		}),
+		signals === "traces"
+			? Layer.empty
+			: OtlpMetrics.layer({
+					url: `${endpoint}/v1/metrics`,
+					resource,
+					headers,
+					compression: "gzip",
+					// `maple start` runs for days and its counters rarely move; exit still flushes.
+					exportInterval: "60 seconds",
+					shutdownTimeout: "3 seconds",
+				}),
 	).pipe(Layer.provide(ScrubbedSerialization), Layer.provide(FetchHttpClient.layer))
 })
+
+const telemetryLayer = (signals: "all" | "traces"): Layer.Layer<never> =>
+	Layer.unwrap(
+		Effect.gen(function* () {
+			return (yield* telemetryOff) ? Layer.empty : yield* makeTelemetryLayer(signals)
+		}).pipe(Effect.orElseSucceed(() => Layer.empty)),
+	)
 
 /**
  * OpenTelemetry layer for the CLI: traces and metrics about the CLI itself and,
@@ -234,8 +245,10 @@ const makeTelemetryLayer = Effect.gen(function* () {
  * `OTEL_EXPORTER_OTLP_ENDPOINT` redirect it, `MAPLE_INGEST_KEY` replaces the
  * key). Spans pass through the scrubber above; logs are not exported.
  */
-export const TelemetryLayer: Layer.Layer<never> = Layer.unwrap(
-	Effect.gen(function* () {
-		return (yield* telemetryOff) ? Layer.empty : yield* makeTelemetryLayer
-	}).pipe(Effect.orElseSucceed(() => Layer.empty)),
-)
+export const TelemetryLayer: Layer.Layer<never> = telemetryLayer("all")
+
+/**
+ * Traces only, for the runtime `maple start` serves requests on. It runs inside `TelemetryLayer`,
+ * which already exports the process's metrics; a second exporter would send each one twice.
+ */
+export const RequestTelemetryLayer: Layer.Layer<never> = telemetryLayer("traces")

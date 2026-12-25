@@ -6,7 +6,7 @@ import { HttpClient, HttpClientResponse } from "effect/http"
 import { closeSync, openSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { ensurePortFree, startServer } from "@maple/local-server/serve"
-import { TelemetryLayer } from "../core/telemetry"
+import { RequestTelemetryLayer } from "../core/telemetry"
 import { loadProjectorModules, resolveProjectorModulePaths } from "../server/eventing/projector-modules"
 import {
 	ACCESS_TOKEN_ENV,
@@ -1387,7 +1387,7 @@ export const start = Command.make("start", {
 						}),
 						auth,
 						projectors,
-						telemetryLayer: TelemetryLayer,
+						telemetryLayer: RequestTelemetryLayer,
 					})
 					started = true
 					yield* clearStartFailures(startFailuresKey)
