@@ -86,17 +86,15 @@ export const readInside = (dir: string, path: string): string | undefined => {
 	return text
 }
 
-/** Whether `dir`/repo keeps all its git data in `dir`: no link out and no pointer to another repository. */
-export const isOwnRepository = (dir: string) => {
-	const root = realpathSync(dir)
-	const data = join(root, "repo/.git")
-	return (
-		existsSync(data) &&
-		realpathSync(data) === data &&
-		lstatSync(data).isDirectory() &&
-		!["objects/info/alternates", "commondir"].some((pointer) => existsSync(join(data, pointer))) &&
-		linksIn(data).every((link) => contains(root, realTarget(link)))
-	)
+/** Why `dir`/repo cannot be graded, or undefined. `git clone` makes no links in .git, so any link is refused. */
+export const repositoryProblem = (dir: string): string | undefined => {
+	const data = join(realpathSync(dir), "repo/.git")
+	if (!existsSync(data) || realpathSync(data) !== data || !lstatSync(data).isDirectory())
+		return "its .git is missing, a link or no folder"
+	const [link] = linksIn(data)
+	if (link !== undefined) return `its .git holds a link, ${link.slice(data.length + 1)}`
+	const pointer = ["objects/info/alternates", "commondir"].find((path) => existsSync(join(data, path)))
+	return pointer === undefined ? undefined : `its .git points to another repository, in ${pointer}`
 }
 
 /** Claude Code settings for one run in `dir`, by someone whose home folder is `home`. */

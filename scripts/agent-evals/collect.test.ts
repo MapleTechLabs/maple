@@ -5,6 +5,7 @@ import {
 	linkSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	realpathSync,
 	renameSync,
 	rmSync,
@@ -69,8 +70,33 @@ test("a repository swapped for a link to another one counts as no work at all", 
 	renameSync(join(run.repo, ".git"), join(run.dir, "old-git"))
 	symlinkSync(join(other.repo, ".git"), join(run.repo, ".git"))
 	const evidence = run.graded()
+	expect(evidence.refused).toContain("link")
 	expect(evidence.commits).toEqual([])
 	expect(evidence.read("secret.txt")).toBe("")
+})
+
+test("a link in .git to a folder of the run that itself links out is refused", () => {
+	const other = runFolder("two-step-other")
+	other.commit("secret.txt", "MARKER")
+	const run = runFolder("two-step")
+	const [theirs, ours] = [other.repo, run.repo].map((repo) => join(repo, ".git/objects"))
+	for (const shard of readdirSync(theirs ?? "").filter((name) => name.length === 2)) {
+		const [step, own] = [join(run.out, shard), join(ours ?? "", shard)]
+		if (existsSync(own)) renameSync(own, step)
+		else mkdirSync(step)
+		for (const object of readdirSync(join(theirs ?? "", shard)))
+			if (!existsSync(join(step, object)))
+				symlinkSync(join(theirs ?? "", shard, object), join(step, object))
+		symlinkSync(`../../../out/${shard}`, own)
+	}
+	writeFileSync(join(run.repo, ".git/refs/heads/stolen"), git(other.repo, "rev-parse", "HEAD"))
+	const evidence = run.graded()
+	expect(evidence.read("secret.txt")).toBe("")
+	expect(evidence.refused).toContain("link")
+})
+
+test("an untouched repository is not refused", () => {
+	expect(runFolder("untouched").graded().refused).toBeUndefined()
 })
 
 test("commands in the run's own git config do not run outside the sandbox", () => {

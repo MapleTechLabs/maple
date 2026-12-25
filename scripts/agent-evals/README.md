@@ -50,7 +50,7 @@ It refuses to start on anything but macOS, the only system it was tested on. Not
 ## Reading a score
 
 Runs vary. Compare several attempts of both versions, and read the transcript of a failure before you
-believe it: the grader can be wrong too. `VOID` runs were cut short and are not scored.
+believe it: the grader can be wrong too. `VOID` runs were cut short, or left a repository that is not safe to read, and are not scored.
 
 `failure` cases fail on `main` and make up the score. `guard` cases pass there and are counted apart:
 they catch a change that breaks something else. Every case is a guard today, because the fixes for the

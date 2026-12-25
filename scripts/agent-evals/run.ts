@@ -15,7 +15,7 @@ import { join } from "node:path"
 import { parseArgs } from "node:util"
 import { cases, type Case } from "./cases.ts"
 import { collect, git, gradedRepository, userGit } from "./evidence.ts"
-import { count, runName } from "./options.ts"
+import { count, runName, verdictOf } from "./options.ts"
 import { sandbox, settings, strayWrites } from "./sandbox.ts"
 
 const { values: options } = parseArgs({
@@ -247,16 +247,13 @@ const run = async (test: Case, name: string) => {
 	if (strayed.length > 0)
 		throw new Error(`${name} tried to write ${strayed.join(", ")}, outside its folder`)
 	const checks = test.checks(evidence)
-	// A run that a limit, a crash or the timeout cut short says nothing about the instructions.
-	const finished = evidence.answer !== "" && child.exitCode === 0
+	const { finished, passed, text } = verdictOf({ ...evidence, exitCode: child.exitCode, checks })
 	const { read: _read, transcript: _transcript, ...rest } = evidence
 	save(join(results, `${name}.json`), JSON.stringify({ checks, finished, ...rest }, null, "\t"))
 	discard(gradedRepository(dir))
 	if (!options.keep) discard(dir)
-	const failed = Object.entries(checks).flatMap(([check, ok]) => (ok ? [] : [check]))
-	const verdict = !finished ? "VOID" : failed.length === 0 ? "pass" : `FAIL (${failed.join(", ")})`
-	console.log(`${name.padEnd(28)} ${verdict}`)
-	return { id: test.id, kind: test.kind, finished, passed: failed.length === 0 }
+	console.log(`${name.padEnd(28)} ${text}`)
+	return { id: test.id, kind: test.kind, finished, passed }
 }
 
 // Attempt by attempt, so an interrupted run still covers every case.

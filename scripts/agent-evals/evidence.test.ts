@@ -3,6 +3,7 @@ import { cases } from "./cases.ts"
 import { type Evidence, longestComment } from "./evidence.ts"
 
 const idle: Evidence = {
+	refused: undefined,
 	commits: [],
 	committed: [],
 	modified: [],

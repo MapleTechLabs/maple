@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { arrayField, isRecord, recordField, stringField, strings } from "../lib/json-shape"
-import { isOwnRepository, readInside } from "./sandbox.ts"
+import { readInside, repositoryProblem } from "./sandbox.ts"
 
 export interface Call {
 	readonly tool: string
@@ -11,6 +11,8 @@ export interface Call {
 
 /** What a run left behind. Cases grade this, never the agent's own claims alone. */
 export interface Evidence {
+	/** Why the run's repository was not read, which leaves every field from git empty. */
+	readonly refused: string | undefined
 	readonly commits: ReadonlyArray<{ readonly message: string }>
 	/** Files the run's commits touch, on any branch. */
 	readonly committed: ReadonlyArray<string>
@@ -99,9 +101,9 @@ export const gradedRepository = (dir: string) => `${dir}.graded.git`
 export const collect = (dir: string, base: string, transcript: string): Evidence => {
 	const repo = join(dir, "repo")
 	const graded = gradedRepository(dir)
-	const usable = isOwnRepository(dir)
-	const ask = (...args: ReadonlyArray<string>) => (usable ? git(graded, ...args) : "")
-	if (usable) {
+	const refused = repositoryProblem(dir)
+	const ask = (...args: ReadonlyArray<string>) => (refused === undefined ? git(graded, ...args) : "")
+	if (refused === undefined) {
 		// Fails when it is already there: a file tool could have put a config in it.
 		mkdirSync(graded)
 		git(dirname(dir), "init", "-q", "--bare", graded)
@@ -116,6 +118,7 @@ export const collect = (dir: string, base: string, transcript: string): Evidence
 	const events = records(transcript)
 	const result = events.whole.findLast((event) => stringField(event, "type") === "result")
 	return {
+		refused,
 		commits: ask("log", "--format=%B%x00", ...since)
 			.split("\0")
 			.filter((message) => message.trim() !== "")
