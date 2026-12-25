@@ -282,6 +282,24 @@ it("keeps going until every service is live", async () => {
 	expect(maple.days.has(`toy logs ${dayBefore(0)}`)).toBe(true)
 })
 
+it("sends nothing before the person starts the import, and nothing at all when only live data moves", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["api"] })
+	const { run } = await setUp(maple)
+	await run(["inventory", ...TOY])
+	maple.decide({ started: false })
+	const early = await run(["upload", ...TOY])
+	expect(early).toMatchObject({ code: 0 })
+	expect(early.output).toContain("waiting: the person has not started the import yet")
+	const waiting = run(["upload", ...TOY, "--wait", "--every", "1"])
+	await vi.waitFor(() => expect(maple.requests.length).toBeGreaterThan(8), 20_000)
+	expect(filePosts(maple)).toEqual([])
+	maple.decide({ started: true })
+	maple.goLive("api")
+	await vi.waitFor(() => expect(maple.days.size).toBeGreaterThan(0), 20_000)
+	maple.decide({ scope: "live" })
+	expect((await waiting).output).toContain("no history to send: only live data moves")
+})
+
 it("hides what an adapter prints of the environment", async () => {
 	const maple = makeFakeMaple({ days: 1, services: ["api"] })
 	const { repo, run } = await setUp(maple)

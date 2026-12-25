@@ -30,7 +30,7 @@ const USAGE = `node .maple-migration/run.mjs <command>
   upload    --adapter <file> [--wait] send every selected day Maple does not have yet
 
   --adapter can be given more than once. --tool, --signal and --day narrow a command down.
-  --wait    keep going until every service is live and the last day is sent
+  --wait    wait for the person to start the import, then keep going until the last day is sent
   --every   seconds between two looks while waiting (60)
   --again   send days again that Maple has and has not imported yet`
 
@@ -745,6 +745,8 @@ const inventory = async (loaded) => {
 				kind: item.kind,
 				source_id: String(item.source_id),
 				name: clean(item.name).slice(0, 200),
+				...(item.kind_name ? { kind_name: clean(item.kind_name).slice(0, 40) } : undefined),
+				...(item.detail ? { detail: cutText(clean(item.detail), 200) } : undefined),
 				state: item.state ?? "found",
 				...(item.source_url ? { source_url: item.source_url } : undefined),
 				...(item.reason ? { reason: cutText(clean(item.reason), 500) } : undefined),
@@ -910,7 +912,7 @@ const readyAt = (migration, row, day) => {
 	const end = new Date(day).getTime() + DAY_MS
 	const live = migration.services.filter((service) => !service.skipped).map((service) => service.live_since)
 	const isSwitch = row.settled && day === row.to_day && !live.includes(null)
-	const lastLive = isSwitch ? Math.max(...live.map((time) => new Date(time).getTime())) : Infinity
+	const lastLive = isSwitch && live.length > 0 ? Math.max(...live.map((time) => new Date(time).getTime())) : Infinity
 	return Math.min(end, lastLive) + HOUR_MS
 }
 
@@ -938,6 +940,13 @@ const sendMissing = async (adapters, state) => {
 				EXIT.refused,
 				"This folder is connected to another migration than the one this upload began with. Nothing was sent to the new one. If it is the right one, start the upload again.",
 			)
+		}
+		if (migration.scope === "live") {
+			print("no history to send: only live data moves")
+			return null
+		}
+		if (migration.import_approved_at === null) {
+			return "waiting: the person has not started the import yet. They do that on the migration page in Maple."
 		}
 		const rows = []
 		const waiting = []

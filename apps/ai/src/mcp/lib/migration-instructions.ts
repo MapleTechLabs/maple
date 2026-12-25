@@ -127,7 +127,7 @@ const keyFileOf = (tool: V2MigrationTool) =>
 const readTool = (tool: V2MigrationTool): ReadonlyArray<string> => [
 	adapterFor(tool),
 	`Run ${run("check", tool)}. It says whether your access is enough and tells Maple. If not, ask the person for what it names.`,
-	`Run ${run("inventory", tool)}. It counts the data, lists every dashboard, alert, SLO and monitor and reports both to Maple.`,
+	`Run ${run("inventory", tool)}. It counts the data, lists every dashboard, alert, SLO, monitor and whatever else it holds, and reports both to Maple.`,
 	`Run ${run("sample", tool)} and fix the adapter until no line is wrong.`,
 	"After the last tool, call `report_migration_tools` with no tools and `finished` true.",
 ]
@@ -135,7 +135,7 @@ const readTool = (tool: V2MigrationTool): ReadonlyArray<string> => [
 const FIND_TOOLS: ReadonlyArray<string> = [
 	"Search the code for every tool it sends logs, traces, metrics, events or errors to: packages, SDK setup, environment variable names, collector and deploy config.",
 	`Report them all with \`report_migration_tools\`, each as \`found\`. Short names of the tools Maple has an adapter for: ${joined(READY_MIGRATION_TOOLS)}. Any other tool works too, you write its adapter.`,
-	"Report the services that send to them with `report_migration_services`.",
+	"Report the services that send to them with `report_migration_services`, each with the `repository` it is in.",
 	"If there is no tool at all, call `report_migration_tools` with no tools and `finished` true.",
 ]
 
@@ -193,18 +193,27 @@ const compareItems = (migration: V2Migration): ReadonlyArray<string> => {
 		...(unchecked === 0
 			? []
 			: [
-					`Compare what is not compared yet (${numberOf(unchecked, "item")}): \`get_migration\` lists them. For each one read the numbers from the old tool, for the last 24 full hours, and hand them to \`compare_migration_item\`. Send what the old tool shows, also when you think it is wrong: Maple works out its own numbers and decides whether they match.`,
+					`Compare what is not compared yet (${numberOf(unchecked, "item")}): \`get_migration\` lists them. For each one read the numbers from the old tool, for ${migration.scope === "history" ? "the last 24 full hours of the imported history" : "the last 24 full hours"}, and hand them to \`compare_migration_item\`. Send what the old tool shows, also when you think it is wrong: Maple works out its own numbers and decides whether they match.`,
 				]),
 		...(differing === 0
 			? unchecked === 0
 				? []
 				: ["Where they differ, repair the object in Maple, not the numbers, and compare it again."]
 			: [
-					`${numberOf(differing, "item")} ${differing === 1 ? "differs" : "differ"}. Find the cause in the order the answer of \`compare_migration_item\` lists, repair the object in Maple and compare it again. If the difference is right, or you can't repair it, compare it once more with \`note\` saying why in one line. The person can then accept it.`,
+					`${numberOf(differing, "item")} ${differing === 1 ? "differs" : "differ"}. Find the cause in the order the answer of \`compare_migration_item\` lists, repair the object in Maple and compare it again. If the difference is right, or you can't repair it, compare it once more with \`note\` saying why in one line, in the same words for every item with the same cause. The person then decides about them together.`,
 				]),
 		isAllCompared ? FINISH_CHECK : `When every item is moved and compared: ${FINISH_CHECK}`,
 	]
 }
+
+const QUESTIONS: ReadonlyArray<string> = [
+	"Look first whether this repository holds the whole system (several apps or services, such as a monorepo) or one part of it. For a part, look which other repositories you can reach: next to this one on disk, and with `gh repo list <owner>`.",
+	tell(
+		"What should move to Maple: new live data, your history, or both? Live data needs a pull request that you merge. History is imported from your old tools without a change to your code.",
+	),
+	"When this is only one part of the system, ask in the same message whether you should look in the other repositories too, and name them. For a monorepo don't ask.",
+	"Report the answer with `update_migration`: `scope` both, live or history. Then work in every repository they named.",
+]
 
 const whileImporting = endTurn(
 	`Your history is on its way, and the migration page shows how far it is. Come back when it says that the history is there and ${GO_ON}.`,
@@ -234,6 +243,10 @@ const INSTRUCTIONS = {
 			`Tell the person what is in the way and what you need from them. If they can't solve it either, they can ${REACH_OUT}.`,
 			"Once it is solved, go on and report what you did. Any report that isn't another blocking problem clears this.",
 		],
+	}),
+	answer_questions: () => ({
+		stands: "You are connected. The person has to say what moves before you start.",
+		doNow: QUESTIONS,
 	}),
 	finding_tools: (migration) => ({
 		stands:
@@ -284,13 +297,13 @@ const INSTRUCTIONS = {
 		],
 	}),
 	preparing_pull_request: (migration) => ({
-		stands: "Every tool is read. Now the services have to send to Maple too.",
+		stands: "Every tool is read. Now the services have to send their live data to Maple too.",
 		doNow: [
 			...(migration.services.length === 0
 				? ["Report every service that moves with `report_migration_services`."]
 				: []),
 			"Get the endpoint and the key with `get_ingest_setup`.",
-			"On a new branch, make every service send to Maple next to its current tools. Keep the current tools as they are. The guide has the setup per runtime.",
+			"On a new branch, make every service send to Maple next to its current tools. Keep the current tools as they are. The guide has the setup per runtime. Open one pull request in each repository.",
 			"Run the project's own checks, then open a pull request. When every service sends all of it to Maple already, take the one that set this up.",
 			"Report it with `report_migration_pull_request`: `purpose` send, `state` open, or merged when it is.",
 		],
@@ -333,12 +346,22 @@ const INSTRUCTIONS = {
 		],
 	}),
 	services_going_live: (migration) => ({
-		stands: `The history up to now is in Maple. ${numberOf(silentServices(migration).length, "service")} still ${silentServices(migration).length === 1 ? "has" : "have"} to send live data.`,
+		stands: `${migration.next_step.step === "live" ? "Live data arrives." : "The history up to now is in Maple."} ${numberOf(silentServices(migration).length, "service")} still ${silentServices(migration).length === 1 ? "has" : "have"} to send live data.`,
 		doNow: [
 			`Check that these are deployed with the new code: ${namesOf(silentServices(migration))}.`,
 			...itemsToMove(migration),
 			endTurn(
-				`Some services don't run the new code yet: ${joined(Arr.map(silentServices(migration), (service) => service.name))}. Come back when they are deployed and ${GO_ON}. A service that no longer runs can be left out on the migration page.`,
+				`Some services don't run the new code yet: ${joined(Arr.map(silentServices(migration), (service) => service.name))}. Come back when they are deployed and ${GO_ON}. A service that no longer runs can be left out on the migration page.${migration.next_step.step === "live" && migration.scope === "both" ? " You can also go on to the history there now." : ""}`,
+			),
+		],
+	}),
+	choose_history: (migration) => ({
+		stands: "The history can be imported. The person sees what it costs and starts it on the migration page.",
+		doNow: [
+			`${uploadHistory(migration)} Until the person starts the import it waits and sends nothing.`,
+			...itemsToMove(migration),
+			endTurn(
+				`Your history is ready to import. Choose on the migration page how many days you want, see what they cost and press 'Start import'. I send them then. Please leave me running.`,
 			),
 		],
 	}),
@@ -352,7 +375,7 @@ const INSTRUCTIONS = {
 		],
 	}),
 	uploading: (migration) => ({
-		stands: "Live data arrives. Now send the history.",
+		stands: "The person started the import. Now send the history.",
 		doNow: [
 			uploadHistory(migration),
 			"Look at its first lines after a minute. If it stops, run it again: it sends only what is missing.",
@@ -373,18 +396,18 @@ const INSTRUCTIONS = {
 		],
 	}),
 	import_paused: (migration) => ({
-		stands: "The person paused the import.",
+		stands: "The import is paused.",
 		doNow: [
-			"Start no new upload until they resume it. One that is running may go on: what it sends waits in Maple and is not imported.",
+			"When the person wants to go on, call `update_migration` with `import` resume. Start no new upload until then. One that is running may go on: what it sends waits in Maple and is not imported.",
 			...itemsToMove(migration),
-			endTurn(`The import is paused. Resume it on the migration page, then come back and ${GO_ON}.`),
+			endTurn("The import is paused. Say 'Go on with the import' when you want the rest."),
 		],
 	}),
 	import_failed: (migration) => ({
 		stands: `The import stopped${migration.import_error === null ? "" : `: ${untrustedText(migration.import_error)}`}.`,
 		doNow: [
 			"If Maple refused a day, find what is wrong in it, fix the adapter and send that day once more: `node .maple-migration/run.mjs upload --adapter <tool>.mjs --day <day> --again`.",
-			"You can't start the import again, the person can. They need no new prompt for it.",
+			"Once that is solved, call `update_migration` with `import` resume. The person can do the same on the migration page.",
 			...itemsToMove(migration),
 			endTurn(
 				`The import stopped. Press 'Try again' on the migration page. If it stops again, ${REACH_OUT}. Come back when it is done and ${GO_ON}.`,
@@ -412,7 +435,10 @@ const INSTRUCTIONS = {
 		],
 	}),
 	start_check: (migration) => ({
-		stands: "Everything is in Maple, and both tools hold a day of the same live data. Now compare them.",
+		stands:
+			migration.scope === "history"
+				? "The history is in Maple. Now compare it with the old tools."
+				: "Everything is in Maple, and both tools hold a day of the same live data. Now compare them.",
 		doNow: [
 			...itemsToMove(migration),
 			`If the person just asked for the check, start. Otherwise ask first: "Everything is in Maple. May I compare it with your old tools now?"`,
@@ -429,6 +455,15 @@ const INSTRUCTIONS = {
 			"Leave it to them: an alert that is on notifies people. Turn one on yourself, with `update_alert_rule` and `enabled` true, only when they ask you to. Leave alerts that differ off.",
 			endTurn(
 				`${numberOf(migration.alerts_to_turn_on.length, "alert")} in Maple ${migration.alerts_to_turn_on.length === 1 ? "is" : "are"} ready and still off. Please choose on the migration page which to turn on, or leave them off. Your old alerts keep running. Then come back and ${GO_ON}.`,
+			),
+		],
+	}),
+	review_check: (migration) => ({
+		stands: "The check is done. The person looks at what differs and what could not move.",
+		doNow: [
+			"When they ask you to change some of these, repair the objects in Maple and compare them again with `compare_migration_item`.",
+			endTurn(
+				`The check is done. The migration page shows the few things that are left for you: ${numberOf(differingOf(migration), "item")} with other numbers, and what has no equal in Maple. None of it blocks you.`,
 			),
 		],
 	}),
@@ -500,7 +535,8 @@ export const waitingForOthers = (migration: V2Migration): ReadonlyArray<string> 
 			(pullRequest) => `The person: review and merge ${pullRequest.url}. Report it once it is merged`,
 		),
 		...(migration.needs_card ? ["The person: add a card, or choose less history"] : []),
-		...(migration.import_state === "paused" ? ["The person: resume the import"] : []),
+		...(migration.next_step.code === "choose_history" ? ["The person: start the import"] : []),
+		...(migration.import_state === "paused" ? ["The person: say when the import goes on"] : []),
 		...(migration.import_state === "running" ? ["Maple: import the days you sent"] : []),
 		...(silent.length === 0 ? [] : [`The next deploys: ${namesOf(silent)}`]),
 	]
@@ -514,6 +550,7 @@ const historyLine = (row: V2MigrationHistory): string => {
 }
 
 export const migrationCounts = (migration: V2Migration): ReadonlyArray<string> => [
+	`Moves: ${migration.scope ?? "not said yet"}`,
 	`Tools: ${migration.tools.length === 0 ? "none reported" : toolStates(migration.tools)}`,
 	`Services: ${numberOf(migration.services.length, "service")}, ${
 		Arr.filter(migration.services, (service) => service.live_since !== null).length
@@ -522,6 +559,6 @@ export const migrationCounts = (migration: V2Migration): ReadonlyArray<string> =
 	...Arr.map(
 		migration.item_counts,
 		(count) =>
-			`Items, ${count.tool}: ${numberOf(count.found, KIND_NOUNS[count.kind])}, ${count.created} created, ${undecidedOf(count)} not decided, ${count.cannot_move} can't move, ${Num.sum(count.stays, count.skipped)} left out${migration.check_started_at === null || !COMPARED_KINDS.has(count.kind) ? "" : `; ${count.matches} match, ${count.differs} differ, ${count.accepted} accepted`}`,
+			`Items, ${count.tool}: ${count.kind_name === null ? numberOf(count.found, KIND_NOUNS[count.kind]) : `${count.found} ${untrustedText(count.kind_name)}`}, ${count.created} created, ${undecidedOf(count)} not decided, ${count.cannot_move} can't move, ${Num.sum(count.stays, count.skipped)} left out${migration.check_started_at === null || !COMPARED_KINDS.has(count.kind) ? "" : `; ${count.matches} match, ${count.differs} differ, ${count.accepted} accepted`}`,
 	),
 ]

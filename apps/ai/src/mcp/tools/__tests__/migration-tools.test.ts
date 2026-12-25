@@ -81,12 +81,15 @@ const get = () =>
 		Effect.map(({ text, output }) => ({ text, ...Schema.decodeUnknownSync(GetMigrationOutput)(output) })),
 	)
 
-const start = Effect.gen(function* () {
-	yield* (yield* MigrationService).start(
+const startOnly = Effect.gen(function* () {
+	const { migration } = yield* (yield* MigrationService).start(
 		{ orgId, userId },
 		{ codeHash: "hash", expiresAt: NOW + MIGRATION_CODE_TTL_MS },
 	)
+	return migration.id
 })
+/** With what the person answers first. */
+const start = Effect.tap(startOnly, () => call("update_migration", { scope: "both" }))
 
 const withDb = <A, E>(
 	run: (db: TestDb) => Effect.Effect<A, E, Layer.Success<ReturnType<typeof layer>>>,
@@ -107,6 +110,7 @@ const SENTRY = {
 
 /** A valid call of every report tool. */
 const REPORTS = [
+	["update_migration", { scope: "both" }],
 	["report_migration_tools", { tools: [SENTRY] }],
 	["report_migration_services", { services: [{ service: "api", tools: ["sentry"] }] }],
 	[
@@ -253,7 +257,7 @@ it.effect("a second account of a tool takes Maple's adapter and has keys of its 
 it.effect("sends the issues of a tool that has nothing else to import", () =>
 	withDb((db) =>
 		Effect.gen(function* () {
-			yield* start
+			const id = yield* start
 			yield* call("report_migration_tools", {
 				tools: [
 					{ ...SENTRY, signals: [{ signal: "issues", records: 40 }] },
@@ -269,6 +273,8 @@ it.effect("sends the issues of a tool that has nothing else to import", () =>
 					[],
 				),
 			)
+			expect((yield* get()).nextStep?.code).toBe("choose_history")
+			yield* (yield* MigrationService).update(orgId, id, { import: "start" })
 			const uploading = yield* get()
 			expect(uploading.nextStep?.code).toBe("uploading")
 			expect(uploading.text).toContain("upload --adapter sentry.mjs --wait`")
@@ -322,8 +328,13 @@ describe("an agent working through a migration", () => {
 	it.effect("reads what to do at each step", () =>
 		withDb((db) =>
 			Effect.gen(function* () {
-				yield* start
-				const connected = yield* get()
+				const id = yield* startOnly
+				const asked = yield* get()
+				expect(asked.nextStep?.code).toBe("answer_questions")
+				expect(asked.text).toMatchSnapshot("answer_questions")
+				const connected = yield* call("update_migration", { scope: "both" }).pipe(
+					Effect.andThen(get()),
+				)
 				expect(connected.nextStep?.code).toBe("finding_tools")
 				expect(connected.text).toMatchSnapshot("finding_tools")
 
@@ -423,6 +434,10 @@ describe("an agent working through a migration", () => {
 						[],
 					),
 				)
+				const choosing = yield* get()
+				expect(choosing.nextStep?.code).toBe("choose_history")
+				expect(choosing.text).toMatchSnapshot("choose_history")
+				yield* (yield* MigrationService).update(orgId, id, { import: "start" })
 				const uploading = yield* get()
 				expect(uploading.nextStep?.code).toBe("uploading")
 				expect(uploading.text).toMatchSnapshot("uploading")

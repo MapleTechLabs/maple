@@ -384,7 +384,8 @@ const givesWayToBlocker = ({ turn, code }: MigrationNextStep): boolean =>
 	turn === "agent" ||
 	turn === "maple" ||
 	(turn === "wait" && code !== "import_paused") ||
-	code === "agent_quiet"
+	code === "agent_quiet" ||
+	code === "answer_questions"
 
 export const nextStepOf = (facts: MigrationFacts, now: number): MigrationNextStep => {
 	if (facts.finishedAt !== null) return next("remove", "done", "finished")

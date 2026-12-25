@@ -161,6 +161,7 @@ export const MIGRATION_TOOLS: ReadonlySet<string> = new Set([
 	"report_migration_tools",
 	"report_migration_services",
 	"link_migration_items",
+	"update_migration",
 	"report_migration_pull_request",
 	"report_migration_problem",
 	"compare_migration_item",

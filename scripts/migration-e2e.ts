@@ -12,7 +12,7 @@ import { spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { parseArgs } from "node:util"
 import { Array as Arr, Number as Num, Schema } from "effect"
-import type { V2Migration } from "@maple/domain/http/v2"
+import type { V2Migration, V2MigrationItem } from "@maple/domain/http/v2"
 import {
 	MIGRATION_CHECK_AFTER_MS,
 	MIGRATION_HISTORY_SIGNALS,
@@ -552,6 +552,8 @@ const connect = async () => {
 	const again = await repo.run(["connect", code, "--api", through], env)
 	verify("the code works once", again.code === 5, again.output)
 	await tool("get_migration", { agent: "migration-e2e" })
+	await expectStep("answer_questions")
+	await tool("update_migration", { scope: "both" })
 	await expectStep("finding_tools")
 	await afterStep("connected")
 	return storedId()
@@ -643,7 +645,22 @@ const seeLive = async (live: Live) => {
 			service.live_since ?? "",
 		)
 	}
+	await startImport()
 	await expectStep("uploading", "importing")
+}
+
+/** What a person presses between the live data and the import. Nothing the second time. */
+const startImport = async () => {
+	const { id, next_step, import_approved_at } = await migrationNow()
+	if (import_approved_at !== null) return
+	if (next_step.code !== "choose_history") {
+		await expectStep("services_going_live", "service_silent")
+		await api("PATCH", `/v2/migrations/${id}`, { continue_to_history: true })
+	}
+	await expectStep("choose_history")
+	const early = await agent("upload", ...flags)
+	verify("the runner waits for the start", early.includes("has not started the import"), early)
+	await api("PATCH", `/v2/migrations/${id}`, { import: "start" })
 }
 
 const uploadAll = ["upload", ...flags, "--wait", "--every", "10"]
@@ -874,12 +891,14 @@ const check = async (migration: string, live: Live) => {
 	await afterStep("check-finished")
 
 	const { id } = await migrationNow()
-	const listed = await api<{ data: ReadonlyArray<{ id: string; source_id: string }> }>(
+	const listed = await api<{ data: ReadonlyArray<V2MigrationItem> }>(
 		"GET",
 		`/v2/migrations/${id}/items?check_state=differs`,
 	)
 	verify("one item differs", listed.data.length === 1 && listed.data[0]?.source_id === "e2e:differs")
-	await api("PATCH", `/v2/migrations/${id}`, { accept_item: listed.data[0]?.id })
+	await api("PATCH", `/v2/migrations/${id}`, {
+		accept_items: Arr.map(listed.data, (item) => ({ id: item.id, checked_at: item.check?.checked_at })),
+	})
 	const { item_counts } = await migrationNow()
 	verify(
 		"the difference is accepted",
@@ -889,6 +908,9 @@ const check = async (migration: string, live: Live) => {
 	const [rule]: ReadonlyArray<{ enabled: boolean }> =
 		await db`SELECT enabled FROM alert_rules WHERE id = ${alert}`
 	verify("the alert is on", rule?.enabled === true)
+	if ((await migrationNow()).next_step.code === "review_check") {
+		await api("PATCH", `/v2/migrations/${id}`, { finish_review: true })
+	}
 	await expectStep("offer_removal")
 	await afterStep("alerts-on")
 
