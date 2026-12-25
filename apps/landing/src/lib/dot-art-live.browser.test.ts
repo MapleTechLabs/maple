@@ -49,6 +49,22 @@ it("prints again at the new size when the box changes", async () => {
 	await vi.waitFor(() => expect(box.querySelector("canvas")?.width).toBe(150))
 })
 
+it("keeps the last print when the plate it swaps to fails to load", async () => {
+	const box = await mount("width:400px;height:200px")
+	const plate = box.querySelector("img")
+	if (!plate) throw new Error("no plate")
+	const uncaught = vi.fn((event: ErrorEvent) => event.preventDefault())
+	addEventListener("error", uncaught)
+	const failed = new Promise((resolve) => plate.addEventListener("error", resolve, { once: true }))
+	plate.src = "data:image/png;base64,AAAA"
+	await failed
+	box.style.width = "300px"
+	await new Promise((resolve) => setTimeout(resolve, 100))
+	removeEventListener("error", uncaught)
+	expect(uncaught).not.toHaveBeenCalled()
+	expect(box.querySelector("canvas")?.width).toBe(200)
+})
+
 it("sizes dots to whole device pixels", async () => {
 	vi.stubGlobal("devicePixelRatio", 3)
 	const canvas = (await mount("--dot:1.3px;width:400px;height:200px")).querySelector("canvas")

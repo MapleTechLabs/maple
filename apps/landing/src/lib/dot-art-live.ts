@@ -127,7 +127,8 @@ const crop = (box: HTMLElement, plate: HTMLImageElement, cols: number, rows: num
 /**
  * Sizes the canvas to the box, one pixel per dot, and returns the plate cropped to it. The pitch is
  * a whole number of device pixels, or neighbouring dots would come out at different sizes. Nothing
- * comes back while the box is hidden, or when the grid is the one already printed.
+ * comes back while the box is hidden, when the grid is the one already printed, or when the file
+ * `<picture>` swapped in failed to load.
  */
 const lay = (box: HTMLElement, plate: HTMLImageElement, canvas: HTMLCanvasElement) => {
 	const wanted = nonZeroOr(Number.parseFloat(getComputedStyle(box).getPropertyValue("--dot")), 2)
@@ -136,7 +137,7 @@ const lay = (box: HTMLElement, plate: HTMLImageElement, canvas: HTMLCanvasElemen
 	const cols = Math.ceil(Num.divideUnsafe(box.clientWidth, pitch))
 	const rows = Math.ceil(Num.divideUnsafe(box.clientHeight, pitch))
 	const grid = `${cols} ${rows} ${pitch} ${plate.currentSrc}`
-	if (cols === 0 || rows === 0 || canvas.dataset.grid === grid) return undefined
+	if (cols === 0 || rows === 0 || plate.naturalWidth === 0 || canvas.dataset.grid === grid) return undefined
 	const tones = crop(box, plate, cols, rows)
 	if (!tones) return undefined
 	canvas.dataset.grid = grid
