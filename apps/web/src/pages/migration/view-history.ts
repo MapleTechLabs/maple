@@ -138,14 +138,14 @@ const HistoryPeriod = (h: H, state: PageState, migration: V2Migration, row: V2Mi
 	})
 }
 
-type IssueRow = Readonly<{ tool: string; name: string; records: number }>
+type IssueRow = Readonly<{ tool: string; name: string; records: number | null }>
 
 /** Errors come whole: there is no period to choose. */
 const issueRows = (migration: V2Migration): ReadonlyArray<IssueRow> =>
 	Arr.flatMap(migration.tools, ({ id, name, state, signals }) =>
 		Arr.flatMap(signals, ({ signal, unavailable, records }) =>
 			signal === "issues" && unavailable === null && state !== "skipped" && records !== 0
-				? [{ tool: id, name, records: records ?? 0 }]
+				? [{ tool: id, name, records }]
 				: [],
 		),
 	)
@@ -166,8 +166,9 @@ const ChoiceRow = (
 		)
 
 /** What to import, with its price. The one table where the person chooses. */
-export const HistoryChoice = (h: H, state: PageState, migration: V2Migration) =>
-	Table(h, { ariaLabel: "History to import" }).children(
+export const HistoryChoice = (h: H, state: PageState, migration: V2Migration) => {
+	const issues = issueRows(migration)
+	return Table(h, { ariaLabel: "History to import" }).children(
 		TableHeader(h).children(
 			TableRow(h).children(
 				TableHead(h, ["Data"], FIRST_CELL),
@@ -177,16 +178,17 @@ export const HistoryChoice = (h: H, state: PageState, migration: V2Migration) =>
 			),
 		),
 		TableBody(h).children(
-			...Arr.map(issueRows(migration), ({ tool, name, records }) =>
+			...Arr.map(issues, ({ tool, name, records }) =>
 				ChoiceRow(h, {
 					key: `${tool}-issues`,
 					name: NameCell(h, {
 						mark: ToolMark(h, tool, name),
 						name: SIGNAL_LABEL.issues,
-						phoneDetail: records === 0 ? null : records.toLocaleString("en-US"),
+						detail: issues.length > 1 ? name : null,
+						phoneDetail: records?.toLocaleString("en-US") ?? null,
 					}),
 					period: Typography(h, { size: "ui", tone: "muted" }).children("All"),
-					size: records === 0 ? "" : records.toLocaleString("en-US"),
+					size: records?.toLocaleString("en-US") ?? "Unknown",
 					cost: "$0",
 				}),
 			),
@@ -209,6 +211,7 @@ export const HistoryChoice = (h: H, state: PageState, migration: V2Migration) =>
 			}),
 		),
 	)
+}
 
 type Status = Readonly<{ label: string; variant: "ok" | "done" | "warn" | "muted" }>
 
@@ -257,7 +260,7 @@ export const ImportProgress = (h: H, migration: V2Migration) => {
 			LineRow(h, {
 				mark: ToolMark(h, tool, name),
 				title: SIGNAL_LABEL.issues,
-				detail: records === 0 ? "" : countLabel(records, "error"),
+				detail: records === null ? "Number unknown" : countLabel(records, "error"),
 				trailing: badge(statusOf(migration, areIssuesIn || isImportOver(migration), false)),
 			}),
 		),

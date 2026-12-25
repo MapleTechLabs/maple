@@ -225,7 +225,7 @@ it.effect("waits of hours end the turn, and no step says to keep looking then", 
 				["waiting_to_check", "Start the check"],
 				["services_going_live", "Go on with the migration"],
 				["waiting_for_last_day", "Your history is on its way"],
-				["import_failed", "Press 'Try again' on the migration page"],
+				["import_failed", "I started it again"],
 			] as const) {
 				expect.soft(wordsOf(code), code).toContain("end your turn")
 				expect.soft(wordsOf(code), code).toContain(words)

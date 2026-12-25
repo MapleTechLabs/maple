@@ -49,6 +49,12 @@ const SHOWN = 5
 
 const NONE = "–"
 
+/** Tools name their own groups in the plural, such as "Log pipelines". */
+const groupNoun = (count: number, name: string): string => {
+	const plural = Str.toLowerCase(name)
+	return count === 1 ? Str.replace(/s$/u, "")(plural) : plural
+}
+
 /** "12 services, 1,284 errors, 4 dashboards, 410 GB of logs". */
 const holdsLabel = (migration: V2Migration, tool: V2MigrationTool): string => {
 	const services = servicesOf(migration, tool.id).length
@@ -57,19 +63,19 @@ const holdsLabel = (migration: V2Migration, tool: V2MigrationTool): string => {
 			? [
 					tab.kindName === null
 						? kindCount(tab.count, tab.kind)
-						: `${formatNumber(tab.count)} ${Str.toLowerCase(tab.kindName)}`,
+						: `${formatNumber(tab.count)} ${groupNoun(tab.count, tab.kindName)}`,
 				]
 			: [],
 	)
 	const data = Arr.flatMap(tool.signals, (signal) => {
+		if (signal.unavailable !== null) return []
+		if (signal.signal === "issues")
+			return signal.records === null ? [] : [countLabel(signal.records, "error", "errors", "en-US")]
 		const name = Str.toLowerCase(SIGNAL_LABEL[signal.signal])
-		const isIssues = signal.signal === "issues"
-		const amount = isIssues
-			? (signal.records?.toLocaleString("en-US") ?? null)
-			: amountLabel(signal.signal, signal)
-		if (signal.unavailable !== null || amount === null) return []
+		const amount = amountLabel(signal.signal, signal)
+		if (amount === null) return []
 		return [
-			isIssues || signal.signal === "events" || signal.bytes === null
+			signal.signal === "events" || signal.bytes === null
 				? `${amount} ${name}`
 				: `${amount} of ${name}`,
 		]

@@ -410,7 +410,7 @@ const INSTRUCTIONS = {
 			"Once that is solved, call `update_migration` with `import` resume. The person can do the same on the migration page.",
 			...itemsToMove(migration),
 			endTurn(
-				`The import stopped. Press 'Try again' on the migration page. If it stops again, ${REACH_OUT}. Come back when it is done and ${GO_ON}.`,
+				`The import had stopped, and I started it again. If it stops once more, press 'Try again' on the migration page or ${REACH_OUT}. Come back when it is done and ${GO_ON}.`,
 			),
 		],
 	}),

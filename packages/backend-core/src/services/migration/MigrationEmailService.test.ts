@@ -182,6 +182,25 @@ describe("MigrationEmailService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
+	it.effect("mails once that the history arrived when only the history moves", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seed(LIVE_AT + HOUR_MS, {
+				services: { api: NOT_LIVE_YET },
+				migration: { scope: "history", importState: "running", importFinishedAt: null },
+			})
+			assert.isNull(yield* sendDue)
+			assert.deepStrictEqual(subjects(world), [])
+			yield* setMigration({ importState: "done" })
+			assert.isNull(yield* sendDue)
+			assert.isNull(yield* sendDue)
+			assert.deepStrictEqual(subjects(world), [HISTORY])
+			assert.include(world.sent[0]?.html ?? "", "Let your agent compare it")
+			assert.isNull(yield* at(CHECK_AT))
+			assert.lengthOf(world.sent, 1)
+		}).pipe(Effect.provide(world.layer))
+	})
+
 	it.effect("sends each email once when two pollers run at the same time", () => {
 		const world = makeWorld()
 		return Effect.gen(function* () {

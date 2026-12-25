@@ -174,7 +174,8 @@ const accessRow = (tool: V2MigrationTool): NowRow => {
 /** "12 of 15 services send live data". */
 const servicesLiveLabel = (migration: V2Migration): string => {
 	const live = liveServices(migration).length
-	return `${live} of ${countLabel(plannedServices(migration).length, "service")} ${live === 1 ? "sends" : "send"} live data`
+	const planned = plannedServices(migration).length
+	return `${live} of ${countLabel(planned, "service")} ${live === 1 || planned === 1 ? "sends" : "send"} live data`
 }
 
 /** Nothing arrived yet, each with the way to go on without it. The last service can't be left out. */
