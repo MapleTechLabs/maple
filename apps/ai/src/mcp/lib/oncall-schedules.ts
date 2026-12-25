@@ -238,10 +238,10 @@ export const deleteScheduleErrors = {
 	"@maple/http/errors/OnCallScheduleInUseError": (error: OnCallScheduleInUseError) =>
 		Effect.fail(
 			new McpInvalidInputError({
-				message: `On-call schedule is still paged by escalation chains: ${Arr.join(
+				message: `On-call schedule is still paged by escalation chains, or by an escalation of theirs still running: ${Arr.join(
 					Arr.map(error.chainIds, (id, index) => `"${error.chainNames[index] ?? id}" (${id})`),
 					", ",
-				)}. Remove it from their steps first with manage_escalation_chain action=update.`,
+				)}. Remove it from their steps with manage_escalation_chain action=update. If a chain no longer names it, wait for its running escalation to end.`,
 				parameter: "schedule_id",
 			}),
 		),
