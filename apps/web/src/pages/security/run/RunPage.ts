@@ -77,8 +77,16 @@ type Queries = Parameters<Parameters<typeof RunDef.view>[0]>[0]["queries"]
 type Impl = Parameters<typeof RunDef.make>[0]
 type Step = Parameters<Extract<Impl["update"], { readonly ClickedLoadOlder: unknown }>["ClickedLoadOlder"]>[0]
 
+/** The run as last read: a failed poll keeps it, unless the read is now refused. */
 const runOf = (queries: Pick<Queries, "run">): SecurityAuditRunDetail | null =>
-	Option.getOrNull(AsyncResult.value(queries.run))
+	AsyncResult.matchWithError(queries.run, {
+		onInitial: () => false,
+		onSuccess: () => false,
+		onError: (failure) => gateOf(failure) !== null,
+		onDefect: () => false,
+	})
+		? null
+		: Option.getOrNull(AsyncResult.value(queries.run))
 
 const targetOf = (
 	queries: Pick<Queries, "targets">,
@@ -370,10 +378,9 @@ export const makeRunPage = (seed: Partial<RunModel> = {}, isClockFixed = false) 
 				])
 			}
 			// A failed poll keeps the run on screen, and the next one still runs.
-			const read = Option.match(AsyncResult.value(queries.run), {
-				onNone: () => queries.run,
-				onSome: (run) => AsyncResult.success<SecurityAuditRunDetail, LoadFailure>(run),
-			})
+			const held = runOf(queries)
+			const read =
+				held === null ? queries.run : AsyncResult.success<SecurityAuditRunDetail, LoadFailure>(held)
 			return AsyncResult.matchWithError(read, {
 				onInitial: () =>
 					DashboardPage(h, { titleContent: DetailTitleSkeleton(h) }, [

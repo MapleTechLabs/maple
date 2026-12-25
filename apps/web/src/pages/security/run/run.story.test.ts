@@ -289,6 +289,11 @@ it("security run: what a live run is doing", async () => {
 				poll()
 				s.expect(Locator.text("Hunting, wave 2")).toExist()
 				s.expect(Locator.text("Couldn't load the run")).toBeAbsent()
+
+				// a refusal is not a failed poll: audits were turned off
+				poll()
+				s.loadFailed("run", { ...toLoadFailure("off"), code: "security_audit_disabled" })
+				s.expect(Locator.text("Hunting, wave 2")).toBeAbsent()
 			}),
 		),
 	).resolves.toBeUndefined()
