@@ -53,7 +53,8 @@ const INTEGRATION_FOR_CHECK = new Map<string, string>([
 ])
 
 const link = (label: string, href: string): SetupHealthAction => ({ kind: "link", label, href })
-const settingsTab = (tab: "ingestion" | "data-platform") => hrefOf(AppRoute.Settings({ search: { tab } }))
+const settingsTab = (tab: "ingestion" | "data-platform" | "automation") =>
+	hrefOf(AppRoute.Settings({ search: { tab } }))
 const alertsTab = (section: "rules" | "routing") => hrefOf(AppRoute.AlertsSection({ section, search: {} }))
 const integrations = (integration?: string) =>
 	hrefOf(AppRoute.Integrations({ search: integration === undefined ? {} : { integration } }))
@@ -82,10 +83,8 @@ export const setupHealthAction = (check: Check): SetupHealthAction | null => {
 		case "CFG-ALERT-01":
 		case "CFG-ALERT-04":
 			return link("Open destinations", alertsTab("routing"))
-		// The policy has no settings screen and no route prefills the assistant, so it links to the
-		// destinations the policy should point at.
 		case "CFG-NOTIF-01":
-			return link("See alert destinations", alertsTab("routing"))
+			return link("Open error notifications", settingsTab("automation"))
 		case "PII-01":
 			return link("Add an ingest rule", hrefOf(AppRoute.IngestRuleNew({ search: {} })))
 		case "CFG-ALERT-02":

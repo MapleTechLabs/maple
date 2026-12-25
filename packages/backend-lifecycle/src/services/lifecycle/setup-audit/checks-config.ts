@@ -225,8 +225,7 @@ export const notificationChecks: ReadonlyArray<AuditCheck> = [
 		category: "notifications",
 		title: "New errors notify someone",
 		severity: "critical",
-		fixHint:
-			"Ask Maple's AI assistant to send error notifications to one of the enabled destinations listed in Alerts → Routing.",
+		fixHint: "Choose an enabled destination for error notifications in Settings → Automation.",
 		evaluate: ({ config }) => {
 			// A missing row means Maple's defaults apply: enabled, but with an empty destination list —
 			// which still routes nowhere, so the second arm below catches it.
