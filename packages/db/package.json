@@ -10,7 +10,7 @@
 		"./tables": "./src/tables/index.ts"
 	},
 	"scripts": {
-		"typecheck": "tsrs --noEmit",
+		"typecheck": "tsrs --checkers 1 --noEmit",
 		"test": "vitest run --passWithNoTests",
 		"db:generate": "bun --bun effect-orm generate",
 		"db:check": "bun --bun effect-orm check",

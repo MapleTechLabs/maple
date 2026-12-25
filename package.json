@@ -70,7 +70,7 @@
 		"ios:openapi:check": "bun run ./scripts/generate-ios-openapi.ts --check",
 		"knip": "bun run --cwd apps/landing sync:i18n && knip",
 		"knip:fix": "bun run --cwd apps/landing sync:i18n && knip --fix --allow-remove-files",
-		"typecheck": "turbo typecheck && tsrs -p tsconfig.alchemy.json"
+		"typecheck": "turbo typecheck && tsrs --checkers 1 -p tsconfig.alchemy.json"
 	},
 	"dependencies": {
 		"pg": "^8.23.1"

@@ -182,7 +182,7 @@
 		"gen:anticipated-errors": "bun scripts/gen-anticipated-errors.ts",
 		"gen:anticipated-errors:check": "bun scripts/gen-anticipated-errors.ts --check",
 		"test": "vitest run",
-		"typecheck": "tsrs --noEmit"
+		"typecheck": "tsrs --checkers 1 --noEmit"
 	},
 	"dependencies": {
 		"@maple-dev/effect-orm": "1.3.1",

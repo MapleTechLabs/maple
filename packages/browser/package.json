@@ -41,7 +41,7 @@
 	},
 	"scripts": {
 		"build": "tsdown",
-		"typecheck": "tsrs --noEmit && tsrs --noEmit -p tsconfig.oracle.json && tsrs --noEmit -p e2e/tsconfig.json && tsrs --noEmit -p scripts/tsconfig.json",
+		"typecheck": "tsrs --checkers 1 --noEmit && tsrs --checkers 1 --noEmit -p tsconfig.oracle.json && tsrs --checkers 1 --noEmit -p e2e/tsconfig.json && tsrs --checkers 1 --noEmit -p scripts/tsconfig.json",
 		"test": "vitest run",
 		"test:e2e": "tsdown && vitest run -c vitest.e2e.config.ts",
 		"size": "bun scripts/size.ts"

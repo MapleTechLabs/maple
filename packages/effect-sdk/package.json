@@ -64,7 +64,7 @@
 	"scripts": {
 		"build": "tsdown",
 		"bench:profiling": "tsdown && node bench/profiling.ts",
-		"typecheck": "tsrs --noEmit && tsrs --noEmit -p tsconfig.oracle.json",
+		"typecheck": "tsrs --checkers 1 --noEmit && tsrs --checkers 1 --noEmit -p tsconfig.oracle.json",
 		"test": "vitest run"
 	},
 	"devDependencies": {

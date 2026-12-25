@@ -8,7 +8,7 @@
 		"./versions": "./src/versions.ts"
 	},
 	"scripts": {
-		"typecheck": "tsrs --noEmit",
+		"typecheck": "tsrs --checkers 1 --noEmit",
 		"test": "vitest run",
 		"bench": "bun scripts/bench.ts",
 		"fixtures:generate": "bash scripts/generate-fixtures.sh"

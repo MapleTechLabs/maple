@@ -6,7 +6,7 @@
 		"security:local": "bun --env-file=../../.env.local scripts/security-audit-local.ts",
 		"security:eval": "bun scripts/security-audit-eval.ts",
 		"test": "vitest run",
-		"typecheck": "tsrs --noEmit && tsrs --noEmit -p scripts/tsconfig.json"
+		"typecheck": "tsrs --checkers 1 --noEmit && tsrs --checkers 1 --noEmit -p scripts/tsconfig.json"
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",
