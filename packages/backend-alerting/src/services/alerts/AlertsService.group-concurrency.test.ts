@@ -264,6 +264,13 @@ describe("AlertsService concurrent group writes", () => {
 				testDb.pglite.query(`select 1 from alert_rule_states where rule_id = $1`, [rule.id]),
 			)
 			assert.lengthOf(states.rows, services.length)
+
+			// Nothing changed a minute later, so there is no state to write and no span for it.
+			yield* TestClock.adjust(Duration.minutes(1))
+			const second = yield* alerts.runSchedulerTick().pipe(Effect.withTracer(tracer))
+			assert.strictEqual(second.evaluatedCount, 1)
+			assert.lengthOf(spansNamed(spans, "AlertsService.processEvaluation"), 0)
+			assert.lengthOf(spansNamed(spans, "AlertsService.flushRuleStates"), 1)
 		}).pipe(
 			Effect.provide(
 				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: quietRows }), { fetch: okFetch }),
