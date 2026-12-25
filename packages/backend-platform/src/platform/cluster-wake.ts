@@ -20,6 +20,7 @@ import {
 import {
 	AlertDestinationId,
 	AlertFlowRunId,
+	AlertRuleId,
 	AwsConnectionId,
 	CostSourceId,
 	ErrorIssueVerificationId,
@@ -160,6 +161,8 @@ export const AlertingClusterTrigger = Schema.Union([
 		orgId: OrgId,
 		destinationId: AlertDestinationId,
 		dueAt: Schema.optional(Schema.Int),
+		/** Deliver only this rule's rows, at once. */
+		ruleId: Schema.optional(AlertRuleId),
 	}),
 	Schema.TaggedStruct("AlertMemberNotifications", {
 		orgId: OrgId,
