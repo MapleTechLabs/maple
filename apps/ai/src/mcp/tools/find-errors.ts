@@ -206,7 +206,7 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 					...Arr.map(output.errors.slice(0, 3), (error) =>
 						doc.next(
 							"error_detail",
-							{ fingerprint: error.fingerprintHash, ...window },
+							{ fingerprint: error.fingerprintHash, service: output.service, ...window },
 							`sample traces and logs for "${error.label}"`,
 						),
 					),

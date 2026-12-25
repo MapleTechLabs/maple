@@ -395,6 +395,7 @@ describe("find_errors", () => {
 		const text = markdown(await call("find_errors", { service: "api", environment: "production" }))
 		expect(text).toContain("Service: api · Environment: production")
 		expect(text).toMatch(/query_data [^`]*service="api" environments=\["production"\]/)
+		expect(text).toMatch(/error_detail [^`]*service="api"/)
 		expect(text).not.toMatch(/error_detail [^`]*environment=/)
 	})
 })
