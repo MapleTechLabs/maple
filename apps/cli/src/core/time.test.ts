@@ -63,4 +63,8 @@ it("names the window a remote read narrowed, and nothing when it read all of it"
 	const read = { startTime: "2026-09-24 12:00:00", endTime: "2026-09-25 12:00:00" }
 	assert.equal(narrowedWindow(asked, read), "2026-09-24 12:00:00 to 2026-09-25 12:00:00 UTC")
 	assert.equal(narrowedWindow(asked, asked), undefined)
+	// A start just ahead of the server clock is read from 15 minutes back.
+	const ahead = { startTime: "2026-09-25 12:05:00", endTime: "2026-09-25 12:10:00" }
+	const shifted = { startTime: "2026-09-25 11:45:00", endTime: "2026-09-25 12:00:00" }
+	assert.equal(narrowedWindow(ahead, shifted), "2026-09-25 11:45:00 to 2026-09-25 12:00:00 UTC")
 })

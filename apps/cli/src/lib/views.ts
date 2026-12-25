@@ -446,7 +446,7 @@ const topKeys = (counts: Readonly<Record<string, number>>, max: number): string 
 		: Arr.join(shown, ", ")
 }
 
-/** `narrowed` names the window read when it is shorter than the one asked for. */
+/** `narrowed` names the window read when it is not the one asked for. */
 export const logPatternsView = (empty: string, narrowed?: string): View<MineLogPatternsOutput> => ({
 	empty,
 	isEmpty: (d) => d.patterns.length === 0,
@@ -465,7 +465,11 @@ export const logPatternsView = (empty: string, narrowed?: string): View<MineLogP
 	],
 	notes: (d) => [
 		`clustered ${formatCount(d.totalSampled)} sampled logs`,
-		...(narrowed === undefined ? [] : [`read only ${narrowed}: use a shorter window for earlier logs`]),
+		...(narrowed === undefined
+			? []
+			: [
+					`read ${narrowed} instead of the window asked for: a read covers at most 24 hours, up to now`,
+				]),
 	],
 })
 
