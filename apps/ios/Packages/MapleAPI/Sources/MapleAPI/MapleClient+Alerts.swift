@@ -151,15 +151,18 @@ extension AlertRule {
 	/// group key is a span name, an attribute or the like. Nil when there is no single service.
 	public func service(forGroup groupKey: String?) -> String? {
 		if serviceNames.count == 1 { return serviceNames[0] }
-		guard let groupKey else { return nil }
+		guard let groupKey, !Self.isUngrouped(groupKey) else { return nil }
 		if serviceNames.contains(groupKey) { return groupBy == nil || groupBy == ["service.name"] ? groupKey : nil }
-		return serviceNames.isEmpty && groupBy == ["service.name"] && groupKey != "__total__" ? groupKey : nil
+		return serviceNames.isEmpty && groupBy == ["service.name"] ? groupKey : nil
 	}
+
+	/// The server labels an ungrouped rule's incident `__total__`.
+	private static func isUngrouped(_ groupKey: String?) -> Bool { groupKey == nil || groupKey == "__total__" }
 
 	/// Whether an incident of this rule concerns `service`.
 	public func concerns(service: String, groupKey: String?) -> Bool {
 		if let named = self.service(forGroup: groupKey) { return named == service }
-		if serviceNames.isEmpty { return groupKey == nil && !excludeServiceNames.contains(service) }
+		if serviceNames.isEmpty { return Self.isUngrouped(groupKey) && !excludeServiceNames.contains(service) }
 		return serviceNames.contains(service)
 	}
 }

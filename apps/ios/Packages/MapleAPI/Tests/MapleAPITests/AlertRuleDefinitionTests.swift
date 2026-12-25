@@ -60,7 +60,9 @@ struct AlertRuleDefinitionTests {
 		#expect(both.concerns(service: "payments", groupKey: "payments"))
 		#expect(!both.concerns(service: "checkout", groupKey: "payments"))
 		#expect(both.concerns(service: "checkout", groupKey: nil))
+		#expect(both.concerns(service: "checkout", groupKey: "__total__"))
 		#expect(try rule().concerns(service: "checkout", groupKey: nil))
+		#expect(try rule().concerns(service: "checkout", groupKey: "__total__"))
 		#expect(try !rule(groupBy: ["span.name"]).concerns(service: "checkout", groupKey: "GET /checkout"))
 	}
 }
