@@ -129,7 +129,8 @@ final class ServiceDetailModel {
 			guard let self, !Task.isCancelled else { return }
 			self.incidentsFailed = decorations.incidents == nil
 			self.issuesFailed = decorations.issues == nil
-			if decorations.issues != nil { self.dropped = [] }
+			// A read from before a row was dropped can land after it: forget only the issues that are back.
+			self.dropped.subtract((decorations.issues ?? []).map(\.id))
 			self.loader.update(ifGeneration: generation) { detail in
 				var next = detail
 				if let incidents = decorations.incidents { next.incidents = incidents }
