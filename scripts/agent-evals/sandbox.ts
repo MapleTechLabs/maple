@@ -45,10 +45,10 @@ const realTarget = (path: string, hops = 0): string => {
 /** Every write and delete of the harness goes through here, and stays in the new folder this makes. */
 export const sandbox = (prefix: string) => {
 	const root = realpathSync(mkdtempSync(prefix))
-	/** `path`, once its real location is known to be inside. */
-	const own = (path: string): string => {
+	/** `path`, once its real location is known to be inside, or inside `folder` when given. */
+	const own = (path: string, folder = root): string => {
 		const real = realTarget(resolve(path))
-		if (!contains(root, real)) throw new Error(`${path} resolves to ${real}, outside ${root}`)
+		if (!contains(folder, real)) throw new Error(`${path} resolves to ${real}, outside ${folder}`)
 		return path
 	}
 	return {

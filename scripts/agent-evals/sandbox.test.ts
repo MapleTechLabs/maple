@@ -101,6 +101,9 @@ test("a run may not link to the seed or to another run", () => {
 	const box = fresh("batch")
 	mkdirSync(join(box.root, "seed"))
 	symlinkSync("../seed", join(box.root, "repo/shared"))
+	const through = join(box.root, "repo/shared/a.ts")
+	expect(box.own(through)).toBe(through)
+	expect(() => box.own(through, join(box.root, "repo"))).toThrow("outside")
 	expect(() => box.assertContained(join(box.root, "repo"))).toThrow("outside")
 })
 

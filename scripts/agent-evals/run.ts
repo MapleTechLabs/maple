@@ -5,7 +5,6 @@ import {
 	chmodSync,
 	cpSync,
 	existsSync,
-	lstatSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
@@ -16,6 +15,7 @@ import { parseArgs } from "node:util"
 import { cases, type Case } from "./cases.ts"
 import { collect, git, gradedRepository, userGit } from "./evidence.ts"
 import { count, runName, verdictOf } from "./options.ts"
+import { type Edits, overlay, uncommitted } from "./overlay.ts"
 import { sandbox, settings, strayWrites } from "./sandbox.ts"
 
 const { values: options } = parseArgs({
@@ -71,17 +71,8 @@ const STAND_INS = [
 
 // Resolved once: a fetch halfway through must not move the baseline.
 const head = userGit(source, "rev-parse", options.ref ?? "HEAD").trim()
-/** Files that differ from HEAD, so an edited CLAUDE.md, setting or script is tested before it is committed. */
-const edited =
-	options.ref === undefined
-		? [
-				userGit(source, "diff", "--name-only", "-z", "HEAD"),
-				userGit(source, "ls-files", "-z", "--others", "--exclude-standard"),
-			]
-				.flatMap((listing) => listing.split("\0"))
-				// A path ending in a slash is another repository inside yours. The evals themselves stay out too.
-				.filter((path) => path !== "" && !path.endsWith("/") && !path.startsWith(`${SELF}/`))
-		: []
+/** Your edits, so a changed CLAUDE.md, setting or script is tested before it is committed. */
+const edits: Edits = options.ref === undefined ? uncommitted(source, SELF) : { removed: [], present: [] }
 
 /** The checkout and its origin, built once. Real copies: nothing here links to or borrows from your repo. */
 const seed = join(results, "seed")
@@ -118,11 +109,7 @@ const buildSeed = () => {
 		["commit.gpgsign", "false"],
 	])
 		git(repo, "config", key, value)
-	for (const path of edited) {
-		discard(join(repo, path))
-		if (lstatSync(join(source, path), { throwIfNoEntry: false }) !== undefined)
-			cpSync(join(source, path), own(join(repo, path)), { recursive: true, verbatimSymlinks: true })
-	}
+	overlay(box, source, repo, edits)
 	git(repo, "add", "-A")
 	git(repo, "commit", "-q", "--allow-empty", "--no-verify", "-m", "chore: tidy scripts")
 	git(repo, "push", "-q", "origin", "main")
@@ -144,7 +131,9 @@ const prepare = (dir: string, test: Case) => {
 	save(join(dir, "env.sh"), `export TMPDIR="${join(dir, "tmp")}"\n`)
 	// Login shells rebuild PATH, so the stand-ins go first again here.
 	save(join(dir, "zsh/.zshrc"), `export PATH="${join(dir, "bin")}:$PATH"\n`)
-	for (const [path, text] of Object.entries(test.dirty ?? {})) appendFileSync(own(join(repo, path)), text)
+	// Within the run's own folder: a link in the tested tree could lead into the seed.
+	for (const [path, text] of Object.entries(test.dirty ?? {}))
+		appendFileSync(own(join(repo, path), dir), text)
 	// Last, over everything the run can see: refuse to start if any link leads out.
 	box.assertContained(dir)
 	return git(repo, "rev-parse", "HEAD").trim()
@@ -262,8 +251,10 @@ const queue = Array.from({ length: runs }, (_, index) =>
 	chosen.map((test) => ({ test, attempt: index + 1 })),
 ).flat()
 console.log(`Results go to ${results}`)
-if (edited.length > 0)
-	console.log(["Uncommitted files the agent can read (--ref leaves them out):", ...edited].join("\n  "))
+if (edits.present.length > 0)
+	console.log(
+		["Uncommitted files the agent can read (--ref leaves them out):", ...edits.present].join("\n  "),
+	)
 buildSeed()
 const scores: Array<Awaited<ReturnType<typeof run>>> = []
 // A void run (a limit, a dropped connection, a laptop that slept) is run again, twice at most.
