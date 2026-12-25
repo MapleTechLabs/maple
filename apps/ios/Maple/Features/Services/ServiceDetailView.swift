@@ -156,6 +156,19 @@ final class ServiceDetailModel {
 		}
 	}
 
+	/// An issue changed on its own screen, pushed over this one: its row follows, or goes once closed.
+	func apply(_ updated: ErrorIssue) {
+		loader.update(ifGeneration: loader.generation) { detail in
+			var next = detail
+			next.issues = detail.issues?.compactMap { issue in
+				guard issue.id == updated.id else { return issue }
+				return updated.workflowState.isClosed ? nil : updated
+			}
+			return next
+		}
+		persist()
+	}
+
 	private func persist() {
 		guard let organizationId, let detail = loader.state.value else { return }
 		SnapshotCache.save(detail, screen: cacheScreen, organizationId: organizationId, environment: scope.environment)
@@ -225,6 +238,9 @@ struct ServiceDetailView: View {
 				}
 			self.model = model
 			await model.start()
+		}
+		.onChange(of: IssueChanges.shared.latest) { _, issue in
+			if let issue { model?.apply(issue) }
 		}
 	}
 }
