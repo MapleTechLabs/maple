@@ -986,7 +986,7 @@ const sendMissing = async (adapters, state) => {
 				(await maple(`/v2/migrations/${migration.id}/days?${new URLSearchParams(query)}`)).data
 			// Issues are sent as they are now, under the day of the upload.
 			const hasIssues = known?.signals.some((entry) => entry.signal === "issues" && !entry.unavailable)
-			const isIssuesDay = options.day === undefined || options.signal !== undefined
+			const isIssuesDay = options.day === undefined || options.signal !== undefined || options.day.includes(today())
 			if (hasIssues && isWanted("issues") && isIssuesDay) {
 				hasSentIssues = true
 				const sentBefore = await daysOf({ signal: "issues" })
