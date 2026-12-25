@@ -68,7 +68,7 @@ All lanes branch from and merge back into `eui/phase4`. Never push to main, neve
 
 ## Verify before reporting
 
-`bunx tsrs --noEmit` in `apps/web` and `packages/views`; the tests of your area plus `src/lab` and
+`bun run typecheck` in `apps/web` and `packages/views`; the tests of your area plus `src/lab` and
 `src/page/*.test.ts`; CI lint on every touched file; `bun run ui:patterns:check`, `bun run ui:index`,
 `bun run lint:ui-baseline` from the repo root.
 

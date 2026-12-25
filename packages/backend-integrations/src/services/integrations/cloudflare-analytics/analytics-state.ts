@@ -160,7 +160,7 @@ export const makeAnalyticsState = (dbExecute: AnalyticsDbExecute) => {
 
 	/**
 	 * Advance the HEAD frontier after a live window landed, and seed the backfill frontier on the
-	 * first head poll. The `isNull(backfillAt)` guard means a batched re-seed never rewinds
+	 * first head poll. The coalesce keeps a set `backfillAt`, so a batched re-seed never rewinds
 	 * in-progress history for rows that are already backfilling.
 	 */
 	const advanceHead = (
@@ -169,25 +169,25 @@ export const makeAnalyticsState = (dbExecute: AnalyticsDbExecute) => {
 		headStartMs: number,
 		now: number,
 	) =>
-		updateRows(rowIds, {
-			watermarkAt: headEndMs,
-			lastSuccessAt: now,
-			lastError: null,
-			lastErrorAt: null,
-			updatedAt: now,
-		}).pipe(
-			Effect.andThen(
-				rowIds.length === 0
-					? Effect.void
-					: dbExecute((db) =>
-							db.run(
-								PG.update(CloudflareAnalyticsState)
-									.set({ backfillAt: headStartMs, updatedAt: now })
-									.where(($) => [PG.inList($.id, rowIds), $.backfillAt.isNull()]),
-							),
-						),
-			),
-		)
+		rowIds.length === 0
+			? Effect.void
+			: dbExecute((db) =>
+					db.run(
+						PG.update(CloudflareAnalyticsState)
+							.set(($) => ({
+								watermarkAt: headEndMs,
+								backfillAt: PG.coalesce(
+									$.backfillAt,
+									PG.typedValue(CloudflareAnalyticsState.columns.backfillAt, headStartMs),
+								),
+								lastSuccessAt: now,
+								lastError: null,
+								lastErrorAt: null,
+								updatedAt: now,
+							}))
+							.where(($) => [PG.inList($.id, rowIds)]),
+					),
+				)
 
 	/** Advance the BACKFILL frontier down after an older history window landed. */
 	const advanceBackfill = (rowIds: ReadonlyArray<string>, backfillStartMs: number, now: number) =>

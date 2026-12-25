@@ -527,6 +527,7 @@ export const makeLayer = (
 		alertFlowsLive,
 		alertFlowBacktestLive,
 		alertFlowRunnerLive,
+		alertDeliveryLive,
 		alertsLive,
 	).pipe(Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, fetchImpl)))
 }

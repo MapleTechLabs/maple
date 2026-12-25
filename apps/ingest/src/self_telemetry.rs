@@ -10,6 +10,7 @@ use opentelemetry_otlp::{
     Compression as OtlpCompression, ExporterBuildError, LogExporter, MetricExporter, Protocol,
     SpanExporter, WithExportConfig, WithHttpConfig,
 };
+use opentelemetry_sdk::error::OTelSdkResult;
 use opentelemetry_sdk::logs::log_processor_with_async_runtime::BatchLogProcessor;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::metrics::periodic_reader_with_async_runtime::PeriodicReader;
@@ -18,7 +19,9 @@ use opentelemetry_sdk::runtime::Tokio as OtelTokio;
 use opentelemetry_sdk::trace::span_processor_with_async_runtime::BatchSpanProcessor;
 use opentelemetry_sdk::trace::{
     BatchConfigBuilder, Sampler, SamplingDecision, SamplingResult, SdkTracerProvider, ShouldSample,
+    SpanData, SpanProcessor,
 };
+use opentelemetry_sdk::Resource;
 use tracing::warn;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -164,7 +167,7 @@ pub(crate) fn init_tracing(
     let provider = SdkTracerProvider::builder()
         .with_resource(resource.clone())
         .with_sampler(SelfTraceSampler::new(config.self_trace_sample_ratio))
-        .with_span_processor(processor)
+        .with_span_processor(SkipMemoryHits(processor))
         .build();
     // The runtime argument is not optional here: the runtime-less
     // `logs::BatchLogProcessor` drives exports from its own OS thread
@@ -243,6 +246,62 @@ impl ShouldSample for SelfTraceSampler {
         }
         result
     }
+}
+
+/// A slower check waited on something, so its span is worth keeping. Well under the fastest
+/// key store query (about 0.9 ms), so a dropped span is never the parent of one.
+const MEMORY_HIT_MAX: Duration = Duration::from_micros(250);
+
+/// Drops the auth and entitlement spans of a check answered from memory: nearly every
+/// request has both, and the server span already names the org and the key.
+#[derive(Debug)]
+pub(crate) struct SkipMemoryHits<P>(pub(crate) P);
+
+impl<P: SpanProcessor> SpanProcessor for SkipMemoryHits<P> {
+    fn on_start(&self, span: &mut opentelemetry_sdk::trace::Span, cx: &opentelemetry::Context) {
+        self.0.on_start(span, cx);
+    }
+
+    fn on_end(&self, span: SpanData) {
+        if is_memory_hit(&span) {
+            metrics::self_trace_span_dropped(span.name.into_owned());
+        } else {
+            self.0.on_end(span);
+        }
+    }
+
+    fn force_flush(&self) -> OTelSdkResult {
+        self.0.force_flush()
+    }
+
+    fn shutdown_with_timeout(&self, timeout: Duration) -> OTelSdkResult {
+        self.0.shutdown_with_timeout(timeout)
+    }
+
+    fn set_resource(&mut self, resource: &Resource) {
+        self.0.set_resource(resource);
+    }
+}
+
+/// A refusal, a stale answer or an error is never a plain hit.
+fn is_memory_hit(span: &SpanData) -> bool {
+    let has = |key: &str, value: bool| {
+        span.attributes
+            .iter()
+            .any(|kv| kv.key.as_str() == key && kv.value == opentelemetry::Value::Bool(value))
+    };
+    matches!(
+        span.name.as_ref(),
+        "ingest.authenticate" | "ingest.entitlement_check"
+    ) && span.status == opentelemetry::trace::Status::Unset
+        && has("maple.ingest.cache_hit", true)
+        && !has("maple.ingest.auth.stale", true)
+        && !has("maple.billing.stale", true)
+        && !has("maple.billing.allowed", false)
+        && span
+            .end_time
+            .duration_since(span.start_time)
+            .is_ok_and(|elapsed| elapsed < MEMORY_HIT_MAX)
 }
 
 /// Wire up OTLP metric export, mirroring `init_tracing`. The gateway's own

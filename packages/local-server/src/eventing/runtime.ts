@@ -329,18 +329,12 @@ export class LocalEventingRuntime extends Context.Service<LocalEventingRuntime, 
 			)
 		})
 
-		const evaluateOtlp = Effect.fn("LocalEventing.evaluateOtlp")(function* (
+		const evaluateActiveOtlp = Effect.fn("LocalEventing.evaluateOtlp")(function* (
 			signal: "traces" | "logs" | "metrics",
+			sourceKind: "otel.log" | "otel.span" | "otel.metric",
 			decoded: unknown,
-			isRetiredUtcDay: (rangeDate: string) => boolean = () => false,
+			isRetiredUtcDay: (rangeDate: string) => boolean,
 		) {
-			const sourceKind =
-				signal === "logs" ? "otel.log" : signal === "traces" ? "otel.span" : "otel.metric"
-			if (
-				!(yield* hasActiveSource(sourceKind)) &&
-				!(yield* store.hasStagedSourceKind(TENANT_ID, sourceKind))
-			)
-				return emptyEvaluation()
 			const acceptedAt = yield* Effect.map(DateTime.now, DateTime.formatIso)
 			const [elapsed, normalization] = yield* Effect.timed(
 				Effect.exit(
@@ -496,6 +490,22 @@ export class LocalEventingRuntime extends Context.Service<LocalEventingRuntime, 
 				failures,
 				typeMismatchFields: [...typeMismatchFields],
 			} satisfies LocalProjectionEvaluation
+		})
+
+		// Most installs run no projection, so the check comes before the span.
+		const evaluateOtlp = Effect.fnUntraced(function* (
+			signal: "traces" | "logs" | "metrics",
+			decoded: unknown,
+			isRetiredUtcDay: (rangeDate: string) => boolean = () => false,
+		) {
+			const sourceKind =
+				signal === "logs" ? "otel.log" : signal === "traces" ? "otel.span" : "otel.metric"
+			if (
+				!(yield* hasActiveSource(sourceKind)) &&
+				!(yield* store.hasStagedSourceKind(TENANT_ID, sourceKind))
+			)
+				return emptyEvaluation()
+			return yield* evaluateActiveOtlp(signal, sourceKind, decoded, isRetiredUtcDay)
 		})
 
 		return {

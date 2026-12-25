@@ -351,6 +351,11 @@ export const shared =
 const DEFAULT_TIMEOUT = 60_000
 const DEFAULT_RUNS = 100
 const DEFAULT_BASES = 3
+/**
+ * Extra rounds, each a quarter of `runs`, a random seed may draw while a state is short. A rare state's
+ * chance miss is then not a failure, an unreachable one still is. The fixed seed draws none.
+ */
+const EXTRA_ROUNDS = Arr.range(1, 4)
 const MAX_SEED = 2_147_483_647
 /** One test of a law's suite: its name and the Effect that passes or fails it. @internal */
 export interface Case<S> {
@@ -633,27 +638,48 @@ export const cases = <H, P, X, O, E, R, F, S>(
 			"\n",
 		)
 
-	/** Generated histories on one seed, then the coverage `states` asks of the passing ones. */
-	const generated = (runSeed: number, runs: number, replay: Option.Option<string>) =>
+	/**
+	 * Generated histories on one seed, then the coverage `states` asks of the passing ones. While a
+	 * state is short, each of `extraRounds` draws a quarter of `runs` more histories that may reach it.
+	 */
+	const generated = (
+		runSeed: number,
+		runs: number,
+		replay: Option.Option<string>,
+		extraRounds: ReadonlyArray<number>,
+	) =>
 		Effect.gen(function* () {
 			const counts = new Map<string, number>()
-			const result = yield* Arbitrary.checkEffect(
-				histories.arbitrary,
-				holds(counts),
-				Option.match(replay, {
-					onNone: () => ({ runs, seed: runSeed }),
-					onSome: (token) => ({ replay: token }),
-				}),
-			)
-			if (result._tag !== "Passed") {
-				const where = Option.isSome(replay) ? "replay" : `seed ${runSeed}`
-				return yield* failure(reportCheck(where, result))
+			const checked = (where: string, settings: Arbitrary.CheckOptions) =>
+				Effect.flatMap(
+					Arbitrary.checkEffect(histories.arbitrary, holds(counts), settings),
+					(result) =>
+						result._tag === "Passed"
+							? Effect.succeed(result.runs)
+							: Effect.fail(failure(reportCheck(where, result))),
+				)
+			if (Option.isSome(replay)) {
+				yield* checked("replay", { replay: replay.value })
+				return
 			}
-			if (Option.isSome(replay)) return
 			const minimum = histories.minimum
 			const need = (s: string) => (typeof minimum === "number" ? minimum : (minimum?.[s] ?? 1))
 			const owed = Arr.difference(states, constructedOnly)
-			const short = Arr.filter(owed, (s) => (counts.get(s) ?? 0) < need(s))
+			const shortStates = () => Arr.filter(owed, (s) => (counts.get(s) ?? 0) < need(s))
+			const first = yield* checked(`seed ${runSeed}`, { runs, seed: runSeed })
+			// Each round has its own seed: the first one's would only repeat its histories.
+			const extra = yield* Effect.forEach(extraRounds, (round) =>
+				Effect.suspend(() =>
+					Arr.isReadonlyArrayNonEmpty(shortStates())
+						? checked(`seed ${runSeed}, extra round ${round}`, {
+								runs: Math.ceil(Num.multiply(runs, 0.25)),
+								seed: `${runSeed}+${round}`,
+							})
+						: Effect.succeed(0),
+				),
+			)
+			const total = Num.sum(first, Num.sumAll(extra))
+			const short = shortStates()
 			if (Arr.isReadonlyArrayNonEmpty(short)) {
 				const lines = Arr.map(states, (s) =>
 					Arr.contains(constructedOnly, s)
@@ -663,7 +689,7 @@ export const cases = <H, P, X, O, E, R, F, S>(
 				return yield* failure(
 					Arr.join(
 						[
-							`seed ${runSeed}: ${result.runs} passing generated histories reached too few of ${Arr.join(short, ", ")}`,
+							`seed ${runSeed}: ${total} passing generated histories reached too few of ${Arr.join(short, ", ")}`,
 							...lines,
 							"Constructed edges do not count here. Widen the arbitrary or raise runs; a state only a constructed edge can reach belongs in histories.constructedOnly.",
 						],
@@ -909,6 +935,7 @@ export const cases = <H, P, X, O, E, R, F, S>(
 						seed,
 						runs,
 						Option.orElse(Option.fromNullishOr(options.replay), () => o.replay),
+						[],
 					)
 				}),
 			),
@@ -921,7 +948,7 @@ export const cases = <H, P, X, O, E, R, F, S>(
 					Effect.mapError(() => failure("ORACLE_RUNS must be N or Nx, a positive integer")),
 				)
 				const random = yield* randomSeed(o)
-				yield* generated(random, runs, Option.none())
+				yield* generated(random, runs, Option.none(), EXTRA_ROUNDS)
 			}),
 		},
 		...Arr.map(definition.calibrations, (calibration) => ({

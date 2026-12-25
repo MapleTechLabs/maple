@@ -3,6 +3,7 @@ import { Number as Num, Context, Effect, Layer, Option, Schema, Array as Arr } f
 import {
 	RepoScanQueueProducer,
 	VcsBackfillQueueProducer,
+	VcsCiQueueProducer,
 	VcsSyncQueueProducer,
 } from "@maple/backend-platform/bindings"
 
@@ -16,15 +17,22 @@ const encodeJob = Schema.encodeSync(VcsSyncJob)
 /** The queues' logical ids: webhook deltas, and the bulk refreshes the cron and connects fan out. */
 export const VCS_SYNC_QUEUE = "vcs-sync"
 export const VCS_BACKFILL_QUEUE = "vcs-backfill"
+/** Finished CI runs and jobs: copying a job's log can hold a batch for 30 seconds, and nobody waits on it. */
+export const VCS_CI_QUEUE = "vcs-ci"
 /** Repository scans run for minutes each; their consumer takes one per invocation. */
 export const REPO_SCAN_QUEUE = "repo-scan"
-export type VcsQueueName = typeof VCS_SYNC_QUEUE | typeof VCS_BACKFILL_QUEUE | typeof REPO_SCAN_QUEUE
+export type VcsQueueName =
+	| typeof VCS_SYNC_QUEUE
+	| typeof VCS_BACKFILL_QUEUE
+	| typeof VCS_CI_QUEUE
+	| typeof REPO_SCAN_QUEUE
 
 const BACKFILL_KINDS: ReadonlySet<string> = new Set<VcsSyncJob["kind"]>([
 	"sync-branches",
 	"sync-commits",
 	"dependency-scan",
 ])
+const CI_KINDS: ReadonlySet<string> = new Set<VcsSyncJob["kind"]>(["workflow-run", "workflow-job"])
 
 /**
  * The queue a job (or its encoded body, on the consumer side) belongs to. A connect's or webhook's
@@ -35,6 +43,7 @@ export const vcsQueueFor = (job: unknown): VcsQueueName => {
 		return VCS_SYNC_QUEUE
 	}
 	if (job.kind === "repo-scan") return REPO_SCAN_QUEUE
+	if (CI_KINDS.has(job.kind)) return VCS_CI_QUEUE
 	const scheduled = job.kind === "installation-sync" && "reason" in job && job.reason === "scheduled"
 	return BACKFILL_KINDS.has(job.kind) || scheduled ? VCS_BACKFILL_QUEUE : VCS_SYNC_QUEUE
 }
@@ -113,6 +122,7 @@ export class VcsSyncQueue extends Context.Service<VcsSyncQueue, VcsSyncQueueApi>
 			const queues = {
 				[VCS_SYNC_QUEUE]: yield* VcsSyncQueueProducer,
 				[VCS_BACKFILL_QUEUE]: yield* VcsBackfillQueueProducer,
+				[VCS_CI_QUEUE]: yield* VcsCiQueueProducer,
 				[REPO_SCAN_QUEUE]: yield* RepoScanQueueProducer,
 			}
 			const toQueueError = (error: { readonly message: string }) =>
@@ -172,11 +182,13 @@ export class VcsSyncQueue extends Context.Service<VcsSyncQueue, VcsSyncQueueApi>
 			const sendBatch = (jobs: ReadonlyArray<VcsSyncJob>) => {
 				const live = Arr.filter(jobs, (job) => vcsQueueFor(job) === VCS_SYNC_QUEUE)
 				const backfill = Arr.filter(jobs, (job) => vcsQueueFor(job) === VCS_BACKFILL_QUEUE)
+				const ci = Arr.filter(jobs, (job) => vcsQueueFor(job) === VCS_CI_QUEUE)
 				const repoScans = Arr.filter(jobs, (job) => vcsQueueFor(job) === REPO_SCAN_QUEUE)
 				return Effect.forEach(
 					[
 						[VCS_SYNC_QUEUE, live],
 						[VCS_BACKFILL_QUEUE, backfill],
+						[VCS_CI_QUEUE, ci],
 						[REPO_SCAN_QUEUE, repoScans],
 					] as const,
 					([destination, group]) =>

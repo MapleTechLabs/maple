@@ -10,7 +10,8 @@ tinybird.config.json
 **/.migration
 .terraform
 .DS_Store
-.claude
+**/.claude/*
+!/.claude/settings.json
 .opencode
 .env
 .env.local
@@ -30,6 +31,8 @@ count.txt
 .output
 .vinxi
 .turbo
+# `tsrs --incremental` keeps one beside each tsconfig.
+*.tsbuildinfo
 **/drizzle.config.local.ts
 todos.json
 apps/api/.data/

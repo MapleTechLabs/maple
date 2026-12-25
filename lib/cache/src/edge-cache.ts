@@ -107,6 +107,11 @@ export interface EdgeCacheGetOrComputeOptions<A = unknown, I = unknown> {
 	 * — the breaker needs samples those buckets can never accumulate.
 	 */
 	readonly skipReadWhenSlotsHeld?: boolean
+	/**
+	 * `false` records no span for this call. For a caller that reads many entries at once and reports
+	 * its own hit count; `compute` keeps its spans, under the caller's.
+	 */
+	readonly recordSpan?: boolean
 }
 
 export interface EdgeCacheResult<A> {
@@ -390,13 +395,16 @@ export const makeEdgeCacheService = (
 		override !== undefined && Number.isFinite(override)
 			? Num.ReducerMax.combine(1, Math.floor(override))
 			: boundedReadTimeoutMs
-	const getOrCompute = Effect.fn("EdgeCacheService.getOrCompute")(function* <A, E, R, I = unknown>(
+	const readOrCompute = Effect.fnUntraced(function* <A, E, R, I = unknown>(
 		options: EdgeCacheGetOrComputeOptions<A, I>,
 		compute: Effect.Effect<A, E, R>,
 	) {
+		// Without a span of its own, the call must not write onto the caller's.
+		const annotate = (attributes: Record<string, unknown>) =>
+			options.recordSpan === false ? Effect.void : Effect.annotateCurrentSpan(attributes)
 		const filedKey = yield* partitioned(options.key)
 		const hash = yield* Effect.promise(() => sha256Hex(filedKey))
-		yield* Effect.annotateCurrentSpan({
+		yield* annotate({
 			"cache.bucket": options.bucket,
 			"cache.backend": backend.name,
 			"cache.hit": false,
@@ -444,7 +452,7 @@ export const makeEdgeCacheService = (
 			const readStartedAt = yield* Clock.currentTimeMillis
 			const nowMs = readStartedAt
 			const timeoutMs = resolveReadTimeoutMs(options.readTimeoutMs)
-			yield* Effect.annotateCurrentSpan("cache.read_timeout_ms", timeoutMs)
+			yield* annotate({ "cache.read_timeout_ms": timeoutMs })
 			// Both gates are checked before the read, not after: the point is to NOT
 			// occupy a connection slot on a bucket that is currently failing to
 			// return one.
@@ -453,12 +461,11 @@ export const makeEdgeCacheService = (
 			const epoch = skipForSlots ? undefined : admitRead(options.bucket, nowMs, timeoutMs)
 			const skipRead = epoch === undefined
 			const skipForBreaker = skipRead && !skipForSlots
-			yield* Effect.annotateCurrentSpan("cache.slots_held", slotsHeld)
+			yield* annotate({ "cache.slots_held": slotsHeld })
 			if (skipRead) {
-				yield* Effect.annotateCurrentSpan(
-					"cache.skip_reason",
-					skipForBreaker ? "breaker" : "slots_held",
-				)
+				yield* annotate({
+					"cache.skip_reason": skipForBreaker ? "breaker" : "slots_held",
+				})
 			}
 			const read = skipRead
 				? { value: undefined, timedOut: false as const }
@@ -479,7 +486,7 @@ export const makeEdgeCacheService = (
 			const readEndedAt = yield* Clock.currentTimeMillis
 			const readMs = Num.subtract(readEndedAt, readStartedAt)
 			if (epoch !== undefined) recordReadOutcome(options.bucket, epoch, read.timedOut, readEndedAt)
-			yield* Effect.annotateCurrentSpan({
+			yield* annotate({
 				"cache.read_ms": readMs,
 				"cache.read_status": skipRead
 					? "skipped"
@@ -507,14 +514,14 @@ export const makeEdgeCacheService = (
 						Effect.option,
 					)
 					if (Option.isSome(decoded)) {
-						yield* Effect.annotateCurrentSpan({ "cache.hit": true, "cache.outcome": "hit" })
+						yield* annotate({ "cache.hit": true, "cache.outcome": "hit" })
 						return { value: decoded.value, hit: true }
 					}
 					// Fall through to recompute on decode failure (poisoned/stale entry).
-					yield* Effect.annotateCurrentSpan("cache.read_status", "decode_miss")
+					yield* annotate({ "cache.read_status": "decode_miss" })
 				} else {
 					const value = read.value as A
-					yield* Effect.annotateCurrentSpan({ "cache.hit": true, "cache.outcome": "hit" })
+					yield* annotate({ "cache.hit": true, "cache.outcome": "hit" })
 					return { value, hit: true }
 				}
 			}
@@ -524,12 +531,20 @@ export const makeEdgeCacheService = (
 			// membership lookups) rely on the write completing before the response returns so
 			// a deferred write can never race ahead of and undo a subsequent invalidation.
 			yield* writeValue(value)
-			yield* Effect.annotateCurrentSpan("cache.outcome", "miss")
+			yield* annotate({ "cache.outcome": "miss" })
 			return { value, hit: false }
 		})
 
 		return yield* body
 	})
+
+	const getOrCompute = <A, E, R, I = unknown>(
+		options: EdgeCacheGetOrComputeOptions<A, I>,
+		compute: Effect.Effect<A, E, R>,
+	): Effect.Effect<EdgeCacheResult<A>, E, R> =>
+		options.recordSpan === false
+			? readOrCompute(options, compute)
+			: readOrCompute(options, compute).pipe(Effect.withSpan("EdgeCacheService.getOrCompute"))
 
 	const invalidate = Effect.fn("EdgeCacheService.invalidate")(function* (
 		options: EdgeCacheInvalidateOptions,

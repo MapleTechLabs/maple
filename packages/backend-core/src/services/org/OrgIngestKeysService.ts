@@ -36,6 +36,7 @@ import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
 import { Env } from "@maple/backend-platform/Env"
 import { makeExpiringStore } from "@maple/backend-platform/expiring-store"
+import { logOncePerIsolate } from "@maple/backend-platform/observability/log-once"
 import {
 	openSecret,
 	sealSecret,
@@ -109,8 +110,13 @@ export class OrgIngestKeysService extends Context.Service<OrgIngestKeysService>(
 			// One-way fingerprint of the configured HMAC key. Operators diff this
 			// against the ingest gateway's `maple.ingest.hmac_fingerprint` to detect
 			// env-var drift between the two services without exposing the secret.
-			yield* Effect.logInfo("OrgIngestKeysService.hmac_fingerprint").pipe(
-				Effect.annotateLogs({ hmac_fingerprint: computeHmacFingerprint(lookupHmacKey) }),
+			yield* logOncePerIsolate(
+				"OrgIngestKeysService.hmac_fingerprint",
+				Effect.suspend(() =>
+					Effect.logInfo("OrgIngestKeysService.hmac_fingerprint").pipe(
+						Effect.annotateLogs({ hmac_fingerprint: computeHmacFingerprint(lookupHmacKey) }),
+					),
+				),
 			)
 
 			// Untraced: this wraps a single `Database.execute`, which already emits its

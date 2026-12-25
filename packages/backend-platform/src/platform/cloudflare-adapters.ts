@@ -25,8 +25,15 @@ export const rateLimiterAdapter = (client: Cloudflare.Workers.RateLimitClient): 
 		),
 })
 
-const objectStoreError = (error: { readonly message: string; readonly cause: unknown }) =>
-	new ObjectStoreError({ message: error.message, cause: error.cause })
+/** R2's passing refusals: internal error, service unavailable, too many requests. */
+const TRANSIENT_R2_CODES: ReadonlyArray<number> = [10001, 10043, 10058]
+
+export const objectStoreError = (error: Pick<Cloudflare.R2.R2Error, "message" | "cause" | "code">) =>
+	new ObjectStoreError({
+		message: error.message,
+		cause: error.cause,
+		transient: error.code !== undefined && Arr.contains(TRANSIENT_R2_CODES, error.code),
+	})
 
 export const readOnlyObjectStoreAdapter = (client: Cloudflare.R2.ReadBucketClient): ObjectStore => ({
 	getBytes: (key) =>

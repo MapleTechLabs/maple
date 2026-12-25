@@ -23,6 +23,7 @@ import {
 import {
 	AlertDestinationId,
 	AlertFlowRunId,
+	AlertRuleId,
 	ErrorIssueVerificationId,
 	IssueEscalationId,
 	OrgId,
@@ -61,8 +62,17 @@ const alertFlowRun = makeScheduledEntity(
 )
 const alertDelivery = makeScheduledEntity(
 	"AlertDeliveryDestination",
-	Schema.Struct({ orgId: OrgId, destinationId: AlertDestinationId }),
-	{ minRescheduleMs: 10_000, defaultWindowMs: 5_000 },
+	// `ruleId` narrows one drain to that rule's rows; every follow-up covers the whole destination.
+	Schema.Struct({
+		orgId: OrgId,
+		destinationId: AlertDestinationId,
+		ruleId: Schema.optional(AlertRuleId),
+	}),
+	{
+		minRescheduleMs: 10_000,
+		defaultWindowMs: 5_000,
+		followUpData: ({ orgId, destinationId }) => ({ orgId, destinationId }),
+	},
 )
 const alertMember = makeScheduledEntity("AlertMemberDelivery", Schema.Struct({ orgId: OrgId }), {
 	minRescheduleMs: 10_000,
@@ -107,6 +117,7 @@ export const makeAlertingClusterLayers = (handlers: {
 	readonly alertDelivery: (
 		orgId: OrgId,
 		destinationId: AlertDestinationId,
+		ruleId?: AlertRuleId,
 	) => Effect.Effect<{ readonly nextAtMs: number | null }>
 	readonly alertMemberDelivery: (orgId: OrgId) => Effect.Effect<{ readonly nextAtMs: number | null }>
 	readonly issueEscalation: (
@@ -125,7 +136,9 @@ export const makeAlertingClusterLayers = (handlers: {
 				.alertFlowRun(orgId, runId, { force: mode === "immediate" })
 				.pipe(Effect.map(({ nextWakeAt }) => ({ nextAtMs: nextWakeAt }))),
 		),
-		alertDelivery.toLayer(({ orgId, destinationId }) => handlers.alertDelivery(orgId, destinationId)),
+		alertDelivery.toLayer(({ orgId, destinationId, ruleId }) =>
+			handlers.alertDelivery(orgId, destinationId, ruleId),
+		),
 		alertMember.toLayer(({ orgId }) => handlers.alertMemberDelivery(orgId)),
 		issueEscalation.toLayer(({ orgId, escalationId }) => handlers.issueEscalation(orgId, escalationId)),
 		smartAlerts.toLayer(({ orgId }) => handlers.smartAlerts(orgId)),
@@ -161,12 +174,15 @@ export const dispatchAlertingClusterTrigger = (trigger: AlertingClusterTrigger) 
 					? yield* alertFlowRun.dispatchNow(entityId, data)
 					: yield* alertFlowRun.dispatch(entityId, data, trigger.wakeAt ?? now)
 			}
-			case "AlertDeliveryDestination":
-				return yield* alertDelivery.dispatch(
-					`${trigger.orgId}:${trigger.destinationId}`,
-					{ orgId: trigger.orgId, destinationId: trigger.destinationId },
-					trigger.dueAt ?? now,
-				)
+			case "AlertDeliveryDestination": {
+				const entityId = `${trigger.orgId}:${trigger.destinationId}`
+				const data = { orgId: trigger.orgId, destinationId: trigger.destinationId }
+				// A rule's wake gets a unique key: two rules, or a rule and the end of the tick, can
+				// fall in one 5s slot, where the second wake would be dropped as already processed.
+				return trigger.ruleId === undefined
+					? yield* alertDelivery.dispatch(entityId, data, trigger.dueAt ?? now)
+					: yield* alertDelivery.dispatchNow(entityId, { ...data, ruleId: trigger.ruleId })
+			}
 			case "AlertMemberNotifications":
 				return yield* alertMember.dispatch(
 					trigger.orgId,

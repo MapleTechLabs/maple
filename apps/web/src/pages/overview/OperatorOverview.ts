@@ -68,6 +68,7 @@ import {
 	facetsReady,
 	facetsWindowAt,
 	isSameHint,
+	likelyState,
 	refinementArgs,
 	seriesSampling,
 	type Search,
@@ -232,16 +233,32 @@ const resolve = ({ props, queries }: QueryState): Resolved | null => {
 	}
 }
 
+const scopedTo = ({ props }: QueryState, window: TimeWindow, facetsState: FacetsState) => ({
+	orgId: props.context.orgId,
+	startTime: window.startTime,
+	endTime: window.endTime,
+	environments: environmentFilter(facetsState),
+})
+
 /** The window plus the environment filter, for the gated reads; `undefined` until they may start. */
 const scopedArgs = (state: QueryState) => {
 	const resolved = resolve(state)
-	if (resolved === null || !canFetch(resolved.facetsState)) return undefined
-	return {
-		orgId: state.props.context.orgId,
-		startTime: resolved.window.startTime,
-		endTime: resolved.window.endTime,
-		environments: environmentFilter(resolved.facetsState),
-	}
+	return resolved === null || !canFetch(resolved.facetsState)
+		? undefined
+		: scopedTo(state, resolved.window, resolved.facetsState)
+}
+
+/** The gated reads' likely args while a first visit waits for its facets; `undefined` otherwise. */
+const warmArgs = (state: QueryState) => {
+	const resolved = resolve(state)
+	const likely = resolved === null ? undefined : likelyState(resolved.facetsState)
+	return resolved === null || likely === undefined ? undefined : scopedTo(state, resolved.window, likely)
+}
+
+/** The log volume's args: the gated ones plus the pinned namespace. */
+const logArgs = ({ props }: QueryState, scoped: ReturnType<typeof scopedArgs>) => {
+	const pin = props.context.pinnedNamespace
+	return scoped && { ...scoped, namespaces: pin === null ? undefined : [pin] }
 }
 
 /** The setup card with its stored quick-start state; `null` self-hosted. */
@@ -340,17 +357,21 @@ const OverviewDef = Html.component({
 		},
 		logs: {
 			query: GetLogVolume,
-			args: (state) => {
-				if (!wants(state, "telemetry")) return undefined
-				const scoped = scopedArgs(state)
-				const pin = state.props.context.pinnedNamespace
-				return Option.getOrUndefined(
-					Option.map(Option.fromUndefinedOr(scoped), (scoped) => ({
-						...scoped,
-						namespaces: pin === null ? undefined : [pin],
-					})),
-				)
-			},
+			args: (s) => (wants(s, "telemetry") ? logArgs(s, scopedArgs(s)) : undefined),
+		},
+		// Nothing draws these three: on a first visit they start the likely reads beside the facets, and
+		// `snapshot`, `series` and `logs` take the same cache entries over when the facets agree.
+		warmSnapshot: {
+			query: GetHealthSnapshot,
+			args: (s) => (wants(s, "services") ? warmArgs(s) : undefined),
+		},
+		warmSeries: {
+			query: GetOverviewSeries,
+			args: (s) => (wants(s, "services", "telemetry") ? warmArgs(s) : undefined),
+		},
+		warmLogs: {
+			query: GetLogVolume,
+			args: (s) => (wants(s, "telemetry") ? logArgs(s, warmArgs(s)) : undefined),
 		},
 		// The exact pre-sampling volume, only while sampling is on over every environment.
 		refinement: {

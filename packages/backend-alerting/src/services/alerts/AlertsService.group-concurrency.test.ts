@@ -86,6 +86,7 @@ const createGroupedRule = (
 	orgId: ReturnType<typeof asOrgId>,
 	userId: ReturnType<typeof asUserId>,
 	destinationId: AlertDestinationId,
+	consecutiveBreachesRequired = 1,
 ) =>
 	alerts.createRule(
 		orgId,
@@ -101,7 +102,7 @@ const createGroupedRule = (
 			threshold: 5,
 			windowMinutes: 5,
 			minimumSampleCount: 10,
-			consecutiveBreachesRequired: 1,
+			consecutiveBreachesRequired,
 			consecutiveHealthyRequired: 1,
 			renotifyIntervalMinutes: 30,
 			destinationIds: [destinationId],
@@ -234,6 +235,69 @@ describe("AlertsService concurrent group writes", () => {
 		}).pipe(
 			Effect.provide(
 				makeLayer(roundTripDb, makeWarehouseStub({ tracesAggregateRows: breachingRows(services) }), {
+					fetch: okFetch,
+				}),
+			),
+		)
+	})
+
+	it.effect("stores each quiet group's state without a span for it", () => {
+		const testDb = createTestDb(trackedDbs)
+		const services = serviceNames(12)
+		const { spans, tracer } = makeRecordingTracer()
+		const quietRows = Arr.map(services, (groupName) =>
+			tracesRow({ groupName, count: 200, errorRate: 1, estimatedSpanCount: 200 }),
+		)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_quiet_groups")
+			const userId = asUserId("user_quiet_groups")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createGroupedRule(alerts, orgId, userId, destination.id)
+
+			yield* alerts.runSchedulerTick().pipe(Effect.withTracer(tracer))
+
+			assert.lengthOf(spansNamed(spans, "AlertsService.processEvaluation"), 0)
+			assert.lengthOf(spansNamed(spans, "AlertsService.flushRuleStates"), 1)
+			const states = yield* Effect.promise(() =>
+				testDb.pglite.query(`select 1 from alert_rule_states where rule_id = $1`, [rule.id]),
+			)
+			assert.lengthOf(states.rows, services.length)
+
+			// Nothing changed a minute later, so there is no state to write and no span for it.
+			yield* TestClock.adjust(Duration.minutes(1))
+			const second = yield* alerts.runSchedulerTick().pipe(Effect.withTracer(tracer))
+			assert.strictEqual(second.evaluatedCount, 1)
+			assert.strictEqual(second.evaluationFailureCount, 0)
+			assert.lengthOf(spansNamed(spans, "AlertsService.processEvaluation"), 0)
+			assert.lengthOf(spansNamed(spans, "AlertsService.flushRuleStates"), 1)
+		}).pipe(
+			Effect.provide(
+				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: quietRows }), { fetch: okFetch }),
+			),
+		)
+	})
+
+	it.effect("keeps the span of a breach that opens no incident yet", () => {
+		const testDb = createTestDb(trackedDbs)
+		const services = serviceNames(3)
+		const { spans, tracer } = makeRecordingTracer()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_first_breach")
+			const userId = asUserId("user_first_breach")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createGroupedRule(alerts, orgId, userId, destination.id, 2)
+
+			yield* alerts.runSchedulerTick().pipe(Effect.withTracer(tracer))
+
+			assert.lengthOf(spansNamed(spans, "AlertsService.processEvaluation"), services.length)
+			assert.strictEqual((yield* incidentsWithState(testDb, rule.id)).incidents, 0)
+		}).pipe(
+			Effect.provide(
+				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: breachingRows(services) }), {
 					fetch: okFetch,
 				}),
 			),
