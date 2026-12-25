@@ -122,7 +122,7 @@ const Row = <const C extends View.Children<RecommendationMessage>>(
 
 /** Only a rename can be mapped at ingest; the other kinds are fixed in the SDK. */
 const resolvesOf = (issue: V2Recommendation) => [
-	"the deprecated key stops appearing on your spans",
+	`${issue.source_key} stops appearing on your spans`,
 	...(isApplyable(issue) ? ["an ingest mapping covers the key", "you apply the rename"] : []),
 ]
 
