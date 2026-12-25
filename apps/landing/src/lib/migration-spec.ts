@@ -146,9 +146,10 @@ const typeOf = (field: Field): string => {
 		return `list of ${most}${typeOf(field.items)}`
 	}
 	if (field.properties !== undefined) {
-		const names = Arr.map(Rec.keys(field.properties), (name) =>
-			Arr.contains(field.required ?? [], name) ? `\`${name}\`` : `\`${name}\` (optional)`,
-		)
+		const names = Arr.map(Rec.toEntries(field.properties), ([name, inner]) => {
+			const needed = Arr.contains(field.required ?? [], name) ? "" : "optional, "
+			return `\`${name}\` (${needed}${typeOf(inner)})`
+		})
 		return `object with ${Arr.join(names, ", ")}`
 	}
 	if (field.type === "object") return "flat object: string, number, boolean or list of strings"

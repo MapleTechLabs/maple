@@ -152,7 +152,10 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 			["other", "span-metrics", "skipped"],
 		]),
 	)
-	expect(maple.items.get("signoz dashboard d2")?.reason).toContain("old format")
+	expect(maple.items.get("signoz dashboard d2")).toMatchObject({
+		state: "cannot_move",
+		reason: expect.stringContaining("old format"),
+	})
 	expect(repo.read(".maple-migration/signoz/dashboard-d1.json")).toContain("Latency")
 	expect(repo.read(".maple-migration/signoz/alert-r1.json")).toContain("compositeQuery")
 
@@ -216,6 +219,8 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 			attributes: {
 				"signoz.events": [retried],
 				"signoz.links": ['{"traceId":"c1","spanId":"d1","refType":"FOLLOWS_FROM"}'],
+				"otel.scope.name": "orders-http",
+				"otel.scope.version": "1.2.0",
 			},
 		},
 		{ kind: "client", status: "ok", parent_span_id: "bbbbbbbbbbbbbbb1" },
@@ -358,6 +363,21 @@ it.each([
 	})
 })
 
+it("takes a server without a list of downtimes", async () => {
+	const before = ({ path }: { readonly path: string }) =>
+		path.endsWith("/downtime_schedules") ? new Response("not found", { status: 404 }) : undefined
+	const { run } = await setUp(makeFakeSignoz({ before }), makeFakeMaple({ days: 1, services: [] }))
+	expect(await run("check")).toEqual({ code: 0, output: "access: ok for SigNoz\n" })
+})
+
+it("names an address that is not SigNoz", async () => {
+	const before = () => new Response("<!doctype html><title>Shop</title>")
+	const { run } = await setUp(makeFakeSignoz({ before }), makeFakeMaple({ days: 1, services: [] }))
+	const checked = await run("check")
+	expect(checked.code).toBe(4)
+	expect(checked.output).toContain("There is no list of dashboards at SIGNOZ_URL http")
+})
+
 it("sends a password with a bare percent sign as it is", async () => {
 	const passwords: Array<string | null> = []
 	const address = await serve(async (request) => {
@@ -380,6 +400,33 @@ it("names a wrong ClickHouse user", async () => {
 	expect(checked.code).toBe(4)
 	expect(checked.output).toContain("can't read signoz_logs.distributed_logs_v2")
 	expect(checked.output).not.toContain("wrong@")
+})
+
+it("lists what the Community edition has, and asks once for what it does not", async () => {
+	const maple = makeFakeMaple({ days: 1, services: [] })
+	const signoz = makeFakeSignoz({ edition: "community" })
+	const { run } = await setUp(signoz, maple)
+	const listed = await run("inventory")
+	expect(listed, listed.output).toMatchObject({ code: 0 })
+	expect(listed.output).not.toContain("could not list")
+	expect(maple.items.get("signoz other pipeline:p1")).toMatchObject({ name: "nginx" })
+	for (const path of ["/api/v2/log_pipelines", "/api/v2/metric_reduction_rules"]) {
+		expect(Arr.filter(signoz.calls, (call) => call.path === path)).toHaveLength(1)
+	}
+})
+
+it.each([
+	["v1", expect.not.objectContaining({ "otel.scope.name": expect.anything() })],
+	["v2", expect.objectContaining({ "otel.scope.name": "orders-http" })],
+] as const)("reads a span that ends before it starts, in %s", async (version, attributes) => {
+	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
+	// SigNoz keeps the difference as an unsigned number: this is -1 ms.
+	const spans = [spanRow(nanosAgo(1), 1, { duration: "18446744073708551616" })]
+	const { run } = await setUp(makeFakeSignoz({ version, spans }), maple)
+	expect(await run("inventory")).toMatchObject({ code: 0 })
+	const uploaded = await run("upload", "--signal", "traces")
+	expect(uploaded, uploaded.output).toMatchObject({ code: 0 })
+	expect(maple.recordsOf("signoz", "traces")).toMatchObject([{ duration_ms: 0, attributes }])
 })
 
 it("lists what an older version has", async () => {

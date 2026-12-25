@@ -161,12 +161,15 @@ const isUsedUp = (headers) => {
 	return false
 }
 
+/** A 501 stays: the server does not have what was asked for. */
+const isDown = (status) => status >= 500 && status !== 501
+
 /** Whether waiting helps: no network, a busy server or one that is down. Everything else needs somebody. */
 const isPassing = (error) =>
 	error instanceof Stop
 		? error.code === EXIT.later
 		: error.status === 429 ||
-			error.status >= 500 ||
+			isDown(error.status) ||
 			/^(ECONN|ENOTFOUND|ENETDOWN|ENETUNREACH|EHOSTUNREACH|EAI_|ETIMEDOUT|EPIPE|UND_ERR)/.test(
 				error.cause?.code ?? error.code ?? "",
 			)
@@ -228,7 +231,7 @@ const request = async (address, init = {}, { once = false, stream = false, toMap
 		if (lost === undefined) {
 			const wait = askedWait(response.headers)
 			if (wait !== null && isUsedUp(response.headers)) pausedUntil.set(url.origin, Date.now() + wait)
-			const isBusy = response.status === 429 || (once ? response.status === 503 : response.status >= 500)
+			const isBusy = response.status === 429 || (once ? response.status === 503 : isDown(response.status))
 			isAskedByMaple = toMaple && response.status === 429 && response.headers.has("retry-after")
 			if (isAskedByMaple && options.wait) attempt = 1
 			if (!isBusy || attempt === 8) {
@@ -733,9 +736,15 @@ const inventory = async (loaded) => {
 	}
 	const folder = join(HOME, adapter.tool)
 	mkdirSync(folder, { recursive: true, mode: 0o700 })
+	const files = new Set()
 	for (const item of items) {
 		if (item.definition === undefined) continue
-		const file = `${item.kind}-${String(item.source_id).replace(/[^\w.-]+/g, "_")}.json`
+		const name = `${item.kind}-${String(item.source_id).replace(/[^\w.-]+/g, "_")}`
+		let file = `${name}.json`
+		// Two ids can end up with one name, also where the disk takes `aB` and `ab` for the same.
+		for (let next = 2; files.has(file.toLowerCase()); next++) file = `${name}_${next}.json`
+		files.add(file.toLowerCase())
+		if (file !== `${name}.json`) print(`${item.kind} ${item.source_id} is in ${file}`)
 		writeFileSync(join(folder, file), JSON.stringify(item.definition, null, 2), { mode: 0o600 })
 	}
 	for (let from = 0; from < items.length; from += 100) {
@@ -980,16 +989,15 @@ const sendMissing = async (adapters, state) => {
 			const isIssuesDay = options.day === undefined || options.signal !== undefined
 			if (hasIssues && isWanted("issues") && isIssuesDay) {
 				hasSentIssues = true
-				if (!done.has(`${slug} issues ${today()}`)) {
-					const sentBefore = await daysOf({ signal: "issues" })
-					const isSent = sentBefore.some((entry) => entry.tool === slug && entry.day === today() && entry.uploaded)
-					if (options.again || !isSent) {
-						const most = Math.max(0, ISSUES_MAX - issuesOfOthers(sentBefore, slug))
-						if (options.day && !options.day.includes(today())) {
-							print(`${slug} issues have no past days: they are sent as they are now, as ${today()}`)
-						}
-						await send({ signal: "issues", day: today(), isComplete: isSent, most })
+				const sentBefore = await daysOf({ signal: "issues" })
+				const isSent = sentBefore.some((entry) => entry.tool === slug && entry.day === today() && entry.uploaded)
+				// Maple opens this day again too when it lost a file of it.
+				if (!isSent || (options.again && !done.has(`${slug} issues ${today()}`))) {
+					const most = Math.max(0, ISSUES_MAX - issuesOfOthers(sentBefore, slug))
+					if (options.day && !options.day.includes(today())) {
+						print(`${slug} issues have no past days: they are sent as they are now, as ${today()}`)
 					}
+					await send({ signal: "issues", day: today(), isComplete: isSent, most })
 				}
 			}
 			for (const row of migration.history) {

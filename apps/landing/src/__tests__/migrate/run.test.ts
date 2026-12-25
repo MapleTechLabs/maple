@@ -312,6 +312,41 @@ it("sends nothing before the person starts the import, and stops when only live 
 	expect((await waiting).output).toContain("no history to send: only live data moves")
 })
 
+it("sends the issues again when Maple lost their file while it waits", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["api"] })
+	const { run } = await setUp(maple)
+	const env = { TOY_ISSUES: "2" }
+	await run(["inventory", ...TOY], env)
+	const waiting = run(["upload", ...TOY, "--wait", "--every", "1"], env)
+	const issues = `toy issues ${dayBefore(0)}`
+	await vi.waitFor(() => expect(maple.days.has(`toy logs ${dayBefore(1)}`)).toBe(true), 20_000)
+	expect(maple.days.has(issues)).toBe(true)
+	maple.days.delete(issues)
+	maple.files.delete(`${issues} 0`)
+	await vi.waitFor(() => expect(maple.days.has(issues)).toBe(true), 20_000)
+	expect(maple.recordsOf("toy", "issues")).toHaveLength(2)
+	maple.goLive("api", Date.now() - 2 * HOUR)
+	expect(await waiting).toMatchObject({ code: 0 })
+})
+
+it("keeps the definitions of two items apart whose ids give one file name", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["api"] })
+	const { repo, run } = await setUp(maple)
+	const boards = `["a/b", "a?b", "A_b"].map((id) => ({ kind: "dashboard", source_id: id, name: id, definition: { id } })),`
+	repo.write(
+		".maple-migration/toy.mjs",
+		repo.read(".maple-migration/toy.mjs").replace("items: [", `items: [...${boards}`),
+	)
+	const ran = await run(["inventory", ...TOY])
+	expect(ran.output).toContain("dashboard a?b is in dashboard-a_b_2.json\n")
+	const files = ["dashboard-a_b", "dashboard-a_b_2", "dashboard-A_b_3"]
+	expect(Arr.map(files, (file) => JSON.parse(repo.read(`.maple-migration/toy/${file}.json`)).id)).toEqual([
+		"a/b",
+		"a?b",
+		"A_b",
+	])
+})
+
 it("hides what an adapter prints of the environment", async () => {
 	const maple = makeFakeMaple({ days: 1, services: ["api"] })
 	const { repo, run } = await setUp(maple)

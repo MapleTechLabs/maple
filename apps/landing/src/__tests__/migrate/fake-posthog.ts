@@ -235,6 +235,8 @@ export const makeFakePosthog = (options: {
 	readonly rowsPerFile?: number
 	/** The status an export ends with. */
 	readonly ends?: "Completed" | "Failed"
+	/** How often an export is asked for before it is ready. */
+	readonly runningPolls?: number
 	/** Every nth request is refused for its rate once. */
 	readonly refuseEvery?: number
 	/** The first downloads that break off in the middle. */
@@ -355,7 +357,7 @@ export const makeFakePosthog = (options: {
 		const run = runs.get(request.path.split("/").at(-2) ?? "")
 		if (run === undefined) return notFound()
 		run.polls += 1
-		if (run.polls === 1) return VendorFake.json({ status: "Running" })
+		if (run.polls <= (options.runningPolls ?? 1)) return VendorFake.json({ status: "Running" })
 		return VendorFake.json(
 			options.ends === "Failed"
 				? { status: "Failed", error: "The export ran out of memory" }

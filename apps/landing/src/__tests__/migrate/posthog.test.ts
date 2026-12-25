@@ -20,9 +20,11 @@ const setUp = async (
 	posthog: ReturnType<typeof makeFakePosthog>,
 	maple: ReturnType<typeof makeFakeMaple>,
 	runtime?: string,
+	speed = "1",
 ) => {
 	const repo = repository([shipped("posthog.mjs")], runtime)
 	const env = {
+		CLOCK_SPEED: speed,
 		POSTHOG_PERSONAL_API_KEY: TOKEN,
 		POSTHOG_PROJECT_ID: PROJECT,
 		POSTHOG_URL: await serve(posthog.handler),
@@ -72,6 +74,7 @@ it.each(["node", "bun"])("moves a project's past with %s", async (runtime) => {
 			event(5, later(noon, 4000), { event: "$autocapture", properties: browser }),
 			event(6, later(noon, 5000), { event: "$ai_generation", properties: browser }),
 			event(7, later(noon, 6000), { event: "$pageview", properties: browser }),
+			event(8, later(noon, 7000), { event: "$exception", properties: browser }),
 			...Arr.makeBy(20, (index) => event(100 + index, later(daysAgo(2, 0), index))),
 		],
 		logs: [log(1, noon)],
@@ -101,7 +104,7 @@ it.each(["node", "bun"])("moves a project's past with %s", async (runtime) => {
 		],
 	})
 	const items = Arr.map([...maple.items.values()], (item) => [item.kind, item.source_id, item.state])
-	expect(items).toHaveLength(113)
+	expect(items).toHaveLength(114)
 	expect(items.slice(100)).toEqual([
 		["dashboard", "101", "found"],
 		["dashboard", "insight:alone111", "found"],
@@ -115,6 +118,7 @@ it.each(["node", "bun"])("moves a project's past with %s", async (runtime) => {
 		["other", "session-recordings", "cannot_move"],
 		["other", "event:$autocapture", "cannot_move"],
 		["other", "event:$ai_generation", "cannot_move"],
+		["other", "event:$exception", "cannot_move"],
 		["other", "person-properties", "cannot_move"],
 	])
 	const definition = repo.read(".maple-migration/posthog/dashboard-1.json")
@@ -322,6 +326,34 @@ it("names what the key is missing", async () => {
 		POSTHOG_PERSONAL_API_KEY: "phx_wrong",
 	})
 	expect(wrongKey.output).toContain("does not accept POSTHOG_PERSONAL_API_KEY")
+})
+
+it("leaves out spans without a valid id and says so", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
+	const noon = daysAgo(1)
+	const spans = [
+		span(0, noon),
+		{ ...span(1, noon), span_id: "0000000000000000" },
+		{ ...span(2, noon), trace_id: "" },
+	]
+	const { run } = await setUp(makeFakePosthog({ spans }), maple)
+	await run("inventory")
+	const uploaded = await run("upload", "--signal", "traces")
+	expect(uploaded, uploaded.output).toMatchObject({ code: 0 })
+	expect(uploaded.output).toContain(
+		`2 spans of ${dayOf(noon)} have no valid trace or span id and are left out`,
+	)
+	expect(maple.recordsOf("posthog", "traces")).toMatchObject([{ span_id: "0000000000000001" }])
+})
+
+it("says that it still waits for a long export", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
+	const posthog = makeFakePosthog({ events: [event(1, daysAgo(1))], runningPolls: 9 })
+	const { run } = await setUp(posthog, maple, undefined, "1000")
+	await run("inventory")
+	const uploaded = await run("upload")
+	expect(uploaded, uploaded.output).toMatchObject({ code: 0 })
+	expect(uploaded.output).toContain(`still making its export of ${dayOf(daysAgo(1))}, 1 min so far`)
 })
 
 it("stops and says why when an export failed", async () => {

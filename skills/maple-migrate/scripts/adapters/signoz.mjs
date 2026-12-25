@@ -240,7 +240,10 @@ const KINDS = [null, "internal", "server", "client", "producer", "consumer"]
 const SPAN_COLUMNS = `toString(${SPANS.ticks}) AS time, toString(trace_id) AS trace, span_id, parent_span_id, name, kind, toString(duration_nano) AS duration, status_code, status_message, ${ATTRIBUTES}, toJSONString(resources_string) AS resources, toJSONString(events) AS happened, links`
 
 async function* spansOf(ctx, from, to) {
-	for await (const row of read(ctx, SPANS, SPAN_COLUMNS, from, to)) {
+	const columns = await columnsOf(ctx, SPANS.table)
+	const select = `${SPAN_COLUMNS}, ${columns.has("scope") ? "toJSONString(scope)" : "'{}'"} AS origin`
+	for await (const row of read(ctx, SPANS, select, from, to)) {
+		const scope = JSON.parse(row.origin)
 		const resource = JSON.parse(row.resources)
 		// Each event is JSON of its own.
 		const events = JSON.parse(row.happened)
@@ -257,7 +260,8 @@ async function* spansOf(ctx, from, to) {
 			kind: KINDS[row.kind],
 			...originOf(resource),
 			time: isoTime(row.time),
-			duration_ms: Number(row.duration) / 1e6,
+			// A span that ends before it starts is stored as a huge number.
+			duration_ms: Math.max(0, Number(BigInt.asIntN(64, BigInt(row.duration))) / 1e6),
 			status: [null, "ok", "error"][row.status_code],
 			status_message: cut(row.status_message, 10_000) || null,
 			attributes: ctx.attributes({
@@ -265,6 +269,8 @@ async function* spansOf(ctx, from, to) {
 				// A record has one exception and no events or links. The others stay readable here.
 				"signoz.events": events.length > (thrown ? 1 : 0) ? events.filter((text) => text !== thrown) : null,
 				"signoz.links": links.length > 0 ? links : null,
+				"otel.scope.name": scope.name || null,
+				"otel.scope.version": scope.version || null,
 			}),
 			resource,
 			exception: exception && {
@@ -395,8 +401,8 @@ const get = async (ctx, path, query = {}) => {
 	return body.data
 }
 
-/** SigNoz answers an address it does not know with its web page. */
-const isUnknown = (error) => error.status === 404 || error.status === 405 || error.status === 200
+/** SigNoz answers an address it does not know with its web page, and 501 where its edition has nothing. */
+const isUnknown = (error) => [200, 404, 405, 501].includes(error.status)
 
 const listOf = async (ctx, path, key) => {
 	const found = []
@@ -441,7 +447,10 @@ const dashboardsOf = async (ctx) => {
 			name: row.spec?.display?.name || row.data?.title || row.name || row.id,
 			definition: path === "v2/dashboards" && !row.legacy ? await get(ctx, `v2/dashboards/${row.id}`) : row,
 			...(row.legacy
-				? { reason: "In an old format that SigNoz's API can't hand out. Export its JSON in SigNoz to rebuild it." }
+				? {
+						state: "cannot_move",
+						reason: "In an old format that SigNoz's API can't hand out. Export its JSON in SigNoz to rebuild it.",
+					}
 				: undefined),
 		})
 	}
@@ -566,27 +575,21 @@ export default {
 
 	async check(ctx) {
 		const missing = []
-		try {
-			await get(ctx, "v1/downtime_schedules")
-		} catch (error) {
-			if (error.status === 401) {
-				return { ok: false, problem: `${base(ctx)} does not accept SIGNOZ_API_KEY. It is wrong or has expired` }
-			}
-			if (error.status === 404 || error.status === 200) {
-				return { ok: false, problem: `There is no SigNoz API at SIGNOZ_URL ${base(ctx)}` }
-			}
-			// Nice to have. The lists below are not.
-			if (error.status !== 403) throw error
-		}
 		for (const [what, paths] of [
 			["dashboards", DASHBOARDS],
 			["alert rules", RULES],
 		]) {
 			try {
 				if ((await firstListOf(ctx, paths, what)) === null) {
-					return { ok: false, problem: `${base(ctx)} has no list of ${what}. This SigNoz may be too old, update it` }
+					return {
+						ok: false,
+						problem: `There is no list of ${what} at SIGNOZ_URL ${base(ctx)}. The address is wrong, or this SigNoz is too old`,
+					}
 				}
 			} catch (error) {
+				if (error.status === 401) {
+					return { ok: false, problem: `${base(ctx)} does not accept SIGNOZ_API_KEY. It is wrong or has expired` }
+				}
 				if (error.status !== 403) throw error
 				missing.push(what)
 			}

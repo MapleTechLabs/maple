@@ -34,14 +34,14 @@ Between 00:00 and 01:00 UTC the runner waits: it sends a day one hour after it e
 
 - `--fake` starts fakes of all four tools. `--adapter posthog --fake` takes one.
 - With a real account, name the tool and give its access:
-  `SENTRY_AUTH_TOKEN=… bun --env-file=<stack env> scripts/migration-e2e.ts --adapter sentry`. It only
+  `SENTRY_AUTH_TOKEN=… SENTRY_ORG=<slug> bun --env-file=<stack env> scripts/migration-e2e.ts --adapter sentry`. It only
   reads from the tool. `--days` sets how much history to move (7).
 - `--api` is the API's address when it is not `http://127.0.0.1:3472`.
 - `--after-step '<command>'` runs a command after each step, with the step's name in `E2E_STEP` and the
   temporary repository in `E2E_REPO`. Use it to take screenshots, or to stop the pollers at
   `half-imported`. The steps of the second migration begin with `again-`.
 
-It ends with "Everything matched." or the list of what did not, and exits with 1. A migration that is
+It ends with "Everything matched." and exits with 0, or with the list of what did not match and exits with 1. A migration that is
 open when it starts is stopped. For a second run on the same UTC day, empty the `migration*` tables
 first: the script sets the time a migration was created, so the one of the last run would count as newer.
 

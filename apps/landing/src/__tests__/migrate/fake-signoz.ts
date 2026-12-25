@@ -76,6 +76,7 @@ export const spanRow = (
 		happened: "[]",
 		// The exporter writes the parent as the first reference, empty for a root.
 		links: toJson([{ refType: "CHILD_OF" }]),
+		origin: toJson({ name: "orders-http", version: "1.2.0" }),
 		...columns,
 	}),
 })
@@ -165,11 +166,14 @@ export const makeFakeSignoz = (options: {
 	readonly access?: "viewer" | "no-sql" | "no-dashboards" | "expired"
 	/** `v1`: before the lists of dashboards and rules moved. */
 	readonly version?: "v1" | "v2"
+	/** The Community edition answers 501 to the lists it does not have. */
+	readonly edition?: "community"
 	/** Answers instead of SigNoz, for outages. */
 	readonly before?: (request: VendorFake.VendorFakeRequest) => Response | undefined
 }) => {
 	const access = options.access ?? "viewer"
 	const isOld = options.version === "v1"
+	const isCommunity = options.edition === "community"
 	const statements: Array<string> = []
 
 	const series = Arr.map(options.series ?? [], (one, index) => ({
@@ -229,7 +233,9 @@ export const makeFakeSignoz = (options: {
 			if (sql.includes("logs_v2"))
 				return { columns: ["timestamp", "body", "body_v2", "event_name"], rows: [] }
 			return {
-				columns: sql.includes("samples_v4") ? ["unix_milli", "value", "flags"] : ["timestamp"],
+				columns: sql.includes("samples_v4")
+					? ["unix_milli", "value", "flags"]
+					: ["timestamp", ...(isOld ? [] : ["scope"])],
 				rows: [],
 			}
 		}
@@ -305,6 +311,7 @@ export const makeFakeSignoz = (options: {
 				{ records: String(rows.length), oldest: String(Option.getOrElse(oldest, () => 0n) / unit) },
 			])
 		}
+		if (isOld && sql.includes("toJSONString(scope)")) throw new Error("This version has no column scope")
 		// A page of rows. ClickHouse would not answer with rows to anything else.
 		if (!/^SELECT (?!.*\b(?:count|min|max|sum)\().* ORDER BY \w+(?:, \w+)+$/.test(sql))
 			throw new Error(`This fake does not know the query ${sql}`)
@@ -314,7 +321,7 @@ export const makeFakeSignoz = (options: {
 					rows,
 					Order.mapInput(Order.BigInt, (row: Stored) => row.at),
 				),
-				(row) => row.columns,
+				(row) => (sql.includes("'{}' AS origin") ? { ...row.columns, origin: "{}" } : row.columns),
 			),
 		)
 	}
@@ -476,6 +483,16 @@ export const makeFakeSignoz = (options: {
 				},
 			},
 			{ method: "POST", path: "/api/v5/query_range", respond: queryRange },
+			{
+				path: /^\/api\/v2\/(?:log_pipelines|metric_reduction_rules)$/,
+				respond: () =>
+					isCommunity ? failure(501, "unsupported", "unsupported", "not implemented") : undefined,
+			},
+			{
+				path: "/api/v1/logs/pipelines/latest",
+				respond: () =>
+					isCommunity ? success({ pipelines: [{ id: "p1", name: "nginx" }] }) : undefined,
+			},
 			...(isOld ? oldLists : newLists),
 			{
 				path: "/api/v1/downtime_schedules",
