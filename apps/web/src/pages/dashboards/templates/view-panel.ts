@@ -252,7 +252,7 @@ const requirementBlock = (
 									? "trace data is arriving"
 									: "metrics are arriving"
 								: isMissing
-									? `no matching metrics in ${READINESS_WINDOW_LABEL}`
+									? `no matching ${requirement.kind === "telemetry" ? "trace data" : "metrics"} in ${READINESS_WINDOW_LABEL}`
 									: requirement.kind === "telemetry"
 										? "trace data"
 										: "metrics",
@@ -281,7 +281,7 @@ const requirementBlock = (
 							: [],
 					),
 					Typography(h, { size: "2xs", tone: "muted", as: "p" }).children(
-						isMissing ? "Emitted by" : "Collected by",
+						isReady ? "Collected by" : "Emitted by",
 						" ",
 						requirement.collector,
 						".",
