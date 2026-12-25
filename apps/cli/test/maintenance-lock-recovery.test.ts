@@ -70,6 +70,26 @@ describe("maintenance lock recovery", () => {
 		})
 	})
 
+	it("waits for a holder that has the lock but has not written its record yet", async () => {
+		await withDataDir(async (dataDir) => {
+			const lockPath = lockPathOf(dataDir)
+			mkdirSync(lockPath, { mode: 0o700 })
+			setTimeout(() => writeOwner(lockPath, { pid: process.ppid }), 100)
+			await expect(withMaintenanceLock(dataDir, randomUUID(), async () => "ran")).rejects.toThrow(
+				/another Maple maintenance operation is active/,
+			)
+		})
+
+		// takes the lock when that holder was removing it
+		await withDataDir(async (dataDir) => {
+			const lockPath = lockPathOf(dataDir)
+			mkdirSync(lockPath, { mode: 0o700 })
+			setTimeout(() => rmSync(lockPath, { recursive: true }), 100)
+			await expect(withMaintenanceLock(dataDir, randomUUID(), async () => "ran")).resolves.toBe("ran")
+			expect(existsSync(lockPath)).toBe(false)
+		})
+	})
+
 	// Another instance under our PID: a re-created container, or a sibling
 	// container sharing the store (both PID 1).
 	const writeOtherInstanceOwner = (lockPath: string): void =>

@@ -1677,6 +1677,31 @@ interface MaintenanceLock {
 	readonly release: Effect.Effect<void, CheckpointFailure>
 }
 
+const claimLockDir = (lockPath: string): Effect.Effect<void, CheckpointFailure> =>
+	fsCall(() => mkdir(lockPath, { mode: 0o700 })).pipe(
+		Effect.catchIf(
+			(error) => errnoCode(error.cause) === "EEXIST",
+			() => takeOverStaleLock(lockPath),
+		),
+		Effect.asVoid,
+	)
+
+const OWNER_RECORD_POLLS = 40
+
+/** A holder writes its record just after creating the lock dir and removes it just before the dir,
+ *  so a fresh lock without one gets 2 s to show its record or go away. */
+const settledMaintenanceOwner = (
+	lockPath: string,
+	pollsLeft: number = OWNER_RECORD_POLLS,
+): Effect.Effect<LockHolder | "absent" | "uncertain"> =>
+	Effect.gen(function* () {
+		const owner = yield* readMaintenanceOwner(lockPath)
+		if (owner !== "absent" || pollsLeft === 0 || !existsSync(lockPath)) return owner
+		if (yield* lockIsOlderThan(lockPath, ORPHANED_LOCK_GRACE_MS)) return owner
+		yield* Effect.sleep("50 millis")
+		return yield* settledMaintenanceOwner(lockPath, Num.decrement(pollsLeft))
+	})
+
 /** Take the sibling maintenance lock. */
 const acquireMaintenance = (
 	dataDir: string,
@@ -1690,12 +1715,7 @@ const acquireMaintenance = (
 		// exist yet — on a fresh CI runner it never does, and the bare mkdir below
 		// failed with ENOENT before the lock could be taken.
 		yield* fsCall(() => mkdir(dirname(lockPath), { recursive: true }))
-		yield* fsCall(() => mkdir(lockPath, { mode: 0o700 })).pipe(
-			Effect.catchIf(
-				(error) => errnoCode(error.cause) === "EEXIST",
-				() => takeOverStaleLock(lockPath),
-			),
-		)
+		yield* claimLockDir(lockPath)
 		const now = yield* DateTime.now
 		const owner: MaintenanceOwner = {
 			formatVersion: 1,
@@ -1723,7 +1743,8 @@ const acquireMaintenance = (
 /** The lock dir already exists: refuse a live or unprovable owner, else quarantine it and retake. */
 const takeOverStaleLock = (lockPath: string): Effect.Effect<void, CheckpointFailure> =>
 	Effect.gen(function* () {
-		const owner = yield* readMaintenanceOwner(lockPath)
+		const owner = yield* settledMaintenanceOwner(lockPath)
+		if (owner === "absent" && !existsSync(lockPath)) return yield* claimLockDir(lockPath)
 		if (owner === "absent" || owner === "uncertain") {
 			// The owner record is written right after the lock dir, so an old lock
 			// with no record at all is a crash leftover, never a live holder.
