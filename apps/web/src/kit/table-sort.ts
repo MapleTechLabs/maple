@@ -20,17 +20,16 @@ export type Sort<K = string> = Readonly<{ key: K | null; dir: SortDir }>
 /** A sortable cell value; a missing one sorts as text. */
 export type SortValue = number | string | undefined
 
-/** Same key flips the direction (desc, asc, then source order when resettable); a new key starts asc for names, desc otherwise. */
+/** Same key flips the direction (then back to source order when resettable); a new key starts asc for names, desc otherwise. */
 export const nextSort = <K>(
 	sort: Sort<K>,
 	key: K,
 	options: Readonly<{ stringKeys?: ReadonlyArray<K>; resettable?: boolean }> = {},
 ): Sort<K> => {
-	if (key === sort.key) {
-		if (sort.dir === "asc" && options.resettable === true) return { key: null, dir: sort.dir }
-		return { key, dir: sort.dir === "asc" ? "desc" : "asc" }
-	}
-	return { key, dir: options.stringKeys?.includes(key) === true ? "asc" : "desc" }
+	const firstDir = options.stringKeys?.includes(key) === true ? "asc" : "desc"
+	if (key !== sort.key) return { key, dir: firstDir }
+	if (sort.dir !== firstDir && options.resettable === true) return { key: null, dir: sort.dir }
+	return { key, dir: sort.dir === "asc" ? "desc" : "asc" }
 }
 
 /** A string a number reads from, not blank. */
