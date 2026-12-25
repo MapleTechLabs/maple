@@ -129,6 +129,17 @@ export const CliLoginPageNoDeps = CliLoginDef.make({
 			$.model.pendingCode !== userCode
 				? $.model
 				: $.evolve({ pendingCode: null, state: CliLoginState.Failed({ message }) }),
+		// Reads the device again, so a decision that did go through shows as made.
+		ClickedRetry: ($) =>
+			$.model.state._tag !== "Failed"
+				? $.model
+				: Option.match(inspection(OtpField.valueOf($.model.otp)), {
+						onNone: () => $.model,
+						onSome: (userCode) =>
+							$.evolve({ state: CliLoginState.Loading(), pendingCode: userCode }).run(
+								InspectCliDevice.make({ userCode }),
+							),
+					}),
 		// The in-flight guard: a decision is only taken from the ready card.
 		ClickedDecision: ($, { action }) =>
 			$.model.state._tag === "Ready"

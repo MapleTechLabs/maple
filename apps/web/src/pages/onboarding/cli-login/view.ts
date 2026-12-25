@@ -73,6 +73,12 @@ const Entry = (h: H, model: CliLoginModel) => {
 				Typography(h, { size: "sm", tone: "destructive", as: "p" })
 					.attr("role", "alert")
 					.children(model.state.message),
+			model.state._tag === "Failed" &&
+				OtpField.isComplete(model.otp) &&
+				Button(h, { variant: "outline", className: "w-full" }, ["Try again"]).on(
+					"click",
+					CliLoginMessage.ClickedRetry(),
+				),
 		)
 }
 
