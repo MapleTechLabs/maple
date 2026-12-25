@@ -29,7 +29,7 @@ final class IssuesListModel {
 	private var nextCursor: String?
 	private var hasMore = false
 	/// A later page failed to load, so issues past the rows on screen are unread.
-	private var isCutShort = false
+	private(set) var isCutShort = false
 	/// Rows a change here dropped since the last first page: one that matches again needs a reload.
 	private var dropped: Set<String> = []
 
@@ -56,7 +56,7 @@ final class IssuesListModel {
 		return page.items
 	}
 
-	/// Append the next page. Silent by design: a pagination failure must not
+	/// Append the next page. A pagination failure offers a retry under the rows: it must not
 	/// throw away the rows already on screen, and a page that arrives after a
 	/// refresh or filter change replaced the list is dropped rather than
 	/// appended to rows it was never a continuation of.
@@ -86,6 +86,14 @@ final class IssuesListModel {
 	}
 
 	var canLoadMore: Bool { hasMore }
+	/// Issues exist past the rows on screen.
+	var hasUnread: Bool { hasMore || isCutShort }
+
+	/// Brings back the loading row, which reads the page that failed.
+	func retryMore() {
+		isCutShort = false
+		hasMore = true
+	}
 
 	/// The card's section label, named for the active chips.
 	var listTitle: String {
@@ -177,18 +185,20 @@ struct IssuesListContent: View {
 		) { issues in
 			ListCard(
 				title: model.listTitle,
-				count: "\(issues.count)\(model.canLoadMore ? "+" : "")",
+				count: "\(issues.count)\(model.hasUnread ? "+" : "")",
 				trailing: "Last seen"
 			) {
 				ForEach(issues, id: \.id) { issue in
 					row(issue)
-					if issue.id != issues.last?.id || model.canLoadMore { Hairline() }
+					if issue.id != issues.last?.id || model.hasUnread { Hairline() }
 				}
 				if model.canLoadMore {
 					// Trigger on the appearance of the trailing row rather than
 					// on a scroll offset, so row heights never matter.
 					SkeletonList(rowHeight: 84, rows: 1)
 						.task { await model.loadMore() }
+				} else if model.isCutShort {
+					loadMoreFailed
 				}
 			}
 		}
@@ -208,6 +218,31 @@ struct IssuesListContent: View {
 			Text(model.actionError ?? "")
 		}
 		.mapleScreen(Screen.issues)
+	}
+
+	/// Drawn as `RefreshFailedStrip` is, under the rows that did load.
+	private var loadMoreFailed: some View {
+		HStack(spacing: 10) {
+			Circle()
+				.fill(Token.destructive)
+				.frame(width: 5, height: 5)
+			Text("Couldn't load more issues")
+				.font(Typo.smallMedium)
+				.foregroundStyle(Token.foreground)
+			Spacer(minLength: 8)
+			Button(action: model.retryMore) {
+				Text("Try again")
+					.font(Typo.smallMedium)
+					.foregroundStyle(Token.foreground)
+					.padding(.horizontal, 10)
+					.frame(height: 26)
+					.background(Token.muted, in: .rect(cornerRadius: Token.Radius.md))
+			}
+			.buttonStyle(.plain)
+		}
+		.padding(.horizontal, 16)
+		.padding(.vertical, 8)
+		.frame(maxWidth: .infinity)
 	}
 
 	private func row(_ issue: ErrorIssue) -> some View {
