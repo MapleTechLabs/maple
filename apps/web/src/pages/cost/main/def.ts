@@ -56,7 +56,7 @@ export const SERIES_LIMIT = 8
 /** The rows the table lists; a grouping by resource can hold many more. */
 export const BREAKDOWN_LIMIT = 100
 /** The values each rail section can offer, by cost. */
-const FACET_LIMIT = 100
+export const FACET_LIMIT = 100
 
 export const THEME_TOKENS = BAR_CHART_TOKENS
 
