@@ -194,6 +194,14 @@ const missedFileMessage = (path: string, ref: string | undefined, missed: Missed
 const nonEmptyLines = (output: string): ReadonlyArray<string> =>
 	Arr.filter(Str.split("\n")(output), (line) => line.length > 0)
 
+/** Without the last line when the byte cap fell inside it: half a path or match reads as a real one. */
+const keptLines = (result: { readonly stdout: string; readonly truncated: boolean }) => {
+	const lines = nonEmptyLines(result.stdout)
+	return result.truncated && !Str.endsWith("\n")(result.stdout) && lines.length > 1
+		? lines.slice(0, Num.decrement(lines.length))
+		: lines
+}
+
 const cutAt = (bytes: number) => `Output was cut at ${Num.round(Num.divideUnsafe(bytes, 1024), 0)} KiB.`
 const OUTPUT_CUT = cutAt(SANDBOX_MAX_OUTPUT_BYTES)
 
@@ -265,7 +273,7 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 						})
 					: new McpInvalidInputError({ message: `git grep failed: ${stderr}` })
 			}
-			const all = nonEmptyLines(result.stdout)
+			const all = keptLines(result)
 			return {
 				repository: Str.trim(repository),
 				...Option.match(Option.fromUndefinedOr(ref), {
@@ -365,7 +373,7 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 					parameter: "path",
 				})
 			}
-			const all = nonEmptyLines(result.stdout)
+			const all = keptLines(result)
 			return {
 				repository: Str.trim(repository),
 				...Option.match(Option.fromUndefinedOr(ref), {

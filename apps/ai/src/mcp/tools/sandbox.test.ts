@@ -254,7 +254,7 @@ describe("the sandbox tools", () => {
 			const grep = yield* call(
 				"sandbox_grep",
 				{ repository: "octo/shop", pattern: "x" },
-				{ grep: () => cut("a.ts:1:x\nb.ts:2:x") },
+				{ grep: () => cut("a.ts:1:x\nb.ts:2:x\nc.ts:3") },
 			)
 			assert.include(grep.text, "Output was cut at 48 KiB.")
 			assert.include(grep.text, "Showing 2 lines.")
@@ -262,7 +262,7 @@ describe("the sandbox tools", () => {
 			const files = yield* call(
 				"sandbox_list_files",
 				{ repository: "octo/shop" },
-				{ listFiles: () => cut("a.ts\nb.ts") },
+				{ listFiles: () => cut("a.ts\nb.ts\nsrc/chec") },
 			)
 			assert.include(files.text, "Showing 2 entries.")
 		}),
