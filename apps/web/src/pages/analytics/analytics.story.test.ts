@@ -289,6 +289,21 @@ describe("web analytics drawn", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("Replays opens on the visitors the page is filtered to", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({ country: "DE", browserName: "Chrome", pagePath: "/pricing" })
+					answered(s.loaded("summary", SUMMARY), "summary")
+					answered(s.loaded("breakdowns", BREAKDOWNS), "breakdowns")
+					s.expect(HtmlLocator.role("link", { name: "View session replays" })).toHaveAttribute(
+						"href",
+						"/replays?browser=Chrome&country=DE&page=%2Fpricing&timePreset=1w",
+					)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("Google's search visits point to the Search tab, where Search Console connects", async () => {
 		await expect(
 			run(
