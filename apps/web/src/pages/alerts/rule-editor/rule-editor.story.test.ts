@@ -78,6 +78,30 @@ describe("alert rule editor steps", () => {
 			),
 		).resolves.toBeUndefined()
 
+		// a service no filter can name keeps the rule Built-in, from the link and picked in the editor
+		const serviceName = `api "blue" 'east'`
+		const scoped = { signalType: "error_rate", serviceNames: [serviceName] }
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const linked = yield* story({
+						...TEMPLATED,
+						search: { template: "high_error_rate", serviceName },
+					})
+					expect(linked.model.form).toMatchObject(scoped)
+				}),
+			),
+		).resolves.toBeUndefined()
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ ...TEMPLATED, search: { serviceName } })
+					send(s, Msg.ClickedTemplate({ id: "high_error_rate" }))
+					expect(s.model.form).toMatchObject(scoped)
+				}),
+			),
+		).resolves.toBeUndefined()
+
 		// an added tag is canonical and listed once; one no longer selected goes
 		await expect(
 			run(

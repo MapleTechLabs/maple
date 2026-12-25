@@ -1,5 +1,11 @@
 import type { AlertSignalType } from "@maple/domain/http"
-import { normalizeKey, parseWhereClause, quoteWhereValue, splitCsv } from "@maple/domain/where-clause"
+import {
+	hasNoWhereSpelling,
+	normalizeKey,
+	parseWhereClause,
+	quoteWhereValue,
+	splitCsv,
+} from "@maple/domain/where-clause"
 import { createQueryDraft, type QueryBuilderQueryDraft } from "@maple/query-client/query-builder"
 
 import {
@@ -57,19 +63,32 @@ function aggregationBuiltin(aggregation: string): AlertSignalType | null {
 	}
 }
 
+type RuleScope = Pick<RuleFormState, "serviceNames" | "environments" | "excludeServiceNames">
+
+/** The filters a built-in rule's scope becomes in a query, each with the text that gets quoted. */
+const scopeFilters = (
+	scope: RuleScope,
+): ReadonlyArray<{ readonly field: string; readonly value: string }> => [
+	...(scope.serviceNames.length > 0
+		? [{ field: "service.name =", value: Arr.join(scope.serviceNames, ",") }]
+		: []),
+	...(scope.environments.length > 0
+		? [{ field: "deployment.environment =", value: Arr.join(scope.environments, ",") }]
+		: []),
+	...Arr.map(scope.excludeServiceNames, (value) => ({ field: "service.name !=", value })),
+]
+
+/** A scope no query can filter on: as a query, the rule would cover more than it names. */
+export const isScopeUnwritable = (scope: RuleScope): boolean =>
+	Arr.some(scopeFilters(scope), ({ value }) => hasNoWhereSpelling(value))
+
 /** What a built-in rule filters on, as the editable query-builder draft. */
 export function builtinToQueryDraft(form: RuleFormState): QueryBuilderQueryDraft {
 	const base = form.queryBuilderDraft
-	const clauses = ["root_only = true"]
-	if (form.serviceNames.length > 0) {
-		clauses.push(`service.name = ${quoteWhereValue(Arr.join(form.serviceNames, ","))}`)
-	}
-	if (form.environments.length > 0) {
-		clauses.push(`deployment.environment = ${quoteWhereValue(Arr.join(form.environments, ","))}`)
-	}
-	for (const excluded of form.excludeServiceNames) {
-		clauses.push(`service.name != ${quoteWhereValue(excluded)}`)
-	}
+	const clauses = [
+		"root_only = true",
+		...Arr.map(scopeFilters(form), ({ field, value }) => `${field} ${quoteWhereValue(value)}`),
+	]
 	// A built-in rule over several services is evaluated once per service.
 	const groupBy =
 		form.serviceNames.length > 1 && !form.groupBy.includes("service.name")
