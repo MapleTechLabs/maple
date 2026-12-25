@@ -42,6 +42,7 @@ const connectionOf = (ctx: IngestionCtx) => {
 	const keys = ctx.queries.keys
 	return {
 		isConnected: real.length > 0,
+		isChecking: AsyncResult.isInitial(ctx.queries.overview),
 		serviceCount: real.length,
 		spansPerMinute: Num.divideUnsafe(
 			Arr.reduce(real, 0, (sum, row) => Num.sum(sum, row.spanCount)),
@@ -76,7 +77,11 @@ const statusBanner = (h: H, ctx: IngestionCtx) => {
 			? StatusDot(h, { tone: "ok", size: "lg" })
 			: Icon(h, "PulseIcon", { size: 12, className: "text-primary shrink-0" }),
 		Typography(h, { size: "sm", weight: "medium", className: "whitespace-nowrap" }).children(
-			connection.isConnected ? "Receiving telemetry" : "Waiting for telemetry",
+			connection.isConnected
+				? "Receiving telemetry"
+				: connection.isChecking
+					? "Checking for telemetry"
+					: "Waiting for telemetry",
 		),
 		Typography(h, { size: "xs", tone: "muted", mono: true, truncate: true }).children(
 			connection.isConnected
@@ -87,7 +92,9 @@ const statusBanner = (h: H, ctx: IngestionCtx) => {
 						],
 						" · ",
 					)
-				: "watching for your first trace",
+				: connection.isChecking
+					? ""
+					: "nothing received in the last hour",
 		),
 		h.div.class("grow"),
 		connection.isConnected &&
@@ -229,17 +236,19 @@ const testTraceRow = (h: H, ctx: IngestionCtx, keys: SetupKeys) => {
 
 const addServiceSection = (h: H, ctx: IngestionCtx) => {
 	const connection = connectionOf(ctx)
-	const isOpen = !connection.isConnected || ctx.model.isSetupExpanded
+	// Collapsed while the first read is out, so a connected org never sees the first-run steps flash by.
+	const isFirstRun = !connection.isConnected && !connection.isChecking
+	const isOpen = isFirstRun || ctx.model.isSetupExpanded
 	const framework = frameworkOf(ctx)
 	return SettingsSection(
 		h,
 		{
 			id: "ingestion-add-service-heading",
-			title: connection.isConnected ? "Add another service" : "Send your first telemetry",
+			title: isFirstRun ? "Send your first telemetry" : "Add another service",
 			description: [
-				connection.isConnected
-					? "Install steps for a new service, or let your coding agent wire it up for you."
-					: "Point your OpenTelemetry SDK at Maple, or let your coding agent wire it up for you.",
+				isFirstRun
+					? "Point your OpenTelemetry SDK at Maple, or let your coding agent wire it up for you."
+					: "Install steps for a new service, or let your coding agent wire it up for you.",
 			],
 			padded: false,
 		},
