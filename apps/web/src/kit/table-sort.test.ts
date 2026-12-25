@@ -1,3 +1,4 @@
+import { Array as Arr } from "effect"
 import { expect, it } from "vitest"
 import { nextSort, type Sort } from "./table-sort"
 
@@ -10,6 +11,6 @@ it.each([
 	const unsorted: Sort = { key: null, dir: "desc" }
 	const first = nextSort<string>(unsorted, key, options)
 	const second = nextSort<string>(first, key, options)
-	expect([first, second]).toEqual(directions.map((dir) => ({ key, dir })))
+	expect([first, second]).toEqual(Arr.map(directions, (dir) => ({ key, dir })))
 	expect(nextSort<string>(second, key, options).key).toBeNull()
 })
