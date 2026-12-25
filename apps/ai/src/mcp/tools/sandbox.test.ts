@@ -226,6 +226,37 @@ describe("the sandbox tools", () => {
 		}),
 	)
 
+	it.effect("says when the byte cap cut an answer, and never claims lines it did not return", () =>
+		Effect.gen(function* () {
+			const cut = (stdout: string) => Effect.succeed({ ...ok(stdout), truncated: true })
+			const file = yield* call(
+				"sandbox_read_file",
+				{ repository: "octo/shop", path: "src/a.ts", start_line: 11, end_line: 400 },
+				{ readFile: () => cut("11: one\n12: two\n13: thr") },
+			)
+			const read = Schema.decodeUnknownSync(SandboxReadFileOutput)(file.structured)
+			assert.deepStrictEqual(read.lines, ["11: one", "12: two"])
+			assert.strictEqual(read.endLine, 12)
+			assert.include(file.text, "Output was cut at 48 KiB.")
+			assert.include(file.text, "start_line=13")
+
+			const grep = yield* call(
+				"sandbox_grep",
+				{ repository: "octo/shop", pattern: "x" },
+				{ grep: () => cut("a.ts:1:x\nb.ts:2:x") },
+			)
+			assert.include(grep.text, "Output was cut at 48 KiB.")
+			assert.include(grep.text, "Showing 2 lines.")
+
+			const files = yield* call(
+				"sandbox_list_files",
+				{ repository: "octo/shop" },
+				{ listFiles: () => cut("a.ts\nb.ts") },
+			)
+			assert.include(files.text, "Showing 2 entries.")
+		}),
+	)
+
 	it.effect("passes a pattern whose groups balance to git exactly as sent", () =>
 		Effect.gen(function* () {
 			{

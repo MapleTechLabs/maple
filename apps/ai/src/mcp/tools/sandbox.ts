@@ -194,6 +194,9 @@ const missedFileMessage = (path: string, ref: string | undefined, missed: Missed
 const nonEmptyLines = (output: string): ReadonlyArray<string> =>
 	Arr.filter(Str.split("\n")(output), (line) => line.length > 0)
 
+const cutAt = (bytes: number) => `Output was cut at ${Num.round(Num.divideUnsafe(bytes, 1024), 0)} KiB.`
+const OUTPUT_CUT = cutAt(SANDBOX_MAX_OUTPUT_BYTES)
+
 export function registerSandboxTools(server: McpToolRegistrar) {
 	server.define({
 		name: "sandbox_grep",
@@ -285,6 +288,7 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 				contextLines,
 				lines: all.slice(0, MAX_GREP_LINES),
 				totalLines: all.length,
+				...(result.truncated ? { truncated: true } : undefined),
 			}
 		}),
 		render: (output) => ({
@@ -313,13 +317,22 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 					? []
 					: [
 							doc.untrusted(Arr.join(output.lines, "\n")),
-							...(output.totalLines > output.lines.length
+							...(output.truncated === true ? [doc.text(OUTPUT_CUT)] : []),
+							...(output.truncated === true || output.totalLines > output.lines.length
 								? [doc.text("Narrow the pattern, path or glob for the rest.")]
 								: []),
 						],
-			...(output.totalLines > output.lines.length
-				? { truncation: { shown: output.lines.length, total: output.totalLines, noun: "lines" } }
-				: undefined),
+			...(output.truncated === true
+				? { truncation: { shown: output.lines.length, noun: "lines" } }
+				: output.totalLines > output.lines.length
+					? {
+							truncation: {
+								shown: output.lines.length,
+								total: output.totalLines,
+								noun: "lines",
+							},
+						}
+					: undefined),
 		}),
 	})
 
@@ -371,6 +384,7 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 				}),
 				files: all.slice(0, MAX_LIST_ENTRIES).toSorted(),
 				totalFiles: all.length,
+				...(result.truncated ? { truncated: true } : undefined),
 			}
 		}),
 		render: (output) => ({
@@ -384,13 +398,22 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 					? []
 					: [
 							doc.list(output.files),
-							...(output.totalFiles > output.files.length
+							...(output.truncated === true ? [doc.text(OUTPUT_CUT)] : []),
+							...(output.truncated === true || output.totalFiles > output.files.length
 								? [doc.text("Narrow with path or glob for the rest.")]
 								: []),
 						],
-			...(output.totalFiles > output.files.length
-				? { truncation: { shown: output.files.length, total: output.totalFiles, noun: "entries" } }
-				: undefined),
+			...(output.truncated === true
+				? { truncation: { shown: output.files.length, noun: "entries" } }
+				: output.totalFiles > output.files.length
+					? {
+							truncation: {
+								shown: output.files.length,
+								total: output.totalFiles,
+								noun: "entries",
+							},
+						}
+					: undefined),
 		}),
 	})
 
@@ -473,8 +496,11 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			// empty lines would leave the rendered source not matching those numbers.
 			// awk's trailing newline is the one empty element worth removing.
 			const numbered = markerIndex === -1 ? body : body.slice(0, markerIndex)
-			const lines =
+			const whole =
 				numbered.at(-1) === "" ? numbered.slice(0, Num.decrement(numbered.length)) : numbered
+			// A cut answer ends mid-line and has lost the total, which is printed last.
+			const isCut = result.truncated && markerIndex === -1
+			const lines = isCut && whole.length > 1 ? whole.slice(0, Num.decrement(whole.length)) : whole
 			return {
 				repository: Str.trim(repository),
 				...Option.match(Option.fromUndefinedOr(ref), {
@@ -485,16 +511,23 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 				wallTimeMs: result.wallTimeMs,
 				path: filePath,
 				startLine: start,
-				endLine: total === undefined ? end : Num.ReducerMin.combine(end, total),
+				endLine: isCut
+					? Num.decrement(Num.sum(start, lines.length))
+					: total === undefined
+						? end
+						: Num.ReducerMin.combine(end, total),
 				...Option.match(Option.fromUndefinedOr(total), {
 					onNone: () => undefined,
 					onSome: (total) => ({ totalLines: total }),
 				}),
 				lines,
+				...(isCut ? { truncated: true } : undefined),
 			}
 		}),
 		render: (output) => {
-			const truncated = output.totalLines !== undefined && output.endLine < output.totalLines
+			const truncated =
+				output.truncated === true ||
+				(output.totalLines !== undefined && output.endLine < output.totalLines)
 			return {
 				title: `${output.repository}/${output.path}`,
 				scope: [
@@ -504,7 +537,10 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 						`${output.startLine}-${output.endLine}${output.totalLines === undefined ? "" : `/${output.totalLines}`}${truncated ? " · truncated" : ""}`,
 					],
 				],
-				blocks: [doc.untrusted(Arr.join(output.lines, "\n"))],
+				blocks: [
+					doc.untrusted(Arr.join(output.lines, "\n")),
+					...(output.truncated === true ? [doc.text(OUTPUT_CUT)] : []),
+				],
 				...(truncated
 					? {
 							next: [
@@ -626,13 +662,7 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 				...(Str.trim(output.stderr)
 					? [doc.heading("stderr"), doc.untrusted(Str.trimEnd(output.stderr))]
 					: []),
-				...(output.truncated
-					? [
-							doc.text(
-								`Output was cut at ${Num.round(Num.divideUnsafe(output.maxOutputBytes, 1024), 0)} KiB.`,
-							),
-						]
-					: []),
+				...(output.truncated ? [doc.text(cutAt(output.maxOutputBytes))] : []),
 			],
 		}),
 	})
