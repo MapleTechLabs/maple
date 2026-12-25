@@ -302,10 +302,10 @@ export const applyRawTelemetryRetentionFloor = (db: Pick<Chdb, "query" | "exec">
  *
  * The C API has no separate data stream: every INSERT inlines its NDJSON as a
  * string literal, and the parser reads the whole statement against
- * `max_query_size` (default 256 KiB). `buildInsertStatements` chunks batches
- * under that, but it cannot split a single row — a span carrying a large
- * attribute (a request body, a stack, a prompt) still arrives as one line and
- * was rejected with "Code: 62 … Max query size exceeded" at the literal. The
+ * `max_query_size` (default 256 KiB). `buildBatchedInsertStatements` makes statements
+ * of up to `MAX_LARGE_PAYLOAD_BYTES`, and it cannot split a single row: a span
+ * with a larger attribute (a request body, a stack, a prompt) still arrives as
+ * one line. Past the limit a statement fails with "Code: 62 … Max query size exceeded". The
  * limit is a parser guard, not a buffer allocation, so raising it well past any
  * single OTLP row costs nothing.
  *
