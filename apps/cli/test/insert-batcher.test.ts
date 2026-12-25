@@ -182,7 +182,8 @@ test("InsertBatcher", async () => {
 			outcome(batcher.insert([{ datasource: "logs", ndjson: rows("fine") }])),
 		])
 		expect(own).toContain("secret-log")
-		for (const message of [a, b]) expect(message).toMatch(/^not stored, because an insert it shared/)
+		for (const message of [a, b])
+			expect(message).toMatch(/^an insert it shared with other exports failed/)
 	}
 	{
 		// the one readable export left is inserted alone, so its sender gets the engine's error
