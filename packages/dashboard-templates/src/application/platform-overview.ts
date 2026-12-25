@@ -15,7 +15,7 @@ function widgets(): WidgetDef[] {
 			id: "total-throughput",
 			visualization: "stat",
 			dataSource: makeRouteDataSource("service_usage", undefined, {
-				reduceToValue: { field: "totalTraceCount", aggregate: "sum" },
+				reduceToValue: { field: "totalTraces", aggregate: "sum" },
 			}),
 			display: { title: "Total Traces", unit: "number" },
 			layout: { x: 0, y: 0, w: 3, h: 2 },

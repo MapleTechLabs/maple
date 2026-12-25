@@ -65,6 +65,17 @@ describe("dashboard query planning", () => {
 	})
 })
 
+test("a stat saved with a field's former name reads the renamed field", () => {
+	const rows = [
+		{ serviceName: "api", totalLogs: 7, totalTraces: 30 },
+		{ serviceName: "web", totalLogs: 2, totalTraces: 12 },
+	]
+	expect(toReadyData(rows, { reduceToValue: { field: "totalTraceCount", aggregate: "sum" } })).toEqual({
+		_tag: "Value",
+		value: 42,
+	})
+})
+
 describe("a stat over buckets without a reading", () => {
 	const stat = (rows: ReadonlyArray<Record<string, unknown>>, aggregate: "first" | "avg" | "min" | "max") =>
 		toReadyData(rows, { reduceToValue: { field: "value", aggregate } })
