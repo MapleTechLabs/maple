@@ -4,6 +4,7 @@ import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str } fr
 import { TestClock } from "effect/testing"
 import { VcsInstallation } from "@maple/domain/http"
 import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { makeRecordingTracer, spansNamed } from "@maple/backend-testing/recording-tracer"
 import { fakeGithubHttp } from "@maple/backend-vcs/__tests__/harness"
 import { makeVcsSyncIsolateCaches } from "@maple/backend-vcs/vcs-sync-isolate-caches"
 import { GithubAppClient } from "@maple/backend-vcs/vendor/github/GithubAppClient"
@@ -122,6 +123,29 @@ describe("GitHub installation tokens across queue batches", () => {
 				}
 			}),
 	)
+
+	it.effect("a mint gets a span, a cached token only marks the caller's", () => {
+		const { spans, tracer } = makeRecordingTracer()
+		const mintSpans = () => spansNamed(spans, "GithubAppClient.mintInstallationToken")
+		const cacheMark = (caller: string) =>
+			Arr.map(spansNamed(spans, caller), (span) => span.attributes.get("vcs.provider.token_cache"))
+		const client = Layer.effect(GithubAppClient, GithubAppClient.make).pipe(
+			Layer.provide(recordingGithub([])),
+			Layer.provide(env),
+		)
+		return Effect.gen(function* () {
+			const { mintInstallationToken } = yield* GithubAppClient
+			const read = (caller: string) =>
+				mintInstallationToken("42").pipe(Effect.withSpan(caller), Effect.withTracer(tracer))
+
+			yield* read("first")
+			assert.lengthOf(mintSpans(), 1)
+
+			yield* read("second")
+			assert.lengthOf(mintSpans(), 1)
+			assert.deepStrictEqual(cacheMark("second"), ["hit"])
+		}).pipe(Effect.provide(client))
+	})
 
 	const rejections = [
 		["401", new Response(JSON.stringify({ message: "Bad credentials" }), { status: 401 })],
