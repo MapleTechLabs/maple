@@ -189,7 +189,9 @@ const selectedTabOf = (model: SpanPanelModel, props: SpanPanelProps): TabValue =
 const logsCountCacheKey = (props: SpanPanelProps): string => `${props.span.spanId}:${props.refreshKey ?? ""}`
 
 /** The query stops at the limit, so a full page reads "100+". */
-const logCount = (logs: AsyncResult.AsyncResult<ReadonlyArray<LogEntry>, LoadFailure>): string | null =>
+export const logCount = (
+	logs: AsyncResult.AsyncResult<ReadonlyArray<LogEntry>, LoadFailure>,
+): string | null =>
 	Option.match(dataOf(logs), {
 		onNone: () => null,
 		onSome: (entries) =>
