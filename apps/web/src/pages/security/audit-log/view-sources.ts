@@ -199,7 +199,7 @@ export const sourcesPanel = (
 						),
 						Button(h, { variant: "outline", size: "xs" }, ["Try again"]).on(
 							"click",
-							Msg.ClickedRetry(),
+							Msg.ClickedRetrySources(),
 						),
 					),
 				]
