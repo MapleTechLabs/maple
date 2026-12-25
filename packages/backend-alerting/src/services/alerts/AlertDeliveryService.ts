@@ -1,5 +1,5 @@
 import { Context, Effect, Layer } from "effect"
-import type { AlertDestinationId, OrgId } from "@maple/domain/http"
+import type { AlertDestinationId, AlertRuleId, OrgId } from "@maple/domain/http"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { AlertDestinationDelivery } from "@maple/backend-notifications/AlertDestinationDelivery"
 import { AlertRuntime } from "@maple/backend-notifications/AlertRuntime"
@@ -37,8 +37,12 @@ export class AlertDeliveryService extends Context.Service<AlertDeliveryService>(
 			const drainDestination = Effect.fn("AlertsService.drainDestination")(function* (
 				orgId: OrgId,
 				destinationId: AlertDestinationId,
+				ruleId?: AlertRuleId,
 			) {
-				return yield* worker.processDestinationDeliveries(orgId, destinationId)
+				if (ruleId !== undefined) {
+					yield* Effect.annotateCurrentSpan("maple.alert.rule_id", ruleId)
+				}
+				return yield* worker.processDestinationDeliveries(orgId, destinationId, ruleId)
 			})
 
 			return {

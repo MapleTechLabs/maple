@@ -3,6 +3,7 @@ import {
 	AlertDeliveryError,
 	type AlertDeliveryFailure,
 	type AlertPersistenceError,
+	type AlertRuleId,
 	type AlertRuleStoredConfigInvalidError,
 	type AlertValidationError,
 	type OrgId,
@@ -249,7 +250,11 @@ export const makeAlertDeliveryWorker = (options: {
 
 	const processDeliveryBatch = Effect.fn("AlertsService.processDeliveryBatch")(function* (
 		deadline: number,
-		scope?: { readonly orgId: OrgId; readonly destinationId: AlertDestinationRow["id"] },
+		scope?: {
+			readonly orgId: OrgId
+			readonly destinationId: AlertDestinationRow["id"]
+			readonly ruleId?: AlertRuleId | undefined
+		},
 	) {
 		const currentTime = yield* now
 		const rows = yield* dbExecute((db) =>
@@ -260,7 +265,11 @@ export const makeAlertDeliveryWorker = (options: {
 						claimableDeliveryWhere($, currentTime),
 						...(scope === undefined
 							? []
-							: [$.orgId.eq(scope.orgId), $.destinationId.eq(scope.destinationId)]),
+							: [
+									$.orgId.eq(scope.orgId),
+									$.destinationId.eq(scope.destinationId),
+									scope.ruleId === undefined ? undefined : $.ruleId.eq(scope.ruleId),
+								]),
 					])
 					.orderBy(["scheduledAt", "asc"])
 					.limit(DELIVERY_DRAIN_LIMIT),
@@ -932,15 +941,17 @@ export const makeAlertDeliveryWorker = (options: {
 	/**
 	 * Drains queued deliveries for a single `(orgId, destinationId)` inside its Effect Cluster
 	 * `AlertDeliveryDestinationEntity`. Returns the earliest `scheduledAt` of any remaining
-	 * retrying/queued rows for that destination, or `null` when drained.
+	 * retrying/queued rows for that destination, or `null` when drained. With `ruleId`, only that
+	 * rule's rows: another rule may still be queueing a burst that must go out as one digest.
 	 */
 	const processDestinationDeliveries = Effect.fn("AlertsService.processDestinationDeliveries")(function* (
 		orgId: OrgId,
 		destinationId: AlertDestinationRow["id"],
+		ruleId?: AlertRuleId,
 	) {
 		const currentTimeMs = yield* now
 		const deadline = Num.sum(currentTimeMs, DELIVERY_DRAIN_BUDGET_MS)
-		const scope = { orgId, destinationId }
+		const scope = { orgId, destinationId, ruleId }
 		yield* processDeliveryBatch(deadline, scope).pipe(
 			Effect.zipWith(
 				now,
@@ -956,6 +967,7 @@ export const makeAlertDeliveryWorker = (options: {
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.destinationId.eq(destinationId),
+							ruleId === undefined ? undefined : $.ruleId.eq(ruleId),
 							$.status.eq("queued"),
 						])
 						.orderBy(["scheduledAt", "asc"])
@@ -969,6 +981,7 @@ export const makeAlertDeliveryWorker = (options: {
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.destinationId.eq(destinationId),
+							ruleId === undefined ? undefined : $.ruleId.eq(ruleId),
 							$.status.eq("processing"),
 							$.claimExpiresAt.isNotNull(),
 						])
@@ -983,7 +996,14 @@ export const makeAlertDeliveryWorker = (options: {
 			nextQueuedAt !== null && nextLeaseAt !== null
 				? Num.ReducerMin.combine(nextQueuedAt, nextLeaseAt)
 				: (nextQueuedAt ?? nextLeaseAt)
-		return { nextAtMs }
+		// The follow-up drains the whole destination. A rule's early send fails mid-spread, so its
+		// retry waits out the next tick's spread too, or it would split a burst still being queued.
+		return {
+			nextAtMs:
+				nextAtMs === null || ruleId === undefined
+					? nextAtMs
+					: Num.sum(nextAtMs, runtime.schedulerSpreadMs()),
+		}
 	})
 
 	/** Finds distinct `(orgId, destinationId)` pairs with claimable delivery rows right now. */

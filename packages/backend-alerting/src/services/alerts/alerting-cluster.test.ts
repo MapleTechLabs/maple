@@ -5,6 +5,7 @@ import { VerificationStatus } from "@maple/domain/http"
 import {
 	AlertDestinationId,
 	AlertFlowRunId,
+	AlertRuleId,
 	ErrorIssueId,
 	ErrorIssuePullRequestId,
 	ErrorIssueVerificationId,
@@ -32,6 +33,8 @@ const VER_1 = ErrorIssueVerificationId.make("00000000-0000-4000-8000-00000000000
 const PAGE_1 = StatusPageId.make("00000000-0000-4000-8000-000000000002")
 const RUN_1 = AlertFlowRunId.make("00000000-0000-4000-8000-000000000003")
 const DEST_1 = AlertDestinationId.make("00000000-0000-4000-8000-000000000004")
+const RULE_1 = AlertRuleId.make("00000000-0000-4000-8000-000000000006")
+const RULE_2 = AlertRuleId.make("00000000-0000-4000-8000-000000000007")
 const ESC_1 = IssueEscalationId.make("00000000-0000-4000-8000-000000000005")
 
 describe("alerting-cluster entities", () => {
@@ -166,6 +169,41 @@ describe("alerting-cluster entities", () => {
 			}).pipe(Effect.provide(layer))
 		},
 	)
+
+	it.effect("runs every rule's delivery wake, and follows up on the whole destination", () => {
+		const seen: Array<string> = []
+		const layer = makeAlertingClusterLayers({
+			fixVerification: () => Effect.succeed({ nextAtMs: null }),
+			customDomain: () => Effect.succeed({ nextAtMs: null }),
+			alertFlowRun: () => Effect.succeed({ nextWakeAt: null }),
+			alertDelivery: (_orgId, _destinationId, ruleId) =>
+				Clock.currentTimeMillis.pipe(
+					Effect.map((now) => {
+						seen.push(ruleId ?? "destination")
+						// The second rule leaves a retry behind.
+						return { nextAtMs: ruleId === RULE_2 ? Num.sum(now, 30_000) : null }
+					}),
+				),
+			alertMemberDelivery: () => Effect.succeed({ nextAtMs: null }),
+			issueEscalation: () => Effect.succeed({ nextAtMs: null }),
+			smartAlerts: () => Effect.succeed({ nextAtMs: null }),
+		}).pipe(Layer.provideMerge(TestRunner.layer))
+		const wake = { _tag: "AlertDeliveryDestination", orgId: ORG_1, destinationId: DEST_1 } as const
+
+		return Effect.gen(function* () {
+			// All within one five-second slot, where slot-keyed wakes would collapse into one.
+			yield* dispatchAlertingClusterTrigger({ ...wake, ruleId: RULE_1 })
+			yield* TestClock.adjust("1 second")
+			yield* dispatchAlertingClusterTrigger({ ...wake, ruleId: RULE_2 })
+			yield* TestClock.adjust("1 second")
+			yield* dispatchAlertingClusterTrigger(wake)
+			yield* TestClock.adjust("1 second")
+			assert.deepStrictEqual(seen, [RULE_1, RULE_2, "destination"])
+
+			yield* TestClock.adjust("1 minute")
+			assert.deepStrictEqual(seen, [RULE_1, RULE_2, "destination", "destination"])
+		}).pipe(Effect.provide(layer))
+	})
 
 	it.effect(
 		"reschedules a retry wake instead of ending the chain when a handler dies with a defect",
