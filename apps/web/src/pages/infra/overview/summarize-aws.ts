@@ -4,11 +4,9 @@ import { AWS_INFRA_KINDS } from "@maple/domain/aws-infra"
 import { countLabel } from "@maple/ui/lib/format"
 import type { FleetRead } from "../../infra-integrations/model/aws/data"
 import { type ResourceView, resourceViews, summaryOf } from "../../infra-integrations/model/aws/derive"
-import type { Finding, SourceSummary } from "./sources"
+import { cappedFindings, type Finding, type SourceSummary } from "./sources"
 
 // The /infra/aws page's health, as the overview's row and findings.
-
-const MAX_FINDINGS = 3
 
 /** What a finding says after the resource's name, by the band cell it counts in. */
 const PHRASE = new Map([
@@ -47,16 +45,19 @@ export const summarizeAws = (reads: ReadonlyArray<FleetRead>): SourceSummary | n
 	const views = Arr.flatMap(reads, resourceViews)
 	const summary = summaryOf(views)
 	const flagged = Num.sum(summary.counts.crit, summary.counts.warn)
-	const findings = [
-		...Arr.map(
-			Arr.filter(views, (view) => view.health === "crit"),
-			(view) => finding(view, "crit"),
-		),
-		...Arr.map(
-			Arr.filter(views, (view) => view.health === "warn"),
-			(view) => finding(view, "warn"),
-		),
-	].slice(0, MAX_FINDINGS)
+	const findings = cappedFindings(
+		[
+			...Arr.map(
+				Arr.filter(views, (view) => view.health === "crit"),
+				(view) => finding(view, "crit"),
+			),
+			...Arr.map(
+				Arr.filter(views, (view) => view.health === "warn"),
+				(view) => finding(view, "warn"),
+			),
+		],
+		"aws",
+	)
 	const unread = Arr.join(
 		Arr.map(failed, (read) => AWS_INFRA_KINDS[read.kind].title),
 		", ",

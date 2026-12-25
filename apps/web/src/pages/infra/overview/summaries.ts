@@ -7,7 +7,7 @@ import type { RailwayServiceRow } from "@maple/web-data/warehouse/railway-infra"
 import type { SupabaseProjectRow } from "@maple/web-data/warehouse/supabase-infra"
 import type { PlanetScaleDatabaseStat } from "@maple/web-data/warehouse/service-map"
 import type { VercelInfraProject } from "@maple/domain/http"
-import { GCP_INFRA_SERVICES, type GcpInfraServiceId } from "@maple/domain/gcp-infra"
+import { GCP_INFRA_SERVICES } from "@maple/domain/gcp-infra"
 import {
 	countLabel,
 	formatDuration,
@@ -34,65 +34,10 @@ import { lagTone, utilizationTone } from "../../infra-integrations/model/planets
 import { formatLag, formatStoragePercent } from "@maple/views/charts/planetscale-metric-series"
 import { railwayInScope } from "../../infra-integrations/model/railway/railway-scope"
 import type { Tone } from "../../../kit/severity-tokens"
+import { cappedFindings, type Finding, MAX_FINDINGS_PER_SOURCE, type SourceSummary } from "./sources"
 import { replaceWith } from "@maple/strings"
 
 type HostRow = ListHostsResponse["data"][number]
-
-export type SourceId =
-	| "hosts"
-	| "containers"
-	| "kubernetes"
-	| "cloudflare"
-	| "railway"
-	| "vercel"
-	| "supabase"
-	| "planetscale"
-	| "gcp"
-
-export type FindingTone = Extract<Tone, "crit" | "warn"> | "stale"
-
-/** Where a finding opens. A union rather than a URL so every link stays route-checked. */
-export type FindingTarget =
-	| { kind: "hosts"; scope: "saturated" | "elevated" | "stale" }
-	| { kind: "host"; hostName: string }
-	| { kind: "containers"; scope: "saturated" | "elevated" | "stale" }
-	| { kind: "pods"; scope: "saturated" | "elevated" | "unbounded" }
-	| { kind: "zone"; zoneName: string }
-	| { kind: "railway"; serviceId: string; environmentId: string }
-	| { kind: "vercel"; projectId: string }
-	| { kind: "supabase"; projectRef: string }
-	| { kind: "planetscale"; database: string }
-	| { kind: "gcp"; service: GcpInfraServiceId; keys: ReadonlyArray<string> }
-	| { kind: "gcpService"; service: GcpInfraServiceId }
-
-export interface Finding {
-	readonly key: string
-	readonly source: SourceId
-	readonly tone: FindingTone
-	readonly title: string
-	/** The entity name `title` starts with, so a row can truncate the name and keep the metric. */
-	readonly subject?: string
-	readonly detail: string
-	readonly target: FindingTarget
-}
-
-export interface HealthSegment {
-	/** `unbounded`: no limit to measure against, so neither ok nor at risk. */
-	readonly key: "ok" | "elevated" | "saturated" | "unbounded"
-	readonly count: number
-}
-
-export interface SourceSummary {
-	/** "24 hosts". */
-	readonly resources: string
-	readonly segments: ReadonlyArray<HealthSegment>
-	readonly headline: string
-	readonly headlineTone: "neutral" | "warn" | "crit"
-	readonly findings: ReadonlyArray<Finding>
-}
-
-/** Rows a single source contributes before it summarizes the rest into one line. */
-const MAX_FINDINGS_PER_SOURCE = 3
 
 const okCount = (total: number, ...flagged: number[]) =>
 	Num.ReducerMax.combine(
@@ -267,7 +212,7 @@ export function summarizeCloudflare(zones: ReadonlyArray<CloudflareZoneRow>): So
 	).sort((a, b) => Num.subtract(b.errorRate, a.errorRate))
 	const crit = Arr.filter(erroring, (zone) => errorRateLevel(zone.errorRate) === "crit").length
 
-	const findings: Finding[] = Arr.map(erroring.slice(0, MAX_FINDINGS_PER_SOURCE), (zone) => ({
+	const findings: Finding[] = Arr.map(erroring, (zone) => ({
 		key: `zone:${zone.zoneName}`,
 		source: "cloudflare",
 		tone: errorRateLevel(zone.errorRate) === "crit" ? "crit" : "warn",
@@ -293,7 +238,7 @@ export function summarizeCloudflare(zones: ReadonlyArray<CloudflareZoneRow>): So
 		// 4xx, not cache share: hits over all requests read "0.1% cached" for any API-heavy account.
 		headline: `${formatNumber(requests)} requests, ${formatPercent(requests > 0 ? Num.divideUnsafe(clientErrors, requests) : 0)} 4xx`,
 		headlineTone: worstTone(findings),
-		findings,
+		findings: cappedFindings(findings, "cloudflare"),
 	}
 }
 
@@ -301,7 +246,7 @@ export function summarizeRailway(services: ReadonlyArray<RailwayServiceRow>): So
 	const saturated = Arr.filter(services, (row) => railwayInScope(row, "saturated"))
 	const elevated = Arr.filter(services, (row) => railwayInScope(row, "elevated")).length
 	const unbounded = Arr.filter(services, (row) => railwayInScope(row, "unbounded")).length
-	const findings: Finding[] = Arr.map(saturated.slice(0, MAX_FINDINGS_PER_SOURCE), (row) => ({
+	const findings: Finding[] = Arr.map(saturated, (row) => ({
 		key: `railway:${row.environmentId}:${row.serviceId}`,
 		source: "railway",
 		tone: "crit",
@@ -323,7 +268,7 @@ export function summarizeRailway(services: ReadonlyArray<RailwayServiceRow>): So
 				? `${countLabel(Num.sum(saturated.length, elevated), "service")} above 60% of limit`
 				: "all under 60% of limit",
 		headlineTone: worstTone(findings),
-		findings,
+		findings: cappedFindings(findings, "railway"),
 	}
 }
 
@@ -344,7 +289,7 @@ export function summarizeVercel(projects: ReadonlyArray<VercelInfraProject>): So
 		erroring,
 		(project) => errorRateLevel(projectErrorRate(project)) === "crit",
 	).length
-	const findings: Finding[] = Arr.map(erroring.slice(0, MAX_FINDINGS_PER_SOURCE), (project) => {
+	const findings: Finding[] = Arr.map(erroring, (project) => {
 		const name = project.projectName || project.projectId
 		return {
 			key: `vercel:${project.projectId}`,
@@ -371,7 +316,7 @@ export function summarizeVercel(projects: ReadonlyArray<VercelInfraProject>): So
 		],
 		headline: `${formatNumber(requests)} requests, ${formatErrorRate(requests > 0 ? Num.divideUnsafe(requests5xx, requests) : 0)} 5xx`,
 		headlineTone: worstTone(findings),
-		findings,
+		findings: cappedFindings(findings, "vercel"),
 	}
 }
 
@@ -388,23 +333,20 @@ export function summarizeSupabase(
 	const byPeak = [...projects].sort((a, b) => Num.subtract(peakOf(b), peakOf(a)))
 	const saturated = Arr.filter(byPeak, (row) => peakOf(row) >= 0.9)
 	const elevated = Arr.filter(byPeak, (row) => peakOf(row) >= 0.6 && peakOf(row) < 0.9)
-	const findings: Finding[] = Arr.map(
-		[...saturated, ...elevated].slice(0, MAX_FINDINGS_PER_SOURCE),
-		(row) => {
-			const values = [row.cpuMax, row.memoryMax, row.diskUsedMax]
-			const worst = values.indexOf(Num.ReducerMax.combineAll(values))
-			const name = names.get(row.projectRef) || row.projectRef
-			return {
-				key: `supabase:${row.projectRef}`,
-				source: "supabase",
-				tone: peakOf(row) >= 0.9 ? "crit" : "warn",
-				subject: name,
-				title: `${name} at ${formatPercent(values[worst] ?? 0)} ${METRIC_NAMES[worst]}`,
-				detail: `CPU ${formatPercent(row.cpuMax)}, memory ${formatPercent(row.memoryMax)}${ofSize(row.memoryMax, row.memoryTotal)}, disk ${formatPercent(row.diskUsedMax)}${ofSize(row.diskUsedMax, row.diskSize)} at peak`,
-				target: { kind: "supabase", projectRef: row.projectRef },
-			}
-		},
-	)
+	const findings: Finding[] = Arr.map([...saturated, ...elevated], (row) => {
+		const values = [row.cpuMax, row.memoryMax, row.diskUsedMax]
+		const worst = values.indexOf(Num.ReducerMax.combineAll(values))
+		const name = names.get(row.projectRef) || row.projectRef
+		return {
+			key: `supabase:${row.projectRef}`,
+			source: "supabase",
+			tone: peakOf(row) >= 0.9 ? "crit" : "warn",
+			subject: name,
+			title: `${name} at ${formatPercent(values[worst] ?? 0)} ${METRIC_NAMES[worst]}`,
+			detail: `CPU ${formatPercent(row.cpuMax)}, memory ${formatPercent(row.memoryMax)}${ofSize(row.memoryMax, row.memoryTotal)}, disk ${formatPercent(row.diskUsedMax)}${ofSize(row.diskUsedMax, row.diskSize)} at peak`,
+			target: { kind: "supabase", projectRef: row.projectRef },
+		}
+	})
 	return {
 		resources: countLabel(projects.length, "project"),
 		segments: [
@@ -417,7 +359,7 @@ export function summarizeSupabase(
 				? `${countLabel(Num.sum(saturated.length, elevated.length), "project")} above 60% at peak`
 				: "all under 60% at peak",
 		headlineTone: worstTone(findings),
-		findings,
+		findings: cappedFindings(findings, "supabase"),
 	}
 }
 
@@ -485,7 +427,7 @@ export function summarizeGcp(fleet: ReadonlyArray<GcpFleetService>): SourceSumma
 			target: { kind: "gcpService", service },
 		})),
 		...Arr.filter(workloadFindings, (finding) => finding.tone !== "crit"),
-	].slice(0, MAX_FINDINGS_PER_SOURCE)
+	]
 	const total = Arr.reduce(fleet, 0, (sum, { workloads }) => Num.sum(sum, workloads.length))
 	const crit = Arr.filter(flagged, (entry) => entry.tone === "crit").length
 	return {
@@ -506,7 +448,7 @@ export function summarizeGcp(fleet: ReadonlyArray<GcpFleetService>): SourceSumma
 				", ",
 			) || (fleet.length > 0 ? gcpTitles(fleet) : "no metrics in this window"),
 		headlineTone: worstTone(findings),
-		findings,
+		findings: cappedFindings(findings, "gcp"),
 	}
 }
 
@@ -581,6 +523,6 @@ export function summarizePlanetScale(databases: ReadonlyArray<PlanetScaleDatabas
 		],
 		headline: worstLag ? `worst replica lag ${formatLag(worstLag.replicaLagMaxSeconds)}` : "no databases",
 		headlineTone: worstTone(findings),
-		findings: findings.slice(0, MAX_FINDINGS_PER_SOURCE),
+		findings: cappedFindings(findings, "planetscale"),
 	}
 }

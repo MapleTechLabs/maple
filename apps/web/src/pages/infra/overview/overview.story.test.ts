@@ -143,3 +143,37 @@ it("infra overview", async () => {
 		),
 	).resolves.toBeUndefined()
 })
+
+it("a source with more problems than it lists says how many, and links to all of them", async () => {
+	const failing = (index: number): Parameters<typeof summarizeVercel>[0][number] => ({
+		projectId: `prj_${index}`,
+		projectName: `api-${index}`,
+		serviceName: "api",
+		requests: 10_000,
+		requests4xx: 0,
+		requests5xx: 900,
+		cacheHits: 0,
+		cacheLookups: 0,
+		errorLogs: 12,
+		lastSeen: "2026-10-01T11:59:00.000Z",
+		p50DurationMs: null,
+		p95DurationMs: null,
+		invocations: 0,
+		coldStarts: 0,
+	})
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered({ ...CLOUDFLARE_ONLY, vercel: true })
+				s.loaded("presence", [])
+				s.loaded("vercel", { summary: summarizeVercel(Arr.makeBy(5, failing)) })
+				s.loaded("cloudflare", READINGS.cloudflare)
+				s.expect(HtmlLocator.role("link", { name: /returning 9.0% 5xx/ })).toHaveCount(3)
+				s.expect(HtmlLocator.role("link", { name: /2 more needing a look/ })).toHaveAttribute(
+					"href",
+					"/infra/vercel?timePreset=1h",
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
+})

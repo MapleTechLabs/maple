@@ -29,6 +29,8 @@ export const findingHref = (target: FindingTarget, time: TimeSearch): string => 
 			return hrefOf(AppRoute.InfraSupabaseProject({ projectRef: target.projectRef, search: time }))
 		case "planetscale":
 			return hrefOf(AppRoute.InfraPlanetscaleDatabase({ dbName: target.database, search: time }))
+		case "source":
+			return sourceHref(target.source, time)
 		case "gcpService":
 			return hrefOf(AppRoute.InfraGcp({ search: { ...time, tab: target.service } }))
 		case "gcp":

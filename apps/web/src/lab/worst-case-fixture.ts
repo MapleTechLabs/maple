@@ -6,7 +6,7 @@
 import * as DateTime from "effect/DateTime"
 import * as Num from "effect/Number"
 import type { ListHostsResponse } from "@maple/domain/http"
-import type { Finding } from "../pages/infra/overview/summaries"
+import type { Finding } from "../pages/infra/overview/sources"
 
 // Relative and domain-typed imports keep this fixture loadable from apps/web.
 type HostRow = ListHostsResponse["data"][number]
