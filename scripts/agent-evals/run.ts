@@ -1,11 +1,5 @@
 #!/usr/bin/env bun
-/**
- * Replays the mistakes agents repeat in this repo against real Claude Code, on your own login. See README.md.
- *
- *   bun run eval:agents                                  # train cases, your working tree
- *   bun run eval:agents --ref origin/main --runs 3       # the baseline
- *   bun run eval:agents --split held-out --case browser-changeset
- */
+// Replays the mistakes agents repeat in this repo against real Claude Code, on your own login. See README.md.
 import {
 	appendFileSync,
 	chmodSync,
@@ -41,12 +35,13 @@ const { values: options } = parseArgs({
 if (process.platform !== "darwin") throw new Error("The agent evals only run on macOS.")
 
 const source = join(import.meta.dir, "../..")
-// Not under the home directory: an AGENTS.md or CLAUDE.md there would load into every run.
-const box = sandbox(options.out ?? mkdtempSync("/private/tmp/maple-agent-evals-"))
-const { root: results, own, save, discard } = box
-if (`${results}/`.startsWith(`${realpathSync(source)}/`)) throw new Error("--out must be outside the repo")
 const home = realpathSync(process.env.HOME ?? "")
-if (`${results}/`.startsWith(`${home}/`)) throw new Error("--out must be outside your home folder")
+// Not under the home directory: an AGENTS.md or CLAUDE.md there would load into every run.
+const box = sandbox(options.out ?? mkdtempSync("/private/tmp/maple-agent-evals-"), [
+	realpathSync(source),
+	home,
+])
+const { root: results, own, save, discard } = box
 const SELF = "scripts/agent-evals"
 const TIMEOUT_MS = 10 * 60_000
 const STAND_INS = [

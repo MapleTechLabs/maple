@@ -1,5 +1,14 @@
 import { afterAll, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { sandbox, settings } from "./sandbox.ts"
@@ -40,6 +49,17 @@ test("a dangling link and a path outside are refused", () => {
 	expect(() => box.save(join(box.root, "repo/new.txt"), "mine")).toThrow("link to nothing")
 	expect(() => box.discard(outside)).toThrow("outside")
 	expect(() => box.save(join(box.root, "../planted-sibling"), "mine")).toThrow("outside")
+})
+
+test("a results folder in a forbidden place is refused, through a link too, and nothing is created", () => {
+	const forbidden = join(realpathSync(parent), "forbidden")
+	mkdirSync(forbidden)
+	const link = join(parent, "link-to-forbidden")
+	symlinkSync(forbidden, link)
+	for (const folder of [forbidden, join(forbidden, "new/results"), join(link, "new/results")])
+		expect(() => sandbox(folder, [forbidden])).toThrow("must be outside")
+	expect(readdirSync(forbidden)).toEqual([])
+	expect(sandbox(join(parent, "forbidden-sibling"), [forbidden]).root).toEndWith("forbidden-sibling")
 })
 
 test("a run's shell gets no network, no home folder and writes only in its own folder", () => {
