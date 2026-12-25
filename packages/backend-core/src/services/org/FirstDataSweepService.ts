@@ -37,9 +37,10 @@ const CANDIDATE_ROWS_CAP = 5_000
 const PROBE_CONCURRENCY = 4
 /** Probed every tick while this young; most orgs that send data do it in the first days. */
 const EAGER_AGE = Duration.days(3)
-/** The pollers' `first_data` cron interval. */
-const TICK_MS = Duration.toMillis(Duration.minutes(5))
-/** After that, once every six hours, so an abandoned signup costs ~110 probes, not ~7,800. */
+/** The pollers' `first_data` cron interval; their schedule test fails when the two differ. */
+export const FIRST_DATA_SWEEP_INTERVAL = Duration.minutes(5)
+const TICK_MS = Duration.toMillis(FIRST_DATA_SWEEP_INTERVAL)
+/** After that, once every six hours, so an abandoned signup costs ~970 probes, not ~8,600. */
 const LATE_EVERY_TICKS = 72
 
 /** Spreads late probes across the ticks instead of all orgs landing on the same one. */

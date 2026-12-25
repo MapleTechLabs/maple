@@ -1,12 +1,14 @@
 import { describe, expect, it } from "@effect/vitest"
+import { FIRST_DATA_SWEEP_INTERVAL } from "@maple/backend-core/org/FirstDataSweepService"
 import { DigestService } from "@maple/backend-observability/digest/DigestService"
 import { SecretResealService } from "@/services/secrets/SecretResealService"
-import { Cause, Context, Effect, Exit, Fiber, Layer, Option, Order, Array as Arr } from "effect"
+import { Cause, Context, Duration, Effect, Exit, Fiber, Layer, Option, Order, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { env as workerEnv } from "../test/stubs/cloudflare-workers"
 import {
 	clampDeadlineMs,
 	deadlineMsFor,
+	isLaneOf,
 	MAX_CONCURRENT_HOPS,
 	POLLERS_CRONS,
 	POLLERS_SCHEDULE,
@@ -117,6 +119,9 @@ describe("pollers Effect root", () => {
 			expect(hourly).toContain("securityOverdue")
 			expect(hourly).not.toContain("firstData")
 			expect(yield* ticksOf("*/15 * * * *")).not.toContain("securityOverdue")
+			// The sweep counts its six hours in fires, so its interval has to be this cron's.
+			const cron = Arr.findFirst(POLLERS_CRONS, (each) => isLaneOf(each, "first_data"))
+			expect(Option.getOrNull(cron)).toBe(`*/${Duration.toMinutes(FIRST_DATA_SWEEP_INTERVAL)} * * * *`)
 			// Ends before the next fire, so two sweeps of one schedule do not overlap.
 			expect(deadlineMsFor("*/5 * * * *")).toBe(240_000)
 		}),

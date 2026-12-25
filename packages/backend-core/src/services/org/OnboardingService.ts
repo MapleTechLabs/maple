@@ -3,7 +3,7 @@ import { OrgOnboardingState, type OrgOnboardingStateRow } from "@maple/db/tables
 import { OnboardingPersistenceError } from "@maple/domain/http"
 import type { OrgId } from "@maple/domain/http"
 import { UserId } from "@maple/domain/http"
-import { Number as Num, Clock, Context, Effect, Layer, Option, Schema } from "effect"
+import { Array as Arr, Number as Num, Clock, Context, Effect, Layer, Option, Schema } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { ProductEventsService } from "@maple/backend-core/product-events/ProductEventsService"
@@ -76,9 +76,10 @@ export class OnboardingService extends Context.Service<OnboardingService>()(
 				return Option.fromNullishOr(row)
 			})
 
+			/** Stamps an unstamped org and returns who its row names, or `None` when nothing was stamped. */
 			const stampFirstData = Effect.fn("OnboardingService.stampFirstData")(function* (
 				orgId: OrgId,
-				orgCreatedAt: Effect.Effect<number | null>,
+				orgCreatedAtMs: number | null,
 				now: number,
 			) {
 				const stampExisting = dbExecute((db) =>
@@ -86,15 +87,12 @@ export class OnboardingService extends Context.Service<OnboardingService>()(
 						PG.update(OrgOnboardingState)
 							.set({ firstDataReceivedAt: now, updatedAt: now })
 							.where(($) => [$.orgId.eq(orgId), $.firstDataReceivedAt.isNull()])
-							.returning(($) => ({ id: $.orgId })),
+							.returning(($) => ({ userId: $.userId })),
 					),
-				).pipe(Effect.map((rows) => rows.length > 0))
+				).pipe(Effect.map(Arr.head))
 
-				if (yield* stampExisting) return true
-				if ((yield* findRow(orgId)) !== undefined) return false
-
-				const createdAt = yield* orgCreatedAt
-				if (createdAt === null) return false
+				const existing = yield* stampExisting
+				if (Option.isSome(existing) || orgCreatedAtMs === null) return existing
 				const inserted = yield* dbExecute((db) =>
 					db.run(
 						PG.insertInto(OrgOnboardingState)
@@ -102,15 +100,15 @@ export class OnboardingService extends Context.Service<OnboardingService>()(
 								orgId,
 								demoDataRequested: false,
 								firstDataReceivedAt: now,
-								createdAt,
+								createdAt: orgCreatedAtMs,
 								updatedAt: now,
 							})
 							.onConflictDoNothing()
-							.returning(($) => ({ id: $.orgId })),
+							.returning(($) => ({ userId: $.userId })),
 					),
 				)
 				// Lost a race with another creator: stamp the row it made instead.
-				return inserted.length > 0 ? true : yield* stampExisting
+				return inserted.length > 0 ? Arr.head(inserted) : yield* stampExisting
 			})
 
 			/**
@@ -120,24 +118,32 @@ export class OnboardingService extends Context.Service<OnboardingService>()(
 			 * A missing row is created with the org's real creation time (it dates the reward
 			 * window); when `orgCreatedAt` yields null no row is created and nothing is stamped.
 			 * `userId` is who to attribute the event to when the row names no one.
-			 * Uninterruptible: a caller's deadline between the stamp and the send would lose the event
-			 * for good. The reads in between have no limit of their own, hence the timeout.
 			 */
-			const recordFirstDataReceived = Effect.fn("OnboardingService.recordFirstDataReceived")(
-				function* (
-					orgId: OrgId,
-					orgCreatedAt: Effect.Effect<number | null>,
-					firstData: FirstDataSeen,
-					userId: string | null,
-				) {
-					const now = yield* Clock.currentTimeMillis
-					const stamped = yield* stampFirstData(orgId, orgCreatedAt, now)
-					if (!stamped) return false
-					// The row names who set the org up; its `createdAt` can be a first visit, not the org's
-					// creation, so the event is dated against the org itself.
-					const row = yield* findRow(orgId)
-					const orgCreatedAtMs = yield* orgCreatedAt
-					const setUpBy = row?.userId ?? userId
+			const recordFirstDataReceived = Effect.fn("OnboardingService.recordFirstDataReceived")(function* (
+				orgId: OrgId,
+				orgCreatedAt: Effect.Effect<number | null>,
+				firstData: FirstDataSeen,
+				userId: string | null,
+			) {
+				const row = yield* findRow(orgId)
+				if (row !== undefined && row.firstDataReceivedAt !== null) return false
+				// Before the stamp, so a slow lookup leaves the org unstamped for the next try.
+				const orgCreatedAtMs = yield* orgCreatedAt.pipe(
+					Effect.timeoutOrElse({
+						duration: "30 seconds",
+						orElse: () =>
+							new OnboardingPersistenceError({
+								message: "Reading the org's creation time timed out",
+							}),
+					}),
+				)
+				const now = yield* Clock.currentTimeMillis
+				// Uninterruptible: nothing sends the event again once the org is stamped.
+				return yield* Effect.gen(function* () {
+					const stamped = yield* stampFirstData(orgId, orgCreatedAtMs, now)
+					if (Option.isNone(stamped)) return false
+					const setUpBy = stamped.value.userId ?? userId
+					// The row's `createdAt` can be a first visit, so the event is dated against the org itself.
 					yield* productEvents.track(
 						firstDataReceivedEvent({
 							orgId,
@@ -163,16 +169,8 @@ export class OnboardingService extends Context.Service<OnboardingService>()(
 							)
 					}
 					return true
-				},
-				Effect.timeoutOrElse({
-					duration: "30 seconds",
-					orElse: () =>
-						new OnboardingPersistenceError({
-							message: "Recording first data received timed out",
-						}),
-				}),
-				Effect.uninterruptible,
-			)
+				}).pipe(Effect.uninterruptible)
+			})
 
 			/**
 			 * Take the reward claim lease: stamps `rewardReservedAt` if the reward is not

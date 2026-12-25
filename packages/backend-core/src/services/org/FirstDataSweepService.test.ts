@@ -1,7 +1,18 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { DateTime, Array as Arr, Deferred, Effect, Fiber, Layer, Order, Schema } from "effect"
+import {
+	DateTime,
+	Array as Arr,
+	Deferred,
+	Effect,
+	Fiber,
+	Layer,
+	Number as Num,
+	Order,
+	Ref,
+	Schema,
+} from "effect"
 import { TestClock } from "effect/testing"
-import { OrgId } from "@maple/domain/http"
+import { OrgId, UserId } from "@maple/domain/http"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -9,6 +20,7 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend-testing/test-pglite"
+import { AdConversionsService } from "@maple/backend-core/ad-conversions/AdConversionsService"
 import { FirstDataSweepService } from "@maple/backend-core/org/FirstDataSweepService"
 import { OnboardingService } from "@maple/backend-core/org/OnboardingService"
 import { OrganizationService } from "@maple/backend-core/org/OrganizationService"
@@ -68,12 +80,19 @@ const signals = Layer.succeed(SignalPresenceService, {
 		}),
 })
 
-/** `whileReading` runs inside the org lookup, which for an existing row comes after the stamp. */
-const makeLayer = (testDb: TestDb, whileReading: Effect.Effect<void> = Effect.void) =>
+interface Hooks {
+	/** Runs inside the org's creation time lookup. */
+	readonly whileReading?: Effect.Effect<void>
+	/** Runs before the event is taken, so after the stamp. */
+	readonly whileSending?: Effect.Effect<void>
+}
+
+const makeLayer = (testDb: TestDb, { whileReading = Effect.void, whileSending = Effect.void }: Hooks = {}) =>
 	Layer.effect(FirstDataSweepService, FirstDataSweepService.make).pipe(
-		Layer.provide(
+		Layer.provideMerge(
 			Layer.mergeAll(
 				signals,
+				AdConversionsService.layer,
 				Layer.succeed(OrganizationService, {
 					create: () => Effect.die("create is not used by the first-data sweep"),
 					chooseRegion: () => Effect.die("chooseRegion is not used by the first-data sweep"),
@@ -90,7 +109,11 @@ const makeLayer = (testDb: TestDb, whileReading: Effect.Effect<void> = Effect.vo
 					Layer.provide(
 						Layer.succeed(ProductEventsService, {
 							enabled: true,
-							track: (event) => Effect.sync(() => void emitted.push(event)),
+							track: (event) =>
+								Effect.andThen(
+									whileSending,
+									Effect.sync(() => void emitted.push(event)),
+								),
 							trackAll: (events) => Effect.sync(() => void emitted.push(...events)),
 						}),
 					),
@@ -220,47 +243,117 @@ describe("FirstDataSweepService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
-	/** A sweep interrupted right after it stamped WITH_DATA, while the org lookup runs `lookup`. */
-	const interruptAfterStamp = (testDb: TestDb, lookup: Effect.Effect<void>) =>
-		Effect.gen(function* () {
-			const stamped = yield* Deferred.make<void>()
-			return yield* Effect.gen(function* () {
-				yield* TestClock.setTime(NOW)
-				yield* seed(testDb, WITH_DATA, NOW - 2 * DAY, null)
-				const sweep = yield* FirstDataSweepService
-				const running = yield* Effect.forkChild(sweep.runTick())
-				yield* Deferred.await(stamped)
-				assert.strictEqual(yield* stampOf(testDb, WITH_DATA), NOW)
-				return yield* Effect.forkChild(Fiber.interrupt(running), { startImmediately: true })
-			}).pipe(
-				Effect.provide(
-					makeLayer(testDb, Effect.andThen(Deferred.succeed(stamped, undefined), lookup)),
-				),
-			)
-		})
+	it.effect(
+		"leaves an org unstamped when the lookup is slow, and sends its event on the next sweep",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			return Effect.gen(function* () {
+				const reading = yield* Deferred.make<void>()
+				const lookups = yield* Ref.make(0)
+				const whileReading = Effect.gen(function* () {
+					if ((yield* Ref.getAndUpdate(lookups, Num.increment)) > 0) return
+					yield* Deferred.succeed(reading, undefined)
+					yield* Effect.sleep("31 seconds")
+				})
+				yield* Effect.gen(function* () {
+					yield* TestClock.setTime(NOW)
+					yield* seed(testDb, WITH_DATA, NOW - 2 * DAY, null)
+					const sweep = yield* FirstDataSweepService
+					const slow = yield* Effect.forkChild(sweep.runTick())
+					yield* Deferred.await(reading)
+					yield* TestClock.adjust("30 seconds")
+					assert.deepStrictEqual(yield* Fiber.join(slow), {
+						candidates: 1,
+						stamped: 0,
+						failures: 1,
+					})
+					assert.isNull(yield* stampOf(testDb, WITH_DATA))
+					assert.deepStrictEqual(emitted, [])
 
-	it.effect("still sends the event when the sweep is interrupted after the stamp", () =>
-		Effect.gen(function* () {
-			const lookup = yield* Deferred.make<void>()
-			const stopped = yield* interruptAfterStamp(createTestDb(trackedDbs), Deferred.await(lookup))
-			yield* Deferred.succeed(lookup, undefined)
-			yield* Fiber.join(stopped)
-			assert.deepStrictEqual(
-				Arr.map(emitted, (event) => event.groupId),
-				[WITH_DATA],
-			)
-		}),
+					assert.deepStrictEqual(yield* sweep.runTick(), { candidates: 1, stamped: 1, failures: 0 })
+					assert.deepStrictEqual(
+						Arr.map(emitted, (event) => event.groupId),
+						[WITH_DATA],
+					)
+				}).pipe(Effect.provide(makeLayer(testDb, { whileReading })))
+			})
+		},
 	)
 
-	it.effect("lets an interrupted sweep go after 30 seconds when the lookup hangs", () =>
-		Effect.gen(function* () {
-			const stopped = yield* interruptAfterStamp(createTestDb(trackedDbs), Effect.never)
-			yield* TestClock.adjust("29 seconds")
-			assert.isUndefined(stopped.pollUnsafe())
-			yield* TestClock.adjust("1 second")
-			yield* Fiber.join(stopped)
-			assert.deepStrictEqual(emitted, [])
-		}),
+	it.effect("sends the event and records the ad activation when interrupted after the stamp", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const sending = yield* Deferred.make<void>()
+			const send = yield* Deferred.make<void>()
+			const whileSending = Effect.andThen(Deferred.succeed(sending, undefined), Deferred.await(send))
+			yield* Effect.gen(function* () {
+				yield* TestClock.setTime(NOW)
+				yield* seed(testDb, WITH_DATA, NOW - 2 * DAY, null)
+				const ads = yield* AdConversionsService
+				yield* ads.recordSignup(
+					Schema.decodeSync(UserId)(`user_of_${WITH_DATA}`),
+					{ type: "gclid", id: "click", clickTime: NOW - 2 * DAY },
+					NOW - 2 * DAY,
+				)
+				const sweep = yield* FirstDataSweepService
+				const running = yield* Effect.forkChild(sweep.runTick())
+				yield* Deferred.await(sending)
+				assert.strictEqual(yield* stampOf(testDb, WITH_DATA), NOW)
+				const stopped = yield* Effect.forkChild(Fiber.interrupt(running), { startImmediately: true })
+				yield* Deferred.succeed(send, undefined)
+				yield* Fiber.join(stopped)
+				assert.deepStrictEqual(
+					Arr.map(emitted, (event) => event.groupId),
+					[WITH_DATA],
+				)
+				assert.deepStrictEqual(
+					Arr.map(yield* ads.listForExport(NOW), (row) => row.conversion),
+					["signup", "activated"],
+				)
+			}).pipe(Effect.provide(makeLayer(testDb, { whileSending })))
+		})
+	})
+
+	it.effect("names the person of a row created during the lookup", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW)
+			yield* seedIngestKey(testDb, KEY_ONLY, KEY_ONLY_CREATED_AT)
+			const sweep = yield* FirstDataSweepService
+			assert.deepStrictEqual(yield* sweep.runTick(), { candidates: 1, stamped: 1, failures: 0 })
+			assert.deepStrictEqual(
+				Arr.map(emitted, (event) => event.userId),
+				[`user_of_${KEY_ONLY}`],
+			)
+		}).pipe(Effect.provide(makeLayer(testDb, { whileReading: seed(testDb, KEY_ONLY, NOW - DAY, null) })))
+	})
+
+	it.effect(
+		"reads the org's creation time only for an unstamped org, and needs it only for a new row",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(NOW)
+				yield* seed(testDb, STAMPED, NOW - 2 * DAY, NOW - DAY)
+				yield* seed(testDb, WITH_DATA, NOW - 2 * DAY, null)
+				const onboarding = yield* OnboardingService
+				const lookups = yield* Ref.make(0)
+				const record = (orgId: OrgId) =>
+					onboarding.recordFirstDataReceived(
+						orgId,
+						Effect.as(Ref.update(lookups, Num.increment), null),
+						{ signals: ["traces"], firstSeenMs: null, windowStartMs: NOW - 30 * DAY },
+						null,
+					)
+				assert.isFalse(yield* record(STAMPED))
+				assert.strictEqual(yield* Ref.get(lookups), 0)
+				assert.isFalse(yield* record(KEY_ONLY))
+				assert.isNull(yield* stampOf(testDb, KEY_ONLY))
+				assert.isTrue(yield* record(WITH_DATA))
+				assert.strictEqual(yield* stampOf(testDb, WITH_DATA), NOW)
+				assert.strictEqual(emitted.length, 1)
+			}).pipe(Effect.provide(makeLayer(testDb)))
+		},
 	)
 
 	it.effect("does not count onboarding's test trace as an org's first data", () => {
