@@ -32,7 +32,7 @@ const CAPABILITY_TABLES = ["logs", "traces"] as const
  * Columns in the snapshot that the managed warehouses may not have yet. Their schema is deployed by
  * hand, apart from a merge. Remove an entry once that deploy is live in every region.
  */
-const AWAITING_MANAGED_DEPLOY: ReadonlyArray<string> = ["logs.DeploymentEnv"]
+const AWAITING_MANAGED_DEPLOY: ReadonlyArray<string> = []
 
 /**
  * `INDEX <name> <expr> TYPE <type> [GRANULARITY <n>]`. Both `<expr>` and

@@ -26,8 +26,7 @@ it("managed warehouse capabilities", () => {
 		expect.soft(attributeIndexMode(capabilities, "traces")).toBe("bloom")
 		expect.soft(logBodySearchMode(capabilities)).toBe("tokenbf")
 		expect.soft(traceEnvironmentSource(capabilities)).toBe("column")
-		// Flips to "column" when `AWAITING_MANAGED_DEPLOY` lets go of it.
-		expect.soft(logEnvironmentSource(capabilities)).toBe("attribute")
+		expect.soft(logEnvironmentSource(capabilities)).toBe("column")
 	}
 	{
 		// parses the generated snapshot rather than a hand-maintained list
