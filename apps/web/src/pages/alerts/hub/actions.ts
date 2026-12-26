@@ -1,6 +1,5 @@
 /** The hub's update helpers: navigation, toasts, the list keys and the row menus' picks. */
 import { Command, Component } from "effect/ui"
-import { isDefaultAnomalyRule } from "@maple/web-data/alerts/anomaly-rule"
 import { buildDestinationUpdateParamsV2, destinationToFormState } from "@maple/web-data/alerts/form-utils"
 import { rowToAlertDestinationDocument, rowToAlertRuleDocument } from "@maple/web-data/collections/alerts"
 import { Number as Num, Array as Arr, Effect, Option, String as Str } from "effect"
@@ -139,17 +138,14 @@ const rulePick = (s: HubState, target: string, value: string): RowPick => {
 	return Option.match(rule, {
 		onNone: () => none,
 		onSome: (row) =>
-			// The default anomaly rule stays on; its menu offers no toggle, and a stale pick does nothing.
-			value === "toggle" && isDefaultAnomalyRule(row)
-				? none
-				: value === "open"
-					? run(s.model, navigateTo(ruleHref(row.id)))
-					: s.model.togglingRuleId !== null
-						? none
-						: run(
-								{ ...s.model, togglingRuleId: row.id },
-								ToggleRule.make({ ruleId: row.id, isEnabled: !row.enabled }),
-							),
+			value === "open"
+				? run(s.model, navigateTo(ruleHref(row.id)))
+				: s.model.togglingRuleId !== null
+					? none
+					: run(
+							{ ...s.model, togglingRuleId: row.id },
+							ToggleRule.make({ ruleId: row.id, isEnabled: !row.enabled }),
+						),
 	})
 }
 

@@ -33,7 +33,7 @@ The role editor lists permissions in groups. This table shows what each group co
 | Read access            | Read telemetry, run raw SQL, build dashboards, share dashboards publicly, ask Maple AI, connect devices and clients                                                               |
 | Everyday work          | Approve Maple AI actions, edit the shared service map, create MCP keys, join the support channel                                                                                  |
 | Incident response      | Triage error issues, respond to incidents, run investigations, post status page updates, triage recommendations                                                                   |
-| Alerting and detection | Manage alerts, on-call schedules, SLOs and budgets, uptime monitors and error notifications; configure anomaly detection and AI triage                                            |
+| Alerting and detection | Manage alerts, on-call schedules, SLOs and budgets, uptime monitors and error notifications; configure AI triage                                                                  |
 | Status pages           | Edit status pages, control who can view them, manage break-glass tokens                                                                                                           |
 | Ingestion and data     | View public ingest key, view and roll ingest keys, manage sources, ingest rules, attribute mappings and scrape targets, connect and query data sources, manage the data warehouse |
 | Integrations and code  | Manage integrations, configure code review, turn on automatic PR approval, open the Security Center, upload source maps, run code security audits                                 |

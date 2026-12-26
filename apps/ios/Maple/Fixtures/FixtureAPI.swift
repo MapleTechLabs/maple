@@ -5,7 +5,7 @@ import MapleWidgetData
 /// A deterministic in-memory `MapleAPI` for previews, screenshots, and running
 /// the app without a Clerk session (`MAPLE_FIXTURES=1` in the scheme's
 /// environment). One believable org: nine services, one critical incident,
-/// one warning, a couple of issues, an anomaly.
+/// one warning, a couple of issues.
 ///
 /// The data is generated relative to `now` so timestamps always read as
 /// current, and seeded so the same shapes appear on every launch.
@@ -654,76 +654,6 @@ struct FixtureAPI: MapleAPI {
 			)
 		}
 		return deliveries
-	}
-
-	// MARK: Anomalies
-
-	private var anomalies: [AnomalyIncident] {
-		[
-			AnomalyIncident(
-				baselineMedian: 27.4,
-				baselineSigma: 3.1,
-				deploymentEnv: "production",
-				detectorKey: "throughput:catalog:production",
-				fingerprints: [],
-				firstTriggeredAt: stamp(-48 * 60),
-				id: "anom_catalog_throughput",
-				lastObservedValue: 9.8,
-				lastSampleCount: 2_300,
-				lastTriggeredAt: stamp(-120),
-				object: .anomalyIncident,
-				openedValue: 11.2,
-				reopenCount: 0,
-				serviceName: "catalog",
-				severity: .warning,
-				signalType: .throughput,
-				status: .open,
-				thresholdValue: 18.1,
-				triageStatus: .completed
-			)
-		]
-	}
-
-	func anomalyIncidents(
-		status: AnomalyIncidentStatus?, serviceName: String?, window: ResolvedTimeWindow?, limit: Int, cursor: String?
-	) async throws -> Page<AnomalyIncident> {
-		try await pause()
-		var items = anomalies
-		if let status { items = items.filter { $0.status == status } }
-		if let serviceName { items = items.filter { $0.serviceName == serviceName } }
-		return Page(items: items, hasMore: false, nextCursor: nil)
-	}
-
-	func anomalyIncident(id: String) async throws -> AnomalyIncident {
-		try await pause()
-		guard let anomaly = anomalies.first(where: { $0.id == id }) else {
-			throw MapleAPIError.decoding(NSError(domain: "fixtures", code: 404))
-		}
-		return anomaly
-	}
-
-	func anomalyIncidentTimeseries(id: String) async throws -> AnomalyIncidentTimeseries {
-		try await pause()
-		let anomaly = try await anomalyIncident(id: id)
-		let buckets = (0..<36).map { index -> AnomalyTimeseriesBucket in
-			let progress = Double(index) / 35
-			let drop = max(0, (progress - 0.6) / 0.15)
-			let value = anomaly.baselineMedian * (1 - 0.65 * min(1, drop)) + 1.5 * sin(Double(index))
-			return AnomalyTimeseriesBucket(
-				bucket: stamp(TimeInterval(-(35 - index) * 300)),
-				sampleCount: 100,
-				value: max(0, value)
-			)
-		}
-		return AnomalyIncidentTimeseries(
-			baselineMedian: anomaly.baselineMedian,
-			bucketSeconds: 300,
-			buckets: buckets,
-			object: .anomalyIncident_timeseries,
-			signalType: anomaly.signalType,
-			thresholdValue: anomaly.thresholdValue,
-			unit: .perMinute
-		)
 	}
 
 	// MARK: Home Screen widgets

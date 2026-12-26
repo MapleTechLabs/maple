@@ -1,4 +1,3 @@
-import { isDefaultAnomalyRule } from "./anomaly-rule"
 import { ALERT_MAX_EVALUATION_INTERVAL_MINUTES, alertRuleIntervalMinutes } from "@maple/query-client/datetime"
 import type { AlertDeliveryEventDocument, AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
 import type { AlertRuleStateRow } from "../collections/alerts"
@@ -136,10 +135,8 @@ export function deriveRuleStatus(input: {
 
 	const latestDelivery = deliveryEvents[0] ?? null
 	const attention: RuleAttention = {
-		// A destination or an escalation chain on any tier routes the rule. Anomaly paging is
-		// opt-in: the default anomaly rule starts unrouted and that is normal.
-		noDestinations:
-			rule.enabled && input.isFlowRouted !== true && !isRuleRouted(rule) && !isDefaultAnomalyRule(rule),
+		// A destination or an escalation chain on any tier routes the rule.
+		noDestinations: rule.enabled && input.isFlowRouted !== true && !isRuleRouted(rule),
 		recentDeliveryFailure: latestDelivery?.status === "failed",
 		slowedDown: rule.enabled && rule.slowedIntervalMinutes !== null,
 	}

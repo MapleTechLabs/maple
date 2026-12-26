@@ -20,7 +20,6 @@ import {
 	AlertIncidentEventId,
 	AlertIncidentHoldReason,
 	type AlertIncidentId,
-	type AlertIncidentLabels,
 	AlertIncidentStatus,
 	AlertRuleDocument,
 	AlertRuleId,
@@ -63,7 +62,6 @@ import {
 	type NormalizedRule,
 } from "./AlertRuleModel"
 import { ruleAtSeverity } from "./alert-thresholds"
-import type { AnomalyAlertObservation } from "./anomaly/AnomalyAlertSource"
 import {
 	StoredDeliveryPayloadSchema,
 	type StoredDeliveryPayload,
@@ -72,12 +70,8 @@ import type { LivenessReason } from "./telemetry-liveness"
 
 export const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
-/**
- * An anomaly rule's evaluation also carries the anomaly it observed, for linking and display; an
- * uptime rule's certificate group carries the label it is shown under.
- */
+/** An uptime rule's certificate group also carries the label it is shown under. */
 export type EvaluatedRule = import("@maple/alerting-core").AlertEvaluation & {
-	readonly anomaly?: AnomalyAlertObservation
 	readonly groupLabel?: string
 	/** Why it resolved when no check said so; notifications show it for every signal. */
 	readonly resolutionNote?: string
@@ -113,23 +107,6 @@ export const readsData = (evaluation: EvaluatedRule): boolean =>
  * left the rule's results, its check keeps failing) would otherwise be muted for good.
  */
 export const QUIET_AFTER_RESOLVE_CEILING_MS = Num.multiply(Num.multiply(24, 60), 60_000)
-
-/** The service and environment an anomaly is about; null when it names neither. */
-export const anomalyIncidentLabels = (anomaly: AnomalyAlertObservation): AlertIncidentLabels | null => {
-	const labels: AlertIncidentLabels = {
-		...(anomaly.serviceName === "" ? undefined : { service: anomaly.serviceName }),
-		...(anomaly.deploymentEnv === "" ? undefined : { environment: anomaly.deploymentEnv }),
-	}
-	return labels.service === undefined && labels.environment === undefined ? null : labels
-}
-
-/** An open incident's labels: this tick's anomaly when it names one, else what the incident stored. */
-export const incidentLabels = (
-	evaluation: EvaluatedRule,
-	incident: { readonly labelsJson: AlertIncidentLabels | null },
-): AlertIncidentLabels | null =>
-	(evaluation.anomaly === undefined ? null : anomalyIncidentLabels(evaluation.anomaly)) ??
-	incident.labelsJson
 
 /**
  * A tick's claim on a rule expired and another tick re-claimed it before this
@@ -520,15 +497,8 @@ export const ruleStructureChanged = (oldRule: NormalizedRule, newRule: Normalize
 	) {
 		return true
 	}
-	// An anomaly rule keys its groups by anomaly whatever its service scope.
 	const mode = (r: NormalizedRule) =>
-		r.signalType === "anomaly"
-			? "anomaly"
-			: isGroupedPlan(r.compiledPlan)
-				? "grouped"
-				: r.serviceNames.length > 1
-					? "multi"
-					: "single"
+		isGroupedPlan(r.compiledPlan) ? "grouped" : r.serviceNames.length > 1 ? "multi" : "single"
 	return mode(oldRule) !== mode(newRule)
 }
 

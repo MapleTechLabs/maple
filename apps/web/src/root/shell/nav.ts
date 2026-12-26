@@ -52,7 +52,7 @@ export interface NavItem {
 	readonly icon: IconName
 	readonly subItems?: ReadonlyArray<NavSubItem>
 	readonly badge?: NavBadge
-	/** Routes with no row of their own that this row stands in for (`/anomalies` under Alerts). */
+	/** Routes with no row of their own that this row stands in for (`/security` under its parent). */
 	readonly alsoActive?: ReadonlyArray<string>
 	/** Sets the row apart from the ones above it with a small gap, no heading. */
 	readonly startsGroup?: boolean
@@ -168,14 +168,12 @@ const alertsItem: NavItem = {
 	title: "Alerts",
 	href: "/alerts",
 	icon: "BellIcon",
-	alsoActive: ["/anomalies"],
 	subItems: [
 		{
 			title: "Inbox",
 			href: "/alerts",
 			icon: "BellIcon",
 			paletteTitle: "Alerts",
-			alsoActive: ["/anomalies"],
 			count: "alertsInbox",
 		},
 		{
@@ -247,14 +245,12 @@ const analystIncidentsItem: NavItem = {
 	title: "Incidents",
 	href: "/alerts",
 	icon: "BellIcon",
-	alsoActive: ["/anomalies"],
 	subItems: [
 		{
 			title: "Inbox",
 			href: "/alerts",
 			icon: "BellIcon",
 			paletteTitle: "Incidents",
-			alsoActive: ["/anomalies"],
 			count: "alertsInbox",
 		},
 		{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon", paletteTitle: "Uptime monitors" },

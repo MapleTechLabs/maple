@@ -3,8 +3,7 @@ import { toMcpHttpError } from "../lib/map-http-error"
 import { Effect, Schema } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
-import { defaultAnomalyRuleRefused, parseRuleId, ruleNotFoundFromError } from "../lib/alert-rules"
-import { DEFAULT_ANOMALY_RULE_PROTECTED_MESSAGE } from "@maple/backend-alerting/anomaly/anomaly-rule"
+import { parseRuleId, ruleNotFoundFromError } from "../lib/alert-rules"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 
@@ -38,11 +37,7 @@ export function registerDeleteAlertRuleTool(server: McpToolRegistrar) {
 				Effect.catchTags({
 					"@maple/http/errors/AlertRuleNotFoundError": ruleNotFoundFromError,
 					"@maple/http/errors/AlertValidationError": (error) =>
-						Effect.fail(
-							error.message === DEFAULT_ANOMALY_RULE_PROTECTED_MESSAGE
-								? defaultAnomalyRuleRefused({ id: ruleId }, "delete")
-								: new McpInvalidInputError({ message: error.message }),
-						),
+						Effect.fail(new McpInvalidInputError({ message: error.message })),
 					"@maple/http/errors/AlertForbiddenError": (error) =>
 						Effect.fail(toMcpHttpError("delete_alert_rule")(error)),
 					"@maple/http/errors/AlertPersistenceError": (error) =>

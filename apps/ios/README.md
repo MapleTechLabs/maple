@@ -19,8 +19,8 @@ and a search tab, in the order the questions get asked (see [`PRODUCT.md`](PRODU
   an all-signal timeseries and the operations server-side; alerts and issues
   arrive in a second pass.
 - **Triage**: the triage hub, with incidents (with a "why" detail: what the rule
-  saw, what changed on the service, likely cause, timeline), error issues,
-  anomalies.
+  saw, what changed on the service, likely cause, timeline) and error
+  issues.
 - **Explore**: traces, logs and read-only dashboards under one tab.
 - **Search**: services, issues and trace ids; a 32-hex query opens that trace.
 
@@ -56,7 +56,7 @@ Config/                      xcconfigs; Secrets.xcconfig is gitignored
 Maple/App                    entry point, auth gate, build-time config, Route
 Maple/Auth                   token provider, session state machine, org picker
 Maple/DesignSystem           tokens, type scale, service colours, shared primitives
-Maple/Features               Home, Services, Alerts (incidents/anomalies), Issues, Explore, Search, OnCall
+Maple/Features               Home, Services, Alerts (incidents), Issues, Explore, Search, OnCall
 Maple/Components             LoadableView, formatting, Sparkline, alert formatting
 Maple/Fixtures               FixtureAPI — the app without Clerk or a network
 Maple/Widgets                publishes the widget's snapshot; background refresh
@@ -419,7 +419,7 @@ if offline — the way to see the error state, the "Couldn't refresh" strip, and
 "Try again" without pulling the plug.
 
 `FixtureAPI` then stands in for the network with one believable organization
-(nine services, a critical incident, a warning, issues, an anomaly, four on-call
+(nine services, a critical incident, a warning, issues, four on-call
 schedules with the fixture user on call for one), generated
 relative to now so timestamps always read as current, and the session is pinned
 to `.ready` without touching Clerk. This is how screens get built and
@@ -530,11 +530,6 @@ What it does not reach, and why:
 | `GET /v2/services/{name}`             | Aggregates across environments by contract — service detail is unfiltered.                                                                           |
 | `/v2/alerts/*`                        | No filter exists. A rule's `environments` is the scope it fires on, not a filter over rules.                                                         |
 | `GET /v2/error_issues/service_counts` | No parameters at all. **The one visible seam:** with an environment selected, a Services row's metrics are filtered and its open-issue badge is not. |
-
-`GET /v2/anomalies/incidents` spells the parameter **`deployment_env`**, not
-`deployment_environment`. It is the only one that does; sending the long name
-there is not an error, it is an ignored parameter and an unfiltered list.
-`EnvironmentScopeTests` pins it.
 
 The picker's options come from `GET /v2/environments`, not from unioning
 `deployment_environments` across a page of services — that listing is capped by

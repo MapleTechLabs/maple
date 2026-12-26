@@ -28,7 +28,6 @@ Maple is an observability platform built on OpenTelemetry. Your applications sen
 
 - [Errors](/docs/errors/overview): exceptions grouped into issues that you can assign and track to done.
 - [Alerts](/docs/alerting/alert-rules): rules on any signal, with notifications to your destinations.
-- [Anomalies](/docs/alerting/anomalies): automatic error rate, latency, throughput, and error log detection against each service's weekly baseline.
 - [Uptime](/docs/alerting/uptime-monitoring): hosted HTTP, TCP, and DNS checks, [heartbeat monitors](/docs/alerting/heartbeat-monitors) for cron jobs, and trace-based availability alerts.
 - [Dashboards](/docs/dashboards/build-dashboards): charts and tables built from queries, templates, SQL, or PromQL.
 

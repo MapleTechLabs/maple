@@ -86,7 +86,6 @@ import { HttpV2OnCallSchedulesLive } from "@/routes/v2/oncall-schedules.http"
 import { HttpV2AlertSilencesLive } from "@/routes/v2/alert-silences.http"
 import { HttpV2AlertMaintenanceWindowsLive } from "@/routes/v2/alert-maintenance-windows.http"
 import { HttpV2AlertRulesLive } from "@/routes/v2/alert-rules.http"
-import { HttpV2AnomaliesLive } from "@/routes/v2/anomalies.http"
 import { HttpV2ApiKeysLive } from "@/routes/v2/api-keys.http"
 import { HttpV2AttributeMappingsLive } from "@/routes/v2/attribute-mappings.http"
 import { HttpV2SourceMapsLive } from "@/routes/v2/source-maps.http"
@@ -298,7 +297,6 @@ const ApiV2Routes = HttpApiBuilder.layer(MapleApiV2).pipe(
 			HttpV2TelemetrySignalsLive,
 			HttpV2SharePublicLive,
 			HttpV2InvestigationsLive,
-			HttpV2AnomaliesLive,
 			HttpV2OrganizationLive,
 			HttpV2MobileDevicesLive,
 			HttpV2McpConnectionsLive,

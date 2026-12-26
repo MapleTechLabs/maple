@@ -7,8 +7,6 @@ import type {
 	V2AlertIncidentEscalation,
 	V2AlertIncidentEvent,
 	V2AlertSilence,
-	V2AnomalyIncident,
-	V2AnomalyIncidentTimeseries,
 	V2Investigation,
 	V2Slo,
 	V2SmartAlertsShadowDecision,
@@ -18,13 +16,6 @@ import * as Policy from "@maple/domain/policy"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { AlertIncidentRow, AlertRuleRow, AlertRuleStateRow } from "@maple/web-data/collections/alerts"
 import type { CheckSummary } from "../model/shared/check-summary"
-import {
-	anomalyAlertIncidentId,
-	anomalyIncidentRow,
-	anomalyTimeseriesWire,
-	anomalyWire,
-	defaultAnomalyRuleRow,
-} from "../model/shared/anomaly-test-fixtures"
 import { runOf } from "../model/shared/escalation-test-fixtures"
 import { pagedEvents } from "../model/shared/oncall-test-fixtures"
 import { budgetIncidentRow, checkoutSlo } from "../model/shared/slo-test-fixtures"
@@ -55,8 +46,6 @@ export type IncidentAnswers = Readonly<{
 	silences?: Answer<ReadonlyArray<V2AlertSilence>> | undefined
 	slos?: Answer<ReadonlyArray<V2Slo>> | undefined
 	monitors?: Answer<ReadonlyArray<V2UptimeMonitor>> | undefined
-	anomaly?: Answer<V2AnomalyIncident> | undefined
-	anomalyTimeseries?: Answer<V2AnomalyIncidentTimeseries> | undefined
 	smartAlertDecisions?: Answer<ReadonlyArray<V2SmartAlertsShadowDecision>> | undefined
 	/** A dialog the header's buttons opened. */
 	open?: "resolve" | "silence" | undefined
@@ -107,19 +96,18 @@ const uptimeRow = incidentRow({
 	group_key: "__total__",
 })
 const sloRow = budgetIncidentRow({ id: INCIDENT_ID, rule_id: ruleRow(2).id })
-const SPIKE = {
-	n: 3,
-	ruleN: 7,
-	severity: "critical",
-	service: "checkout",
-	environment: "production",
-} as const
-const anomalyBase: IncidentAnswers = {
-	...LOADED,
-	incidentId: anomalyAlertIncidentId(3),
-	incidents: [anomalyIncidentRow(SPIKE)],
-	rules: [defaultAnomalyRuleRow()],
-}
+/** What the removed anomaly detector left behind: a closed incident, named by its stored label. */
+const anomalyRow = incidentRow({
+	rule_name: "Anomalies",
+	signal_type: "anomaly",
+	comparator: "gte",
+	threshold: 1,
+	last_observed_value: 2,
+	group_key: "00000000-0000-4000-8000-00000000a003",
+	group_label: "checkout (production)",
+	status: "resolved",
+	resolved_at: incidentRow().last_triggered_at,
+})
 
 export const INCIDENT_STATES: ReadonlyArray<readonly [string, IncidentAnswers]> = [
 	["loading", {}],
@@ -179,15 +167,7 @@ export const INCIDENT_STATES: ReadonlyArray<readonly [string, IncidentAnswers]> 
 			slos: ok([checkoutSlo({ alert_rule_id: sloRow.rule_id })]),
 		},
 	],
-	[
-		"anomaly",
-		{
-			...anomalyBase,
-			anomaly: ok(anomalyWire(3, "error_spike", "critical", "checkout")),
-			anomalyTimeseries: ok(anomalyTimeseriesWire("error_spike")),
-		},
-	],
-	["anomaly-loading", anomalyBase],
+	["anomaly", { ...LOADED, incidents: [anomalyRow], rules: [] }],
 	[
 		"maple-ai",
 		{

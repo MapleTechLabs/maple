@@ -6,7 +6,6 @@ import {
 	RAW_QUERY_REDUCER_LABELS,
 	signalLabels,
 } from "@maple/web-data/alerts/form-utils"
-import { anomalyScopeSummary } from "@maple/web-data/alerts/anomaly-rule"
 import type { RuleCard, RuleForm } from "./form"
 import {
 	checksPhrase,
@@ -32,10 +31,6 @@ export const isProblemIssue = (issue: string): boolean => Arr.contains(PROBLEM_I
 // The rule editor's sentence cards: which card each field lives on, and each card's one-line summary.
 
 export const RULE_CARDS: ReadonlyArray<RuleCard> = ["watch", "condition", "notify", "name"]
-
-/** The cards an anomaly rule shows: the detector decides when, so it has no condition card. */
-export const cardsOf = (form: RuleForm): ReadonlyArray<RuleCard> =>
-	form.signalType === "anomaly" ? Arr.filter(RULE_CARDS, (card) => card !== "condition") : RULE_CARDS
 
 const WATCH_ISSUES = new Set(["SQL query", "$__orgFilter in SQL", "SQL value column", "Scope"])
 const NOTIFY_ISSUES = new Set(["Who gets notified", "Critical destinations"])
@@ -106,17 +101,11 @@ export const cardIssues = (
 	form: RuleForm,
 	card: RuleCard,
 	timing: AlertQueryTiming | null,
-	isDefault = false,
-): ReadonlyArray<string> =>
-	Arr.filter(saveIssues(form, timing, isDefault), (issue) => cardOfIssue(issue) === card)
+): ReadonlyArray<string> => Arr.filter(saveIssues(form, timing), (issue) => cardOfIssue(issue) === card)
 
 /** The cards with something missing, which stay open until it is filled in. */
-export const missingCards = (
-	form: RuleForm,
-	timing: AlertQueryTiming | null,
-	isDefault = false,
-): ReadonlyArray<RuleCard> =>
-	Arr.filter(cardsOf(form), (card) => cardIssues(form, card, timing, isDefault).length > 0)
+export const missingCards = (form: RuleForm, timing: AlertQueryTiming | null): ReadonlyArray<RuleCard> =>
+	Arr.filter(RULE_CARDS, (card) => cardIssues(form, card, timing).length > 0)
 
 const capitalize = (text: string): string => `${Str.toUpperCase(Str.slice(0, 1)(text))}${Str.slice(1)(text)}`
 
@@ -140,11 +129,7 @@ const builtinScope = (form: RuleForm): ReadonlyArray<string> => [
 ]
 
 /** The "When" card: the signal and what it watches. "Error rate on checkout-api in production". */
-export const watchSummary = (form: RuleForm, isDefault = false): string => {
-	if (form.signalType === "anomaly")
-		return isDefault
-			? "Every anomaly no narrower rule handles"
-			: `Anomalies in ${anomalyScopeSummary(form)}`
+export const watchSummary = (form: RuleForm): string => {
 	const groupBy = groupBySummary(form)
 	const perGroup = groupBy === null ? [] : [`per ${groupBy}`]
 	if (form.signalType === "raw_query")
@@ -225,7 +210,7 @@ const routeText = (route: Route, names: NotifyNames): string | null => {
 /** The "Notify" card: "#oncall, critical escalates to Checkout on-call". */
 export const notifySummary = (form: RuleForm, names: NotifyNames): string => {
 	const primary = routeText(form, names)
-	const tiered = form.signalType === "anomaly" || comparatorSupportsTiers(form.comparator)
+	const tiered = comparatorSupportsTiers(form.comparator)
 	// Critical pages on top of warning, so a destination already on warning is not named twice.
 	const critical =
 		tiered && form.escalation !== null

@@ -28,7 +28,6 @@ const ITEMS = [
 	"pull-requests-failed",
 	"verification",
 	"investigation",
-	"anomalies",
 	"attach-dialog",
 	"severity-confirm",
 	"loaded-analyst",

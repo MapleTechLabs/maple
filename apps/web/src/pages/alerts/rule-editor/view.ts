@@ -147,7 +147,7 @@ type CardSpec = Readonly<{
 }>
 
 const RuleCardView = (h: H, v: EditorView, spec: CardSpec) => {
-	const issues = cardIssues(v.form, spec.card, v.timing, v.isDefault)
+	const issues = cardIssues(v.form, spec.card, v.timing)
 	return SentenceCard(
 		h,
 		{
@@ -216,8 +216,6 @@ const NotifyCard = (h: H, v: EditorView): CardSpec => {
 const Surface = (h: H, v: EditorView) => {
 	const form = v.form
 	const evaluated = evaluatedFormOf(form)
-	// An anomaly rule has no condition to tune: the detector decides, so "Alert when" and the chart go.
-	const isAnomaly = form.signalType === "anomaly"
 	const condition: CardSpec = {
 		card: "condition",
 		lead: "Alert when",
@@ -230,13 +228,11 @@ const Surface = (h: H, v: EditorView) => {
 		{
 			card: "watch",
 			lead: "When",
-			hint: isAnomaly
-				? "Which anomalies this rule pages on."
-				: "A built-in signal, or a query built like a dashboard widget.",
-			summary: watchSummary(form, v.isDefault),
+			hint: "A built-in signal, or a query built like a dashboard widget.",
+			summary: watchSummary(form),
 			body: () => [QuerySection(h, v, evaluated)],
 		},
-		...(isAnomaly ? [] : [condition]),
+		condition,
 		NotifyCard(h, v),
 		{
 			card: "name",
@@ -251,7 +247,7 @@ const Surface = (h: H, v: EditorView) => {
 			.class(cn("w-full space-y-6", RULE_FORM_MAX_WIDTH))
 			.children(
 				NoticeBanner(h, v.model.notices),
-				!isAnomaly && LiveChartHero(h, v, evaluated),
+				LiveChartHero(h, v, evaluated),
 				SentenceChain(h, { label: "Rule" }).children(
 					...Arr.map(cards, (spec) => RuleCardView(h, v, spec)),
 				),

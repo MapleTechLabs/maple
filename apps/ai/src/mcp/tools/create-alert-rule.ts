@@ -17,10 +17,7 @@ import {
 	ALERT_REDUCERS,
 	ALERT_SEVERITIES,
 	ALERT_SIGNAL_TYPES,
-	ANOMALY_SIGNAL_TYPES,
-	ANOMALY_SIGNALS_DESCRIPTION,
 	BREACHES_OUT_OF_DESCRIPTION,
-	checkAnomalyCondition,
 	checkBreachWindow,
 	checkRuleCondition,
 	COMPARATOR_DESCRIPTION,
@@ -107,7 +104,7 @@ export const CreateAlertRuleParameters = Schema.Struct({
 	// Custom-mode params (used when template is 'custom' or omitted)
 	signal_type: P.optionalOneOf(
 		ALERT_SIGNAL_TYPES,
-		"What the rule measures. builder_query takes query_builder_draft, raw_query takes raw_query_sql, anomaly pages on the anomaly detector's incidents (see anomaly_signals). " +
+		"What the rule measures. builder_query takes query_builder_draft, raw_query takes raw_query_sql. " +
 			// Load-bearing caveat, not filler: without it an agent will happily create a
 			// rule that can never fire. Compressed, not dropped.
 			"All other signals are computed over each service's ENTRY spans (Server and Consumer kinds, plus trace roots), so queue workers and cron jobs are measured. " +
@@ -117,7 +114,6 @@ export const CreateAlertRuleParameters = Schema.Struct({
 		ALERT_COMPARATORS,
 		`How the observed value is compared with threshold. ${COMPARATOR_DESCRIPTION} Ignored when a template is set.`,
 	),
-	anomaly_signals: P.optionalOneOfList(ANOMALY_SIGNAL_TYPES, ANOMALY_SIGNALS_DESCRIPTION),
 	group_by: P.optionalList(
 		"Evaluate one value per group. Built-in tokens: service.name, span.name, status.code, http.method, severity; attribute keys as attr.<key> (e.g. attr.http.route); one resource attribute key as resource.<key> (e.g. resource.k8s.pod.name).",
 	),
@@ -181,10 +177,8 @@ export const buildAlertRuleRequest = Effect.fnUntraced(function* (
 			? undefined
 			: ALERT_TEMPLATES[params.template]
 	const signalType = template?.signalType ?? params.signal_type
-	// An anomaly rule's comparator and tier values are pinned by the server; these are placeholders.
-	const anomaly = signalType === "anomaly"
-	const comparator = anomaly ? "gte" : (template?.comparator ?? params.comparator)
-	const threshold = anomaly ? 0 : (params.threshold ?? template?.defaultThreshold)
+	const comparator = template?.comparator ?? params.comparator
+	const threshold = params.threshold ?? template?.defaultThreshold
 
 	if (signalType === undefined) {
 		return yield* invalid(
@@ -210,15 +204,11 @@ export const buildAlertRuleRequest = Effect.fnUntraced(function* (
 
 	const thresholdUpper = Option.getOrNull(Option.fromUndefinedOr(params.threshold_upper))
 	const recoveryValue = Option.getOrNull(Option.fromUndefinedOr(params.recovery_value))
-	if (anomaly) {
-		yield* checkAnomalyCondition(params)
-	} else {
-		yield* checkRuleCondition({ comparator, threshold, thresholdUpper, recoveryValue })
-		yield* checkBreachWindow({
-			breachesRequired: Option.getOrElse(Option.fromUndefinedOr(params.consecutive_breaches), () => 2),
-			breachesOutOf: Option.getOrNull(Option.fromUndefinedOr(params.breaches_out_of)),
-		})
-	}
+	yield* checkRuleCondition({ comparator, threshold, thresholdUpper, recoveryValue })
+	yield* checkBreachWindow({
+		breachesRequired: Option.getOrElse(Option.fromUndefinedOr(params.consecutive_breaches), () => 2),
+		breachesOutOf: Option.getOrNull(Option.fromUndefinedOr(params.breaches_out_of)),
+	})
 
 	const apdexThresholdMs = params.apdex_threshold_ms ?? template?.apdexThresholdMs
 	if (signalType === "apdex" && (apdexThresholdMs ?? 0) === 0) {
@@ -314,10 +304,6 @@ export const buildAlertRuleRequest = Effect.fnUntraced(function* (
 		...(params.environments === undefined || params.environments.length === 0
 			? undefined
 			: { environments: params.environments }),
-		...Option.match(Option.fromUndefinedOr(params.anomaly_signals), {
-			onNone: () => undefined,
-			onSome: (anomaly_signals) => ({ anomalySignals: anomaly_signals }),
-		}),
 		...Option.match(Option.fromUndefinedOr(effectiveGroupBy), {
 			onNone: () => undefined,
 			onSome: (effectiveGroupBy) => ({ groupBy: effectiveGroupBy }),

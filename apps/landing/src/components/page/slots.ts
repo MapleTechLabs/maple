@@ -17,7 +17,6 @@
 import type { ArtifactId, HeroAsideId, SectionId } from "../../lib/page-registry"
 import { LiveCostStatement } from "../live/LiveCostStatement"
 import LiveAlertFiring from "../live/LiveAlertFiring.astro"
-import LiveAnomaly from "../live/LiveAnomaly.astro"
 import LiveBrowserSessions from "../live/LiveBrowserSessions.astro"
 import LiveFunnel from "../live/LiveFunnel.astro"
 import LiveK8sHeatmap from "../live/LiveK8sHeatmap.astro"
@@ -66,7 +65,6 @@ export const ARTIFACTS = {
 	funnel: LiveFunnel,
 	"pr-review": PrReview,
 	uptime: LiveUptime,
-	anomaly: LiveAnomaly,
 	"status-page": LiveStatusPage,
 } satisfies Record<ArtifactId, unknown>
 

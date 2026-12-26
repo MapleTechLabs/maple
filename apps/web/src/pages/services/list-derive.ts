@@ -1,4 +1,3 @@
-import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import {
 	baselineKey,
 	buildBaselineMap,
@@ -34,19 +33,17 @@ export type HealthSummary = Readonly<{
 	counts: Readonly<Record<ServiceHealth, number>>
 }>
 
-/** Alert incidents by service name, open anomalies by service and environment. */
+/** Each row's health from the alert incidents on its service. */
 export const healthSummary = (
 	overview: ReadonlyArray<ServiceRow>,
 	incidents: ReadonlyArray<HealthIncident>,
-	anomalies: ReadonlyArray<V2AnomalyServiceCount>,
-	nowMs: number,
 ): HealthSummary => {
-	const causesOf = serviceHealthCauses(incidents, anomalies, nowMs, { dropEmptyGroupKey: true })
+	const causesOf = serviceHealthCauses(incidents, { dropEmptyGroupKey: true })
 	const byRow = new Map<string, ServiceHealth>()
 	const counts = { healthy: 0, degraded: 0, unhealthy: 0 }
 	Arr.forEach(overview, (service) => {
 		const key = serviceHealthRowKey(service.serviceName, service.environment)
-		const health = deriveServiceHealthFromCauses(causesOf(service.serviceName, service.environment))
+		const health = deriveServiceHealthFromCauses(causesOf(service.serviceName))
 		byRow.set(key, health)
 		counts[health] = Num.increment(counts[health])
 	})

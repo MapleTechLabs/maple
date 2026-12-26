@@ -8,8 +8,7 @@ import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/rule-editor?item=<state>`: the alert rule editor (Effect UI) inside the real shell, over
 // fixtures. Every state its parity test draws: `edit` is a saved two-tier error rate rule,
-// `edit-open` the same with every card open (a tier's chain picker), `new` a blank new rule,
-// `anomaly-new` / `edit-anomaly-scoped` / `edit-anomaly-default` anomaly rules.
+// `edit-open` the same with every card open (a tier's chain picker), `new` a blank new rule.
 
 const ITEMS = [
 	"edit",
@@ -24,9 +23,6 @@ const ITEMS = [
 	"new-default-destination",
 	"critical-tier",
 	"critical-values",
-	"anomaly-new",
-	"edit-anomaly-scoped",
-	"edit-anomaly-default",
 	"raw-sql",
 	"raw-sql-collapsed",
 	"sql-kind",

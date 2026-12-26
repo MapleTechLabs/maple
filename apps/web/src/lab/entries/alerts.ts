@@ -13,6 +13,5 @@ export const lab = hubNativeLab("Alerts", {
 		["routing", stateOf("routing")],
 		["member", stateOf("inbox-member")],
 		["analyst", { ...stateOf("inbox-analyst"), grants: ANALYST }],
-		["anomalies", stateOf("inbox-anomalies")],
 	],
 })

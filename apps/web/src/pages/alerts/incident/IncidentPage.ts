@@ -4,6 +4,7 @@ import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import * as Chart from "@maple/views/charts/chart"
+import { RULE_CHART_TOKENS } from "../../../kit/RuleChart"
 import { Number as Num, Clock, Duration, Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
@@ -19,8 +20,6 @@ import {
 import { reportBreadcrumbs, reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import {
-	AlertAnomaly,
-	AlertAnomalyTimeseries,
 	IncidentInvestigation,
 	ListActiveSilences,
 	ListIncidentActivity,
@@ -48,10 +47,9 @@ import {
 } from "./messages"
 import {
 	activityVersion,
-	anomalyVersion,
+	signalVersion,
 	breadcrumbsOf,
 	escalationVersion,
-	INCIDENT_CHART_TOKENS,
 	INCIDENTS_LOAD_TIMEOUT_MS,
 	isPageInFlight,
 	rowVersionOf,
@@ -96,7 +94,6 @@ export const IncidentDef = Html.component({
 		silenceOpening: Schema.Number,
 		silenceScope: Schema.NullOr(Scope),
 		chart: Chart.Model,
-		anomalyChart: Chart.Model,
 	}),
 	message: Msg,
 	queries: {
@@ -116,7 +113,7 @@ export const IncidentDef = Html.component({
 			args: ({ props }) => (props.context.requiresSession ? { orgId: props.context.orgId } : undefined),
 		},
 		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },
-		themeColors: { query: ReadThemeColors, args: () => ({ tokens: INCIDENT_CHART_TOKENS }) },
+		themeColors: { query: ReadThemeColors, args: () => ({ tokens: RULE_CHART_TOKENS }) },
 		silences: { query: ListActiveSilences, args: ({ props }) => ({ orgId: props.context.orgId }) },
 		deliveries: {
 			query: ListIncidentDeliveries,
@@ -193,32 +190,6 @@ export const IncidentDef = Html.component({
 					? { orgId: $.props.context.orgId }
 					: undefined,
 		},
-		anomaly: {
-			query: AlertAnomaly,
-			args: ($) =>
-				Option.getOrUndefined(
-					Option.flatMap(viewOf($), ({ incident }) =>
-						Option.map(Option.fromNullishOr(incident.anomalyIncidentId), (id) => ({
-							orgId: $.props.context.orgId,
-							id,
-							version: anomalyVersion(incident),
-						})),
-					),
-				),
-		},
-		anomalyTimeseries: {
-			query: AlertAnomalyTimeseries,
-			args: ($) =>
-				Option.getOrUndefined(
-					Option.flatMap(viewOf($), ({ incident }) =>
-						Option.map(Option.fromNullishOr(incident.anomalyIncidentId), (id) => ({
-							orgId: $.props.context.orgId,
-							id,
-							version: anomalyVersion(incident),
-						})),
-					),
-				),
-		},
 		smartAlertDecisions: {
 			query: ListIncidentSmartAlertDecisions,
 			args: ($) =>
@@ -236,7 +207,7 @@ export const IncidentDef = Html.component({
 							service,
 							since: incident.firstTriggeredAt,
 							until: incident.resolvedAt,
-							version: anomalyVersion(incident),
+							version: signalVersion(incident),
 						})
 					}),
 				),
@@ -263,7 +234,6 @@ export const ENTRY_MODEL: IncidentModel = {
 	silenceOpening: 0,
 	silenceScope: null,
 	chart: Chart.init(),
-	anomalyChart: Chart.init(),
 }
 
 /** The minute clock while the incident is open, so a silence badge ends on time. */
@@ -378,14 +348,11 @@ export const incidentPageImpl: Parameters<typeof IncidentDef.make>[0] = {
 			),
 		ClickedInvestigate: ($) => {
 			if ($.model.isStartingInvestigation) return $.model
-			const anomaly = $.queries.anomaly
-			// Readings kept on screen while newer evidence loads are not sent as facts.
-			const readings = AsyncResult.isSuccess(anomaly) && !anomaly.waiting ? anomaly.value : null
 			return Option.match(viewOf($), {
 				onNone: () => $.model,
 				onSome: ({ incident }) =>
 					$.evolve({ isStartingInvestigation: true }).run(
-						CreateInvestigation.make({ payload: investigationPayload(incident, readings) }),
+						CreateInvestigation.make({ payload: investigationPayload(incident) }),
 					),
 			})
 		},
@@ -416,8 +383,6 @@ export const incidentPageImpl: Parameters<typeof IncidentDef.make>[0] = {
 			$.evolve({ silenceOpen: false }).run(toast("success", "Alerts silenced"), ReadClock.make({})),
 		FailedSilence: ($, { message }) => $.run(toast("error", "Couldn't silence alerts", message)),
 		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
-		GotAnomalyChartMessage: ($, { message }) =>
-			$.evolve({ anomalyChart: Chart.update($.model.anomalyChart, message) }),
 		ClickedReconnect: ($) => $.run(ReconnectOrgCollections.make({})),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
@@ -452,8 +417,6 @@ export const incidentDataLayers = [
 	RulePreview.layer,
 	ListSlos.layer,
 	ListMonitors.layer,
-	AlertAnomaly.layer,
-	AlertAnomalyTimeseries.layer,
 	ListIncidentSmartAlertDecisions.layer,
 	SetAcknowledged.layer,
 	ResolveIncident.layer,

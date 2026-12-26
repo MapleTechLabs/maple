@@ -1,14 +1,12 @@
 import type { OrganizationFeatureFlags } from "@maple/domain/organization-feature-flags"
-import { Option, Predicate, Schema } from "effect"
+import { Option, Schema } from "effect"
 import { AppRoute } from "./app-route"
 import { hrefOf } from "./routers"
 import { DATA_INTEGRATIONS } from "./data-integrations"
 import {
 	type AlertsHubSearch,
-	type AlertsSearch,
 	AlertsSection,
 	type AlertsTab,
-	type AnomaliesSearch,
 	ErrorsSearch,
 	SecurityFindingStatusTab,
 	type SettingsSearch,
@@ -44,33 +42,6 @@ const errorsSearchOf = ({ search }: typeof AppRoute.ErrorIssues.Type): typeof Er
 		}),
 		() => ({}),
 	)
-}
-
-const decodeServices = Schema.decodeUnknownOption(
-	Schema.Union([Schema.NonEmptyString, Schema.Array(Schema.String)]),
-)
-
-/** The one service an old anomalies link named, under either spelling, or none. */
-const anomalyServiceOf = (search: typeof AnomaliesSearch.Type): string | undefined => {
-	const named = Option.match(decodeServices(search.services ?? search.service), {
-		onNone: (): ReadonlyArray<string> => [],
-		onSome: (value): ReadonlyArray<string> => (Predicate.isString(value) ? [value] : value),
-	})
-	return named.length === 1 ? named[0] : undefined
-}
-
-const anomaliesViewSearch = (search: typeof AnomaliesSearch.Type): typeof AlertsSearch.Type => {
-	const serviceName = anomalyServiceOf(search)
-	return {
-		signal: "anomaly",
-		...Option.match(Option.fromUndefinedOr(serviceName), {
-			onNone: () => undefined,
-			onSome: (serviceName) => ({ serviceName }),
-		}),
-		...(search.status === "resolved" || search.status === "all"
-			? { anomalyStatus: search.status }
-			: undefined),
-	}
 }
 
 const decodeAlertsSection = Schema.decodeUnknownOption(AlertsSection)
@@ -157,9 +128,9 @@ export const routeRedirect = (route: AppRoute): Option.Option<Redirect> =>
 			AlertRuleLegacy: ({ ruleId, search }) => redirect(AppRoute.AlertRule({ ruleId, search }), true),
 			/** Deployments moved under Review & CI; an old link keeps the deploy it named. */
 			DeploymentsLegacy: ({ search }) => redirect(AppRoute.Deployments({ search }), true),
-			/** The anomalies list is the Alerts Inbox's Anomalies view; one service and the status carry over. */
-			Anomalies: ({ search }) =>
-				redirect(AppRoute.Alerts({ search: anomaliesViewSearch(search) }), true),
+			/** Anomaly detection is gone; its old links open the Alerts Inbox. */
+			Anomalies: () => redirect(AppRoute.Alerts({ search: {} }), true),
+			Anomaly: () => redirect(AppRoute.Alerts({ search: {} }), true),
 			/** A legacy `?tab=` opens its section's own path; status pages left the hub for the sidebar. */
 			Alerts: ({ search: { tab, ...search } }) =>
 				tab === undefined

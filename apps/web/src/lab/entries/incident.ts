@@ -10,7 +10,7 @@ import { nativeShellLab } from "../native-shell-lab"
 // `/lab/incident?item=<state>`: the alert incident page (Effect UI) inside the real shell, over
 // fixtures. Every state its parity test draws: `loaded` is an open p95 incident, `analyst` a role
 // that may not respond, `resolve-dialog` and `silence-dialog` the questions its actions ask,
-// `escalation` and `paged` its chain at work, `anomaly` an anomaly rule's evidence.
+// `escalation` and `paged` its chain at work, `anomaly` a past anomaly's incident.
 
 const ITEMS = [
 	"loaded",

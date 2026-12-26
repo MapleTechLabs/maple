@@ -395,7 +395,6 @@ const EVIDENCE = {
 		integrations: [],
 		onboarding: null,
 		alerts: null,
-		anomalies: null,
 		investigations: null,
 		errorIssues: null,
 		agentFeedback: [],

@@ -4,7 +4,6 @@ import {
 	AlertDestinations,
 	AlertRules,
 	AlertRuleStates,
-	AnomalyDetectorSettings,
 	CloudflareAnalyticsState,
 	Dashboards,
 	ErrorNotificationPolicies,
@@ -108,12 +107,6 @@ export const makeSetupAuditConfigReader = (
 					notificationPolicy: db.run(
 						PG.from(ErrorNotificationPolicies)
 							.select("enabled", "destinationIdsJson", "environmentRoutesJson")
-							.where(($) => [$.orgId.eq(orgId)])
-							.limit(1),
-					),
-					anomalySettings: db.run(
-						PG.from(AnomalyDetectorSettings)
-							.select("enabled")
 							.where(($) => [$.orgId.eq(orgId)])
 							.limit(1),
 					),
@@ -235,8 +228,6 @@ export const makeSetupAuditConfigReader = (
 							]),
 						}
 					: null,
-			anomalyDetector:
-				rows.anomalySettings[0] !== undefined ? { enabled: rows.anomalySettings[0].enabled } : null,
 			dashboardCount: rows.dashboardRows[0]?.count ?? 0,
 			samplingPolicy:
 				rows.sampling[0] !== undefined

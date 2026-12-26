@@ -45,7 +45,6 @@ import {
 	GetOverviewUsage,
 	GetSetupServices,
 	GetThroughputRefinement,
-	ListOpenAnomalies,
 	type OverviewEntry,
 	type OverviewRead,
 	ReadOverviewEntry,
@@ -331,10 +330,6 @@ const OverviewDef = Html.component({
 			args: (s) => workspaceArgs(s, "reviews"),
 			onChange: () => OverviewMessage.SettledHome(),
 		},
-		anomalies: {
-			query: ListOpenAnomalies,
-			args: (s) => (wants(s, "services") ? { orgId: s.props.context.orgId } : undefined),
-		},
 		usage: {
 			query: GetOverviewUsage,
 			args: (state) => {
@@ -545,10 +540,9 @@ const servicesData = (
 		: data
 }
 
-type HealthReads = Pick<Queries, "snapshot" | "anomalies" | "incidents" | "rules">
+type HealthReads = Pick<Queries, "snapshot" | "incidents" | "rules">
 const healthInputsOf = (queries: HealthReads): HealthInputs => ({
 	snapshot: asData(queries.snapshot),
-	anomalies: asData(queries.anomalies),
 	incidents: incidentsData(queries),
 	rules: rulesData(queries),
 })
@@ -605,7 +599,6 @@ const pageFailures = (
 const failedReads = (queries: Queries): ReadonlyArray<OverviewRead> => {
 	const reads: ReadonlyArray<readonly [OverviewRead, AsyncResult.AsyncResult<unknown, unknown>]> = [
 		["Snapshot", queries.snapshot],
-		["Anomalies", queries.anomalies],
 		["Usage", queries.usage],
 		["Overview", queries.series],
 		["LogVolume", queries.logs],
@@ -614,8 +607,8 @@ const failedReads = (queries: Queries): ReadonlyArray<OverviewRead> => {
 	return Arr.flatMap(reads, ([read, result]) => (AsyncResult.isFailure(result) ? [read] : []))
 }
 
-/** Read again on a return to a parked page: the open-anomaly key never changes, and presence may have. */
-const REVIVE_READS: ReadonlyArray<OverviewRead> = ["Anomalies", "Presence"]
+/** Read again on a return to a parked page: presence may have changed. */
+const REVIVE_READS: ReadonlyArray<OverviewRead> = ["Presence"]
 
 const initCharts = () => Rec.fromEntries(Arr.map(CARD_IDS, (id) => [id, Chart.init()]))
 
@@ -701,7 +694,6 @@ const ServicesBody = (
 	sort: string,
 	rows: number,
 	snapshot: Queries["snapshot"],
-	anomalies: Queries["anomalies"],
 	incidents: Queries["incidents"],
 	rules: Queries["rules"],
 	series: Queries["series"],
@@ -715,7 +707,7 @@ const ServicesBody = (
 ) => {
 	const presence = presenceOf(asData(signals), "traces")
 	return HealthList(h, {
-		inputs: healthInputsOf({ snapshot, anomalies, incidents, rules }),
+		inputs: healthInputsOf({ snapshot, incidents, rules }),
 		trend: errorTrend(h, series),
 		slice: {
 			startTime,
@@ -725,7 +717,6 @@ const ServicesBody = (
 				Option.map(Option.fromUndefinedOr(environment), (name) => [name]),
 			),
 		},
-		nowMs,
 		emptyState: SignalEmptyState(h, {
 			signal: "traces",
 			noun: "services",
@@ -1081,14 +1072,12 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				charts: initCharts(),
 				chartRuntime: isRuntimeFailed ? { _tag: "Loading" } : $.model.chartRuntime,
 				setup: $.model.setup === null ? null : { ...$.model.setup, state: null, pollWindow: null },
-			})
-				// The open-anomaly counts' key never changes, so entry alone would keep the parked counts.
-				.run(
-					RetryOverviewReads.make({
-						reads: Arr.dedupe([...failedReads($.queries), ...REVIVE_READS]),
-						facets: AsyncResult.isFailure($.queries.facets),
-					}),
-				)
+			}).run(
+				RetryOverviewReads.make({
+					reads: Arr.dedupe([...failedReads($.queries), ...REVIVE_READS]),
+					facets: AsyncResult.isFailure($.queries.facets),
+				}),
+			)
 			return isRuntimeFailed ? revived.run(LoadOverviewChartRuntime()) : revived
 		},
 		CompletedSaveSetupState: ($) => $.model,
@@ -1329,7 +1318,6 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 											sort,
 											rows,
 											steady(queries.snapshot),
-											steady(queries.anomalies),
 											steady(queries.incidents),
 											steady(queries.rules),
 											steady(queries.series),
@@ -1409,7 +1397,6 @@ export const OperatorOverview = OperatorOverviewNoDeps.pipe(
 		ReadOverviewEntry.layer,
 		ResolveOverviewClock.layer,
 		GetOverviewFacets.layer,
-		ListOpenAnomalies.layer,
 		GetOverviewUsage.layer,
 		GetHealthSnapshot.layer,
 		GetOverviewSeries.layer,

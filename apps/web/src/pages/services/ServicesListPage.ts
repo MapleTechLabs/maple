@@ -22,14 +22,12 @@ import {
 } from "@maple/views/kit/filters/FilterSections"
 import { editFacet, excludedValue, onlyValue, toggledValue } from "@maple/views/kit/filters/facet-lists"
 import { type AlertIncidentRowSchema, rowsToAlertIncidentDocuments } from "@maple/web-data/collections/alerts"
-import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import { Number as Num, Array as Arr, Option, Order, Schema, Stream, Struct } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { emptyOnFailure } from "../../data/enrichment"
 import { commitDetailsKey } from "../../kit/commit-card"
 import { ENRICHMENT_LOAD_TIMEOUT_MS } from "../../kit/collection-load"
-import { healthGapOf } from "../../kit/health-gap-notice"
 import { listKeyAction, listKeys } from "../../kit/list-keys"
 import type { HealthIncident } from "../../kit/service-health"
 import type { PresetValue } from "../../kit/time-controls"
@@ -53,7 +51,6 @@ import {
 	GetServicesFacets,
 	GetServicesOverview,
 	GetServicesSparklines,
-	ListServicesAnomalies,
 	type OverviewInput,
 	ResolveServicesWindow,
 	type ServicesWindow,
@@ -83,7 +80,6 @@ import {
 	type FilterParam,
 	ReadServicesFilterSections,
 	RefreshServices,
-	RefreshServicesAnomalies,
 	RetryServicesFacets,
 	ServicesListMessage as Msg,
 } from "./list-messages"
@@ -172,7 +168,6 @@ type QueryState = Readonly<{
 	overview: AsyncResult.AsyncResult<ReadonlyArray<ServiceRow>, LoadFailure>
 	facets: AsyncResult.AsyncResult<typeof ServicesFacetsResponse.Type, LoadFailure>
 	incidents: AsyncResult.AsyncResult<LiveIncidents>
-	anomalies: AsyncResult.AsyncResult<ReadonlyArray<V2AnomalyServiceCount>, LoadFailure>
 }>
 
 const ServicesListDef = Html.component({
@@ -259,7 +254,6 @@ const ServicesListDef = Html.component({
 						}
 			},
 		},
-		anomalies: { query: ListServicesAnomalies, args: ({ props }) => ({ orgId: props.context.orgId }) },
 		incidents: {
 			query: AlertIncidentRows,
 			args: ({ props }) => ({ orgId: props.context.orgId, loadTimeoutMs: ENRICHMENT_LOAD_TIMEOUT_MS }),
@@ -332,11 +326,11 @@ const shownNowOf = (queries: Pick<QueryState, "window" | "overview">): number =>
 const isSameRead = <A, E>(a: AsyncResult.AsyncResult<A, E>, b: AsyncResult.AsyncResult<A, E>): boolean =>
 	AsyncResult.isSuccess(a) && AsyncResult.isSuccess(b) ? a.value === b.value : a._tag === b._tag
 
-/** The health summary, once the overview, incidents and anomalies have all settled (a failed enrichment reads as none). */
+/** The health summary, once the overview and incidents have settled (a failed enrichment reads as none). */
 const summaryOf = (() => {
 	// Kept while its inputs are, so a re-render (a reload's busy state) hands the table the same summary.
 	let last: Readonly<{
-		reads: Pick<QueryState, "overview" | "incidents" | "anomalies">
+		reads: Pick<QueryState, "overview" | "incidents">
 		nowMs: number
 		summary: HealthSummary | undefined
 	}> | null = null
@@ -347,8 +341,7 @@ const summaryOf = (() => {
 			previous !== null &&
 			previous.nowMs === nowMs &&
 			isSameRead(previous.reads.overview, queries.overview) &&
-			isSameRead(previous.reads.incidents, queries.incidents) &&
-			isSameRead(previous.reads.anomalies, queries.anomalies)
+			isSameRead(previous.reads.incidents, queries.incidents)
 		) {
 			return previous.summary
 		}
@@ -361,9 +354,8 @@ const summaryOf = (() => {
 const computeSummary = (queries: QueryState): HealthSummary | undefined => {
 	const overview = AsyncData.getData(asData(queries.overview))
 	const incidents = AsyncData.getData(emptyOnFailure(incidentsData(queries.incidents)))
-	const anomalies = AsyncData.getData(emptyOnFailure(asData(queries.anomalies)))
-	return Option.isSome(overview) && Option.isSome(incidents) && Option.isSome(anomalies)
-		? healthSummary(overview.value, incidents.value, anomalies.value, shownNowOf(queries))
+	return Option.isSome(overview) && Option.isSome(incidents)
+		? healthSummary(overview.value, incidents.value)
 		: undefined
 }
 
@@ -509,12 +501,7 @@ const runtimeIndex = (() => {
 const TableArea = (h: H, props: ServicesListProps, model: Model, queries: Queries) => {
 	const incidents = incidentsData(queries.incidents)
 	const overview = asData(queries.overview)
-	const blocking = AsyncData.all([
-		overview,
-		asData(queries.sparklines),
-		emptyOnFailure(asData(queries.anomalies)),
-		emptyOnFailure(incidents),
-	])
+	const blocking = AsyncData.all([overview, asData(queries.sparklines), emptyOnFailure(incidents)])
 	const summary = summaryOf(queries)
 	const theme = AsyncResult.isSuccess(queries.themeColors) ? queries.themeColors.value : null
 	return AsyncData.matchData(blocking, {
@@ -554,13 +541,11 @@ const TableArea = (h: H, props: ServicesListProps, model: Model, queries: Querie
 	})
 }
 
-/** Above a loaded table whose health was computed without its alerts or anomalies. */
-const HealthGap = (h: H, queries: Queries) => {
-	const gap = healthGapOf(incidentsData(queries.incidents), asData(queries.anomalies))
-	return gap === null || !AsyncData.hasData(asData(queries.overview))
-		? null
-		: HealthGapNotice(h, gap, "mb-4")
-}
+/** Above a loaded table whose health was computed without its alerts. */
+const HealthGap = (h: H, queries: Queries) =>
+	AsyncData.isFailure(incidentsData(queries.incidents)) && AsyncData.hasData(asData(queries.overview))
+		? HealthGapNotice(h, "mb-4")
+		: null
 
 const facetsRead = (queries: Queries): FacetsRead =>
 	AsyncData.matchData(facetsData(queries.facets), {
@@ -607,7 +592,7 @@ export const ServicesListPageNoDeps = ServicesListDef.make({
 				isReloading: false,
 				focusedIndex: null,
 				hoveredSparkline: null,
-			}).run(RefreshServicesAnomalies.make({})),
+			}),
 		ClickedReload: ($) => {
 			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
@@ -828,7 +813,6 @@ export const servicesListLayers = [
 	GetServicesSparklines.layer,
 	GetServicesFacets.layer,
 	GetLatencyBaseline.layer,
-	ListServicesAnomalies.layer,
 	AlertIncidentRows.layer,
 	GetCommitSummaries.layer,
 	GetCommitDetail.layer,
@@ -836,7 +820,6 @@ export const servicesListLayers = [
 	LoadChartRuntime.layer,
 	ReadThemeColors.layer,
 	RefreshServices.layer,
-	RefreshServicesAnomalies.layer,
 	RetryServicesFacets.layer,
 	...setupPromptLayers,
 	...appRequestsLayer,

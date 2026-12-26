@@ -6,8 +6,6 @@ import { INCIDENT_ID, NOW } from "../../../kit/alert-test-rows"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import {
-	AlertAnomaly,
-	AlertAnomalyTimeseries,
 	IncidentInvestigation,
 	ListActiveSilences,
 	ListIncidentActivity,
@@ -67,8 +65,6 @@ const fixtureData = (answers: IncidentAnswers) =>
 		),
 		ListSlos.toLayer(() => read(answers.slos)),
 		ListMonitors.toLayer(() => read(answers.monitors)),
-		AlertAnomaly.toLayer(() => read(answers.anomaly)),
-		AlertAnomalyTimeseries.toLayer(() => read(answers.anomalyTimeseries)),
 		ListIncidentSmartAlertDecisions.toLayer(() => read(answers.smartAlertDecisions)),
 		SetAcknowledged.toLayer(() => Effect.never),
 		ResolveIncident.toLayer(() => Effect.never),

@@ -73,7 +73,7 @@ export const OverviewMessage = UiSchema.TaggedEnum({
 	PickedTimeRange: { patch: TimeSearchPatch },
 	RejectedTimeRange: {},
 	PickedEnvironment: { value: Schema.String },
-	/** Back to a parked page: the window re-resolves against the clock and the open anomalies are asked again. */
+	/** Back to a parked page: the window re-resolves against the clock. */
 	Revived: {},
 	// The setup card.
 	CompletedSaveSetupState: {},

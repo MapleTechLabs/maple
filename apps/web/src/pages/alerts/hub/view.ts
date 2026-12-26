@@ -113,18 +113,6 @@ const NewRuleButton = (h: H, s: HubState) =>
 							"Error rate, latency or any query on traces, logs and metrics.",
 							lockFor(s, "alerts:manage"),
 						),
-						...(!s.hasSmartAlerts
-							? [
-									newRuleItem(
-										h,
-										"anomaly",
-										"Anomaly rule",
-										"PulseIcon",
-										"Route what Maple's anomaly detector finds for some services, environments or signals.",
-										lockFor(s, "alerts:manage"),
-									),
-								]
-							: []),
 						// Each kind is locked by the permission the API checks on its create.
 						newRuleItem(
 							h,
@@ -186,7 +174,9 @@ const headerActions = (h: H, s: HubState): View.Content<Msg> | undefined => {
 	if (tab === "inbox" || tab === "rules")
 		// The first-run empty state offers the templates and "Start from scratch" to who can create.
 		return canManageAlerts(s) &&
-			Option.exists(s.overview, (data) => isFirstRun(s.props.search.signal, data, tab, s.hasSmartAlerts))
+			Option.exists(s.overview, (data) =>
+				isFirstRun(s.props.search.signal, data, tab, s.hasSmartAlerts),
+			)
 			? undefined
 			: NewRuleButton(h, s)
 	const serviceName = s.props.search.serviceName

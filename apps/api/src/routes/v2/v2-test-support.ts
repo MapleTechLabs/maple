@@ -2,7 +2,6 @@ import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehous
 import { MobilePushService } from "@maple/backend-notifications/push/MobilePushService"
 export { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehouse-test-support"
 import { Effect, Layer } from "effect"
-import { AnomalyDetectionService } from "@maple/backend-alerting/AnomalyDetectionService"
 import { ErrorsService } from "@maple/backend-errors/ErrorsService"
 import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
 import { ErrorIssueMergeService } from "@maple/backend-errors/ErrorIssueMergeService"
@@ -49,7 +48,7 @@ const dieSync = (): never => {
 	throw new Error("This service method is not available in this test harness")
 }
 
-/** Inert stubs for the services behind the investigations, anomalies, error issues and organization groups. */
+/** Inert stubs for the services behind the investigations, error issues and organization groups. */
 export const Phase1ResourceStubsLayer = Layer.mergeAll(
 	Layer.succeed(InvestigationService, {
 		listInvestigations: die,
@@ -61,17 +60,6 @@ export const Phase1ResourceStubsLayer = Layer.mergeAll(
 		submitDiagnosis: die,
 		recordProgress: die,
 		failInvestigation: die,
-	}),
-	Layer.succeed(AnomalyDetectionService, {
-		runTick: die(),
-		listIncidents: die,
-		countIncidentsByService: die,
-		getIncident: die,
-		resolveIncidentManually: die,
-		setIncidentIssue: die,
-		getIncidentTimeseries: die,
-		getSettings: die,
-		updateSettings: die,
 	}),
 	Layer.succeed(ErrorIssueReadModelsService, {
 		listIssues: die,
@@ -88,7 +76,6 @@ export const Phase1ResourceStubsLayer = Layer.mergeAll(
 		transitionIssue: die,
 		claimIssue: die,
 		proposeFix: die,
-		recordAnomalyLinkEvent: die,
 		runTick: die(),
 	}),
 	Layer.succeed(ErrorIssueWorkflowService, {

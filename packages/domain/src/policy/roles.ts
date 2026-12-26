@@ -52,7 +52,6 @@ const engineerAccess = [
 	"ingest_rules:manage",
 	"attribute_mappings:manage",
 	"ingest_keys:view",
-	"anomalies:configure",
 	"error_policy:manage",
 	"ai_triage:configure",
 	"security:manage",

@@ -188,11 +188,11 @@ struct HomeSkeleton: View {
 // MARK: - Detail
 
 /// A detail screen's shape: a section of three stat tiles, then two sections
-/// of rows. Used by service, incident, issue, and anomaly detail — they differ
+/// of rows. Used by service, incident and issue detail — they differ
 /// in content, not in silhouette.
 struct DetailSkeleton: View {
 	/// A headline block above the tiles, for screens that lead with one
-	/// (incident and anomaly detail).
+	/// (incident detail).
 	var leadsWithHeadline = false
 	/// A full-width chart card under the headline (service detail).
 	var leadsWithChart = false

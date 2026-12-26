@@ -22,16 +22,11 @@ import {
 	ALERT_REDUCERS,
 	ALERT_SEVERITIES,
 	ALERT_SIGNAL_TYPES,
-	ANOMALY_SIGNAL_TYPES,
-	ANOMALY_SIGNALS_DESCRIPTION,
 	BREACHES_OUT_OF_DESCRIPTION,
-	checkAnomalyCondition,
 	checkBreachWindow,
 	checkRuleCondition,
 	clearedRecoveryWarnings,
 	COMPARATOR_DESCRIPTION,
-	defaultAnomalyRuleRefused,
-	isDefaultAnomalyRule,
 	RECOVERY_VALUE_DESCRIPTION,
 	renderBulkRuleWrite,
 	renderRuleWrite,
@@ -86,11 +81,7 @@ export const UpdateAlertRuleParameters = Schema.Struct({
 	),
 	signal_type: P.optionalOneOf(
 		ALERT_SIGNAL_TYPES,
-		"What the rule measures. builder_query takes query_builder_draft, raw_query takes raw_query_sql, anomaly pages on the anomaly detector's incidents.",
-	),
-	anomaly_signals: P.optionalOneOfList(
-		ANOMALY_SIGNAL_TYPES,
-		`${ANOMALY_SIGNALS_DESCRIPTION} Replaces the current list; an empty list means every signal.`,
+		"What the rule measures. builder_query takes query_builder_draft, raw_query takes raw_query_sql.",
 	),
 	comparator: P.optionalOneOf(
 		ALERT_COMPARATORS,
@@ -170,7 +161,6 @@ export const buildUpdatedRequest = Effect.fnUntraced(function* (
 	const signalType = params.signal_type ?? current.signalType
 	const comparator = params.comparator ?? current.comparator
 	const keepsRawQuery = signalType === "raw_query"
-	if (signalType === "anomaly") yield* checkAnomalyCondition(params)
 	const chain =
 		params.escalation_chain_id === undefined
 			? undefined
@@ -200,14 +190,6 @@ export const buildUpdatedRequest = Effect.fnUntraced(function* (
 		serviceNames: [...(params.services ?? current.serviceNames)],
 		excludeServiceNames: [...current.excludeServiceNames],
 		environments: [...(params.environments ?? current.environments)],
-		// Only an anomaly rule has a signal scope; the server rejects one on any other rule.
-		...(signalType === "anomaly"
-			? { anomalySignals: [...(params.anomaly_signals ?? current.anomalySignals ?? [])] }
-			: Option.getOrUndefined(
-					Option.map(Option.fromUndefinedOr(params.anomaly_signals), (anomaly_signals) => ({
-						anomalySignals: [...anomaly_signals],
-					})),
-				)),
 		tags: [...(params.tags ?? current.tags)],
 		groupBy:
 			params.group_by !== undefined
@@ -469,24 +451,6 @@ export function registerUpdateAlertRuleTool(server: McpToolRegistrar) {
 					Effect.map((request) => ({ current, request })),
 				),
 			)
-
-			// The service refuses these too, but only after earlier rules in a bulk change saved.
-			yield* Effect.forEach(requests, ({ current, request }) => {
-				if (!isDefaultAnomalyRule(current)) return Effect.void
-				const scope = {
-					services: request.serviceNames,
-					environments: request.environments,
-					anomalySignals: request.anomalySignals,
-				}
-				if (request.enabled === false)
-					return Effect.fail(defaultAnomalyRuleRefused(current, "disable", scope))
-				return request.signalType !== "anomaly" ||
-					(scope.services?.length ?? 0) > 0 ||
-					(scope.environments?.length ?? 0) > 0 ||
-					(scope.anomalySignals?.length ?? 0) > 0
-					? Effect.fail(defaultAnomalyRuleRefused(current, "scope", scope))
-					: Effect.void
-			})
 
 			const saved = yield* Effect.forEach(requests, ({ current, request }) =>
 				alerts.updateRule(tenant.orgId, tenant.userId, tenant.permissions, current.id, request).pipe(

@@ -97,7 +97,7 @@ export const V2AlertMaintenanceWindow = Schema.Struct({
 	schedule: V2MaintenanceSchedule,
 	exclude_from_baselines: Schema.Boolean.annotate({
 		description:
-			"Whether hours under this window are left out of anomaly baselines. Applies only when the window names a service or environment.",
+			"No longer has any effect: anomaly detection, the only reader, was removed. Kept so existing clients keep working.",
 	}),
 	enabled: Schema.Boolean.annotate({ description: "A disabled window writes no silences." }),
 	next_occurrence: Schema.NullOr(
@@ -124,7 +124,7 @@ export const V2AlertMaintenanceWindowCreateParams = Schema.Struct({
 	matchers: V2AlertSilenceMatchers,
 	schedule: V2MaintenanceSchedule,
 	exclude_from_baselines: Schema.optionalKey(
-		Schema.Boolean.annotate({ description: "Defaults to `true`." }),
+		Schema.Boolean.annotate({ description: "Accepted but no longer has any effect." }),
 	),
 	enabled: Schema.optionalKey(Schema.Boolean.annotate({ description: "Defaults to `true`." })),
 }).annotate({

@@ -241,11 +241,7 @@ export const makeAlertIncidentNotifications = (options: {
 					value: evaluation.value,
 					detail: signalCarriesDetail(rule.signalType) ? evaluation.reason : null,
 					groupKey: incident.groupKey,
-					groupLabel:
-						incident.groupLabel ??
-						evaluation.anomaly?.groupLabel ??
-						evaluation.groupLabel ??
-						null,
+					groupLabel: incident.groupLabel ?? evaluation.groupLabel ?? null,
 					serviceNames: rule.serviceNames,
 					windowMinutes: rule.windowMinutes,
 					dedupeKey: incident.dedupeKey,
@@ -474,8 +470,7 @@ export const makeAlertIncidentNotifications = (options: {
 				ruleId: rule.id,
 				ruleName: rule.name,
 				groupKey: incident.groupKey,
-				groupLabel:
-					incident.groupLabel ?? evaluation.anomaly?.groupLabel ?? evaluation.groupLabel ?? null,
+				groupLabel: incident.groupLabel ?? evaluation.groupLabel ?? null,
 				signalType: rule.signalType,
 				severity: rule.severity,
 				// Snapshotted with the event: a retry or a late delivery

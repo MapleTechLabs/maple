@@ -5,11 +5,11 @@ import { HtmlCommand } from "effect/ui/html"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 
-import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, DateTime, Effect, Option, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 
+import { incidentRow } from "../../kit/alert-test-rows"
 import type { ServicesSearch } from "../../route/search"
 import { PinNamespace } from "../../app-requests"
 import { BaselineArgs, OverviewArgs } from "../../queries/services"
@@ -52,12 +52,9 @@ const entered = (search: Search = {}, pinnedNamespace: string | null = null) =>
 		s.expectExact(ReadRememberedFilterSections).resolve(ReadRememberedFilterSections, {})
 		s.loaded("window", { window: SERVICES_WINDOW, nowMs: SERVICES_NOW })
 		s.keepPending("presence").keepPending("baseline").keepPending("chartRuntime")
-		Arr.forEach(
-			["overview", "sparklines", "facets", "anomalies", "incidents", "themeColors"] as const,
-			(name) => {
-				s.keepPending(name)
-			},
-		)
+		Arr.forEach(["overview", "sparklines", "facets", "incidents", "themeColors"] as const, (name) => {
+			s.keepPending(name)
+		})
 		return s
 	})
 
@@ -72,7 +69,6 @@ const loaded = (
 ) => {
 	s.loaded("overview", rows)
 		.loaded("sparklines", sparklines)
-		.loaded("anomalies", [])
 		.loaded("facets", facetsResponse(facets))
 		.loaded("incidents", { _tag: "Rows", rows: [] })
 		.loaded("themeColors", {})
@@ -103,7 +99,7 @@ const drawn = (
 		isHealthUnknown?: boolean
 		canReadDeployments?: boolean
 		search?: Search
-		anomalies?: ReadonlyArray<V2AnomalyServiceCount>
+		incidents?: ReadonlyArray<ReturnType<typeof incidentRow>>
 		/** The page's Model before its reads land: a focused row, a hovered sparkline. */
 		model?: Partial<typeof ENTRY>
 	}> = {},
@@ -122,16 +118,14 @@ const drawn = (
 		if (options.isHealthUnknown === true)
 			s.loaded("overview", rows)
 				.loaded("sparklines", options.sparklines ?? {})
-				.loadFailed("anomalies", toLoadFailure("boom"))
 				.loaded("incidents", { _tag: "Unavailable" })
 				.loaded("facets", facetsResponse(options.facets ?? PRODUCTION))
 				.loaded("themeColors", {})
 		else
 			s.loaded("overview", rows)
 				.loaded("sparklines", options.sparklines ?? {})
-				.loaded("anomalies", options.anomalies ?? [])
 				.loaded("facets", facetsResponse(options.facets ?? PRODUCTION))
-				.loaded("incidents", { _tag: "Rows", rows: [] })
+				.loaded("incidents", { _tag: "Rows", rows: options.incidents ?? [] })
 				.loaded("themeColors", {})
 		s.expectMount(MountServicesTable())
 		return s
@@ -236,21 +230,11 @@ it("services list table", async () => {
 
 it("the count follows the health filter when the window holds more services than one read", async () => {
 	const rows = Arr.makeBy(500, (index) => serviceRow(`service-${index}`))
-	const anomalies: ReadonlyArray<V2AnomalyServiceCount> = [
-		{
-			object: "anomaly_service_count",
-			service_name: "service-7",
-			deployment_env: "production",
-			signal_type: "error_rate",
-			severity: "critical",
-			incident_count: 1,
-			last_triggered_at: DateTime.formatIso(DateTime.makeUnsafe(SERVICES_NOW)),
-		},
-	]
+	const incidents = [incidentRow({ group_key: "service-7", severity: "critical" })]
 	await expect(
 		run(
 			Effect.gen(function* () {
-				const s = yield* drawn(rows, { search: { health: "unhealthy" }, anomalies })
+				const s = yield* drawn(rows, { search: { health: "unhealthy" }, incidents })
 				s.expect(Locator.text("1 of the first 500 services", { exact: false })).toExist()
 			}),
 		),

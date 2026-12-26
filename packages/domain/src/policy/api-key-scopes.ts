@@ -32,7 +32,6 @@ export const apiKeyScopeFamilies = [
 	{ id: "instrumentation", label: "Recommendations", write: "recommendations:triage" },
 	{ id: "investigations", label: "Investigations", read: "telemetry:read", write: "investigations:run" },
 	{ id: "error_issues", label: "Errors", read: "telemetry:read", write: "error_issues:triage" },
-	{ id: "anomalies", label: "Anomalies", write: "anomalies:configure" },
 	{ id: "session_replays", label: "Session replays", read: "telemetry:read" },
 	{ id: "source_maps", label: "Source maps", read: "telemetry:read", write: "source_maps:upload" },
 	{ id: "deployments", label: "Deployments", read: "deployments:read", write: "deployments:record" },

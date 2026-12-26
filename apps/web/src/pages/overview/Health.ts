@@ -1,5 +1,4 @@
 /** The Services card: a worst-first service summary over the page's health reads. */
-import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import type { View } from "effect/ui"
 import { Array as Arr, Number as Num, Order } from "effect"
 import { HStack } from "@maple/views/kit/Stack"
@@ -22,7 +21,7 @@ import { emptyOnFailure } from "../../data/enrichment"
 import type { HealthIncident } from "../../kit/service-health"
 import { HEALTH_TONE, primaryServiceHealthCause } from "../../kit/service-health-rollup"
 import { AppRoute, hrefOf } from "../../route"
-import { type HealthGap, HealthGapNotice } from "../../kit/HealthGapNotice"
+import { HealthGapNotice } from "../../kit/HealthGapNotice"
 import type { HealthSnapshot } from "./data"
 import {
 	countByHealth,
@@ -33,31 +32,22 @@ import {
 } from "./derive"
 import { RowsSkeleton, TextSkeleton } from "./Skeletons"
 
-export type HealthData = readonly [
-	ReadonlyArray<HealthSnapshot>,
-	ReadonlyArray<V2AnomalyServiceCount>,
-	ReadonlyArray<HealthIncident>,
-]
+export type HealthData = readonly [ReadonlyArray<HealthSnapshot>, ReadonlyArray<HealthIncident>]
 
 /** What the health sections read, each slot as the Foldkit page held it. */
 export type HealthInputs = Readonly<{
 	snapshot: AsyncData.AsyncData<ReadonlyArray<HealthSnapshot>, LoadFailure>
-	anomalies: AsyncData.AsyncData<ReadonlyArray<V2AnomalyServiceCount>, LoadFailure>
 	/** `Failure`: the live sync failed or stalled. */
 	incidents: AsyncData.AsyncData<ReadonlyArray<HealthIncident>, "Unavailable">
 	rules: AsyncData.AsyncData<ReadonlyArray<string>, "Unavailable">
 }>
 
-/** The snapshot with the anomalies and alert incidents; those two read as empty when they failed. */
+/** The snapshot with the alert incidents, which read as empty when they failed. */
 export const healthData = (inputs: HealthInputs): AsyncData.AsyncData<HealthData, LoadFailure> =>
-	AsyncData.all([inputs.snapshot, emptyOnFailure(inputs.anomalies), emptyOnFailure(inputs.incidents)])
+	AsyncData.all([inputs.snapshot, emptyOnFailure(inputs.incidents)])
 
-/** Which of health's two inputs failed with nothing to show; `null` while both are known or loading. */
-export const healthGapOf = (inputs: HealthInputs): HealthGap | null => {
-	const noAlerts = AsyncData.isFailure(inputs.incidents)
-	const noAnomalies = AsyncData.isFailure(inputs.anomalies)
-	return noAlerts && noAnomalies ? "both" : noAlerts ? "alerts" : noAnomalies ? "anomalies" : null
-}
+/** The alerts failed to load, so every service's health is a guess. */
+const isHealthUnknown = (inputs: HealthInputs): boolean => AsyncData.isFailure(inputs.incidents)
 
 export type SliceSearch = Readonly<{
 	startTime: string | undefined
@@ -88,7 +78,6 @@ const RailAction = <M>(h: Html.H<M>, slice: SliceSearch, health?: ServiceHealth)
 export type HealthListInputs<M> = Readonly<{
 	inputs: HealthInputs
 	slice: SliceSearch
-	nowMs: number
 	emptyState: View.Content<M>
 	isNeverReceived: boolean
 	trend: View.Content<M> | null
@@ -100,20 +89,10 @@ export type HealthListInputs<M> = Readonly<{
 
 export const HealthList = <M>(
 	h: Html.H<M>,
-	{
-		inputs,
-		slice,
-		nowMs,
-		emptyState,
-		isNeverReceived,
-		trend,
-		sort,
-		rows: limit,
-		onRetry,
-	}: HealthListInputs<M>,
+	{ inputs, slice, emptyState, isNeverReceived, trend, sort, rows: limit, onRetry }: HealthListInputs<M>,
 ) => {
 	const data = healthData(inputs)
-	const gap = healthGapOf(inputs)
+	const isUnknown = isHealthUnknown(inputs)
 	return h.div
 		.attrs({
 			class: cn("space-y-3", refreshingClass(AsyncData.isRefreshing(data))),
@@ -137,12 +116,10 @@ export const HealthList = <M>(
 					h.div
 						.key("failed")
 						.children(ErrorState(h, { failure, title: "Couldn't load services", onRetry })),
-				onData: ([snapshot, anomalies, alerts]) => {
+				onData: ([snapshot, alerts]) => {
 					const rows = enrichServices(
 						snapshot,
 						Arr.filter(alerts, (a) => a.status === "open"),
-						anomalies,
-						nowMs,
 					)
 					// The same element as while loading, so it stays put: zero counts and a gap in the health
 					// of no service have nothing to add.
@@ -165,18 +142,13 @@ export const HealthList = <M>(
 						.key("loaded")
 						.class("space-y-2")
 						.children(
-							gap ? HealthGapNotice(h, gap) : null,
+							isUnknown ? HealthGapNotice(h) : null,
 							HStack(h, {
 								wrap: true,
 								className: "gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums",
 							})
 								// With a gap, the notice above already says what health leaves out.
-								.attr(
-									"title",
-									gap === null
-										? "Status reflects active alerts and baseline anomalies."
-										: undefined,
-								)
+								.attr("title", isUnknown ? undefined : "Status reflects active alerts.")
 								.children(
 									count("Services", rows.length),
 									count("Healthy", counts.healthy, "healthy"),
@@ -187,7 +159,7 @@ export const HealthList = <M>(
 								trend,
 								DividedList(h, { as: "ul", bordered: false }).children(
 									Arr.map(ranked.slice(0, limit), (row) =>
-										ServiceRow(h, row, slice, gap === null),
+										ServiceRow(h, row, slice, !isUnknown),
 									),
 								),
 							),
@@ -196,27 +168,12 @@ export const HealthList = <M>(
 			}),
 		)
 }
-const CauseBadge = <M>(h: Html.H<M>, cause: ServiceHealthCause) => {
-	const direction = cause.direction
-	const description =
-		direction === "up"
-			? `${cause.label}: increased above baseline`
-			: direction === "down"
-				? `${cause.label}: decreased below baseline`
-				: cause.label
-	return Badge(h, {
+const CauseBadge = <M>(h: Html.H<M>, cause: ServiceHealthCause) =>
+	Badge(h, {
 		variant: cause.severity === "critical" ? "crit" : "warn",
 		size: "sm",
-		className: cn("shrink-0", direction !== undefined && "pr-1 pl-0.5"),
-	})
-		.attrs({ title: description, "aria-label": description })
-		.children(
-			direction === undefined
-				? null
-				: Icon(h, direction === "up" ? "ArrowTrendUpIcon" : "ArrowTrendDownIcon", { size: 12 }),
-			cause.label,
-		)
-}
+		className: "shrink-0",
+	}).children(cause.label)
 
 /** The service page, scoped to the row's environment. */
 const serviceHref = (slice: SliceSearch, service: HealthSnapshot): string =>

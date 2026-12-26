@@ -4,7 +4,6 @@ import { WarehouseConfigError, WarehouseSchemaDriftError } from "@maple/domain/h
 import {
 	isMissingAwsMetricsHourly,
 	isMissingGcpMetricsHourly,
-	isMissingRequestRollup,
 	isMissingServiceEndpointDetails,
 	isMissingServiceMapDbEdgesMinutely,
 	isMissingUserActivityHourly,
@@ -71,19 +70,4 @@ it("migration 0048 degrade detectors", () => {
 		expect.soft(isMissingUserActivityHourly(missing("session_replays"))).toBe(false)
 		expect.soft(isMissingUserActivityHourly(drift("user_activity_hourly"))).toBe(false)
 	}
-})
-
-it("falls back to entry points only when a span-kind counter itself is missing", () => {
-	const scope =
-		"in scope SELECT sum(ServerSpanCount) * 2 > sum(ClassifiedSpanCount) FROM service_operations_hourly"
-	expect
-		.soft(isMissingRequestRollup(drift(`Unknown expression identifier \`ClassifiedSpanCount\` ${scope}`)))
-		.toBe(true)
-	expect
-		.soft(isMissingRequestRollup(drift("Missing columns: 'ServerSpanCount' while processing query")))
-		.toBe(true)
-	// Other drift surfaces even though the echoed query names both counters.
-	expect
-		.soft(isMissingRequestRollup(drift(`Unknown expression identifier \`DurationQuantiles\` ${scope}`)))
-		.toBe(false)
 })

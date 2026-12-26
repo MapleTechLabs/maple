@@ -28,10 +28,8 @@ export type FiringRule = Readonly<{
 }>
 
 export type HeroSummary = Readonly<{
-	/** Rules with open incidents, anomaly rules' excluded: critical first, then most groups, then name. */
+	/** Rules with open incidents: critical first, then most groups, then name. */
 	firing: ReadonlyArray<FiringRule>
-	/** Open incidents of anomaly rules. */
-	anomalyCount: number
 	rulesEnabled: number
 	/** Firing rules that are enabled; a disabled rule's incident lingers until its resolve syncs. */
 	enabledFiring: number
@@ -46,13 +44,12 @@ const byUrgency = Order.combineAll<FiringRule>([
 	Order.mapInput(Order.String, (rule) => rule.ruleName),
 ])
 
-/** The strip's rules from the alert incidents and the enabled rules' ids. Anomaly rules' incidents are open anomalies. */
+/** The strip's rules from the alert incidents and the enabled rules' ids. */
 export const heroSummaryOf = (
 	incidents: ReadonlyArray<HealthIncident>,
 	enabledRuleIds: ReadonlyArray<string>,
 ): HeroSummary => {
-	const openAll = Arr.filter(incidents, (incident) => incident.status === "open")
-	const open = Arr.filter(openAll, (incident) => incident.signalType !== "anomaly")
+	const open = Arr.filter(incidents, (incident) => incident.status === "open")
 	const firing = Arr.map(
 		Rec.values(Arr.groupBy(open, (incident) => incident.ruleId)),
 		(group): FiringRule => {
@@ -73,7 +70,6 @@ export const heroSummaryOf = (
 	const enabled = new Set(enabledRuleIds)
 	return {
 		firing: Arr.sort(firing, byUrgency),
-		anomalyCount: Num.subtract(openAll.length, open.length),
 		rulesEnabled: enabled.size,
 		enabledFiring: Arr.filter(firing, (rule) => enabled.has(rule.ruleId)).length,
 	}
@@ -81,18 +77,6 @@ export const heroSummaryOf = (
 
 const dotToneOf = (severity: FiringRule["severity"]) => (severity === "critical" ? "crit" : "warn")
 const textToneOf = (severity: FiringRule["severity"]) => (severity === "critical" ? "error" : "warning")
-
-// Anomalies are hints, not pages: a quiet link to the inbox, never a tinted card of their own.
-const AnomalyLink = <M>(h: Html.H<M>, count: number) =>
-	TextLink(h, {
-		href: alertsHref({ signal: "anomaly" }),
-		tone: "muted",
-		size: "xs",
-		className: "shrink-0",
-	}).children(
-		StatusDot(h, { tone: "warn" }),
-		`${count} ${pluralize(count, "open anomaly", "open anomalies")} →`,
-	)
 
 /** A firing rule: its name to its open incident, then its severity and, past one, its open groups. */
 const RuleItem = <M>(h: Html.H<M>, rule: FiringRule, hasSmartAlerts: boolean, className?: string) =>
@@ -177,7 +161,7 @@ export type StatusLineInputs<M> = Readonly<{
 
 /**
  * One line that is always there: checking, all clear, firing, or unable to tell. Firing rules tone it
- * by the worst of them; open anomalies stay a muted link.
+ * by the worst of them.
  */
 export const StatusLine = <M>(h: Html.H<M>, inputs: StatusLineInputs<M>) => {
 	const { incidents, hasSmartAlerts, failure } = inputs
@@ -242,13 +226,8 @@ export const StatusLine = <M>(h: Html.H<M>, inputs: StatusLineInputs<M>) => {
 					className: cn("min-w-0", isFiring && WIDE_ONLY),
 				})
 			: HStack(h, { gap: "4", className: cn("shrink-0", isFiring && WIDE_ONLY) }).children(
-					summary.anomalyCount > 0 && !AsyncData.isLoading(inputs.rules)
-						? AnomalyLink(h, summary.anomalyCount)
-						: null,
 					// Waits for the rules it counts, so the link never changes under the pointer.
-					isKnown && !AsyncData.isLoading(inputs.rules)
-						? InboxLink(h, share, summary.anomalyCount > 0 ? WIDE_ONLY : undefined)
-						: null,
+					isKnown && !AsyncData.isLoading(inputs.rules) ? InboxLink(h, share) : null,
 				),
 	)
 }

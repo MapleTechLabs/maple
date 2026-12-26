@@ -81,12 +81,6 @@ const toV2Rule = (doc: AlertRuleDocument): V2AlertRule => {
 	}
 }
 
-/** The wire rule with every audited key present, `anomaly_signals` included when absent. */
-const toAuditedRule = (doc: AlertRuleDocument) => {
-	const rule = toV2Rule(doc)
-	return { ...rule, anomaly_signals: rule.anomaly_signals }
-}
-
 /** Update-payload fields diffable through the wire shape (drafts get summarized). */
 const ruleAuditDiff = auditDiff<keyof V2AlertRuleUpdateParams & keyof V2AlertRule>({
 	fields: [
@@ -99,7 +93,6 @@ const ruleAuditDiff = auditDiff<keyof V2AlertRuleUpdateParams & keyof V2AlertRul
 		"service_names",
 		"exclude_service_names",
 		"environments",
-		"anomaly_signals",
 		"tags",
 		"group_by",
 		"signal_type",
@@ -297,14 +290,6 @@ const mergeUpsertRequest = (
 			serviceNames: patch.service_names ?? doc.serviceNames,
 			excludeServiceNames: patch.exclude_service_names ?? doc.excludeServiceNames,
 			environments: patch.environments ?? doc.environments,
-			// Only an anomaly rule has a signal scope; a patch that omits it keeps the rule's.
-			...(signalType === "anomaly"
-				? { anomalySignals: patch.anomaly_signals ?? doc.anomalySignals ?? [] }
-				: Option.getOrUndefined(
-						Option.map(Option.fromUndefinedOr(patch.anomaly_signals), (anomaly_signals) => ({
-							anomalySignals: anomaly_signals,
-						})),
-					)),
 			tags: patch.tags ?? doc.tags,
 			groupBy: patch.group_by !== undefined ? patch.group_by : doc.groupBy,
 			signalType,
@@ -431,8 +416,8 @@ export const HttpV2AlertRulesLive = HttpApiBuilder.group(MapleApiV2, "alertRules
 						request,
 					)
 
-					const before = toAuditedRule(current)
-					const after = toAuditedRule(updated)
+					const before = toV2Rule(current)
+					const after = toV2Rule(updated)
 					// A comparator or legacy threshold edit can clear stored bounds (`upper` / `recovery_value`)
 					// even when `thresholds` was omitted from the PATCH payload.
 					const boundsCleared =

@@ -174,9 +174,7 @@ export const hubUpdate: HubUpdate = {
 					? newMonitorHref({ serviceName })
 					: value === "slo"
 						? newSloHref({ serviceName })
-						: value === "anomaly"
-							? createHref({ serviceName, template: "anomaly" })
-							: createHref({ serviceName }),
+						: createHref({ serviceName }),
 			),
 		)
 	},

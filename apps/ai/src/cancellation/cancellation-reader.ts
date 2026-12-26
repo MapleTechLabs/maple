@@ -52,7 +52,6 @@ Not a finding, because it is normal for most Maple customers whatever their reas
 - the plan's price, trial length, a $0 invoice at signup, cancelling during the trial
 - zero to three dashboards; no alert rules, integrations, investigations, agent feedback or API keys
 - counts of reads, telemetry reads, session replay views or other audit actions, onboarding steps completed
-- anomaly incidents when the org set no alert rules
 - an integration that is pending, or when an integration or key was last used
 - other orgs that are old and have no plan
 - a single service or environment; deployment environment or SDK details not set

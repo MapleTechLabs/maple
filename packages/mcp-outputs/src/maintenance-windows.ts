@@ -26,7 +26,6 @@ export const MaintenanceWindowRow = Schema.Struct({
 	reason: Schema.NullOr(Schema.String),
 	matchers: MaintenanceWindowMatchersRow,
 	schedule: MaintenanceScheduleRow,
-	excludeFromBaselines: Schema.Boolean,
 	enabled: Schema.Boolean,
 	/** The occurrence running now, else the next one. */
 	nextOccurrence: Schema.NullOr(Schema.Struct({ startsAt: Schema.String, endsAt: Schema.String })),

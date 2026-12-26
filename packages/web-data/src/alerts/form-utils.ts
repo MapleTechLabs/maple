@@ -21,7 +21,6 @@ import {
 	type AlertEventType,
 	type AlertSeverity,
 	type AlertSignalType,
-	type AnomalySignalType,
 	type ChatWorkspaceId,
 	type QueryBuilderQueryDraftPayload,
 	MAX_ALERT_BREACH_WINDOW,
@@ -75,8 +74,6 @@ export type RuleFormState = {
 	 * carry their own filters.
 	 */
 	environments: string[]
-	/** Anomaly rules only: the detector signals the rule pages on. Empty means every signal. */
-	anomalySignals: AnomalySignalType[]
 	/** Free-form tags used to group and filter rules in the alerts list. */
 	tags: string[]
 	/**
@@ -205,7 +202,7 @@ export function formatSignalValue(signalType: AlertSignalType, value: number | n
 		// An SLO rule observes how many times faster than sustainable the budget burns.
 		case "slo_burn_rate":
 			return `${value.toFixed(1)}x`
-		// An anomaly rule observes the open anomaly's severity: 0 none, 1 warning, 2 critical.
+		// Past incidents of the removed anomaly detector hold a severity: 0 none, 1 warning, 2 critical.
 		case "anomaly":
 			return value >= 2 ? "Critical" : value >= 1 ? "Warning" : "Normal"
 		// An audit detection observes how many matching events arrived in its window.
@@ -338,7 +335,6 @@ export function defaultRuleForm(serviceName?: string): RuleFormState {
 		serviceNames: serviceName ? [serviceName] : [],
 		excludeServiceNames: [],
 		environments: [],
-		anomalySignals: [],
 		tags: [],
 		groupBy: [],
 		signalType: "error_rate",
@@ -366,38 +362,6 @@ export function defaultRuleForm(serviceName?: string): RuleFormState {
 	}
 }
 
-/**
- * The form as an anomaly rule: both tiers (their values are the severity codes the server pins) and
- * the evaluation fields the server pins, so the change list and the save agree with the stored rule.
- */
-export function anomalyRuleForm(form: RuleFormState): RuleFormState {
-	return {
-		...form,
-		signalType: "anomaly",
-		severity: "warning",
-		comparator: "gte",
-		threshold: "1",
-		thresholdUpper: "",
-		recoveryValue: "",
-		escalation: {
-			threshold: "2",
-			recoveryValue: "",
-			destinationIds: form.escalation?.destinationIds ?? [],
-			escalationChainId: form.escalation?.escalationChainId ?? null,
-		},
-		excludeServiceNames: [],
-		groupBy: [],
-		windowMinutes: "5",
-		evaluationIntervalMinutes: "1",
-		minimumSampleCount: "0",
-		alertOnNoData: false,
-		consecutiveBreachesRequired: "1",
-		breachesOutOf: "",
-		consecutiveHealthyRequired: "1",
-		renotifyIntervalMinutes: "30",
-	}
-}
-
 /** A grouped rule that alerts on no data fires for a group it has seen that stops reporting. */
 export function ruleFormIsGrouped(form: RuleFormState): boolean {
 	if (form.signalType === "raw_query") return false
@@ -421,7 +385,6 @@ export function ruleToFormState(rule: AlertRuleDocument): RuleFormState {
 		serviceNames: rule.serviceNames?.length > 0 ? [...rule.serviceNames] : [],
 		excludeServiceNames: rule.excludeServiceNames?.length > 0 ? [...rule.excludeServiceNames] : [],
 		environments: rule.environments?.length > 0 ? [...rule.environments] : [],
-		anomalySignals: [...(rule.anomalySignals ?? [])],
 		tags: rule.tags?.length > 0 ? [...rule.tags] : [],
 		groupBy: rule.groupBy ? [...rule.groupBy] : [],
 		signalType: rule.signalType,
@@ -550,13 +513,8 @@ export function deriveTierIssues(form: RuleFormState): string[] {
 			issues.push("Critical recovery past warning")
 		}
 		recoveryIssue("Critical recovery value", escalation.threshold, escalation.recoveryValue)
-		// An escalation chain routes the tier on its own, as on the server; an anomaly tier may
-		// stay unrouted, as the default rule ships.
-		if (
-			escalation.destinationIds.length === 0 &&
-			escalation.escalationChainId === null &&
-			form.signalType !== "anomaly"
-		) {
+		// An escalation chain routes the tier on its own, as on the server.
+		if (escalation.destinationIds.length === 0 && escalation.escalationChainId === null) {
 			issues.push("Critical destinations")
 		}
 	}
@@ -631,7 +589,6 @@ export function buildRuleCreateParamsV2(form: RuleFormState): V2AlertRuleCreateP
 			? []
 			: Arr.filter(form.excludeServiceNames, (s) => Str.trim(s).length > 0),
 		environments: queryOwnsScope ? [] : Arr.filter(form.environments, (s) => Str.trim(s).length > 0),
-		...(signalType === "anomaly" ? { anomaly_signals: Arr.dedupe(form.anomalySignals) } : undefined),
 		group_by: queryOwnsScope ? null : form.groupBy.length > 0 ? form.groupBy : null,
 		signal_type: signalType,
 		comparator: form.comparator,

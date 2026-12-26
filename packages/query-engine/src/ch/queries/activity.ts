@@ -1,6 +1,6 @@
 // Active-org discovery queries
 //
-// Per-org cron loops (error-issue detector, anomaly detector) historically
+// Per-org cron loops (error-issue detector, service-map rollup) historically
 // fanned out across EVERY org that ever held an ingest key, re-scanning the
 // warehouse for hundreds of idle orgs every tick. These queries let a tick
 // first ask "which orgs produced telemetry recently?" and skip the rest.
@@ -37,20 +37,9 @@ export function activeOrgsByErrorEventsQuery() {
 		.crossTenant()
 }
 
-/** Orgs with any span aggregates since `startTime` (gates the anomaly detector). */
+/** Orgs with any span aggregates since `startTime` (gates the service-map rollup). */
 export function activeOrgsByTracesQuery() {
 	return from(Datasources.tracesAggregatesHourly)
-		.select(($) => ({ orgId: $.OrgId }))
-		.where(($) => [$.Hour.gte(utcSecondsParam("startTime"))])
-		.groupBy("orgId")
-		.format("JSON")
-		.route("ingest")
-		.crossTenant()
-}
-
-/** Orgs with any log aggregates since `startTime` (gates the anomaly detector). */
-export function activeOrgsByLogsQuery() {
-	return from(Datasources.logsAggregatesHourly)
 		.select(($) => ({ orgId: $.OrgId }))
 		.where(($) => [$.Hour.gte(utcSecondsParam("startTime"))])
 		.groupBy("orgId")

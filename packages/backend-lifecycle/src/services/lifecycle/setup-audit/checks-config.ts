@@ -75,13 +75,8 @@ export const alertingChecks: ReadonlyArray<AuditCheck> = [
 			"Create a rule in Alerts → Rules, starting with error rate or p95 latency on your busiest service.",
 		evaluate: ({ config }) => {
 			if (Arr.some(config.alertRules, (rule) => rule.enabled)) return PASS
-			// A missing settings row means the detector is on — see the schema comment on
-			// anomaly_detector_settings.
-			const anomalyOn = config.anomalyDetector === null || config.anomalyDetector.enabled
 			return fail(
-				anomalyOn
-					? "No enabled alert rules. Anomaly detection is on and will catch sudden shifts, but it can't enforce the thresholds your SLOs actually care about."
-					: "No enabled alert rules, and anomaly detection is also disabled. Nothing will notify you when a service degrades.",
+				"No enabled alert rules. Unless Maple AI Alerts covers your services, nothing will notify you when one degrades.",
 			)
 		},
 	},
@@ -248,21 +243,6 @@ export const notificationChecks: ReadonlyArray<AuditCheck> = [
 					: "Every destination selected for error notifications is disabled or deleted.",
 			)
 		},
-	},
-	{
-		id: "CFG-ANOM-01",
-		category: "notifications",
-		title: "Anomaly detection is enabled",
-		severity: "info",
-		fixHint:
-			"There is no in-app switch yet: an org admin turns it back on through the Maple API's anomaly settings endpoint, which brings back baseline-relative alerts without writing rules.",
-		evaluate: ({ config }) =>
-			// Only an explicit opt-out counts; a missing row means the zero-config default (enabled).
-			config.anomalyDetector !== null && !config.anomalyDetector.enabled
-				? fail(
-						"Anomaly detection is explicitly disabled — Maple will not flag sudden shifts in latency, throughput or error volume.",
-					)
-				: PASS,
 	},
 	{
 		id: "CFG-DASH-01",

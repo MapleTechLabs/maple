@@ -1,11 +1,10 @@
 /**
  * The services list's reads: the window, the overview rows, their sparklines, the facets (shared with
- * the Overview and the shell), the latency baseline, the open anomaly counts and the deploy commits.
+ * the Overview and the shell), the latency baseline and the deploy commits.
  * Reload invalidates `ServicesTag` (overview, sparklines, facets), as the Foldkit page refreshed those.
  */
 import { Query } from "effect/ui"
 import { isMapleService } from "@maple/domain/uptime"
-import { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import {
@@ -23,13 +22,11 @@ import { resolveWindow } from "../data/time-range"
 import { firstLine, readCommitDetails } from "../kit/commit-card"
 import { perSecondRates } from "../pages/services/list-derive"
 import { CommitSummaries, LatencyBaseline, ServiceRow, Sparklines } from "../pages/services/list-data"
-import { openAnomaliesRead, overviewFacetsRead } from "./overview"
+import { overviewFacetsRead } from "./overview"
 import { warehouseRead } from "./warehouse"
 
 /** Reload's reads: the overview, sparklines and facets. */
 export const ServicesTag = Query.Tag("services")
-/** The open anomaly counts, which a return to the parked page asks again. */
-export const ServicesAnomaliesTag = Query.Tag("services-anomalies")
 /** The facets alone, which the rail's Try again asks again. */
 export const ServicesFacetsTag = Query.Tag("services-facets")
 
@@ -186,20 +183,6 @@ export class GetLatencyBaseline extends Query.Service<GetLatencyBaseline>()(
 			),
 		),
 	)
-}
-
-/** The open anomaly counts, under the key the Overview reads them by; Reload leaves them. */
-export class ListServicesAnomalies extends Query.Service<ListServicesAnomalies>()(
-	"maple/ListServicesAnomalies",
-	{
-		args: { orgId: Schema.String },
-		success: Schema.Array(V2AnomalyServiceCount),
-		error: LoadFailure,
-		staleTime: "30 seconds",
-		tags: [ServicesAnomaliesTag],
-	},
-) {
-	static readonly layer = this.toLayer(() => openAnomaliesRead)
 }
 
 /** Every deploy and release sha on screen in one lookup (`commitsKey`), first lines by sha. */

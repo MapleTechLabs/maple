@@ -3,7 +3,6 @@ import {
 	AlertDestinationId,
 	AlertSeverity,
 	AlertSignalType,
-	AnomalySignalType,
 	EscalationChainId,
 } from "@maple/domain/http"
 import { QueryEngineAlertReducer } from "@maple/domain/query-engine"
@@ -34,7 +33,6 @@ export const RuleForm = Schema.Struct({
 	serviceNames: Strings,
 	excludeServiceNames: Strings,
 	environments: Strings,
-	anomalySignals: Schema.mutable(Schema.Array(AnomalySignalType)),
 	tags: Strings,
 	groupBy: Strings,
 	signalType: AlertSignalType,
@@ -93,7 +91,7 @@ export const TextField = Schema.Literals([
 ])
 export type TextField = typeof TextField.Type
 
-export const SignalKind = Schema.Literals(["builtin", "builder_query", "raw_query", "anomaly"])
+export const SignalKind = Schema.Literals(["builtin", "builder_query", "raw_query"])
 export type SignalKind = typeof SignalKind.Type
 
 export const Notice = Schema.Struct({

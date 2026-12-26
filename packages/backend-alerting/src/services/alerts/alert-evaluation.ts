@@ -1,4 +1,8 @@
-import { Context, Effect, Option } from "effect"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { AlertIncidents, AlertRuleStates } from "@maple/db/tables"
+import { makePersistenceError } from "@maple/backend-notifications/alert-persistence"
+import { makeDbExecute } from "@maple/backend-platform/db-execute"
+import { Array as Arr, Context, Effect, Option, Result } from "effect"
 import { AuditTrailService } from "@maple/backend-core/audit-trail/AuditTrailService"
 import { CostBudgetSource } from "./cost-budget-port"
 import { InvestigationStarter } from "@maple/backend-errors/InvestigationStarter"
@@ -11,7 +15,6 @@ import { makeAlertRuleEvaluator } from "./alert-rule-evaluator"
 import { makeAlertRuleOperations } from "./alert-rule-operations"
 import { makeAlertScheduler } from "./alert-scheduler"
 import { makeAlertSchedulerPrefetch } from "./alert-scheduler-prefetch"
-import { AnomalyAlertSource } from "./anomaly/AnomalyAlertSource"
 import type { DatabaseApi } from "@maple/backend-platform/DatabaseLive"
 import type { WarehouseQueryServiceApi } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import type { AlertRuntimeApi } from "@maple/backend-notifications/AlertRuntime"
@@ -30,7 +33,6 @@ const make = Effect.gen(function* () {
 	const costBudgets = Option.getOrElse(costBudgetsOption, () => ({
 		progress: () => Effect.succeed([]),
 	}))
-	const anomalyAlerts = yield* AnomalyAlertSource
 	const orgChSettings = yield* OrgClickHouseRuntimeConfig
 	// Starts the investigation for issues created from freshly opened incidents.
 	const starter = yield* InvestigationStarter
@@ -63,7 +65,38 @@ const make = Effect.gen(function* () {
 		const evaluator = makeAlertRuleEvaluator({
 			runtime,
 			uptimeAlerts,
-			anomalyAlerts,
+			// Open incidents, and flow episodes that have not opened one yet.
+			openGroupKeys: (orgId, ruleId) =>
+				makeDbExecute(
+					database,
+					"AlertEvaluation",
+					makePersistenceError,
+				)((db) =>
+					Effect.all([
+						db.run(
+							PG.from(AlertIncidents)
+								.select("groupKey")
+								.where(($) => [$.orgId.eq(orgId), $.ruleId.eq(ruleId), $.status.eq("open")]),
+						),
+						db.run(
+							PG.from(AlertRuleStates)
+								.select("groupKey")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.ruleId.eq(ruleId),
+									$.signalSince.isNotNull(),
+								]),
+						),
+					]),
+				).pipe(
+					Effect.map(([incidents, episodes]) =>
+						Arr.dedupe(
+							Arr.filterMap([...incidents, ...episodes], ({ groupKey }) =>
+								groupKey === null ? Result.failVoid : Result.succeed(groupKey),
+							),
+						),
+					),
+				),
 			sloAlerts,
 			costBudgets,
 			auditTrail,
@@ -82,7 +115,6 @@ const make = Effect.gen(function* () {
 			runtime,
 			queryEngine,
 			warehouse,
-			anomalyAlerts,
 			destinationDelivery,
 			rulePersistence,
 			notifications,

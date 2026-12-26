@@ -89,18 +89,6 @@ export interface ErrorsServiceApi {
 		| ErrorIssueLeaseConflictError
 		| ErrorIssuePullRequestInvalidError
 	>
-	readonly recordAnomalyLinkEvent: (
-		orgId: OrgId,
-		issueId: ErrorIssueId,
-		actorId: ActorId,
-		payload: {
-			readonly action: "linked" | "unlinked"
-			readonly incidentId: string
-			readonly signalType: string
-			readonly serviceName: string
-			readonly deploymentEnv: string
-		},
-	) => Effect.Effect<void, ErrorPersistenceError>
 	readonly runTick: Effect.Effect<
 		{
 			readonly orgsProcessed: number
@@ -151,17 +139,6 @@ const make: Effect.Effect<
 
 	const { touchActor } = actorService
 	const { requireIssue, hydrateIssue, recordEvent, applyTransition } = workflow
-
-	const recordAnomalyLinkEvent: ErrorsServiceApi["recordAnomalyLinkEvent"] = Effect.fn(
-		"ErrorsService.recordAnomalyLinkEvent",
-	)(function* (orgId, issueId, actorId, payload) {
-		yield* Effect.annotateCurrentSpan({
-			orgId,
-			"maple.issue.id": issueId,
-			"maple.errors.action": payload.action,
-		})
-		yield* recordEvent(orgId, issueId, actorId, "anomaly_linked", { payload: { ...payload } })
-	})
 
 	const transitionIssue: ErrorsServiceApi["transitionIssue"] = Effect.fn("ErrorsService.transitionIssue")(
 		function* (orgId, actorId, issueId, toState, opts) {
@@ -526,7 +503,6 @@ const make: Effect.Effect<
 		transitionIssue,
 		claimIssue,
 		proposeFix,
-		recordAnomalyLinkEvent,
 		runTick,
 	})
 })

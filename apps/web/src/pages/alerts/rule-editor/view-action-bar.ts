@@ -86,9 +86,9 @@ export const ActionBarView = (h: H, v: EditorView) => {
 	const model = v.model
 	// Unsaved field changes while editing, `null` on a new rule.
 	const changeCount = model.savedForm === null ? null : diffRuleForms(model.savedForm, form).length
-	const issues = saveIssues(form, v.timing, v.isDefault)
+	const issues = saveIssues(form, v.timing)
 	const isEditing = model.editingRuleId !== null
-	const summary = describeRuleCondition(form, v.isDefault)
+	const summary = describeRuleCondition(form)
 	return ActionBar(h, {
 		label: "Rule actions",
 		className: "mt-6 w-full max-w-[1400px]",

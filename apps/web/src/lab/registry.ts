@@ -260,7 +260,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/alerts-hub",
 		title: "Alerts hub",
 		description:
-			"The alerts hub (Effect UI) inside the real shell: every section loading, failing, empty and populated, a member, an analyst, the Anomalies view, and each dialog (delete confirmations, the destination, silence and maintenance window forms), over the answers its parity baselines are drawn from (`?item=`, `?data=worst`).",
+			"The alerts hub (Effect UI) inside the real shell: every section loading, failing, empty and populated, a member, an analyst, and each dialog (delete confirmations, the destination, silence and maintenance window forms), over the answers its parity baselines are drawn from (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -308,7 +308,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/alert-rule",
 		title: "Alert rule",
 		description:
-			"The alert rule page (Effect UI) inside the real shell: healthy, firing, held, disabled, grouped, a raw SQL rule's query time, the checks panel paged and filtered, a rail bucket, silenced, locked for an analyst, the History tab with times to acknowledge, and an anomaly rule (`?item=`).",
+			"The alert rule page (Effect UI) inside the real shell: healthy, firing, held, disabled, grouped, a raw SQL rule's query time, the checks panel paged and filtered, a rail bucket, silenced, locked for an analyst, and the History tab with times to acknowledge (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -316,7 +316,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/incident",
 		title: "Incident",
 		description:
-			"The alert incident page (Effect UI) inside the real shell: open, acknowledged, asking before a resolve, resolved, locked for an analyst, silenced, escalating, paged, an anomaly's evidence and the managed kinds (`?item=`).",
+			"The alert incident page (Effect UI) inside the real shell: open, acknowledged, asking before a resolve, resolved, locked for an analyst, silenced, escalating, paged, a past anomaly and the managed kinds (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -413,14 +413,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Maintenance windows",
 		description:
 			"Maintenance windows (Effect UI): the section populated and empty, the window dialog new and editing, a delete, and the Silences section unfiltered and filtered to one window (`?item=`).",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/anomaly-alerts",
-		title: "Anomaly alerts",
-		description:
-			"The Overview's alert banner with open anomalies. The Inbox's Anomalies view is `/lab/alerts-hub?item=inbox-anomalies`, anomaly rules in the editor `/lab/rule-editor?item=anomaly-new|edit-anomaly-scoped|edit-anomaly-default`, an anomaly rule's incident `/lab/incident` and its rule page `/lab/alert-rule?item=anomaly`.",
 		kind: "lab",
 		session: "none",
 	},
@@ -581,14 +573,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Onboarding checklist",
 		description:
 			"The top bar's credits pill and its checklist panel in progress, claimable and claimed, over fixtures.",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/anomaly",
-		title: "Anomaly",
-		description:
-			"The anomaly page (Effect UI) inside the real shell, one state at a time (`?item=`): open, linked, an error spike, resolved, stale, both dialogs, loading, failed and not found, over demo or worst-case fixtures (`?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -938,7 +922,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/services",
 		title: "Services",
 		description:
-			"The `/services` list (Effect UI) over fixture services: namespaces, deploys mid-rollout and with errors since, sampling, an unnamed service, alert and anomaly health; `&data=worst` is long names in many environments; one state at a time (`?item=list|releases|by-environment|sorted|unhealthy|health-gap|pinned|empty|never-received|loading|failed`). Its rows take the list keys.",
+			"The `/services` list (Effect UI) over fixture services: namespaces, deploys mid-rollout and with errors since, sampling, an unnamed service, alert health; `&data=worst` is long names in many environments; one state at a time (`?item=list|releases|by-environment|sorted|unhealthy|health-gap|pinned|empty|never-received|loading|failed`). Its rows take the list keys.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1234,7 +1218,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/error-issue",
 		title: "Error issue",
 		description:
-			"The error issue page (Effect UI) in the real shell over one surging, regressed high-severity TypeError, one state at a time (?item=loaded|occurrences|activity|grouping|grouping-long|stack-resolved|stack-partial|stack-missing-map|no-context|alert-kind|merged|held|pull-request|verification|investigation|anomalies|attach-dialog|severity-confirm|loaded-analyst|activity-analyst|loading|failed|not-found).",
+			"The error issue page (Effect UI) in the real shell over one surging, regressed high-severity TypeError, one state at a time (?item=loaded|occurrences|activity|grouping|grouping-long|stack-resolved|stack-partial|stack-missing-map|no-context|alert-kind|merged|held|pull-request|verification|investigation|attach-dialog|severity-confirm|loaded-analyst|activity-analyst|loading|failed|not-found).",
 		kind: "lab",
 		session: "none",
 	},
@@ -1242,7 +1226,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/alerts",
 		title: "Alerts",
 		description:
-			"The `/alerts` Inbox, Rules and Routing sections (Effect UI) over one fixture org, as an admin, a member or an analyst, who gets no Acknowledge, and the Anomalies view (`?item=`); every hub state is `/lab/alerts-hub`, the incident page `/lab/incident`.",
+			"The `/alerts` Inbox, Rules and Routing sections (Effect UI) over one fixture org, as an admin, a member or an analyst, who gets no Acknowledge (`?item=`); every hub state is `/lab/alerts-hub`, the incident page `/lab/incident`.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1290,7 +1274,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/rule-editor",
 		title: "Rule editor",
 		description:
-			"The alert rule editor (Effect UI) inside the real shell: a saved two-tier rule (closed and every card open, its chain picker), changed with its before and after, a new rule (templates, blank, a template, a service, a chart prefill), anomaly rules (new, scoped, the protected default), raw SQL timed too slow, a blocked save, saving, a dry run, a failed or loading preview, failed chains, an analyst, and a sync that failed or a rule this build cannot read (`?item=`).",
+			"The alert rule editor (Effect UI) inside the real shell: a saved two-tier rule (closed and every card open, its chain picker), changed with its before and after, a new rule (templates, blank, a template, a service, a chart prefill), raw SQL timed too slow, a blocked save, saving, a dry run, a failed or loading preview, failed chains, an analyst, and a sync that failed or a rule this build cannot read (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},

@@ -78,7 +78,6 @@ These are the families offered when you create a restricted key under **Settings
 | `integrations`          | Chat connectors, and the AWS, GCP and PlanetScale integrations                                                                                                   |
 | `sources`               | Connected sources and their source tokens: create, update, pause, resume, roll, usage                                                                            |
 | `investigations`        | AI investigations: list, start, get and restart                                                                                                                  |
-| `anomalies`             | Detected anomaly incidents, their time series, and anomaly detection settings                                                                                    |
 | `retention`             | Read and update organization-wide and per-source data retention periods (`/v2/retention`, `/v2/retention/sources/{id}`)                                          |
 | `query`                 | Reserved for structured telemetry queries (no endpoint or MCP tool checks this scope yet)                                                                        |
 

@@ -1,5 +1,5 @@
 import type { ServiceLatencyBaseline } from "@maple/web-data/warehouse/services"
-import type { AlertSignalType, AnomalySignalType } from "@maple/domain/http"
+import type { AlertSignalType } from "@maple/domain/http"
 import type { Tone } from "@maple/ui/lib/tone"
 import { Array as Arr, Option } from "effect"
 
@@ -24,24 +24,9 @@ export const alertIncidentCauseLabel = (signalType: AlertSignalType): string =>
 export interface ServiceHealthCause {
 	severity: "warning" | "critical"
 	label: string
-	metric?: "error" | "latency" | "traffic"
-	direction?: "up" | "down"
 }
 
-/**
- * Direction detected by each baseline anomaly. These are detector semantics,
- * not a comparison with the latest sample: an incident can remain open while
- * it is recovering, but it was still opened for the direction shown here.
- */
-export function anomalyDirection(signalType: AnomalySignalType): "up" | "down" {
-	return signalType === "throughput" ? "down" : "up"
-}
-
-/**
- * Incident-backed health used by the main overview. These causes have passed
- * either a user-authored alert rule or Maple's volume-aware seasonal anomaly
- * detector.
- */
+/** Health from open alert incidents. */
 export function deriveServiceHealthFromCauses(causes: readonly ServiceHealthCause[]): ServiceHealth {
 	if (Arr.some(causes, (cause) => cause.severity === "critical")) return "unhealthy"
 	if (causes.length > 0) return "degraded"

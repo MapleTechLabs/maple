@@ -29,7 +29,7 @@ The table has these columns: **Service**, **P50**, **P95**, **P99**, **Error Rat
   <figcaption>Services grouped by namespace and environment, each with latency percentiles, error rate, throughput and last deploy.</figcaption>
 </figure>
 
-A colored dot marks a service as degraded or unhealthy. Health comes from open alert incidents (**Alert firing**) and anomalies (**Anomaly**) on that service. A critical cause makes a service unhealthy. Any other cause makes it degraded. The footer counts services and how many are unhealthy or degraded.
+A colored dot marks a service as degraded or unhealthy. Health comes from open alert incidents (**Alert firing**) on that service. A critical cause makes a service unhealthy. Any other cause makes it degraded. The footer counts services and how many are unhealthy or degraded.
 
 ### Filters
 

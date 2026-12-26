@@ -61,10 +61,7 @@ const NameField = (h: H, v: EditorView, isNameInvalid: boolean) => {
 					.on("click", Msg.ClickedSuggestName()),
 		),
 		FieldInput(h, { ids, state })
-			.attr(
-				"placeholder",
-				form.signalType === "anomaly" ? "Checkout anomalies" : "Error rate on payments",
-			)
+			.attr("placeholder", "Error rate on payments")
 			.value(form.name)
 			.on("input", ({ value }) => Msg.ChangedField({ field: "name", value }))
 			.on("blur", () => Msg.BlurredField({ id: ids.control })),

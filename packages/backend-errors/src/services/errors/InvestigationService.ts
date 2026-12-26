@@ -19,12 +19,11 @@ import {
 	InvestigationProgress,
 	type InvestigationStatus,
 	InvestigationSubject,
-	type AnomalyTriageStatus,
 	type OrgId,
 	type SubmitDiagnosisRequest,
 	type UserId,
 } from "@maple/domain/http"
-import { AnomalyIncidentId, ErrorIssueId, InvestigationId, type RoleName } from "@maple/primitives"
+import { ErrorIssueId, InvestigationId, type RoleName } from "@maple/primitives"
 import { decideManualStatusChange, INVESTIGATION_TRANSITIONS } from "@maple/domain/investigation-lifecycle"
 import { productEventSpanAttributes } from "@maple/domain/tinybird/product-event-attributes"
 
@@ -74,11 +73,6 @@ const selectStored = ($: PG.ColumnAccessor<typeof Investigations.columns>) => ({
 	reportJson: PG.undecoded($.reportJson),
 	progressJson: storedProgressJson($),
 })
-
-const decodeAnomalyIncidentId = Schema.decodeUnknownOption(AnomalyIncidentId)
-
-const triageStatusFor = (status: InvestigationStatus): AnomalyTriageStatus =>
-	status === "investigating" ? "pending" : status === "failed" ? "skipped" : "completed"
 
 const makePersistenceError = makePersistenceErrorMapper(
 	InvestigationPersistenceError,
@@ -375,31 +369,8 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 			const isStale = (row: StoredInvestigationRow, nowMs: number): boolean =>
 				isInvestigationStale(row, nowMs)
 
-			// An anomaly's AI triage is an investigation anchored on the incident: a (re)start
-			// re-arms it, and the run's first settled status settles it once. Display-only.
-			const settleAnomalyTriage = (
-				orgId: OrgId,
-				runs: ReadonlyArray<Pick<InvestigationRow, "incidentKind" | "incidentId">>,
-				status: InvestigationStatus,
-				nowMs: number,
-			) => {
-				const triageStatus = triageStatusFor(status)
-				const [first, ...rest] = Arr.getSomes(
-					Arr.map(runs, (run) =>
-						run.incidentKind === "anomaly" && run.incidentId !== null
-							? decodeAnomalyIncidentId(run.incidentId)
-							: Option.none(),
-					),
-				)
-				if (first === undefined) return Effect.void
-				return dbExecute((db) =>
-					alertHooks.setAnomalyTriageStatus(db, orgId, [first, ...rest], triageStatus, nowMs),
-				).pipe(Effect.ignore({ log: "Warn", message: "Failed to settle anomaly triage status" }))
-			}
-
 			const failStaleInvestigations = Effect.fnUntraced(function* (orgId: OrgId, nowMs: number) {
-				const failed = yield* dbExecute((db) => sweepAbandonedInvestigations(db, nowMs, orgId))
-				yield* settleAnomalyTriage(orgId, failed, "failed", nowMs)
+				yield* dbExecute((db) => sweepAbandonedInvestigations(db, nowMs, orgId))
 			})
 
 			/**
@@ -644,7 +615,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 				const existing = yield* getInvestigation(orgId, id)
 				// A run in flight is not restarted underneath itself; a stale one was failed by the read
 				// above, and one whose start never claimed it (no `startedAt`) is not in flight.
-				const restarted = yield* dbExecute((db) =>
+				yield* dbExecute((db) =>
 					admitManualStart(
 						db,
 						orgId,
@@ -694,7 +665,6 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 						),
 					),
 				)
-				yield* settleAnomalyTriage(orgId, [restarted], "investigating", nowMs)
 				const restarting = new InvestigationDocument({
 					...existing,
 					status: "investigating",
@@ -739,7 +709,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 				)
 				if (decision._tag === "Unchanged") return yield* documentFor(orgId, current)
 				if (decision._tag === "Refused") return yield* refuse(decision.message)
-				const updated = yield* dbExecute((db) =>
+				yield* dbExecute((db) =>
 					transitionRow({ table: "investigations", id, from: [fromStatus], to: status }, (from) =>
 						db.run(
 							PG.update(Investigations)
@@ -753,7 +723,6 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 						Effect.fail(refuse("The investigation changed while updating it. Reload and retry.")),
 					),
 				)
-				yield* settleAnomalyTriage(orgId, [updated], status, nowMs)
 				const row = yield* loadRow(orgId, id)
 				if (!row) {
 					return yield* new InvestigationNotFoundError({
@@ -823,12 +792,6 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 					Effect.provideService(Database, database),
 				)
 				if (outcome === "applied") {
-					yield* settleAnomalyTriage(
-						orgId,
-						[row],
-						request.partial === true ? "inconclusive" : "diagnosed",
-						nowMs,
-					)
 					const wokenRunIds = yield* dbExecute((db) =>
 						alertHooks.recordDiagnosisReady(db, orgId, id, nowMs),
 					).pipe(
@@ -884,7 +847,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 			)(function* (orgId, id, error) {
 				yield* Effect.annotateCurrentSpan({ orgId, "maple.investigation.id": id })
 				const nowMs = yield* Clock.currentTimeMillis
-				const failed = yield* dbExecute((db) =>
+				yield* dbExecute((db) =>
 					db.run(
 						PG.update(Investigations)
 							.set({ status: "failed", error, updatedAt: nowMs })
@@ -892,7 +855,6 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 							.returning("incidentKind", "incidentId"),
 					),
 				)
-				yield* settleAnomalyTriage(orgId, failed, "failed", nowMs)
 			})
 
 			return {

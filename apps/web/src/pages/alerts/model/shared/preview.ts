@@ -19,8 +19,6 @@ export const PreviewFailure = Schema.Struct({ message: Schema.NullOr(Schema.Stri
 export type PreviewFailure = typeof PreviewFailure.Type
 
 const isPreviewQueryReady = (form: RuleFormState): boolean => {
-	// An anomaly rule has no query: the detector's own chart is its evidence.
-	if (form.signalType === "anomaly") return false
 	// A blank threshold is missing, not zero: nothing to draw a line at or to ask the server for.
 	if (!isFilledNumber(form.threshold)) return false
 	if (isRangeComparator(form.comparator) && !isFilledNumber(form.thresholdUpper)) return false

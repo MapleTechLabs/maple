@@ -1,6 +1,5 @@
 /** The overview's fixture answers, shared by its parity baselines, Story tests and lab entry. */
 import { parseWarehouseDateTime } from "@maple/query-client"
-import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import type { FixedMetricRow } from "@maple/views/charts/chart-spec"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { Number as Num, Array as Arr } from "effect"
@@ -39,23 +38,10 @@ export const SNAPSHOT: ReadonlyArray<HealthSnapshot> = [
 	},
 ]
 
-export const ANOMALIES: ReadonlyArray<V2AnomalyServiceCount> = [
-	{
-		object: "anomaly_service_count",
-		service_name: "search-api",
-		deployment_env: "production",
-		signal_type: "latency_p95",
-		severity: "warning",
-		incident_count: 1,
-		last_triggered_at: "2026-10-01T11:40:00.000Z",
-	},
-]
-
 export const CHECKOUT_RULE = "0199a001-0000-7000-8000-000000000001"
 export const SEARCH_RULE = "0199a001-0000-7000-8000-000000000002"
 export const LATENCY_RULE = "0199a001-0000-7000-8000-000000000003"
-export const ANOMALY_RULE = "0199a001-0000-7000-8000-000000000004"
-export const RULE_IDS = [CHECKOUT_RULE, SEARCH_RULE, LATENCY_RULE, ANOMALY_RULE]
+export const RULE_IDS = [CHECKOUT_RULE, SEARCH_RULE, LATENCY_RULE]
 
 export const incident = (
 	fields: Partial<HealthIncident> & Pick<HealthIncident, "ruleId" | "ruleName">,
@@ -93,21 +79,6 @@ export const MANY_FIRING: ReadonlyArray<HealthIncident> = [
 		signalType: "p95_latency",
 	}),
 	incident({ ruleId: CHECKOUT_RULE, ruleName: "Checkout errors", severity: "warning" }),
-	incident({
-		ruleId: ANOMALY_RULE,
-		ruleName: "Latency anomaly",
-		severity: "warning",
-		signalType: "anomaly",
-	}),
-]
-
-export const ANOMALY_ONLY: ReadonlyArray<HealthIncident> = [
-	incident({
-		ruleId: ANOMALY_RULE,
-		ruleName: "Latency anomaly",
-		severity: "warning",
-		signalType: "anomaly",
-	}),
 ]
 
 export const USAGE: Usage = {

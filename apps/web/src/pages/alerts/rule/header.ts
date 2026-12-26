@@ -3,7 +3,6 @@ import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/htt
 import type { V2AlertSilence } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
 import type { Html } from "effect/ui/html"
-import { anomalyScopeSummary } from "@maple/web-data/alerts/anomaly-rule"
 import { comparatorLabels, formatSignalValue, signalLabels } from "@maple/web-data/alerts/form-utils"
 import { incidentGroup } from "@maple/web-data/alerts/incident-timeline"
 import { LinkButton } from "@maple/views/kit/Button"
@@ -27,8 +26,8 @@ import { DEFAULT_PRESET } from "./state"
 type H = Html.H<Msg>
 
 export const ruleSubtitle = (rule: AlertRuleDocument): string => {
-	// An anomaly rule has no threshold or window: what it pages on is the whole story.
-	if (rule.signalType === "anomaly") return `Pages on anomalies in ${anomalyScopeSummary(rule)}`
+	if (rule.signalType === "anomaly")
+		return "Anomaly detection was removed, so this rule no longer checks anything"
 	const tiers = Arr.join(
 		Arr.map(rule.thresholds, (tier) =>
 			rule.thresholds.length > 1

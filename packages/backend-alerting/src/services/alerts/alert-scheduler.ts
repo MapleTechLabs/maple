@@ -923,8 +923,8 @@ export const makeAlertScheduler = (options: {
 							),
 					)
 				}
-				// An anomaly rule's source reports every open incident it still owns, so a missing
-				// group was closed elsewhere; never probe the warehouse for it.
+				// A retired anomaly rule reports every incident it still has open, so a missing group
+				// was closed elsewhere; never probe the warehouse for it.
 				// A routed rule's group that left the results holds its episode the same way an
 				// orphaned incident would; end it when the liveness gate believes the absence.
 				const routedQuiet = Arr.isReadonlyArrayNonEmpty(prefetch.flowsFor(row.orgId, row.id))
@@ -1026,8 +1026,7 @@ export const makeAlertScheduler = (options: {
 				// defer: it is scoped to this rule and this rule's own writes are
 				// already done, so end-of-tick is the same state it would have seen
 				// here.
-				// An anomaly rule keeps its heartbeat and the groups reported this tick; `observe`
-				// reports a group while its incident is open, so the rest are anomalies long gone.
+				// A retired anomaly rule reports a group while its incident is open, so the rest are gone.
 				// An uptime rule owns its monitor's row beside its certificate's, and an SLO rule its
 				// burn's beside its budget's: both key shapes, so they too drop only the groups they
 				// stopped reporting.

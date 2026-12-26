@@ -8,7 +8,7 @@ import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/alert-rule?item=<state>`: the alert rule page (Effect UI) inside the real shell, over
 // fixtures. Every state its parity test draws: `loaded` is a healthy p95 rule, `firing` one with an
-// open incident, `history` its History tab with times to acknowledge, `anomaly` an anomaly rule.
+// open incident, `history` its History tab with times to acknowledge.
 
 const ITEMS = [
 	"loaded",
@@ -28,7 +28,6 @@ const ITEMS = [
 	"history",
 	"history-fired",
 	"history-empty",
-	"anomaly",
 	"checks-failed",
 	"loading",
 	"not-found",

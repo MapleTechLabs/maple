@@ -10,6 +10,7 @@ import {
 	IsoDateTimeString,
 	type AlertDestinationId,
 	type AlertRuleId,
+	WarehouseQueryError,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { DateTime, Array as Arr, Cause, Clock, Duration, Effect, Exit, Layer, Schema } from "effect"
@@ -24,10 +25,12 @@ import {
 	AlertFlowRunSteps,
 	AlertIncidentEvents,
 	AlertIncidents,
+	AlertRules,
 	AlertRuleStates,
 	EscalationChains,
 	Investigations,
 } from "@maple/db/tables"
+import type { WarehouseQueryServiceApi } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { AlertingClusterWake } from "@maple/backend-platform/cluster-wake"
 import type { ChatSessionsApi } from "@maple/backend-platform/bindings"
@@ -1062,6 +1065,45 @@ describe("second review (Devin on the engine PR)", () => {
 				"suppressed",
 			])
 		}).pipe(Effect.provide(setup(state)))
+	})
+
+	it.effect("a rule left over from anomaly detection ends a run that has not opened an incident", () => {
+		// Every liveness probe fails, so only the retired rule itself can end the episode.
+		const testDb = createTestDb(trackedDbs)
+		const warehouse: WarehouseQueryServiceApi = {
+			...makeWarehouseStub({ tracesAggregateRows: errorRateRows(10) }),
+			compiledQueryFirst: () =>
+				Effect.fail(new WarehouseQueryError({ message: "probe failed", pipeName: "liveness" })),
+		}
+		return Effect.gen(function* () {
+			yield* createFlow("live")
+			yield* minutes(2)
+			assert.strictEqual((yield* snapshot).runs.length, 1)
+
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(
+					PG.update(AlertRules)
+						.set({
+							signalType: "anomaly",
+							minimumSampleCount: 0,
+							consecutiveHealthyRequired: 1,
+						})
+						.where(($) => [$.orgId.eq(orgId)]),
+				),
+			)
+			yield* minutes(6)
+			assert.deepStrictEqual((yield* snapshot).incidents, [])
+			// The run hears that its trigger ended, rather than finding its state gone.
+			const ended = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertFlowDeferreds)
+						.select("name")
+						.where(($) => [$.orgId.eq(orgId), $.name.eq("trigger:ended")]),
+				),
+			)
+			assert.strictEqual(ended.length, 1)
+		}).pipe(Effect.provide(Layer.merge(makeLayer(testDb, warehouse), testDb.layer)))
 	})
 
 	it.effect("propagates fiber interruption and releases claimedAt without incrementing failures", () => {

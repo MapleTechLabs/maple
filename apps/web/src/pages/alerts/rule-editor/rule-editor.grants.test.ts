@@ -36,7 +36,6 @@ it("alert rule editor grants", async () => {
 				const s = yield* given({ ...NEW, grants: Policy.withImplied(["alerts:manage"]) })
 				s.expect(button("SQL")).toHaveAttribute("disabled")
 				s.expect(button("Built-in")).toHaveAttribute("disabled", false)
-				s.expect(button("Anomaly")).toHaveAttribute("disabled", false)
 				s.expect(text("No one is notified yet")).toExist()
 			}),
 		),

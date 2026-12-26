@@ -7,7 +7,7 @@ import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Effect, Schema } from "effect"
 import { TimeSearchPatch } from "../../kit/TimeRangePicker"
 import { DeploymentsTag } from "../../queries/deployments"
-import { ServicesAnomaliesTag, ServicesFacetsTag, ServicesTag } from "../../queries/services"
+import { ServicesFacetsTag, ServicesTag } from "../../queries/services"
 import { ServicesSortKey } from "../../route/search"
 
 /** The URL's facet filters, by their include param. */
@@ -30,7 +30,7 @@ export type GroupBy = typeof GroupBy.Type
 export const ServicesListMessage = UiSchema.TaggedEnum({
 	/** The URL's search now: a new one starts the keyboard focus over. */
 	ReadRoute: { href: Schema.String },
-	/** Back to the parked page: the window re-resolves and the open anomaly counts read again. */
+	/** Back to the parked page: the window re-resolves. */
 	Revived: {},
 	ClickedReload: {},
 	CompletedReloadSpin: { version: Schema.Number },
@@ -101,13 +101,5 @@ export class RefreshServices extends Command.Service<RefreshServices>()("service
 export class RetryServicesFacets extends Command.Service<RetryServicesFacets>()("services/RetryFacets", {
 	invalidates: () => [ServicesFacetsTag],
 }) {
-	static readonly layer = this.toLayer(() => Effect.void)
-}
-
-/** Back to the parked page: the open anomaly counts' key never changes, so they ask again. */
-export class RefreshServicesAnomalies extends Command.Service<RefreshServicesAnomalies>()(
-	"services/RefreshAnomalies",
-	{ invalidates: () => [ServicesAnomaliesTag] },
-) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }

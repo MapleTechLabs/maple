@@ -8,8 +8,6 @@ import {
 	AlertNotificationTemplate,
 	AlertRuleDocument,
 	AlertThresholds,
-	AnomalyIncidentId,
-	AnomalySignalType,
 	ChatConnectorId,
 	ChatWorkspaceId,
 	QueryBuilderQueryDraftSchema,
@@ -45,8 +43,6 @@ const decodeNoDataBehavior = Schema.decodeUnknownOption(QueryEngineNoDataBehavio
 const decodeNotificationTemplate = Schema.decodeUnknownOption(AlertNotificationTemplate)
 const decodeQueryBuilderDraft = Schema.decodeUnknownOption(QueryBuilderQueryDraftSchema)
 const decodeStringArray = Schema.decodeUnknownOption(Schema.Array(Schema.String))
-const decodeAnomalySignals = Schema.decodeUnknownOption(Schema.Array(AnomalySignalType))
-const decodeAnomalyIncidentId = Schema.decodeUnknownOption(AnomalyIncidentId)
 const decodeIncidentLabels = Schema.decodeUnknownOption(AlertIncidentLabels)
 // `group_by` is a JSON-encoded array; an unparseable one stays a string and fails the rule decode.
 const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
@@ -77,7 +73,6 @@ export const AlertRuleRowSchema = Schema.Struct({
 	service_names_json: Schema.NullOr(Schema.Unknown),
 	exclude_service_names_json: Schema.NullOr(Schema.Unknown),
 	environments_json: Schema.NullOr(Schema.Unknown),
-	anomaly_signals_json: Schema.optionalKey(Schema.NullOr(Schema.Unknown)),
 	audit_filters_json: Schema.optionalKey(Schema.NullOr(Schema.Unknown)),
 	cost_budget_json: Schema.optionalKey(Schema.NullOr(Schema.Unknown)),
 	tags_json: Schema.NullOr(Schema.Unknown),
@@ -169,7 +164,6 @@ export const AlertIncidentRowSchema = Schema.Struct({
 	acknowledged_by_name: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	acknowledged_via: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	error_issue_id: Schema.NullOr(Schema.String),
-	anomaly_incident_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	group_label: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	labels_json: Schema.optionalKey(Schema.NullOr(Schema.Unknown)),
 	silence_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -257,13 +251,6 @@ const ruleDocument = (
 		serviceNames: [...safeParseStringArray(row.service_names_json)],
 		excludeServiceNames: [...safeParseStringArray(row.exclude_service_names_json)],
 		environments: [...safeParseStringArray(row.environments_json)],
-		...(row.signal_type === "anomaly"
-			? {
-					anomalySignals: [
-						...Option.getOrElse(decodeAnomalySignals(row.anomaly_signals_json ?? []), () => []),
-					],
-				}
-			: undefined),
 		tags: [...safeParseStringArray(row.tags_json)],
 		groupBy: row.group_by == null ? null : Option.getOrElse(parseJson(row.group_by), () => row.group_by),
 		signalType: row.signal_type,
@@ -337,14 +324,6 @@ export const rowToAlertIncidentDocument = (row: AlertIncidentRow): Option.Option
 		acknowledgedVia:
 			row.acknowledged_via != null ? Option.getOrNull(decodeAckSource(row.acknowledged_via)) : null,
 		errorIssueId: row.error_issue_id,
-		...(row.signal_type === "anomaly"
-			? {
-					anomalyIncidentId:
-						row.anomaly_incident_id == null
-							? null
-							: Option.getOrNull(decodeAnomalyIncidentId(row.anomaly_incident_id)),
-				}
-			: undefined),
 		...(row.group_label == null ? undefined : { groupLabel: row.group_label }),
 		// Lenient: an unreadable labels value drops the labels, not the incident.
 		...Option.match(row.labels_json == null ? Option.none() : decodeIncidentLabels(row.labels_json), {
@@ -483,7 +462,6 @@ export const v2AlertRuleToRow = (orgId: string, rule: V2AlertRule): AlertRuleRow
 	service_names_json: rule.service_names,
 	exclude_service_names_json: rule.exclude_service_names,
 	environments_json: rule.environments,
-	anomaly_signals_json: rule.anomaly_signals ?? null,
 	tags_json: rule.tags,
 	signal_type: rule.signal_type,
 	comparator: rule.comparator,
@@ -570,7 +548,6 @@ export const v2AlertIncidentToRow = (orgId: string, incident: V2AlertIncident): 
 	acknowledged_by_name: incident.acknowledged_by?.name ?? null,
 	acknowledged_via: incident.acknowledged_via,
 	error_issue_id: incident.error_issue_id,
-	anomaly_incident_id: incident.anomaly_incident_id ?? null,
 	group_label: incident.group_label ?? null,
 	labels_json: incident.labels ?? null,
 	silence_id: incident.silence_id,

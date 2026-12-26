@@ -17,7 +17,7 @@ You manage rules under **Alerts → Rules** in the sidebar. Creating, editing an
 
 ## Create a rule
 
-1. Open **Alerts** and click **New rule**. To start from a service, open the service and click **Create alert**, which fills in the service. The arrow next to **New rule** also offers **Anomaly rule**, **Uptime check** and **SLO** (see [SLOs](/docs/alerting/slos)).
+1. Open **Alerts** and click **New rule**. To start from a service, open the service and click **Create alert**, which fills in the service. The arrow next to **New rule** also offers **Uptime check** and **SLO** (see [SLOs](/docs/alerting/slos)).
 2. **Start with a template** opens first. Pick a template, or **Start blank**. Every field a template sets stays editable.
 3. Fill in the four cards of the editor: **When** (what to watch), **Alert when**, **Notify** and **Name**. A complete card closes to a one-line summary; click it to open it again.
 4. Check the chart above the cards. It replays the rule against past data as you edit.
@@ -42,14 +42,13 @@ To alert on a dashboard chart instead, open the chart's menu on the dashboard an
 
 ## When: what to watch
 
-The **Query mode** is **Built-in**, **Query builder**, **SQL**, or **Anomaly**. A blank rule opens in **Query builder**; templates use **Built-in**.
+The **Query mode** is **Built-in**, **Query builder** or **SQL**. A blank rule opens in **Query builder**; templates use **Built-in**.
 
 | Mode              | Best for                                                                          | Signals                               | Supports thresholds & preview? |
 | ----------------- | --------------------------------------------------------------------------------- | ------------------------------------- | ------------------------------ |
 | **Built-in**      | Fast setup on service entry-point health (error rate, p95/p99, Apdex, throughput) | Traces (entry spans)                  | Yes                            |
 | **Query builder** | Custom filters, group-bys, or non-entry spans without writing SQL                 | Traces, logs, metrics, product events | Yes                            |
 | **SQL**           | Complex joins, ratios, or ClickHouse expressions                                  | Any Maple warehouse table             | Yes                            |
-| **Anomaly**       | Routing automatic baseline anomalies to destinations or escalation chains         | Anomaly signals                       | No (automatic baseline)        |
 
 ### Built-in
 
@@ -96,14 +95,6 @@ Built-in rules pick their services and environments here:
 The editor times the query as you write it and shows **Query time** against the limit of the check interval. See the [SQL reference](/docs/reference/sql) for the macros, and [Query time limits](/docs/alerting/rule-evaluation#query-time-limits) for the limits.
 
 For **Query builder** and **SQL** rules the query carries its own filters, so the service and environment fields are hidden.
-
-### Anomaly
-
-**Anomaly** (`anomaly`) has no query and no threshold. It notifies when Maple's [anomaly detection](/docs/alerting/anomalies) opens an anomaly in the rule's scope. The scope has three fields: **Services**, **Environment** and **Signals** (**Error rate**, **p95 latency**, **Throughput**, **Error spikes**, **Log volume**).
-
-An empty field covers every value, but a new rule needs at least one of the three fields set. The organization's default anomaly rule already covers everything, and the most specific rule handles each anomaly.
-
-The chart and the **Alert when** card are not shown for this mode.
 
 ## Alert when
 
@@ -200,7 +191,7 @@ For a warning and a critical tier, send `thresholds` in place of `severity`, `th
 ]
 ```
 
-Each tier needs its own destination or escalation chain; one on the warning tier does not cover the critical tier. Only anomaly rules may leave a tier without either. For a tier that only starts a chain, leave `destination_ids` empty:
+Each tier needs its own destination or escalation chain; one on the warning tier does not cover the critical tier. For a tier that only starts a chain, leave `destination_ids` empty:
 
 ```json
 {

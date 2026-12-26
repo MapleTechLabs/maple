@@ -14,7 +14,7 @@ export function registerListMaintenanceWindowsTool(server: McpToolRegistrar) {
 		name: "list_maintenance_windows",
 		title: "List Maintenance Windows",
 		description:
-			"List maintenance windows: one-off or weekly periods that silence matching alert rules and can keep their hours out of anomaly baselines. " +
+			"List maintenance windows: one-off or weekly periods that silence matching alert rules. " +
 			"Each occurrence shows up as an alert silence while it runs.",
 		parameters: Schema.Struct({
 			limit: P.limit({ default: 50, max: MAX_LIMIT, noun: "windows" }),

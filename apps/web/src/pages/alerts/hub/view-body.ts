@@ -8,7 +8,6 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Skeleton, SkeletonList } from "@maple/views/kit/Skeleton"
 import { Array as Arr, Option } from "effect"
 import {
-	anomalyOverviewOf,
 	isAboutService,
 	isFirstRun,
 	resolveIncidentStatus,
@@ -18,7 +17,6 @@ import {
 } from "./derive"
 import { HubMessage as Msg } from "./messages"
 import { canManageAlerts, canRespondToIncidents, type HubState } from "./state"
-import { anomalyInbox, inboxFilters, smartAlertsInbox } from "./view-anomalies"
 import { alertsEmptyState } from "./view-empty"
 import { type InboxAcknowledge, inboxTab } from "./view-inbox"
 import { maintenanceTab } from "./view-maintenance"
@@ -27,6 +25,7 @@ import { oncallTab, whoIsOnCallStrip } from "./view-oncall"
 import { routingTab } from "./view-routing"
 import { rulesTab } from "./view-rules"
 import { silencesTab } from "./view-silences"
+import { inboxFilters, smartAlertsInbox } from "./view-smart-alerts"
 import { slosTab } from "./view-slos"
 import { uptimeTab } from "./view-uptime-table"
 
@@ -69,21 +68,18 @@ const inboxBody = (h: H, s: HubState, data: AlertsOverviewReady, emptyState: Vie
 		return h.div.class("space-y-6").children(...whoIsOnCallStrip(h, s), emptyState)
 	// When Maple AI Alerts is enabled and no custom rules or incidents exist yet, lead with the
 	// flagship AI card plus first-run setup instead of showing "0 rules watching".
-	const customRules = Arr.filter(
-		data.rules,
-		(rule) => rule.signalType !== "anomaly" && rule.signalType !== "smart_alert",
-	)
-	if (s.hasSmartAlerts && signal === null && customRules.length === 0 && data.incidents.length === 0)
-		return h.div
-			.class("space-y-6")
-			.children(...whoIsOnCallStrip(h, s), MapleAiHeroCard(h, s), emptyState)
+	if (s.hasSmartAlerts && signal === null && data.rules.length === 0 && data.incidents.length === 0)
+		return h.div.class("space-y-6").children(...whoIsOnCallStrip(h, s), MapleAiHeroCard(h, s), emptyState)
 	const openSmartAlerts = Arr.filter(
 		data.openIncidents,
 		(incident) =>
 			incident.signalType === "smart_alert" &&
 			(search.serviceName === undefined || isAboutService(incident, search.serviceName)),
 	).length
-	const hasSmartAlertIncidents = Arr.some(data.incidents, (incident) => incident.signalType === "smart_alert")
+	const hasSmartAlertIncidents = Arr.some(
+		data.incidents,
+		(incident) => incident.signalType === "smart_alert",
+	)
 	const filters = inboxFilters(h, {
 		signal,
 		status: resolveIncidentStatus(search.anomalyStatus),
@@ -91,15 +87,6 @@ const inboxBody = (h: H, s: HubState, data: AlertsOverviewReady, emptyState: Vie
 		hasSmartAlerts: s.hasSmartAlerts,
 		hasSmartAlertIncidents,
 		openSmartAlerts,
-		hasAnomalies:
-			!s.hasSmartAlerts && Arr.some(data.incidents, (incident) => incident.signalType === "anomaly"),
-		// Counted under the same service filter the list applies.
-		openAnomalies: Arr.filter(
-			data.openIncidents,
-			(incident) =>
-				incident.signalType === "anomaly" &&
-				(search.serviceName === undefined || isAboutService(incident, search.serviceName)),
-		).length,
 	})
 	const body =
 		signal === "smart_alert"
@@ -124,29 +111,7 @@ const inboxBody = (h: H, s: HubState, data: AlertsOverviewReady, emptyState: Vie
 							}),
 					},
 				)
-			: signal === "anomaly"
-				? Option.match(
-						anomalyOverviewOf(
-							{
-								rules: s.rules,
-								states: s.states,
-								incidents: s.incidents,
-								deliveries: s.deliveries,
-								nowMs: s.model.nowMs,
-							},
-							search.serviceName,
-						),
-						{
-							onNone: () => hubSkeleton(h),
-							onSome: (anomalies) =>
-								anomalyInbox(h, anomalies, {
-									status: resolveIncidentStatus(search.anomalyStatus),
-									serviceName: search.serviceName,
-									acknowledge,
-								}),
-						},
-					)
-				: inboxTab(h, data, acknowledge, s.model.focusedIncidentId, s.hasSmartAlerts)
+			: inboxTab(h, data, acknowledge, s.model.focusedIncidentId)
 	return h.div
 		.class("space-y-6")
 		.children(

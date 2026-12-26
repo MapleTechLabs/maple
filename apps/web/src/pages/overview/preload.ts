@@ -13,7 +13,6 @@ import {
 	GetOverviewSeries,
 	GetOverviewUsage,
 	GetThroughputRefinement,
-	ListOpenAnomalies,
 	type OverviewEntry,
 	ReadOverviewEntry,
 	ReadOverviewPresence,
@@ -49,10 +48,9 @@ export const telemetryReads = (
 	const window = windowOf(facetsState, timeZone, entry.nowMs, true)
 	const hasServices = sections.includes("services")
 	const hasTelemetry = sections.includes("telemetry")
-	const always: ReadonlyArray<AppPreload> = [
-		...(hasServices ? [preloadQuery(ListOpenAnomalies, { orgId })] : []),
-		...(hasTelemetry ? [preloadQuery(GetOverviewUsage, { orgId, ...usageWindow(window) })] : []),
-	]
+	const always: ReadonlyArray<AppPreload> = hasTelemetry
+		? [preloadQuery(GetOverviewUsage, { orgId, ...usageWindow(window) })]
+		: []
 	if (!(hasServices || hasTelemetry)) return always
 	const scoped = {
 		orgId,

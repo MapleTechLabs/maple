@@ -4,7 +4,7 @@
 
 	/// `maple://debug/<path>` opens any screen for the latency harness and screenshots
 	/// (Debug only): `home`, `services`, `triage/<segment>`, `explore/<segment>`,
-	/// `search`, `oncall`, `org|service|issue|incident|anomaly|trace|dashboard|schedule/<id>`.
+	/// `search`, `oncall`, `org|service|issue|incident|trace|dashboard|schedule/<id>`.
 	/// `reachability/<denied|timesensitive|unregistered|ok>` forces what the page
 	/// reachability surfaces show until the app quits; any other state lifts it.
 	enum DebugRoute {
@@ -44,10 +44,6 @@
 			case "service": navigation.openService(name: arg)
 			case "issue": navigation.openIssue(id: arg)
 			case "incident": navigation.openIncident(id: arg)
-			case "anomaly":
-				navigation.alertsSegment = .anomalies
-				navigation.alertsPath = [.anomaly(id: arg)]
-				navigation.tab = .alerts
 			case "trace":
 				navigation.explorePath = [.trace(id: arg)]
 				navigation.tab = .explore

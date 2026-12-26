@@ -60,7 +60,6 @@ import { SloAlertSource } from "@maple/backend-alerting/slos/SloAlertSource"
 import { AuditTrailService } from "@maple/backend-core/audit-trail/AuditTrailService"
 import type { CostBudgetSource } from "./cost-budget-port"
 import { UptimeAlertSource } from "@maple/backend-alerting/uptime/UptimeAlertSource"
-import { AnomalyAlertSource } from "@maple/backend-alerting/anomaly/AnomalyAlertSource"
 import { BucketCacheService } from "@maple/query-engine/caching"
 import { EdgeCacheService } from "@maple/cache"
 import { CacheBackendLive } from "@maple/backend-platform/CacheBackendLive"
@@ -456,11 +455,7 @@ export const makeLayer = (
 		Layer.provide(orgChSettingsLive),
 		Layer.provide(investigationsLive),
 		Layer.provide(alertReadModelsLive),
-		Layer.provide(
-			Layer.mergeAll(UptimeAlertSource.layer, AnomalyAlertSource.layer).pipe(
-				Layer.provide(databaseLive),
-			),
-		),
+		Layer.provide(UptimeAlertSource.layer.pipe(Layer.provide(databaseLive))),
 		Layer.provide(
 			Layer.effect(SloAlertSource, SloAlertSource.make).pipe(
 				Layer.provide(Layer.effect(SloReadService, SloReadService.make)),

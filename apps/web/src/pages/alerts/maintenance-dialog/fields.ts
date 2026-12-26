@@ -262,13 +262,6 @@ const checkboxOption = (
 export const OptionsSection = (h: H, s: FieldsState) =>
 	VStack(h, { gap: "3" }).children(
 		checkboxOption(h, s, {
-			name: "exclude-baselines",
-			label: "Exclude from anomaly baselines",
-			hint: "Only applies when the window names a service or an environment.",
-			isChecked: s.form.excludeFromBaselines,
-			onToggle: Msg.ToggledExcludeFromBaselines(),
-		}),
-		checkboxOption(h, s, {
 			name: "enabled",
 			label: "Enabled",
 			hint: "A disabled window silences nothing until you turn it back on.",

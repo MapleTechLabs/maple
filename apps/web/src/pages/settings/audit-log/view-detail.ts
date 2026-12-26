@@ -71,8 +71,6 @@ export const resourceHref = (link: AuditResourceLink): string => {
 			return `/errors/issues/${encodeURIComponent(link.params.issueId)}`
 		case "/investigations/$id":
 			return `/investigations/${encodeURIComponent(link.params.id)}`
-		case "/anomalies/$incidentId":
-			return `/anomalies/${encodeURIComponent(link.params.incidentId)}`
 		case "/alerts/routing":
 			return hrefOf(AppRoute.AlertsSection({ section: "routing", search: {} }))
 		case "/cost":

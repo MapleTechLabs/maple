@@ -1,7 +1,6 @@
 /** What the error issue page's views read: its Model, the URL, the viewer, the clock and the reads. */
 import type { AiCardGate } from "@maple/domain/billing"
 import type {
-	AnomalyIncidentDocument,
 	ErrorIssueAffectedUsersResponse,
 	ErrorIssueEventsResponse,
 	ErrorIssueGroupingResponse,
@@ -48,8 +47,6 @@ export type IssueView = Readonly<{
 	reads: IssueReads
 	/** Parsed markdown bodies for the activity timeline, keyed by raw text. */
 	markdown: (text: string) => MarkdownDocument | null
-	/** The linked detector incidents, decoded. */
-	anomalies: ReadonlyArray<AnomalyIncidentDocument>
 	grants: ReadonlyArray<Policy.Permission>
 	window: TimeWindow | null
 	/** The clock the window was resolved at. */

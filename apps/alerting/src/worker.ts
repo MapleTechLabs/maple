@@ -3,7 +3,7 @@
  * for fix verifications, status-page custom domains, alert flow wakes, per-destination alert
  * deliveries, escalation member paging, issue escalations, and smart-alerts notifications, plus
  * periodic crons for alert rule evaluation, error ingestion, status page publishing, overdue outbox
- * wakes, anomaly detection, maintenance windows, service-map rollups, and hourly cluster reconciliation.
+ * wakes, maintenance windows, service-map rollups, and hourly cluster reconciliation.
  */
 import {
 	AiWorker,

@@ -2,7 +2,6 @@
 import { ReadTopology } from "../../queries/deployments"
 import { fleetDeployment } from "../../lab/deployments-fixture"
 import { setupPromptFixture } from "../../kit/setup-prompt-fixtures"
-import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { DateTime, Number as Num, Array as Arr, Effect, Layer, Stream, String as Str } from "effect"
@@ -21,14 +20,13 @@ import {
 	GetServicesFacets,
 	GetServicesOverview,
 	GetServicesSparklines,
-	ListServicesAnomalies,
 	type OverviewArgs,
 	ResolveServicesWindow,
 } from "../../queries/services"
 import { ReadSignalPresence } from "../../queries/users"
 import type { CommitSummary, LatencyBaseline, ServiceRow, ServicesFacets, Sparklines } from "./list-data"
 import { SERVICES_NOW, SERVICES_WINDOW } from "./list-fixture-data"
-import { RefreshServices, RefreshServicesAnomalies, RetryServicesFacets } from "./list-messages"
+import { RefreshServices, RetryServicesFacets } from "./list-messages"
 
 /** One read's answer for its args; `Effect.never` is a read still out. */
 type Answer<Args, A, E = LoadFailure> = (args: Args) => Effect.Effect<A, E>
@@ -38,7 +36,6 @@ export type ServicesListAnswers = Readonly<{
 	sparklines: Answer<OverviewArgs, Sparklines>
 	facets: Answer<{ readonly orgId: string }, ServicesFacets>
 	baseline: Answer<{ readonly orgId: string }, ReadonlyArray<LatencyBaseline>>
-	anomalies: Answer<{ readonly orgId: string }, ReadonlyArray<V2AnomalyServiceCount>>
 	/** The live incidents; `"failed"` is a sync that failed or stalled, `null` one still out. */
 	incidents: ReadonlyArray<HealthIncident> | "failed" | null
 	commits: Answer<{ readonly shas: string }, Readonly<Record<string, CommitSummary>>>
@@ -130,7 +127,6 @@ const listData = (answers: ServicesListAnswers) =>
 			Effect.map(answers.facets(args), (facets) => ({ data: { ...facets, services: [] } })),
 		),
 		GetLatencyBaseline.toLayer(answers.baseline),
-		ListServicesAnomalies.toLayer(answers.anomalies),
 		AlertIncidentRows.toLayer(() => liveIncidents(answers.incidents)),
 		GetCommitSummaries.toLayer(answers.commits),
 		GetCommitDetail.toLayer(answers.commit ?? (() => Effect.never)),
@@ -138,7 +134,6 @@ const listData = (answers: ServicesListAnswers) =>
 		LoadChartRuntime.toLayer(() => Effect.succeed({})),
 		ReadThemeColors.toLayer(() => Stream.make({})),
 		RefreshServices.toLayer(() => Effect.void),
-		RefreshServicesAnomalies.toLayer(() => Effect.void),
 		RetryServicesFacets.toLayer(() => Effect.void),
 		setupPromptFixture(),
 	)

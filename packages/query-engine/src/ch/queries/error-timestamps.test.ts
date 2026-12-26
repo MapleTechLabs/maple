@@ -14,7 +14,6 @@ import {
 	errorTickFirstErrorMinuteQuery,
 	errorTickIssuesQuery,
 } from "./errors"
-import { anomalyErrorSpikeTimeseriesQuery } from "./anomaly"
 
 // Rows reach callers through `decodeRows`. A query whose row schema is not
 // derived passes rows through untouched, and its timestamps would stay strings
@@ -137,12 +136,6 @@ describe("error queries decode timestamps to DateTime.Utc", () => {
 				spanlessCount: "0",
 			},
 			fields: { firstSeen: "2024-01-01T10:00:00.000Z", lastSeen: "2024-01-01T11:30:05.000Z" },
-		},
-		{
-			name: "anomalyErrorSpikeTimeseriesQuery",
-			compiled: compile(anomalyErrorSpikeTimeseriesQuery(), params),
-			row: { bucket: "2024-01-01 10:05:00", count: "3" },
-			fields: { bucket: "2024-01-01T10:05:00.000Z" },
 		},
 	]
 

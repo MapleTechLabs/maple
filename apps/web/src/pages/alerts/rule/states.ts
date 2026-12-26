@@ -14,7 +14,6 @@ import type {
 	AlertRuleRow,
 	AlertRuleStateRow,
 } from "@maple/web-data/collections/alerts"
-import { anomalyIncidentRow, scopedAnomalyRuleRow } from "../model/shared/anomaly-test-fixtures"
 import { destinationRow, incidentRow, NOW, ruleRow, stateRow } from "../../../kit/alert-test-rows"
 import type { AlertRuleSearch } from "../../../route/search"
 import {
@@ -175,33 +174,6 @@ const BUILDER_RULE = ruleRow(2, {
 	},
 })
 
-const ANOMALY_RULE = scopedAnomalyRuleRow()
-const ANOMALY: RuleAnswers = {
-	...LOADED,
-	ruleId: ANOMALY_RULE.id,
-	rules: [ANOMALY_RULE],
-	states: [stateRow(8, { group_key: "__total__", last_value: 2 })],
-	incidents: [
-		anomalyIncidentRow({
-			n: 1,
-			ruleN: 8,
-			severity: "critical",
-			service: "checkout",
-			environment: "production",
-		}),
-		anomalyIncidentRow({
-			n: 3,
-			ruleN: 8,
-			severity: "warning",
-			service: "checkout",
-			environment: "staging",
-			status: "resolved",
-		}),
-	],
-	checks: ok(bareRulePage([])),
-	preview: undefined,
-}
-
 export const RULE_STATES: ReadonlyArray<readonly [string, RuleAnswers]> = [
 	["loading", {}],
 	["not-found", { ...LOADED, rules: [] }],
@@ -280,5 +252,4 @@ export const RULE_STATES: ReadonlyArray<readonly [string, RuleAnswers]> = [
 		"history-resolved-empty",
 		{ ...LOADED, search: { tab: "history" }, incidents: [], ui: { stateFilter: "resolved" } },
 	],
-	["anomaly", ANOMALY],
 ]

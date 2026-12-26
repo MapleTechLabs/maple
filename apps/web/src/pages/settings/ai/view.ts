@@ -62,7 +62,7 @@ const IDLE: FieldState = {
 	isTouched: false,
 }
 const TRIAGE_DESCRIPTION =
-	"When an error or anomaly incident opens, an agent investigates it with read-only tools and attaches a triage summary. Runs on the model provider above."
+	"When an error incident opens, an agent investigates it with read-only tools and attaches a triage summary. Runs on the model provider above."
 
 const fieldIds = (name: string): FieldIds => ({
 	control: name,

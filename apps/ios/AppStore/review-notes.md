@@ -16,9 +16,10 @@ phone, email).
 > Demo account: sign in with the email and password above (choose "Continue" with email, then enter the password). The account belongs to an organization with sample services, alerts, errors and traces, so every tab has data.
 >
 > Things to try:
+>
 > - Overview: the current state of production.
 > - Services → any service: health verdict and charts.
-> - Triage: incidents, errors and anomalies; open one for its detail.
+> - Triage: incidents and errors; open one for its detail.
 > - Explore: traces, logs and dashboards.
 > - The bell icon on Overview: notification settings. Push notifications and the Lock Screen Live Activity are sent when an alert fires in the organization.
 > - The avatar at the top right of any tab: account page with privacy policy, terms, support, sign out and Delete account.

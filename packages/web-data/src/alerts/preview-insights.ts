@@ -250,12 +250,6 @@ export function diffRuleForms(saved: RuleFormState, draft: RuleFormState): RuleF
 			same: sameList(a.environments, b.environments),
 		},
 		{
-			field: "Signals",
-			before: list(a.anomaly_signals),
-			after: list(b.anomaly_signals),
-			same: sameList(a.anomaly_signals, b.anomaly_signals),
-		},
-		{
 			field: "Split by",
 			before: list(a.group_by),
 			after: list(b.group_by),

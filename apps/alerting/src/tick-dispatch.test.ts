@@ -154,10 +154,10 @@ it.effect("dispatchTick", () =>
 		{
 			// posts the cron and lane to the self binding with the per-Worker hop bearer
 			const { binding, seen } = fakeBinding(204)
-			yield* dispatchTick("*/5 * * * *", "anomaly", { ...ENV, [SELF_BINDING]: binding })
+			yield* dispatchTick("* * * * *", "error", { ...ENV, [SELF_BINDING]: binding })
 			expect(seen).toHaveLength(1)
 			const tick = yield* authorizeTickRequest(Arr.getUnsafe(seen, 0), ENV)
-			expect(tick).toMatchObject({ cron: "*/5 * * * *", lane: "anomaly" })
+			expect(tick).toMatchObject({ cron: "* * * * *", lane: "error" })
 		}
 		{
 			// is unavailable without a binding or a hop secret, or when the handler refuses

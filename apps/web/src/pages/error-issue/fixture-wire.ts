@@ -11,14 +11,8 @@ import {
 	IssueEscalationAttemptsResponse,
 	VcsPullRequestsResponse,
 } from "@maple/domain/http"
-import {
-	encodePublicId,
-	type V2AnomalyIncident,
-	V2ErrorIssueDetail,
-	type V2Investigation,
-} from "@maple/domain/http/v2"
+import { encodePublicId, V2ErrorIssueDetail, type V2Investigation } from "@maple/domain/http/v2"
 import { Number as Num, DateTime, Array as Arr, Schema, String as Str } from "effect"
-import { anomalyIncident } from "../anomalies/fixture-wire"
 import { hubInvestigation } from "../errors/hub-fixture-wire"
 
 export const ISSUE_UUID = "0199a004-0000-7000-8000-000000000001"
@@ -506,17 +500,6 @@ export const VERIFICATIONS = Schema.decodeSync(ErrorIssueVerificationsResponse)(
 export const NO_VERIFICATIONS = new ErrorIssueVerificationsResponse({ verifications: [] })
 
 export const INVESTIGATIONS: ReadonlyArray<V2Investigation> = [hubInvestigation(ISSUE_PUBLIC_ID)]
-
-/** A detector incident linked to this issue, open. */
-export const ANOMALIES: ReadonlyArray<V2AnomalyIncident> = [
-	anomalyIncident({
-		signal_type: "error_spike",
-		error_issue_id: ISSUE_PUBLIC_ID,
-		service_name: "subscriptions-api",
-		first_triggered_at: "2026-11-01T10:05:00.000Z",
-		last_triggered_at: "2026-11-01T11:55:00.000Z",
-	}),
-]
 
 const repository = (name: string, index: number) => ({
 	id: `0199a00d-0000-7000-8000-00000000000${index}`,

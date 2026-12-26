@@ -3,15 +3,11 @@ import {
 	AlertSilenceMatchers,
 	fromStoredMaintenanceSchedule,
 	maintenanceOccurrences,
-	maintenanceWindowCoversSeries,
 	StoredAlertMaintenanceSchedule,
-	type OrgId,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertMaintenanceWindows, AlertSilences, type AlertMaintenanceWindowRow } from "@maple/db/tables"
-import type { MapleDb, MapleDbError } from "@maple/db/client"
-import { DateTime, Number as Num, Array as Arr, Effect, Option, Schema } from "effect"
-import type { BaselineExclusion } from "./anomaly/detection"
+import { AlertMaintenanceWindows, type AlertMaintenanceWindowRow } from "@maple/db/tables"
+import { DateTime, Number as Num, Array as Arr, Option, Schema } from "effect"
 
 const decodeMatchers = Schema.decodeUnknownOption(AlertSilenceMatchers)
 const decodeSchedule = Schema.decodeUnknownOption(StoredAlertMaintenanceSchedule)
@@ -78,59 +74,3 @@ export const maintenanceWindowToDocument = (
 		createdAt: iso(window.row.createdAt),
 		updatedAt: iso(window.row.updatedAt),
 	})
-
-/**
- * Baseline exclusions from the maintenance occurrences that actually ran in [fromMs, nowMs):
- * window-owned silences that started, opted out of baselines when written. Reading the
- * silences rather than the windows keeps history fixed when a window is edited or deleted.
- */
-export const selectBaselineExclusions = (
-	db: MapleDb,
-	orgId: OrgId,
-	fromMs: number,
-	nowMs: number,
-): Effect.Effect<ReadonlyArray<BaselineExclusion>, MapleDbError> =>
-	db
-		.run(
-			PG.from(AlertSilences)
-				.select(($) => ({
-					startsAt: $.startsAt,
-					endsAt: $.endsAt,
-					matchersJson: PG.undecoded($.matchersJson),
-				}))
-				.where(($) => [
-					$.orgId.eq(orgId),
-					$.endsAt.gt(fromMs),
-					$.startsAt.lt(nowMs),
-					$.maintenanceWindowId.isNotNull(),
-					$.excludeFromBaselines.eq(true),
-				]),
-		)
-		.pipe(
-			Effect.map((rows) =>
-				Arr.flatMap(rows, (row) =>
-					Option.match(decodeMatchers(row.matchersJson), {
-						onNone: () => [],
-						onSome: (matchers) =>
-							Num.sum(matchers.services?.length ?? 0, matchers.environments?.length ?? 0) === 0
-								? []
-								: [
-										{
-											covers: (serviceName: string, environment: string) =>
-												maintenanceWindowCoversSeries(
-													matchers,
-													serviceName,
-													environment,
-												),
-											ranges: [
-												{
-													startsAtMs: row.startsAt,
-													endsAtMs: Num.ReducerMin.combine(row.endsAt, nowMs),
-												},
-											],
-										},
-									],
-					}),
-				),
-			),
-		)

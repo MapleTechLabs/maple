@@ -5,7 +5,6 @@ import { defineNativePage } from "../../island"
 import { servicesListPageSpec } from "../../pages/services"
 import type { CommitSummary, ServiceRow, ServicesFacets } from "../../pages/services/list-data"
 import {
-	ANOMALIES,
 	BASELINES,
 	COMMIT_SUMMARIES,
 	INCIDENTS,
@@ -209,7 +208,6 @@ const answersOf = (item: Item, data: LabData): ServicesListAnswers => {
 		sparklines: () => settled(sparklinesFor(rows)),
 		facets: () => Effect.succeed(facetsOf(item, rows)),
 		baseline: () => Effect.succeed(BASELINES),
-		anomalies: () => (item === "health-gap" ? Effect.fail(failure(data)) : Effect.succeed(ANOMALIES)),
 		incidents: item === "health-gap" ? "failed" : INCIDENTS,
 		commits: () => Effect.succeed(item === "releases" ? RELEASE_SUMMARIES : COMMIT_SUMMARIES),
 		commit: ({ sha }) =>

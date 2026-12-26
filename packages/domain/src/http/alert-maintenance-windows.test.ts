@@ -4,7 +4,6 @@ import {
 	AlertMaintenanceSchedule,
 	maintenanceOccurrences,
 	maintenanceSilenceReason,
-	maintenanceWindowCoversSeries,
 	type AlertMaintenanceScheduleWeekly,
 	type MaintenanceWeekday,
 } from "./alert-maintenance-windows"
@@ -75,21 +74,6 @@ describe("AlertMaintenanceSchedule", () => {
 		] as const) {
 			expect.soft(decode(input)._tag, String(_label)).toBe("Failure")
 		}
-	})
-})
-
-describe("maintenanceWindowCoversSeries", () => {
-	it("covers a series named by service and environment, empty lists meaning all", () => {
-		expect(maintenanceWindowCoversSeries({ services: ["checkout"] }, "checkout", "prod")).toBe(true)
-		expect(maintenanceWindowCoversSeries({ services: ["checkout"] }, "cart", "prod")).toBe(false)
-		expect(maintenanceWindowCoversSeries({ environments: ["staging"] }, "cart", "staging")).toBe(true)
-		expect(
-			maintenanceWindowCoversSeries(
-				{ services: ["checkout"], environments: ["prod"] },
-				"checkout",
-				"staging",
-			),
-		).toBe(false)
 	})
 })
 

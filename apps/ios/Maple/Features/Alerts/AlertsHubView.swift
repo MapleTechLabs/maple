@@ -1,7 +1,7 @@
 import MapleAPI
 import SwiftUI
 
-/// The triage hub: incidents, error issues, and anomalies under one tab with a
+/// The triage hub: incidents and error issues under one tab with a
 /// segmented switch. Each segment owns its data and its toolbar; the hub owns
 /// the stack and the segment.
 struct AlertsHubView: View {
@@ -31,7 +31,6 @@ struct AlertsHubView: View {
 						switch navigation.alertsSegment {
 						case .incidents: IncidentsListView(model: models.incidents)
 						case .errors: IssuesListContent(model: models.issues)
-						case .anomalies: AnomaliesListView(model: models.anomalies)
 						}
 					} else {
 						// One frame, before the models exist: the same skeleton
@@ -45,7 +44,7 @@ struct AlertsHubView: View {
 			.tabRootChrome()
 			.mapleDestinations()
 		}
-		// Re-runs on an org switch or an environment change, replacing all three
+		// Re-runs on an org switch or an environment change, replacing both
 		// models at once so no segment shows one scope's rows under the next
 		// scope's title.
 		.task(id: scope) {
@@ -59,12 +58,11 @@ struct AlertsHubView: View {
 		switch navigation.alertsSegment {
 		case .incidents: 72
 		case .errors: 84
-		case .anomalies: 64
 		}
 	}
 }
 
-/// The three segments' models, owned by the hub rather than by the segment
+/// The two segments' models, owned by the hub rather than by the segment
 /// views. A segment view is rebuilt on every switch (it's a `switch` in the
 /// hub's body), and when the model lived in the view as `@State` it went with
 /// it — so Incidents → Errors → Incidents refetched and showed a skeleton
@@ -74,19 +72,17 @@ struct AlertsHubView: View {
 final class AlertsHubModels {
 	let incidents: IncidentsListModel
 	let issues: IssuesListModel
-	let anomalies: AnomaliesListModel
 	let scope: SessionController.DataScope
 
-	/// The scope's environment reaches issues and anomalies, whose endpoints
+	/// The scope's environment reaches issues, whose endpoints
 	/// take the filter, and is ignored by incidents, whose endpoints do not —
-	/// the scoped client is still handed to all three so the day `/v2/alerts`
+	/// the scoped client is still handed to both so the day `/v2/alerts`
 	/// grows the parameter, this segment starts honouring it without another
 	/// change here.
 	init(session: SessionController, scope: SessionController.DataScope) {
 		let api = session.api.scoped(toEnvironment: scope.environment)
 		incidents = IncidentsListModel(api: api, session: session)
 		issues = IssuesListModel(api: api, session: session)
-		anomalies = AnomaliesListModel(api: api, session: session)
 		self.scope = scope
 	}
 
@@ -106,9 +102,6 @@ final class AlertsHubModels {
 				text: incidents.canLoadMore ? "\(count)+" : "\(count)",
 				tint: count > 0 ? Token.destructive : Token.mutedForeground
 			)
-		case .anomalies:
-			guard let count = Self.count(anomalies.state) else { return nil }
-			return UnderlineTabBadge(text: "\(count)")
 		}
 	}
 

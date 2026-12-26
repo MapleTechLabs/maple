@@ -261,7 +261,7 @@ export const canReadSmartAlerts = (
 
 /**
  * Maple AI Alerts runs for the org and the viewer can read it. Only paying orgs are scored, so the
- * others keep the anomaly alerts and threshold rules that do run for them.
+ * others keep the threshold rules that do run for them.
  */
 export const hasSmartAlerts = (
 	clerk: Pick<ShellClerk, "maybeGrants"> | null,

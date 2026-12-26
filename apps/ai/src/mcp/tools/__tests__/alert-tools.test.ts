@@ -32,7 +32,6 @@ import {
 	AlertRulePreviewResponse,
 	AlertRulesListResponse,
 	AlertRuleUpsertRequest,
-	type AnomalySignalType,
 	AlertValidationError,
 	EscalationChainDocument,
 	EscalationChainsListResponse,
@@ -79,7 +78,6 @@ const INCIDENT_ID = "11111111-2222-4333-8444-555555555555"
 const RESOLVED_INCIDENT_ID = "33333333-2222-4333-8444-555555555555"
 const ERROR_INCIDENT_ID = "44444444-2222-4333-8444-555555555555"
 const ERROR_ISSUE_ID = "55555555-2222-4333-8444-555555555555"
-const DEFAULT_ANOMALY_ID = "cb1c2d3e-4b5a-4c6d-8e9f-0a1b2c3d4e5f"
 const NOW = "2026-09-24T10:00:00.000Z"
 
 const rule = Schema.decodeSync(AlertRuleDocument)({
@@ -231,24 +229,6 @@ const errorIncident = Schema.decodeSync(ErrorIncidentDocument)({
 	occurrenceCount: 3,
 })
 
-/** The org's built-in anomaly rule as production creates it: unscoped, unrouted, warning and critical tiers. */
-const defaultAnomalyRule = Schema.decodeSync(AlertRuleDocument)({
-	...rule,
-	id: DEFAULT_ANOMALY_ID,
-	name: "Anomalies",
-	signalType: "anomaly",
-	comparator: "gte",
-	threshold: 2,
-	serviceNames: [],
-	environments: [],
-	anomalySignals: [],
-	destinationIds: [],
-	thresholds: [
-		{ severity: "warning", value: 1, upper: null, recoveryValue: null, destinationIds: [] },
-		{ severity: "critical", value: 2, upper: null, recoveryValue: null, destinationIds: [] },
-	],
-})
-
 const layer = (seen: Seen) =>
 	Layer.mergeAll(
 		Layer.mock(ErrorIssueReadModelsService)({
@@ -277,14 +257,6 @@ const layer = (seen: Seen) =>
 					Schema.decodeSync(AlertRuleDocument)({
 						...rule,
 						signalType: request.signalType,
-						...(request.signalType === "anomaly"
-							? {
-									comparator: "gte",
-									threshold: 2,
-									evaluationIntervalMinutes: 1,
-									anomalySignals: request.anomalySignals ?? [],
-								}
-							: undefined),
 						rawQuerySql: request.rawQuerySql ?? null,
 						minimumSampleCount: request.minimumSampleCount ?? 0,
 						// Echoed so a write's text can show the breach window and tags it saved.
@@ -784,35 +756,7 @@ describe("alert tools", () => {
 		}
 	})
 
-	it("get_alert_rule shows an anomaly rule's scope, not its pinned comparison or window", async () => {
-		{
-			const anomalyRule = (anomalySignals: ReadonlyArray<AnomalySignalType>, scoped: boolean) =>
-				Schema.decodeSync(AlertRuleDocument)({
-					...rule,
-					serviceNames: scoped ? ["checkout"] : [],
-					environments: scoped ? ["production"] : [],
-					signalType: "anomaly",
-					comparator: "gte",
-					threshold: 2,
-					evaluationIntervalMinutes: 1,
-					anomalySignals,
-				})
-			const scoped = text(
-				await ok(
-					"get_alert_rule",
-					{ rule_id: RULE_ID },
-					{ rules: [anomalyRule(["error_rate"], true)] },
-				),
-			)
-			expect(scoped).toContain("Scope: checkout, production, error rate")
-			expect(scoped).toContain("Checked: every 1m")
-			expect(scoped).not.toContain(">=")
-			expect(scoped).not.toContain("Window")
-			const fallback = text(
-				await ok("get_alert_rule", { rule_id: RULE_ID }, { rules: [anomalyRule([], false)] }),
-			)
-			expect(fallback).toContain("Scope: every anomaly")
-		}
+	it("create_alert_rule validates its inputs", async () => {
 		{
 			// create_alert_rule decodes query_builder_draft JSON and names missing inputs
 			const seen: Seen = {}
@@ -1131,95 +1075,6 @@ describe("alert tools", () => {
 			])
 			expect(text(result)).toContain(`Escalation: critical: Checkout on-call (${CHAIN_ID})`)
 		}
-	})
-
-	it("update_alert_rule refuses to scope or disable the default anomaly rule and points at create_alert_rule", async () => {
-		const seen: Seen = { rules: [rule, defaultAnomalyRule] }
-		const scoped = await run(
-			"update_alert_rule",
-			{ rule_id: DEFAULT_ANOMALY_ID, services: ["checkout"] },
-			seen,
-		)
-		expect(scoped._tag === "Failure" && invalidParameter(scoped.failure)).toBe("services")
-		const next = scoped._tag === "Failure" && "next" in scoped.failure ? scoped.failure.next : undefined
-		expect(next?.[0]).toMatchObject({
-			tool: "create_alert_rule",
-			args: { signal_type: "anomaly", services: ["checkout"] },
-		})
-		expect(seen.updated).toBeUndefined()
-
-		const byEnvironment = await run(
-			"update_alert_rule",
-			{ rule_id: DEFAULT_ANOMALY_ID, environments: ["prod"] },
-			seen,
-		)
-		expect(byEnvironment._tag === "Failure" && invalidParameter(byEnvironment.failure)).toBe(
-			"environments",
-		)
-
-		const retyped = await run(
-			"update_alert_rule",
-			{ rule_id: DEFAULT_ANOMALY_ID, signal_type: "error_rate" },
-			seen,
-		)
-		expect(retyped._tag === "Failure" && invalidParameter(retyped.failure)).toBe("signal_type")
-		expect(retyped._tag === "Failure" && retyped.failure.message).toContain(
-			"changed to another signal type",
-		)
-
-		const disabled = await run("update_alert_rule", { rule_id: DEFAULT_ANOMALY_ID, enabled: false }, seen)
-		expect(disabled._tag === "Failure" && invalidParameter(disabled.failure)).toBe("enabled")
-		// No scope to carry over, and an unscoped anomaly rule is refused, so no call is suggested.
-		const disabledNext =
-			disabled._tag === "Failure" && "next" in disabled.failure ? disabled.failure.next : undefined
-		expect(disabledNext ?? []).toEqual([])
-		expect(disabled._tag === "Failure" && disabled.failure.message).toContain(
-			"at least one of services, environments or anomaly_signals",
-		)
-		expect(seen.updated).toBeUndefined()
-
-		// A bulk change that would disable it saves nothing, not every rule before it.
-		const bulk = await run("update_alert_rule", { rule_ids: ["*"], enabled: false }, seen)
-		expect(bulk._tag).toBe("Failure")
-		expect(seen.updatedIds).toBeUndefined()
-
-		// Its two tiers refuse a single severity or destination list, as any multi-tier rule does.
-		const severity = await run(
-			"update_alert_rule",
-			{ rule_id: DEFAULT_ANOMALY_ID, severity: "warning" },
-			seen,
-		)
-		expect(severity._tag).toBe("Failure")
-		expect(seen.updatedIds).toBeUndefined()
-
-		// What the refusal suggests to silence it, and a rename, still save.
-		const routed: Seen = {
-			rules: [
-				rule,
-				Schema.decodeSync(AlertRuleDocument)({
-					...defaultAnomalyRule,
-					destinationIds: [DEST_ID],
-					thresholds: Arr.map(defaultAnomalyRule.thresholds ?? [], (tier) => ({
-						...tier,
-						destinationIds: [DEST_ID],
-					})),
-				}),
-			],
-		}
-		await ok(
-			"update_alert_rule",
-			{ rule_id: DEFAULT_ANOMALY_ID, remove_destination_ids: [DEST_ID] },
-			routed,
-		)
-		expect(routed.updatedIds).toEqual([DEFAULT_ANOMALY_ID])
-		// Both tiers stay, routed nowhere.
-		expect(
-			Arr.map(routed.updated?.thresholds ?? [], (tier) => [tier.severity, tier.destinationIds]),
-		).toEqual([
-			["warning", []],
-			["critical", []],
-		])
-		await ok("update_alert_rule", { rule_id: DEFAULT_ANOMALY_ID, name: "Anomalies (all services)" }, seen)
 	})
 
 	it("update_alert_rule overlays a range, a recovery value, N of M and tags", () => {

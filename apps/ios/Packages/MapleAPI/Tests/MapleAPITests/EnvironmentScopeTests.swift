@@ -89,24 +89,6 @@ struct EnvironmentScopeTests {
 		#expect(transport.lastRequest?.path?.contains("deployment_environment=staging") == true)
 	}
 
-	/// The one endpoint that spells the parameter short. Pinned because nothing
-	/// else would catch it: sending `deployment_environment` here is not an
-	/// error, it is an ignored parameter and an unfiltered list.
-	@Test("The anomalies listing spells it deployment_env, not deployment_environment")
-	func anomalies() async throws {
-		let transport = ScriptedTransport(responseJSON: Self.emptyList)
-		_ = try await client(transport, environment: "staging").anomalyIncidents(
-			status: nil,
-			serviceName: nil,
-			window: nil,
-			limit: 20,
-			cursor: nil
-		)
-		let path = try #require(transport.lastRequest?.path)
-		#expect(path.contains("deployment_env=staging"))
-		#expect(!path.contains("deployment_environment="))
-	}
-
 	/// The regression this guard exists for: `filters` used to be built only
 	/// when a service or an error flag was set, so an environment-only chart
 	/// sent no filters at all — a successful request, and every environment's

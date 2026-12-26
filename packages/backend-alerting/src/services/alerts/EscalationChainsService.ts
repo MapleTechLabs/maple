@@ -107,7 +107,8 @@ const ruleRefsByChain = (db: MapleDb, orgId: OrgId) =>
 		.run(
 			PG.from(AlertRules)
 				.select(($) => ({ id: $.id, name: $.name, thresholdsJson: PG.undecoded($.thresholdsJson) }))
-				.where(($) => [$.orgId.eq(orgId)]),
+				// A retired anomaly rule cannot be edited, so it must not hold a chain in place.
+				.where(($) => [$.orgId.eq(orgId), $.signalType.neq("anomaly")]),
 		)
 		.pipe(
 			Effect.map((rows) => {

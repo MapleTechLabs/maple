@@ -19,7 +19,6 @@ import {
 } from "@maple/primitives"
 import { QueryBuilderQueryDraftSchema } from "@maple/query-model"
 import { HttpTaggedError } from "./error-policy"
-import { AnomalySignalType } from "./anomalies"
 
 import { AlertDeliveryStatus, AlertIncidentLabels, AlertIncidentPageStatus, AlertSeverity } from "../alerts"
 export { AlertDeliveryStatus, AlertIncidentLabels, AlertIncidentPageStatus, AlertSeverity } from "../alerts"
@@ -53,7 +52,7 @@ export const AlertSignalType = Schema.Literals([
 	"uptime",
 	/** The hidden burn-rate rule behind an SLO; managed only through the SLO. */
 	"slo_burn_rate",
-	/** Pages on the anomaly detector's open incidents in the rule's scope; it has no query. */
+	/** Retired with the anomaly detector: kept so stored rules and past incidents still decode. */
 	"anomaly",
 	/** The hidden rule behind an audit log detection; managed only through the Security hub. */
 	"audit",
@@ -67,13 +66,14 @@ export const AlertSignalType = Schema.Literals([
 })
 export type AlertSignalType = typeof AlertSignalType.Type
 
-/** Signal types whose rule another resource owns: hidden from and refused by the generic rule APIs. */
+/** Signal types whose rule another resource owns, or that are retired: the generic rule APIs hide and refuse them. */
 export const MANAGED_SIGNAL_TYPES = [
 	"uptime",
 	"slo_burn_rate",
 	"audit",
 	"cost_budget",
 	"smart_alert",
+	"anomaly",
 ] as const satisfies ReadonlyArray<AlertSignalType>
 export type ManagedSignalType = (typeof MANAGED_SIGNAL_TYPES)[number]
 export const isManagedSignalType = (signalType: string): signalType is ManagedSignalType =>
@@ -834,8 +834,6 @@ export class AlertRuleDocument extends Schema.Class<AlertRuleDocument>("AlertRul
 	 * their own filters.
 	 */
 	environments: Schema.Array(Schema.String),
-	/** Anomaly rules only: the detector signals the rule pages on. Absent or empty means every signal. */
-	anomalySignals: Schema.optionalKey(Schema.Array(AnomalySignalType)),
 	/** Free-form tags used to group and filter rules in the alerts list. */
 	tags: Schema.Array(Schema.String),
 	groupBy: Schema.NullOr(AlertGroupBy),
@@ -897,8 +895,6 @@ export class AlertRuleUpsertRequest extends Schema.Class<AlertRuleUpsertRequest>
 	serviceNames: Schema.optionalKey(Schema.Array(Schema.String)),
 	excludeServiceNames: Schema.optionalKey(Schema.Array(Schema.String)),
 	environments: Schema.optionalKey(Schema.Array(Schema.String)),
-	/** Anomaly rules only: the detector signals to page on. Absent or empty means every signal. */
-	anomalySignals: Schema.optionalKey(Schema.Array(AnomalySignalType)),
 	tags: Schema.optionalKey(AlertRuleTags),
 	groupBy: Schema.optionalKey(Schema.NullOr(AlertGroupBy)),
 	signalType: AlertSignalType,

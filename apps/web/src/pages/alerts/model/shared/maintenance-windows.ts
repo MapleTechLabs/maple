@@ -167,8 +167,3 @@ export const occurrenceText = (window: V2AlertMaintenanceWindow, nowMs: number, 
 /** A one-off window whose end has passed: it can never run again. */
 export const isEndedOnce = (window: V2AlertMaintenanceWindow, nowMs: number): boolean =>
 	window.schedule.type === "once" && toEpochMs(window.schedule.ends_at) <= nowMs
-
-/** Baseline exclusion only applies when the window names a service or an environment. */
-export const excludesBaselines = (window: V2AlertMaintenanceWindow): boolean =>
-	window.exclude_from_baselines &&
-	Num.sum((window.matchers.services ?? []).length, (window.matchers.environments ?? []).length) > 0

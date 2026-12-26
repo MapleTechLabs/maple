@@ -22,6 +22,13 @@ export const REDIRECTS = new Map<string, string>([
 	["/docs/guides/kubernetes-infrastructure.md", "/docs/infrastructure/kubernetes.md"],
 	["/docs/agent-sessions/setup", "/docs/agent-sessions/overview"],
 	["/docs/agent-sessions/setup.md", "/docs/agent-sessions/overview.md"],
+	// Anomaly detection was removed.
+	["/features/anomalies", "/features/alerts"],
+	["/features/anomalies.md", "/features/alerts.md"],
+	["/ja/features/anomalies", "/ja/features/alerts"],
+	["/ko/features/anomalies", "/ko/features/alerts"],
+	["/docs/alerting/anomalies", "/docs/alerting/alert-rules"],
+	["/docs/alerting/anomalies.md", "/docs/alerting/alert-rules.md"],
 	// Common visitor URLs from production 404 logs.
 	["/login", "https://app.maple.dev/sign-in"],
 	["/contact-us", "/contact"],

@@ -4,7 +4,6 @@ import { Option, Schema, Struct, Array as Arr, Record as Rec, String as Str } fr
 import { OpenApi } from "effect/http-api"
 import { MapleApiV2 } from "./api"
 import { V2AlertDestinationMutationResponse } from "./alert-destinations"
-import { V2AnomalyIncident, V2AnomalyIncidentTimeseries, V2AnomalySettings } from "./anomalies"
 import { V2ApiKey, V2ApiKeyCreateParams, V2ApiKeyMutationResponse, V2ApiKeyWithSecret } from "./api-keys"
 import { V2Investigation } from "./investigations"
 import { V2Organization } from "./organization"
@@ -145,11 +144,6 @@ describe("MapleApiV2 OpenAPI", () => {
 			"GET /v2/alerts/rules/{id}/checks/summary",
 			"GET /v2/alerts/silences",
 			"GET /v2/alerts/silences/{id}",
-			"GET /v2/anomalies/incidents",
-			"GET /v2/anomalies/incidents/service_counts",
-			"GET /v2/anomalies/incidents/{id}",
-			"GET /v2/anomalies/incidents/{id}/timeseries",
-			"GET /v2/anomalies/settings",
 			"GET /v2/api_keys",
 			"GET /v2/api_keys/{id}",
 			"GET /v2/attribute_mappings",
@@ -268,7 +262,6 @@ describe("MapleApiV2 OpenAPI", () => {
 			"PATCH /v2/alerts/oncall_schedules/{id}",
 			"PATCH /v2/alerts/rules/{id}",
 			"PATCH /v2/alerts/silences/{id}",
-			"PATCH /v2/anomalies/settings",
 			"PATCH /v2/attribute_mappings/{id}",
 			"PATCH /v2/dashboards/{id}",
 			"PATCH /v2/data_sources/{id}",
@@ -308,7 +301,6 @@ describe("MapleApiV2 OpenAPI", () => {
 			"POST /v2/alerts/rules/test",
 			"POST /v2/alerts/silences",
 			"POST /v2/alerts/silences/{id}/end",
-			"POST /v2/anomalies/incidents/{id}/resolve",
 			"POST /v2/api_keys",
 			"POST /v2/api_keys/{id}/roll",
 			"POST /v2/attribute_mappings",
@@ -403,7 +395,6 @@ describe("MapleApiV2 OpenAPI", () => {
 			"POST /v2/uptime_monitors",
 			"POST /v2/uptime_monitors/test",
 			"POST /v2/widget_summary/pages/{id}/acknowledge",
-			"PUT /v2/anomalies/incidents/{id}/issue",
 			"PUT /v2/dashboards/{id}/share",
 			"PUT /v2/dashboards/{id}/widgets/{widget_id}/share",
 			"PUT /v2/device_credentials/{installation_id}",
@@ -600,13 +591,6 @@ describe("MapleApiV2 OpenAPI", () => {
 	it("documents the Phase-1 resource schemas with decodable wire examples", () => {
 		const cases = [
 			["Investigation", Schema.decodeUnknownSync(V2Investigation), "investigation"],
-			["AnomalyIncident", Schema.decodeUnknownSync(V2AnomalyIncident), "anomaly_incident"],
-			[
-				"AnomalyIncidentTimeseries",
-				Schema.decodeUnknownSync(V2AnomalyIncidentTimeseries),
-				"anomaly_incident.timeseries",
-			],
-			["AnomalySettings", Schema.decodeUnknownSync(V2AnomalySettings), "anomaly_settings"],
 			["Organization", Schema.decodeUnknownSync(V2Organization), "organization"],
 			["SessionReplayListItem", Schema.decodeUnknownSync(V2SessionReplayListItem), "session_replay"],
 			["SessionReplay", Schema.decodeUnknownSync(V2SessionReplay), "session_replay"],
@@ -805,7 +789,6 @@ describe("MapleApiV2 OpenAPI", () => {
 		for (const [method, path] of [
 			["get", "/v2/error_issues"],
 			["get", "/v2/error_issues/{id}"],
-			["get", "/v2/anomalies/incidents/{id}/timeseries"],
 			["get", "/v2/users"],
 			["get", "/v2/users/{user_id}/activity"],
 		] as const) {

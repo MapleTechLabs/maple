@@ -145,7 +145,6 @@ const activityHtmlWith = (
 				pullRequests: Effect.succeed(NO_PULL_REQUESTS),
 				verifications: Effect.succeed(NO_VERIFICATIONS),
 				investigations: Effect.succeed([]),
-				anomalies: Effect.succeed([]),
 				githubStatus: Effect.succeed(GITHUB_CONNECTED),
 			},
 			seed: { isRightRailMounted: true },

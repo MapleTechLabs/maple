@@ -11,7 +11,6 @@ import * as AlertsSloNew from "../../pages/alerts/slo-form"
 import * as SmartAlerts from "../../pages/alerts/smart"
 import * as AlertsUptimeNew from "../../pages/alerts/uptime-form"
 import * as AlertsUptimeMonitor from "../../pages/alerts/uptime-monitor"
-import * as AnomalyDetail from "../../pages/anomalies"
 import * as Recommendation from "../../pages/recommendations"
 
 export const entries: ReadonlyArray<NativePageEntry> = [
@@ -27,6 +26,5 @@ export const entries: ReadonlyArray<NativePageEntry> = [
 	AlertsScheduleNew.page.native,
 	AlertsEscalationChain.page.native,
 	SmartAlerts.page.native,
-	AnomalyDetail.page.native,
 	Recommendation.page.native,
 ]

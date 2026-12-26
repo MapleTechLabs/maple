@@ -38,13 +38,11 @@ import { makeResolveRouting } from "./alert-stale-groups"
 import { escalationChainFor, escalationChainTierFor, ruleAtSeverity } from "./alert-thresholds"
 import type { NormalizedRule, StoredAlertRuleRow } from "./AlertRuleModel"
 import {
-	anomalyIncidentLabels,
 	clearedAcknowledgement,
 	decodeAlertEscalationRunIdSync,
 	decodeAlertIncidentEventIdSync,
 	decodeAlertIncidentIdSync,
 	decodeAlertSeveritySync,
-	incidentLabels,
 	ruleForResolve,
 	type EvaluatedRule,
 	type RuleClaim,
@@ -105,9 +103,7 @@ export const executeOpenTransition = Effect.fnUntraced(function* (input: OpenTra
 	const incidentId = decodeAlertIncidentIdSync(makeUuid())
 	const inheritedNotificationAt = lifecycle.inheritedNotificationAtMs ?? null
 	const openedRule = ruleAtSeverity(normalized, lifecycle.severity ?? normalized.severity)
-	// An anomaly rule's incident links the anomaly it observed and shares its issue.
-	const anomalyLink = evaluation.anomaly ?? null
-	const labels = anomalyLink === null ? null : anomalyIncidentLabels(anomalyLink)
+	const labels = null
 	const announces = lifecycle.notificationSuppression !== "flapping" && lifecycle.eventType === "trigger"
 	const silence = announces
 		? yield* findActiveSilence(row.orgId, openedRule, groupKey, labels, timestamp)
@@ -140,9 +136,9 @@ export const executeOpenTransition = Effect.fnUntraced(function* (input: OpenTra
 		...clearedAcknowledgement,
 		firstAcknowledgedAt: null,
 		quietSince: null,
-		errorIssueId: anomalyLink?.errorIssueId ?? null,
-		anomalyIncidentId: anomalyLink?.anomalyIncidentId ?? null,
-		groupLabel: anomalyLink?.groupLabel ?? evaluation.groupLabel ?? null,
+		errorIssueId: null,
+		anomalyIncidentId: null,
+		groupLabel: evaluation.groupLabel ?? null,
 		labelsJson: labels,
 		silenceId: silence?.id ?? null,
 		silencedAt: silence === null ? null : timestamp,
@@ -352,13 +348,7 @@ export const executeContinueOrSeverityTransition = Effect.fnUntraced(function* (
 		lifecycle.eventType === "renotify" || lifecycle.eventType === "trigger" ? lifecycle.eventType : null
 	const silence =
 		planned !== null || owed
-			? yield* findActiveSilence(
-					row.orgId,
-					tierRule,
-					groupKey,
-					incidentLabels(evaluation, openIncident),
-					timestamp,
-				)
+			? yield* findActiveSilence(row.orgId, tierRule, groupKey, openIncident.labelsJson, timestamp)
 			: null
 	// An acknowledged incident gets no reminder, so no catch-up either; `silencedAt` stays,
 	// so an escalation that clears the ack still sends the page that was held back.
@@ -797,10 +787,7 @@ export const executeResolveTransition = Effect.fnUntraced(function* (input: Reso
 		updatedAt: timestamp,
 	}
 	const item = {
-		incident: {
-			...openIncident,
-			labelsJson: incidentLabels(resolveEvaluation, openIncident),
-		},
+		incident: openIncident,
 		resolvedIncident,
 		evaluation: resolveEvaluation,
 		resolveRule: ruleForResolve(normalized, openIncident),

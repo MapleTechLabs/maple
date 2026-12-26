@@ -3,7 +3,6 @@ import { GridListRow } from "../../../kit/GridListRow"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import type { AlertDestinationDocument, AlertRuleDocument } from "@maple/domain/http"
 import { cn } from "@maple/ui/lib/utils"
-import { anomalySeverityLabel, isDefaultAnomalyRule } from "@maple/web-data/alerts/anomaly-rule"
 import { formatSignalValue } from "@maple/web-data/alerts/form-utils"
 import {
 	type RibbonCell,
@@ -22,7 +21,6 @@ import { HubMessage as Message, type RuleBucket } from "./messages"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr } from "effect"
 import { styleText } from "@maple/views/kit/style-text"
-import { Badge } from "@maple/views/kit/Display"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { RowNameLink } from "@maple/views/kit/Table"
@@ -59,28 +57,22 @@ export type RowInputs = Readonly<{
 	menuEntries: ReadonlyArray<MenuEntry<Message>>
 }>
 
-/** The row menu: open, and enable or disable unless it is the default anomaly rule. */
+/** The row menu: open, and enable or disable. */
 export const ruleMenuEntries = (
 	rule: AlertRuleDocument,
 	isToggling: boolean,
 ): ReadonlyArray<MenuEntry<Message>> => [
 	{ _tag: "Item", value: "open", label: "Open rule" },
-	// The default anomaly rule stays on: anomaly detection itself is what turns it off.
-	...(isDefaultAnomalyRule(rule)
-		? []
-		: [
-				{
-					_tag: "Item" as const,
-					value: "toggle",
-					label: rule.enabled ? "Disable rule" : "Enable rule",
-					isDisabled: isToggling,
-				},
-			]),
+	{
+		_tag: "Item",
+		value: "toggle",
+		label: rule.enabled ? "Disable rule" : "Enable rule",
+		isDisabled: isToggling,
+	},
 ]
 
 export const ruleRow = (h: H, row: RowInputs) => {
 	const { rule, menuId } = row
-	const isDefault = isDefaultAnomalyRule(rule)
 	return GridListRow(h, { key: rule.id, grid: ROW_GRID }, [
 		StatusDot(h, { tone: BUCKET_TONE.get(row.bucket) ?? "neutral", size: "lg" }),
 		h.div.class("min-w-0 space-y-0.5").children(
@@ -90,13 +82,6 @@ export const ruleRow = (h: H, row: RowInputs) => {
 					name: rule.name,
 					isMuted: !rule.enabled,
 				}),
-				isDefault
-					? [
-							Badge(h, { variant: "outline", size: "sm", className: "shrink-0" }).children(
-								"Default",
-							),
-						]
-					: [],
 			),
 			Typography(h, { size: "xs", tone: "muted", mono: true, truncate: true, as: "p" }).children(
 				ruleConditionSummary(rule),
@@ -106,7 +91,7 @@ export const ruleRow = (h: H, row: RowInputs) => {
 			.class("col-start-2 min-w-0 @min-[900px]/rules:col-start-auto")
 			.children(headroomMeter(h, rule, row.derived, row.lastValue)),
 		h.div.class(WIDE_ONLY).children(stateRibbon(h, row.ribbon)),
-		h.div.class(WIDE_ONLY).children(routesTo(h, row.destinations, rule.enabled && !isDefault)),
+		h.div.class(WIDE_ONLY).children(routesTo(h, row.destinations, rule.enabled)),
 		h.span
 			.class(
 				cn(
@@ -144,13 +129,6 @@ export const headroomMeter = (
 	if (!rule.enabled) return Typography(h, { size: "xs", tone: "muted" }).children("Not evaluating")
 	if (derived?.status === "error")
 		return Typography(h, { size: "xs", tone: "error" }).children("Query fails to run")
-	// An anomaly rule's reading is the worst open anomaly's severity, not a value against a threshold.
-	if (rule.signalType === "anomaly")
-		return value === null || value < 1
-			? Typography(h, { size: "xs", tone: "muted" }).children("No open anomaly")
-			: Typography(h, { size: "xs", tone: value >= 2 ? "error" : "warning" }).children(
-					`${anomalySeverityLabel(value)} anomaly open`,
-				)
 	if (derived?.status === "few-samples")
 		return Typography(h, { size: "xs", tone: "muted" }).children("Too few samples to check")
 	if (value === null) return Typography(h, { size: "xs", tone: "muted" }).children("Waiting on data")
@@ -195,7 +173,7 @@ export const stateRibbon = (h: H, cells: ReadonlyArray<RibbonCell>) =>
 		.attr("aria-label", "Incidents over the last 7 days")
 		.children(Arr.map(cells, (cell) => h.span.class(cn("flex-1 rounded-2xs", RIBBON_CLASS.get(cell)))))
 
-/** `warnWhenEmpty` is off for rules that may sit unrouted, like the default anomaly rule. */
+/** `warnWhenEmpty` is off for a disabled rule, which may sit unrouted. */
 export const routesTo = (
 	h: H,
 	destinations: ReadonlyArray<AlertDestinationDocument>,

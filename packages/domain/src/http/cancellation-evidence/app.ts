@@ -1,6 +1,6 @@
 /**
  * What the org set up and used inside Maple, read from Postgres: integration
- * health, onboarding, alerts, anomalies, investigations, error triage, agent
+ * health, onboarding, alerts, investigations, error triage, agent
  * feedback, earlier cancellations, scrape targets, API keys and the digest.
  *
  * Each part is null when it could not be read. Inside a part, zero and empty
@@ -103,18 +103,6 @@ export const CancellationAlertsEvidence = Schema.Struct({
 })
 export type CancellationAlertsEvidence = typeof CancellationAlertsEvidence.Type
 
-export const CancellationAnomaliesEvidence = Schema.Struct({
-	/** Anomaly incidents opened in the recent window. */
-	incidentsRecent: Count,
-	/** Of those, incidents that resolved and fired again at least once. */
-	reopenedRecent: Count,
-	/** False when the org has the anomaly detector switched off now. */
-	detectorEnabled: Schema.Boolean,
-	/** Signals the org has muted now (`latency`, `error_rate`, ...); at most 10. */
-	mutedSignals: Schema.Array(Schema.String),
-})
-export type CancellationAnomaliesEvidence = typeof CancellationAnomaliesEvidence.Type
-
 export const CancellationInvestigationsEvidence = Schema.Struct({
 	/** AI investigations started in the recent window. */
 	recent: Count,
@@ -200,7 +188,6 @@ export const CancellationAppEvidence = Schema.Struct({
 	integrations: Schema.NullOr(Schema.Array(CancellationIntegrationHealth)),
 	onboarding: Schema.NullOr(CancellationOnboardingEvidence),
 	alerts: Schema.NullOr(CancellationAlertsEvidence),
-	anomalies: Schema.NullOr(CancellationAnomaliesEvidence),
 	investigations: Schema.NullOr(CancellationInvestigationsEvidence),
 	errorIssues: Schema.NullOr(CancellationErrorIssuesEvidence),
 	/** Newest 5 within the 90 days before the cancellation. */

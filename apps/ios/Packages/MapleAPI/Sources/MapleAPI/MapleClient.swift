@@ -32,12 +32,6 @@ public typealias AlertIncidentEvent = Components.Schemas.AlertIncidentEvent
 public typealias AlertIncidentEventType = Components.Schemas._MapleAlertIncidentEventType
 public typealias AlertIncidentAckSource = Components.Schemas._MapleAlertIncidentAckSource
 
-public typealias AnomalyIncident = Components.Schemas.AnomalyIncident
-public typealias AnomalyIncidentTimeseries = Components.Schemas.AnomalyIncidentTimeseries
-public typealias AnomalyTimeseriesBucket = Components.Schemas.AnomalyTimeseriesBucket
-public typealias AnomalyIncidentStatus = Components.Schemas._MapleAnomalyIncidentStatus
-public typealias AnomalyIncidentSeverity = Components.Schemas._MapleAnomalyIncidentSeverity
-public typealias AnomalySignalType = Components.Schemas._MapleAnomalySignalType
 
 public typealias MobileDevice = Components.Schemas.MobileDevice
 public typealias PushEnvironment = Components.Schemas._MapleMobilePushEnvironment
@@ -181,12 +175,6 @@ public protocol MapleAPI: Sendable {
 	// On call: see MapleClient+OnCall.swift
 	/// Every schedule's next 14 days and the caller's own shifts over the next 60.
 	func onCallOverview() async throws -> OnCallOverview
-
-	// Anomalies — see MapleClient+Alerts.swift
-	func anomalyIncidents(status: AnomalyIncidentStatus?, serviceName: String?, window: ResolvedTimeWindow?, limit: Int, cursor: String?)
-		async throws -> Page<AnomalyIncident>
-	func anomalyIncident(id: String) async throws -> AnomalyIncident
-	func anomalyIncidentTimeseries(id: String) async throws -> AnomalyIncidentTimeseries
 
 	// Push — see MapleClient+Devices.swift
 	func registerDevice(_ registration: DeviceRegistration) async throws -> MobileDevice

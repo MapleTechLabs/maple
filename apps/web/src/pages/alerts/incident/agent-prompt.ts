@@ -15,8 +15,8 @@ export const incidentAgentPrompt = (
 	isFromFlow: boolean,
 ): string => {
 	const group = incidentGroup(incident)
-	// Uptime, SLO, anomaly and AI incidents have no threshold a person set, and their titles say what happened.
-	const hasThreshold = !isManagedSignalType(incident.signalType) && incident.signalType !== "anomaly"
+	// Uptime, SLO and AI incidents have no threshold a person set, and their titles say what happened.
+	const hasThreshold = !isManagedSignalType(incident.signalType)
 	// Their titles leave out what was detected, which only the rule's name says.
 	const isNamedByRule = incident.signalType === "audit" || incident.signalType === "cost_budget"
 	// A flow's incident carries the flow's name and the id of the rule that started it.

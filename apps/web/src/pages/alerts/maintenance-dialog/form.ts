@@ -51,7 +51,6 @@ export const Form = Schema.Struct({
 	startTime: Schema.String,
 	durationMinutes: Schema.String,
 	timeZone: Schema.String,
-	excludeFromBaselines: Schema.Boolean,
 	enabled: Schema.Boolean,
 	/** The wall clock when the dialog opened: a one-off end is checked against it. */
 	nowMs: Schema.Number,
@@ -198,9 +197,6 @@ const changedFields = (
 	...(scheduleKey(payload.schedule) === scheduleKey(window.schedule)
 		? undefined
 		: { schedule: payload.schedule }),
-	...(payload.exclude_from_baselines === window.exclude_from_baselines
-		? undefined
-		: { exclude_from_baselines: payload.exclude_from_baselines }),
 	...(payload.enabled === window.enabled ? undefined : { enabled: payload.enabled }),
 })
 
@@ -244,7 +240,6 @@ const fullPayloadOf = (model: Form): Option.Option<V2AlertMaintenanceWindowCreat
 		reason: Str.isEmpty(Str.trim(model.reason)) ? null : Str.trim(model.reason),
 		matchers: matchersOf(model),
 		schedule,
-		exclude_from_baselines: model.excludeFromBaselines,
 		enabled: model.enabled,
 	}))
 
@@ -277,7 +272,6 @@ export const newForm = (nowMs: number, timeZone: string): Form => {
 		startTime: DEFAULT_START_TIME,
 		durationMinutes: DEFAULT_DURATION_MINUTES,
 		timeZone,
-		excludeFromBaselines: true,
 		enabled: true,
 		nowMs,
 	}
@@ -301,7 +295,6 @@ export const editForm = (window: V2AlertMaintenanceWindow, nowMs: number, timeZo
 		durationMinutes:
 			schedule.type === "weekly" ? String(schedule.duration_minutes) : DEFAULT_DURATION_MINUTES,
 		timeZone: zone,
-		excludeFromBaselines: window.exclude_from_baselines,
 		enabled: window.enabled,
 		nowMs,
 	}

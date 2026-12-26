@@ -144,22 +144,6 @@ const Body = (
 		chart: model.chart,
 		onChartMessage: (message) => Msg.GotChartMessage({ message }),
 		colors: successOr(q.themeColors, {}),
-		anomaly:
-			incident.anomalyIncidentId == null
-				? null
-				: {
-						anomalyIncidentId: incident.anomalyIncidentId,
-						anomaly: q.anomaly,
-						timeseries: q.anomalyTimeseries,
-						chart: model.anomalyChart,
-						onChartMessage: (message) => Msg.GotAnomalyChartMessage({ message }),
-						chartRuntime: AsyncResult.isSuccess(q.chartRuntime)
-							? { _tag: "Ready" }
-							: { _tag: "Loading" },
-						colors: AsyncResult.isSuccess(q.themeColors) ? q.themeColors.value : null,
-						now,
-						timeZone,
-					},
 		smartAlert:
 			incident.signalType !== "smart_alert" || h.props.context.canReadSmartAlerts !== true
 				? null
