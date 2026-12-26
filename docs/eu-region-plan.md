@@ -221,6 +221,8 @@ plan.
   later with no code change.
 - **Clerk holds staff names and emails in the US.** Decided: one instance. The DPA lists Clerk as
   a US subprocessor for account data (name, email, org membership), never telemetry.
+  For a person an ad brought, it also holds when their EU organization first received data, so the
+  US instance can count the activation.
 - **Alchemy state collision.** Two deploys of the same stage into one state store will plan
   against each other's resources. Settle the state key before the first EU deploy.
 - **Two of everything drifts.** Same migrations, same Tinybird schema, same secrets by name. The
