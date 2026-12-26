@@ -44,7 +44,7 @@ can be intentional. See `docs/effect-architecture-plan.md` for the review sequen
 
 When you finish a task, file what slowed you down most (flaky test, broken script, stale doc) as GitHub
 issues labelled `agent-complaint`: at most two, none if nothing did. Say what happened, how to reproduce
-it and what it cost. Don't fix it now; a nightly run does.
+it and what it cost. Don't fix it now; a nightly run opens PRs for the safe ones and never merges.
 
 - Comment on an open complaint instead of filing a duplicate. Subagents report to their parent; the
   nightly run files none.
