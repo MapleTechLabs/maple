@@ -1224,8 +1224,30 @@ describe("PrReviewConversationService replies without a mention", () => {
 
 			const refused = Effect.fail(new VcsRepoUnavailableError({ message: "GitHub is down" }))
 			yield* answer.pipe(Effect.provide(layerFor(freshDb(), unreadable, { threads: refused })))
-			assert.notInclude(at(unreadable.begun, 0), "The thread so far")
+			assert.notInclude(at(unreadable.begun, 0), "Earlier in the thread")
 		})
+	})
+
+	it.effect("quotes only the finding when the thread was cut short", () => {
+		const recorded = record()
+		const threads = Effect.succeed([
+			{
+				id: "t1",
+				isResolved: false,
+				commentsTruncated: true,
+				comments: [
+					said("800", "maple[bot]", "It races when two workers run."),
+					said("850", "octocat", "An old reply, long since answered."),
+				],
+			},
+		])
+		return Effect.gen(function* () {
+			yield* seedFindings
+			const conversations = yield* PrReviewConversationService
+			yield* conversations.onPullRequestComment(orgId, plain())
+			assert.include(at(recorded.begun, 0), "It races when two workers run.")
+			assert.notInclude(at(recorded.begun, 0), "An old reply")
+		}).pipe(Effect.provide(layerFor(freshDb(), recorded, { threads })))
 	})
 
 	it.effect("keeps other people's replies out of a fix, which can push", () => {

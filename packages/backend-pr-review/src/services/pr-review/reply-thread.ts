@@ -92,7 +92,10 @@ export const makeReplyThread = (dbExecute: ReviewDbExecute) => ({
 			? Effect.succeed([])
 			: read.pipe(
 					Effect.map((threads) => {
-						const comments = threadForFinding(finding, threads)?.comments ?? []
+						const thread = threadForFinding(finding, threads)
+						const read = thread?.comments ?? []
+						// A truncated thread is missing its newest replies, so only the finding is quoted.
+						const comments = thread?.commentsTruncated === true ? read.slice(0, 1) : read
 						const heard = [comments[0]?.author, ask.authorLogin]
 						return threadBefore(
 							ask.command === "fix"
