@@ -12,7 +12,7 @@
 		"typecheck:test": "tsrs --checkers 1 --incremental --noEmit -p tsconfig.test.json"
 	},
 	"dependencies": {
-		"@maple-dev/effect-orm": "1.4.1",
+		"@maple-dev/effect-orm": "2.0.0",
 		"@maple/backend-core": "workspace:*",
 		"@maple/backend-platform": "workspace:*",
 		"@maple/backend-vcs": "workspace:*",

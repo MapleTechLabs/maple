@@ -21,7 +21,7 @@
         "@effect/tsgo": "0.78.0",
         "@effect/vitest": "catalog:effect",
         "@maple-dev/changesets": "0.1.2",
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/alchemy-portless": "workspace:*",
         "@maple/db": "workspace:*",
         "@maple/domain": "workspace:*",
@@ -129,7 +129,7 @@
         "@alchemy.run/cloudflare": "catalog:alchemy",
         "@distilled.cloud/clerk": "1.0.0-rc.23",
         "@effect/platform-cloudflare": "catalog:effect",
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/ai-model-catalog": "workspace:*",
         "@maple/backend-alerting": "workspace:*",
         "@maple/backend-core": "workspace:*",
@@ -347,7 +347,7 @@
       "dependencies": {
         "@alchemy.run/cloudflare": "catalog:alchemy",
         "@effect/platform-cloudflare": "catalog:effect",
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/backend-core": "workspace:*",
         "@maple/backend-cost": "workspace:*",
         "@maple/backend-errors": "workspace:*",
@@ -814,7 +814,7 @@
     "packages/backend-alerting": {
       "name": "@maple/backend-alerting",
       "dependencies": {
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/alerting-core": "workspace:*",
         "@maple/backend-core": "workspace:*",
         "@maple/backend-errors": "workspace:*",
@@ -849,7 +849,7 @@
         "@distilled.cloud/clerk": "1.0.0-rc.23",
         "@distilled.cloud/core": "1.0.0-rc.23",
         "@maple-dev/effect-clickhouse-http": "workspace:*",
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/auth": "workspace:*",
         "@maple/backend-platform": "workspace:*",
         "@maple/cache": "workspace:*",
@@ -882,7 +882,7 @@
         "@distilled.cloud/anthropic": "1.0.0-rc.23",
         "@distilled.cloud/aws": "1.0.0-rc.23",
         "@distilled.cloud/planetscale": "1.0.0-rc.23",
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/backend-alerting": "workspace:*",
         "@maple/backend-core": "workspace:*",
         "@maple/backend-integrations": "workspace:*",
@@ -910,7 +910,7 @@
       "dependencies": {
         "@effect/vitest": "catalog:effect",
         "@jridgewell/trace-mapping": "0.3.31",
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/backend-core": "workspace:*",
         "@maple/backend-integrations": "workspace:*",
         "@maple/backend-notifications": "workspace:*",
@@ -940,7 +940,7 @@
         "@distilled.cloud/planetscale": "1.0.0-rc.23",
         "@distilled.cloud/supabase": "1.0.0-rc.23",
         "@distilled.cloud/vercel": "1.0.0-rc.23",
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/backend-core": "workspace:*",
         "@maple/backend-platform": "workspace:*",
         "@maple/backend-testing": "workspace:*",
@@ -972,7 +972,7 @@
       "name": "@maple/backend-lifecycle",
       "dependencies": {
         "@distilled.cloud/clerk": "1.0.0-rc.23",
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/auth": "workspace:*",
         "@maple/backend-alerting": "workspace:*",
         "@maple/backend-core": "workspace:*",
@@ -1004,7 +1004,7 @@
     "packages/backend-notifications": {
       "name": "@maple/backend-notifications",
       "dependencies": {
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/alerting-core": "workspace:*",
         "@maple/auth": "workspace:*",
         "@maple/backend-core": "workspace:*",
@@ -1034,7 +1034,7 @@
       "name": "@maple/backend-observability",
       "dependencies": {
         "@distilled.cloud/clerk": "1.0.0-rc.23",
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/agent-sessions": "workspace:*",
         "@maple/auth": "workspace:*",
         "@maple/backend-core": "workspace:*",
@@ -1069,7 +1069,7 @@
       "dependencies": {
         "@alchemy.run/cloudflare": "catalog:alchemy",
         "@cloudflare/workers-types": "catalog:alchemy",
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/auth": "workspace:*",
         "@maple/cache": "workspace:*",
         "@maple/chat-platform": "workspace:*",
@@ -1091,7 +1091,7 @@
     "packages/backend-pr-review": {
       "name": "@maple/backend-pr-review",
       "dependencies": {
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/backend-core": "workspace:*",
         "@maple/backend-platform": "workspace:*",
         "@maple/backend-vcs": "workspace:*",
@@ -1117,7 +1117,7 @@
       "dependencies": {
         "@alchemy.run/cloudflare": "catalog:alchemy",
         "@distilled.cloud/aws": "1.0.0-rc.23",
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/backend-core": "workspace:*",
         "@maple/backend-errors": "workspace:*",
         "@maple/backend-integrations": "workspace:*",
@@ -1149,7 +1149,7 @@
       "dependencies": {
         "@effect/vitest": "catalog:effect",
         "@electric-sql/pglite": "^0.6.3",
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/backend-platform": "workspace:*",
         "@maple/cache": "workspace:*",
         "@maple/db": "workspace:*",
@@ -1170,7 +1170,7 @@
       "name": "@maple/backend-vcs",
       "dependencies": {
         "@effect/vitest": "catalog:effect",
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/backend-core": "workspace:*",
         "@maple/backend-platform": "workspace:*",
         "@maple/backend-testing": "workspace:*",
@@ -1303,7 +1303,7 @@
         "@effect/sql-pg": "4.2.1",
         "@effect/sql-pglite": "4.2.1",
         "@electric-sql/pglite": "^0.6.3",
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/domain": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/security-audit": "workspace:*",
@@ -1322,7 +1322,7 @@
       "name": "@maple/domain",
       "version": "0.0.0",
       "dependencies": {
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/primitives": "workspace:*",
         "@maple/query-model": "workspace:*",
         "@maple/security-audit": "workspace:*",
@@ -1512,7 +1512,7 @@
     "packages/query-engine": {
       "name": "@maple/query-engine",
       "dependencies": {
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/cache": "workspace:*",
         "@maple/domain": "workspace:*",
         "@maple/primitives": "workspace:*",
@@ -1533,7 +1533,7 @@
     "packages/query-engine-integrations": {
       "name": "@maple/query-engine-integrations",
       "dependencies": {
-        "@maple-dev/effect-orm": "1.4.1",
+        "@maple-dev/effect-orm": "2.0.0",
         "@maple/domain": "workspace:*",
         "@maple/query-client": "workspace:*",
         "@maple/query-engine": "workspace:*",
@@ -2094,7 +2094,7 @@
 
     "@maple-dev/effect-clickhouse-http": ["@maple-dev/effect-clickhouse-http@workspace:lib/effect-clickhouse-http"],
 
-    "@maple-dev/effect-orm": ["@maple-dev/effect-orm@1.4.1", "", { "peerDependencies": { "effect": "^4.0.6" }, "bin": { "ch-bench": "dist/benchmark/bin.mjs", "effect-orm": "dist/kit/bin.mjs" } }, "sha512-YoewlJKXP+PraBLnErJE7fk13h96FlhDn5DfYK+fVc0VPnx0XiM3lWLI/xipE64hzOj2jkOlvxnaWGOCCWp7jw=="],
+    "@maple-dev/effect-orm": ["@maple-dev/effect-orm@2.0.0", "", { "peerDependencies": { "effect": "^4.0.6" }, "bin": { "ch-bench": "dist/benchmark/bin.mjs", "effect-orm": "dist/kit/bin.mjs" } }, "sha512-x+8kZ5Q/FJDPutyaENEvjuTkZ0qjN3y07mYLmB+9X6gzyxeIHXEvwdVAJk0aKSCdHt1uhxGFtNFr7tTdxC/Qgw=="],
 
     "@maple-dev/effect-sdk": ["@maple-dev/effect-sdk@workspace:packages/effect-sdk"],
 

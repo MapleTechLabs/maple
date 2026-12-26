@@ -19,7 +19,7 @@
 		"@distilled.cloud/planetscale": "1.0.0-rc.23",
 		"@distilled.cloud/supabase": "1.0.0-rc.23",
 		"@distilled.cloud/vercel": "1.0.0-rc.23",
-		"@maple-dev/effect-orm": "1.4.1",
+		"@maple-dev/effect-orm": "2.0.0",
 		"@maple/backend-core": "workspace:*",
 		"@maple/backend-platform": "workspace:*",
 		"@maple/backend-testing": "workspace:*",

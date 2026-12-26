@@ -9,7 +9,7 @@
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",
 		"@effect/platform-cloudflare": "catalog:effect",
-		"@maple-dev/effect-orm": "1.4.1",
+		"@maple-dev/effect-orm": "2.0.0",
 		"@maple/backend-core": "workspace:*",
 		"@maple/backend-cost": "workspace:*",
 		"@maple/backend-errors": "workspace:*",

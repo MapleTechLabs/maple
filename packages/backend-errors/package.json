@@ -15,7 +15,7 @@
 	"dependencies": {
 		"@effect/vitest": "catalog:effect",
 		"@jridgewell/trace-mapping": "0.3.31",
-		"@maple-dev/effect-orm": "1.4.1",
+		"@maple-dev/effect-orm": "2.0.0",
 		"@maple/backend-core": "workspace:*",
 		"@maple/backend-integrations": "workspace:*",
 		"@maple/backend-notifications": "workspace:*",

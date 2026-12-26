@@ -185,7 +185,7 @@
 		"typecheck": "tsrs --checkers 1 --incremental --noEmit"
 	},
 	"dependencies": {
-		"@maple-dev/effect-orm": "1.4.1",
+		"@maple-dev/effect-orm": "2.0.0",
 		"@maple/primitives": "workspace:*",
 		"@maple/query-model": "workspace:*",
 		"@maple/security-audit": "workspace:*",

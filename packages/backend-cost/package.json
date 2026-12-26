@@ -15,7 +15,7 @@
 		"@distilled.cloud/anthropic": "1.0.0-rc.23",
 		"@distilled.cloud/aws": "1.0.0-rc.23",
 		"@distilled.cloud/planetscale": "1.0.0-rc.23",
-		"@maple-dev/effect-orm": "1.4.1",
+		"@maple-dev/effect-orm": "2.0.0",
 		"@maple/backend-alerting": "workspace:*",
 		"@maple/backend-core": "workspace:*",
 		"@maple/backend-integrations": "workspace:*",
