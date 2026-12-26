@@ -1,6 +1,6 @@
 /** The box that says what happens now, whose turn it is and what to do about it. */
 import type { V2Migration } from "@maple/domain/http/v2"
-import { type Tone, TONE_TEXT } from "@maple/ui/lib/tone"
+import type { Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
@@ -178,7 +178,7 @@ type BoxHeadOptions = Readonly<{
 	label: string
 	tone: Tone
 	icon: IconName
-	/** Beside the state. */
+	/** After the state. */
 	note: string | null
 	title: string
 	detail: string | null
@@ -201,18 +201,19 @@ export const BoxHead = (h: H, options: BoxHeadOptions) => {
 			VStack(h, { gap: "1", grow: true, shrink: true })
 				.attrs({ role: "status", "aria-live": "polite" })
 				.children(
-					HStack(h, { gap: "1.5", wrap: true }).children(
-						icon === "LoaderIcon"
-							? Spinner(h, `shrink-0 ${TONE_TEXT[tone]}`, 14)
-							: Icon(h, icon, { size: 14, className: `shrink-0 ${TONE_TEXT[tone]}` }),
-						Typography(h, { size: "xs", weight: "medium", statusTone: tone }).children(label),
+					// The title leads; where it stands is a badge beside it.
+					HStack(h, { gap: "2", wrap: true }).children(
+						Heading(h, {
+							level: 2,
+							variant: "card",
+							className: "text-balance break-words",
+						}).children(title),
+						Badge(h, { variant: tone === "neutral" ? "muted" : tone }).children(
+							icon === "LoaderIcon" ? Spinner(h, "shrink-0", 12) : Icon(h, icon, { size: 12 }),
+							label,
+						),
 						note !== null && Typography(h, { size: "xs", tone: "muted" }).children(note),
 					),
-					Heading(h, {
-						level: 2,
-						variant: "card",
-						className: "text-balance break-words",
-					}).children(title),
 					detail !== null &&
 						Typography(h, {
 							as: "p",
