@@ -101,7 +101,7 @@ export class AlertingWorker extends Context.Service<AlertingWorker, Cloudflare.W
 	"@maple/infra/AlertingWorker",
 ) {}
 
-/** The deployed pollers Worker, for private service-binding cluster wakes from api. */
+/** The deployed pollers Worker, for private service-binding cluster wakes from api and ai. */
 export class PollersWorker extends Context.Service<PollersWorker, Cloudflare.Worker>()(
 	"@maple/infra/PollersWorker",
 ) {}

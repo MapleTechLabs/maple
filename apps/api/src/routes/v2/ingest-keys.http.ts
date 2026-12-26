@@ -5,8 +5,10 @@ import { MapleApiV2, V2InsufficientPermissions } from "@maple/domain/http/v2"
 import type { V2IngestKeys, V2PublicIngestKey } from "@maple/domain/http/v2"
 import { Effect } from "effect"
 import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
 import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
 import * as Policy from "@maple/domain/policy"
+import { refuseMigrationAgent } from "./migration-agent-key"
 
 const toV2IngestKeys = (keys: IngestKeysResponse): V2IngestKeys => ({
 	object: "ingest_keys",
@@ -19,6 +21,7 @@ const toV2IngestKeys = (keys: IngestKeysResponse): V2IngestKeys => ({
 export const HttpV2IngestKeysLive = HttpApiBuilder.group(MapleApiV2, "ingestKeys", (handlers) =>
 	Effect.gen(function* () {
 		const ingestKeys = yield* OrgIngestKeysService
+		const apiKeys = yield* ApiKeysService
 
 		return handlers
 			.handle("retrieve", () =>
@@ -27,6 +30,7 @@ export const HttpV2IngestKeysLive = HttpApiBuilder.group(MapleApiV2, "ingestKeys
 					yield* Policy.check(tenant.permissions, "ingest_keys:view", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
+					yield* refuseMigrationAgent(apiKeys, tenant.orgId, "read the private ingest key")
 					const keys = yield* ingestKeys.getOrCreate(tenant.orgId, tenant.userId)
 					yield* recordHttpAudit("ingest_key.private_read")
 
@@ -54,6 +58,7 @@ export const HttpV2IngestKeysLive = HttpApiBuilder.group(MapleApiV2, "ingestKeys
 					yield* Policy.check(tenant.permissions, "ingest_keys:roll", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
+					yield* refuseMigrationAgent(apiKeys, tenant.orgId, "roll ingest keys")
 					const keys = yield* ingestKeys.rerollPublic(tenant.orgId, tenant.userId)
 					yield* recordHttpAudit("ingest_key.rolled", {
 						metadata: { key_type: "public" },
@@ -68,6 +73,7 @@ export const HttpV2IngestKeysLive = HttpApiBuilder.group(MapleApiV2, "ingestKeys
 					yield* Policy.check(tenant.permissions, "ingest_keys:roll", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
+					yield* refuseMigrationAgent(apiKeys, tenant.orgId, "roll ingest keys")
 					const keys = yield* ingestKeys.rerollPrivate(tenant.orgId, tenant.userId)
 					yield* recordHttpAudit("ingest_key.rolled", {
 						metadata: { key_type: "private" },

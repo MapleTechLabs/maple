@@ -1,7 +1,12 @@
 import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehouse-test-support"
 import { MobilePushService } from "@maple/backend-notifications/push/MobilePushService"
 export { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehouse-test-support"
-import { Effect, Layer } from "effect"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { Database } from "@maple/backend-platform/DatabaseLive"
+import { MigrationAgents } from "@maple/db/tables"
+import type { ApiKeyId, OrgId } from "@maple/domain/http"
+import { MigrationId, UserId } from "@maple/primitives"
+import { Effect, Layer, Schema } from "effect"
 import { AnomalyDetectionService } from "@maple/backend-alerting/AnomalyDetectionService"
 import { ErrorsService } from "@maple/backend-errors/ErrorsService"
 import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
@@ -43,6 +48,25 @@ export const MobilePushServiceUnusedLayer = Layer.succeed(MobilePushService, {
 export const ApiV2RateLimiterAllowAllLayer = Layer.succeed(ApiV2RateLimiter, {
 	check: () => Effect.succeed("allowed" as const),
 })
+
+/** Makes the key one that a migration's prompt handed to a coding agent. */
+export const giveToMigration = (orgId: OrgId, apiKeyId: ApiKeyId) =>
+	Effect.flatMap(Database, (database) =>
+		database.execute((db) =>
+			db.run(
+				PG.insertInto(MigrationAgents).values({
+					id: `agent-${apiKeyId}`,
+					orgId,
+					migrationId: Schema.decodeSync(MigrationId)("11111111-1111-4111-8111-111111111111"),
+					createdBy: Schema.decodeSync(UserId)("user_migration"),
+					codeHash: `hash-${apiKeyId}`,
+					codeExpiresAt: 0,
+					apiKeyId,
+					createdAt: 0,
+				}),
+			),
+		),
+	)
 
 /** Synchronous stub for non-Effect-returning service methods (e.g. `asExecutor`). */
 const dieSync = (): never => {

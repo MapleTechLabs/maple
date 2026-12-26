@@ -17,6 +17,7 @@ import { AuthService } from "@maple/backend-core/auth/AuthService"
 import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
 import * as Policy from "@maple/domain/policy"
 import { pinAuthority } from "@maple/backend-core/auth/pinned-authority"
+import { refuseMigrationAgent } from "./migration-agent-key"
 import { toCamelKeys } from "./wire-keys"
 
 const beyondCallerScopes = () =>
@@ -124,6 +125,7 @@ export const HttpV2ApiKeysLive = HttpApiBuilder.group(MapleApiV2, "apiKeys", (ha
 		 * expiry (null when it never expires), which no key it mints or rolls may pass, and its
 		 * pinned permissions (none for an unpinned key). Revoking the
 		 * parent does not reach its children; demoting or removing their creator does (they are pinned).
+		 * The key of a migration's agent is refused: its children would outlive the migration.
 		 */
 		const callerKey = Effect.fnUntraced(function* (tenant: CurrentTenant.TenantContext) {
 			const actor = yield* CurrentAuditActor
@@ -138,6 +140,7 @@ export const HttpV2ApiKeysLive = HttpApiBuilder.group(MapleApiV2, "apiKeys", (ha
 			if (caller.revoked || (caller.expiresAt !== null && caller.expiresAt <= now)) {
 				return yield* revoked()
 			}
+			yield* refuseMigrationAgent(apiKeysService, tenant.orgId, "create or roll keys")
 			const pinned = yield* apiKeysService
 				.pinnedGrants(tenant.orgId, actor.apiKeyId)
 				.pipe(Effect.catchTag("@maple/http/errors/ApiKeyNotFoundError", revoked))

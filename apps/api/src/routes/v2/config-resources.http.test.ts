@@ -12,7 +12,7 @@ import {
 } from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { OrgId, ScrapeTargetId, UserId } from "@maple/domain/http"
+import { type ApiKeyId, OrgId, ScrapeTargetId, UserId } from "@maple/domain/http"
 import { decodePublicId, MapleApiV2 } from "@maple/domain/http/v2"
 import { useFreshTestDb, executeSql } from "@maple/backend-testing/test-pglite"
 
@@ -35,6 +35,7 @@ import { ScrapeTargetRuntimeService } from "@maple/backend-integrations/ScrapeTa
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import {
 	ApiV2RateLimiterAllowAllLayer,
+	giveToMigration,
 	makeWarehouseServiceStub,
 	Phase1ResourceStubsLayer,
 } from "./v2-test-support"
@@ -303,6 +304,7 @@ const makeHarness = (options?: {
 
 	return {
 		request,
+		giveToMigration: (id: ApiKeyId) => runtime.runPromise(giveToMigration(ORG, id)),
 		auditEntries: () => Effect.runPromise(audit.list(ORG, { limit: 100, offset: 0 })),
 		targets: () =>
 			runtime.runPromise(
@@ -708,6 +710,19 @@ describe("v2 ingest_keys over HTTP", () => {
 
 		const denied = await harness.request("GET", "/v2/ingest_keys", { token: member.secret })
 		expect(denied.status).toBe(403)
+		await harness.dispose()
+	})
+
+	it("keeps the private key from a migration's agent, and rolls none for it", async () => {
+		const harness = makeHarness()
+		const agent = await harness.bootstrapKey()
+		await harness.giveToMigration(agent.id)
+		const statusOf = async (method: string, path: string) =>
+			(await harness.request(method, path, { token: agent.secret })).status
+		expect(await statusOf("GET", "/v2/ingest_keys")).toBe(403)
+		expect(await statusOf("POST", "/v2/ingest_keys/public/roll")).toBe(403)
+		expect(await statusOf("POST", "/v2/ingest_keys/private/roll")).toBe(403)
+		expect(await statusOf("GET", "/v2/ingest_keys/public")).toBe(200)
 		await harness.dispose()
 	})
 

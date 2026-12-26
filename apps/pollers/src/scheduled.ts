@@ -3,10 +3,16 @@
  * and remaining periodic batch ticks. Kept apart from `./worker.ts` so the backend graph loads
  * lazily on the first wake/fire rather than at Worker startup or deploy plan time.
  */
+import type * as Cloudflare from "@alchemy.run/cloudflare"
 import { CloudflareAnalyticsService } from "@maple/backend-integrations/CloudflareAnalyticsService"
 import { DigestService } from "@maple/backend-observability/digest/DigestService"
+import { MigrationEmailService } from "@maple/backend-core/migration/MigrationEmailService"
+import { MigrationImportService } from "@maple/backend-core/migration/import/MigrationImportService"
 import { FirstDataSweepService } from "@maple/backend-core/org/FirstDataSweepService"
 import { SecurityFindingOverdueService } from "@maple/backend-security/security/SecurityFindingOverdueService"
+import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
+import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import { SessionCheckScoresService } from "@maple/backend-observability/ai-evaluations/SessionCheckScoresService"
 import { ProductEventsService } from "@maple/backend-core/product-events/ProductEventsService"
@@ -57,12 +63,20 @@ import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import { layerMapleDbConnection } from "@maple/backend-platform/pg-connection-source"
 import { makeScheduledTicks } from "@maple/backend-platform/scheduled-tick"
 import { withPgConnectionScope } from "@maple/backend-platform/pg-connection-scope"
-import { EmailSender, type EmailSenderClient, type MapleDbConnection } from "@maple/backend-platform/bindings"
+import {
+	EmailSender,
+	type EmailSenderClient,
+	type MapleDbConnection,
+	MigrationUploadBucket,
+} from "@maple/backend-platform/bindings"
+import { writableObjectStoreAdapter } from "@maple/backend-platform/cloudflare-adapters"
 import { IntegrationCostLifecycleLive } from "@maple/backend-cost/IntegrationCostLifecycleLive"
 import { IntegrationSecurityLifecycleLive } from "@maple/backend-security/cloud-security/IntegrationSecurityLifecycleLive"
 import { DetectedIssueWriterLive } from "@maple/backend-errors/DetectedIssueWriterLive"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
+import { MigrationIssueWriterLive } from "@maple/backend-errors/MigrationIssueWriterLive"
 import { envPorts } from "@maple/backend-platform/env-ports"
-import type { CostSourceId, OrgId, SearchConsoleSiteId } from "@maple/primitives"
+import type { CostSourceId, MigrationId, OrgId, SearchConsoleSiteId } from "@maple/primitives"
 import {
 	Array as Arr,
 	Cause,
@@ -358,8 +372,9 @@ const runWake = <R, A, E, LE>(
 	env: PollersWorkerEnv,
 	serviceLayer: Layer.Layer<R, LE, PollersBaseServices>,
 	effect: Effect.Effect<A, E, R>,
+	email?: Option.Option<EmailSenderClient>,
 ) => {
-	const { dbConnection, base } = baseLayer(env)
+	const { dbConnection, base } = baseLayer(env, email)
 	const layer = serviceLayer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection))
 	return withPgConnectionScope(effect).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity/alarm invocation boundary
@@ -400,6 +415,34 @@ export const runCostSourceWake = (env: PollersWorkerEnv, orgId: OrgId, sourceId:
 			),
 		),
 		CostSyncService.use((service) => service.syncSourceById(orgId, sourceId)),
+	)
+
+/** One turn of a migration's import: finds services that went live, imports what may be imported, sends its emails. */
+export const runMigrationImportWake = (
+	env: PollersWorkerEnv,
+	uploads: Cloudflare.R2.ReadWriteBucketClient,
+	email: Option.Option<EmailSenderClient>,
+	orgId: OrgId,
+	migrationId: MigrationId,
+) =>
+	runWake(
+		env,
+		MigrationImportService.layer.pipe(
+			Layer.provide(
+				Layer.mergeAll(
+					Layer.succeed(MigrationUploadBucket, writableObjectStoreAdapter(uploads)),
+					MigrationIssueWriterLive.pipe(
+						Layer.provide(Layer.mergeAll(ErrorActorsService.layer, OrgMembersService.layer)),
+					),
+					MigrationEmailService.layer,
+					OrganizationFeatureFlagsService.layer,
+					OrgIngestKeysService.layer,
+					WarehouseQueryService.layer,
+				),
+			),
+		),
+		MigrationImportService.use((service) => service.run(orgId, migrationId)),
+		email,
 	)
 
 const TERMINAL_INTEGRATION_SKIPS: ReadonlySet<string> = new Set([

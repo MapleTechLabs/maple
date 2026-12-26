@@ -1,6 +1,7 @@
 /**
  * Effect Cluster entities for Maple's third-party integration pollers, Search Console imports,
- * and cloud cost syncs (`SearchConsoleSite`, `CostSource`, `IntegrationPoller`).
+ * cloud cost syncs, and migrations' history imports (`SearchConsoleSite`, `CostSource`,
+ * `IntegrationPoller`, `MigrationImport`).
  *
  * Each entity serializes scheduled wakes and manual syncs with `concurrency: 1`, deduplicates
  * wakes by bucketed `PrimaryKey` (snapping integration pollers to their full cadence window so
@@ -21,7 +22,8 @@ import {
 	SupabaseConnections,
 	VercelConnections,
 } from "@maple/db/tables"
-import { CostSourceId, OrgId, SearchConsoleSiteId } from "@maple/primitives"
+import { CostSourceId, MigrationId, OrgId, SearchConsoleSiteId } from "@maple/primitives"
+import { listDueMigrations } from "@maple/backend-core/migration/import/MigrationImportService"
 import { enqueueWithRetry, makeScheduledEntity } from "@maple/backend-platform/cluster-entity"
 import {
 	type IntegrationPollerKind,
@@ -70,10 +72,17 @@ const integrationPoller = makeScheduledEntity("IntegrationPoller", IntegrationPo
 	windowForData: (target) => INTEGRATION_POLLER_CADENCE_MS[target.kind],
 })
 
+const migrationImport = makeScheduledEntity(
+	"MigrationImport",
+	Schema.Struct({ orgId: OrgId, migrationId: MigrationId }),
+	{ minRescheduleMs: 15_000, defaultWindowMs: 15_000 },
+)
+
 export const POLLERS_CLUSTER_ENTITIES = [
 	searchConsole.entity,
 	costSource.entity,
 	integrationPoller.entity,
+	migrationImport.entity,
 ] as const
 
 export const makePollersClusterLayers = (handlers: {
@@ -89,6 +98,10 @@ export const makePollersClusterLayers = (handlers: {
 	readonly integration: (
 		target: IntegrationPollerTarget,
 	) => Effect.Effect<{ readonly nextAtMs: number | null }>
+	readonly migrationImport: (
+		orgId: OrgId,
+		migrationId: MigrationId,
+	) => Effect.Effect<{ readonly nextAtMs: number | null }>
 }) =>
 	Layer.mergeAll(
 		searchConsole.toLayer(({ orgId, siteId }, mode) =>
@@ -96,6 +109,7 @@ export const makePollersClusterLayers = (handlers: {
 		),
 		costSource.toLayer(({ orgId, sourceId }) => handlers.costSource(orgId, sourceId)),
 		integrationPoller.toLayer((target) => handlers.integration(target)),
+		migrationImport.toLayer(({ orgId, migrationId }) => handlers.migrationImport(orgId, migrationId)),
 	)
 
 /** Dispatches a `PollersClusterTrigger` directly to local `Sharding` / `WorkflowEngine`, returning acceptance. */
@@ -122,9 +136,13 @@ export const dispatchPollersClusterTrigger = (trigger: PollersClusterTrigger) =>
 					? yield* integrationPoller.dispatchNow(entityId, trigger.target)
 					: yield* integrationPoller.dispatch(entityId, trigger.target, trigger.dueAt ?? now)
 			}
-			case "MigrationImport":
-				// The import's entity follows with the import itself.
-				return true
+			case "MigrationImport": {
+				const { orgId, migrationId } = trigger
+				// Something changed: look now, also right after a turn.
+				return trigger.dueAt === undefined
+					? yield* migrationImport.dispatchNow(migrationId, { orgId, migrationId })
+					: yield* migrationImport.dispatch(migrationId, { orgId, migrationId }, trigger.dueAt)
+			}
 			case "PostMergeReview":
 				return yield* enqueueWithRetry(
 					"PostMergeWorkflow.execute",
@@ -160,6 +178,7 @@ export const listIntegrationSeedTriggers = (db: MapleDb, nowMs: number) =>
 			supabaseOrgs,
 			awsConns,
 			fleetConns,
+			migrations,
 		] = yield* Effect.all([
 			db.run(
 				PG.from(SearchConsoleSites, "s")
@@ -222,6 +241,7 @@ export const listIntegrationSeedTriggers = (db: MapleDb, nowMs: number) =>
 					.select("id", "orgId")
 					.where(($) => [$.authFailedAt.isNull()]),
 			),
+			listDueMigrations(db),
 		])
 
 		const poller = (target: IntegrationPollerTarget): PollersClusterTrigger => ({
@@ -270,5 +290,11 @@ export const listIntegrationSeedTriggers = (db: MapleDb, nowMs: number) =>
 				poller({ kind: "fleet", orgId: r.orgId, connectionId: r.id }),
 				poller({ kind: "fleet_findings", orgId: r.orgId, connectionId: r.id }),
 			]),
+			Arr.map(migrations, (r): PollersClusterTrigger => ({
+				_tag: "MigrationImport",
+				orgId: r.orgId,
+				migrationId: r.id,
+				dueAt: nowMs,
+			})),
 		])
 	})

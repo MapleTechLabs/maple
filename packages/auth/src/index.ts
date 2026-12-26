@@ -1201,6 +1201,30 @@ export const makeGetVerifiedPrimaryEmail = makeUserEmailLookup(
 	extractVerifiedPrimaryEmail,
 )
 
+/**
+ * The verified primary address of a member. Null without one and for someone who left the
+ * organization. A failed lookup is an error, for a caller that tries again.
+ */
+export const makeFindVerifiedMemberEmail = (env: Pick<AuthEnv, "MAPLE_AUTH_MODE" | "CLERK_SECRET_KEY">) => {
+	const api = clerkModeApi(env)
+	return Effect.fn("AuthService.findVerifiedMemberEmail")(
+		function* (userId: UserId, orgId: OrgId) {
+			yield* Effect.annotateCurrentSpan({ "tenant.userId": userId, orgId })
+			if (api === undefined) return null
+			const memberships = yield* api.run(
+				Clerk.listOrganizationMemberships({ organization_id: orgId, user_id: [userId], limit: 1 }),
+			)
+			if (memberships.data.length === 0) return null
+			const user = yield* api.run(Clerk.getUser({ user_id: userId }))
+			return extractVerifiedPrimaryEmail(user)
+		},
+		Effect.catchIf(
+			(error) => error.status === 404,
+			() => Effect.succeed(null),
+		),
+	)
+}
+
 export {
 	type ClerkApi,
 	type ClerkApiServices,

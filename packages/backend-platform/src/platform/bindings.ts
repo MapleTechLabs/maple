@@ -229,6 +229,16 @@ export class SourceMapEraser extends Context.Service<SourceMapEraser, ObjectPref
 	"@maple/backend/platform/SourceMapEraser",
 ) {}
 
+/** Files of an organization's migration: the api writes them, the pollers Worker imports and deletes them. */
+export class MigrationUploadBucket extends Context.Service<MigrationUploadBucket, WritableObjectStore>()(
+	"@maple/backend/platform/MigrationUploadBucket",
+) {}
+
+/** The migration upload bucket's delete side, for erasing a deleted organization's files. */
+export class MigrationUploadEraser extends Context.Service<MigrationUploadEraser, ObjectPrefixEraser>()(
+	"@maple/backend/platform/MigrationUploadEraser",
+) {}
+
 /** What the Postgres layers dial: the Hyperdrive connection string and the identity attributes its spans carry. */
 export interface DatabaseConnection {
 	readonly connectionString: string
