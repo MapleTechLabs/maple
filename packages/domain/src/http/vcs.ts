@@ -588,8 +588,8 @@ export const PullRequestEventJob = Schema.Struct({
 export type PullRequestEventJob = typeof PullRequestEventJob.Type
 
 /**
- * A comment on a pull request that mentions Maple: in the conversation, or on a review thread.
- * Mapped only for `created` comments that mention the reviewer, so the queue never carries chatter.
+ * A new comment on a pull request that mentions Maple, or a reply on a review thread that does not.
+ * The webhook cannot tell whose thread a reply is on; the conversation service drops the others.
  */
 export const PullRequestCommentJob = Schema.Struct({
 	kind: Schema.Literal("pull-request-comment"),
@@ -608,6 +608,8 @@ export const PullRequestCommentJob = Schema.Struct({
 	body: Schema.String,
 	/** Command parsed from the complete comment before queue truncation, if present. */
 	command: Schema.optionalKey(Schema.Literals(["ask", "review", "fix"])),
+	/** A thread reply with no mention: answered only on the thread of one of Maple's findings. */
+	plainReply: Schema.optionalKey(Schema.Boolean),
 	url: Schema.String,
 	path: Schema.optionalKey(Schema.String),
 	line: Schema.optionalKey(Schema.Number),

@@ -82,13 +82,17 @@ Changes to these settings are recorded in the audit log.
 
 Mention the reviewer in a comment on the pull request. It reacts with 👀 and replies in the thread.
 
-| Comment             | What happens                                                                                                                                        |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@maple review`     | Reviews the current head now, even when the push limit was reached.                                                                                 |
-| `@maple fix`        | Commits the fix it proposes to the pull request's branch. Needs write access to the repository. It never pushes to a fork or to the default branch. |
-| `@maple <question>` | Answers in the thread. Replying on a finding's thread asks about that finding.                                                                      |
+| Comment                        | What happens                                                                                                                                        |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@maple-review-bot review`     | Reviews the current head now, even when the push limit was reached.                                                                                 |
+| `@maple-review-bot fix`        | Commits the fix it proposes to the pull request's branch. Needs write access to the repository. It never pushes to a fork or to the default branch. |
+| `@maple-review-bot <question>` | Answers in the thread. Replying on a finding's thread asks about that finding.                                                                      |
 
-Comments past 100 a UTC day across the organization get no reply until the next day.
+Replies on a finding's thread need no mention. Disagree with a finding or explain why the code is right, and the reviewer answers there. If your reason also settles other open findings on the pull request, it dismisses those too and names them. `review` and `fix` always need the mention.
+
+The reviewer stays quiet when a reply without a mention only says thanks or that the finding is fixed, or starts with someone else's handle. After three answers in a thread, mention it to continue.
+
+Across the organization, the reviewer answers up to 100 comments a UTC day. Replies without a mention stop at 80, so the rest is left for mentions.
 
 To dismiss a finding, resolve its thread or reply "won't fix". The reviewer does not raise a dismissed finding again on later pushes.
 
@@ -100,7 +104,7 @@ A push starts a review unless one of these applies:
 - The author is a bot.
 - The repository is public and the author has no push access to it. The review runs once a maintainer approves the pull request's CI. Turn on **Review outside contributors** to review these too.
 - The repository reached its **Daily limit** for the UTC day.
-- The pull request reached its **Reviews per pull request** limit. Later pushes wait for `@maple review`.
+- The pull request reached its **Reviews per pull request** limit. Later pushes wait for `@maple-review-bot review`.
 
 A new push while a review runs supersedes it, and the newer head is reviewed.
 
@@ -139,4 +143,4 @@ Admins pick the **Review model** under **Review & CI → Settings**. Reviews use
 
 ## When a review fails
 
-A review that ends without a report says why on the pull request in one sentence, for example that it ran out of time or that the model provider was unavailable. Ask again with `@maple review`. If the reason is the organization's OpenRouter key (rejected or out of credits), an admin fixes it under **Settings → AI** first.
+A review that ends without a report says why on the pull request in one sentence, for example that it ran out of time or that the model provider was unavailable. Ask again with `@maple-review-bot review`. If the reason is the organization's OpenRouter key (rejected or out of credits), an admin fixes it under **Settings → AI** first.

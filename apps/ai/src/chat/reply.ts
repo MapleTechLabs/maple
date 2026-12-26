@@ -33,7 +33,8 @@ export const replyTool = Tool.make(SUBMIT_REPLY, {
 		"exactly once, after you have read what the answer depends on. For a fix, call it after " +
 		"propose_edit: the staged edits are committed first and the result is added to your answer. " +
 		"`dismissed` and `resolved` take handles (F3) of your open findings that the code shows do " +
-		"not hold, or that the head already fixes; they stop being raised. After calling it, stop.",
+		"not hold, that the head already fixes, or, for the thread's own finding, that the person " +
+		"decided not to fix; they stop being raised. After calling it, stop.",
 	parameters: PrReviewReplySubmission,
 	success: Schema.String,
 	failure: MapleToolFailure,

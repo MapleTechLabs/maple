@@ -99,7 +99,7 @@ This closes the loop after a user installs your app, so Maple can record the ins
 
 Maple **reads** commit, branch, and source-file data. Read-only source access lets Maple's investigation agent correlate observed failures with the exact deployed revision when telemetry includes repository and commit attributes.
 
-On repositories where a Maple admin has switched on the pull request review, Maple also **writes** to pull requests: a check run, one summary comment (edited in place on later pushes), a comment-only review with inline notes, and replies when someone mentions `@maple` in a pull request comment. With **Contents: Read and write**, `@maple fix` can also commit the edits it proposes as one fast-forward commit on the pull request's own branch (never a fork, never the default branch, never forced). Maple never changes repository settings.
+On repositories where a Maple admin has switched on the pull request review, Maple also **writes** to pull requests: a check run, one summary comment (edited in place on later pushes), a comment-only review with inline notes, and replies when someone mentions `@maple` in a pull request comment or replies on the thread of one of its findings. With **Contents: Read and write**, `@maple fix` can also commit the edits it proposes as one fast-forward commit on the pull request's own branch (never a fork, never the default branch, never forced). Maple never changes repository settings.
 
 1. Find **Permissions → Repository permissions**.
 2. Set the following, leaving every other permission at **No access**:
@@ -133,7 +133,7 @@ On repositories where a Maple admin has switched on the pull request review, Map
 | **Push**                            | Live-sync new commits on tracked branches; reconcile force-pushes.                                     |
 | **Pull request**                    | Link pull requests to error issues, and start the observability review on repositories that opted in.  |
 | **Issue comment**                   | Answer `@maple` mentions in a pull request's conversation.                                             |
-| **Pull request review comment**     | Answer `@maple` mentions in a pull request's review threads.                                           |
+| **Pull request review comment**     | Answer `@maple` mentions in review threads, and any reply to one of Maple's findings.                  |
 | **Workflow run**                    | Write one trace per GitHub Actions run attempt (CI traces).                                            |
 | **Workflow job**                    | Add each job and its steps to the run's trace, then download the job's log (CI logs).                  |
 | **Organization**                    | Audit log: people added to, removed from or invited to the organization.                               |

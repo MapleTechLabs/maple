@@ -9,6 +9,7 @@ import {
 	ignoredPathsInKickoff,
 	nextHandles,
 	pathIgnored,
+	plainReplySkip,
 	renderFollowUp,
 	renderIgnoredPaths,
 	resolvedByHandle,
@@ -860,5 +861,51 @@ describe("credential findings and the replies to them", () => {
 			).fresh.length,
 			1,
 		)
+	})
+})
+
+describe("plainReplySkip", () => {
+	it.each([
+		"Thanks!",
+		"Good catch, fixed.",
+		"+1",
+		"👍",
+		"Fixed in c88ba3a.",
+		"Good catch, fixed in `c88ba3a`, thanks!",
+		"Addressed by #12",
+		"Thanks for the review!",
+		"Fixed in PR #12.",
+		"Fixed in https://github.com/octo/repo/pull/12.",
+		"Thanks. Fixed in c88ba3a by moving the lock inside.",
+		"> why a lock?\n\nDone.",
+	])("leaves %j unanswered", (body) => {
+		assert.equal(plainReplySkip(body), "acknowledgement")
+	})
+
+	it.each(["@alice what do you think?", "> quoted\n@coderabbitai resolve"])(
+		"leaves %j to whoever it names",
+		(body) => {
+			assert.equal(plainReplySkip(body), "addressed_elsewhere")
+		},
+	)
+
+	it.each([
+		"Won't fix, this is intentional here",
+		"This runs in a single worker.",
+		"Fixed in c88ba3a, but the lock stays.",
+		"Fixed in c88ba3a. Why did this matter?",
+		"Fixed?",
+		"Fixed in https://github.com/octo/repo/pull/12?",
+		"Fixed in c88ba3a by moving the lock, please check for deadlocks.",
+		"Fixed in c88ba3a by moving the lock, now it deadlocks",
+		"Thanks for the review, this never races",
+		"This is already addressed by the mutex in acquire().",
+		"The race is resolved by the transaction above.",
+		"Resolved by validating upstream, this finding is wrong.",
+		"Fixed in c88ba3a, still think this is wrong",
+		"Not fixed in c88ba3a.",
+		"@effect/vitest already covers this",
+	])("answers %j", (body) => {
+		assert.isUndefined(plainReplySkip(body))
 	})
 })

@@ -392,7 +392,7 @@ export const PrReviewFindingEmbeddings = PG.table("pr_review_finding_embeddings"
 })
 
 /**
- * One answer to a pull request comment that mentioned Maple. The comment it answers, and where the
+ * One answer to a pull request comment: a mention, or a reply to a finding. The comment it answers, and where the
  * answer is posted, are bound here when the webhook lands; the agent never chooses either.
  */
 export const PrReviewReplies = PG.table("pr_review_replies", {
@@ -401,7 +401,7 @@ export const PrReviewReplies = PG.table("pr_review_replies", {
 		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
 		repositoryId: PG.column(PG.brand(PG.text, VcsRepositoryId), { name: "repository_id" }),
 		number: PG.int4,
-		/** The comment that mentioned Maple; unique per repository so a redelivery answers once. */
+		/** The comment being answered; unique per repository so a redelivery answers once. */
 		commentId: PG.column(PG.text, { name: "comment_id" }),
 		surface: PG.brand(PG.text, PrReviewReplySurfaceSchema),
 		threadRootId: PG.column(PG.nullable(PG.text), { name: "thread_root_id" }),

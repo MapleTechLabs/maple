@@ -146,6 +146,51 @@ const verdictOf = (body: string): ReplyVerdict | undefined => {
 	return Arr.some(statements, affirmsDismissal) ? "dismissed" : undefined
 }
 
+/** Phrases that only acknowledge: a clause of nothing else ("Good catch, fixed.") needs no answer. */
+const ACKNOWLEDGEMENT =
+	/(?<![\p{L}\p{N}])(?:ok(?:ay)?|(?:thanks|thank you|thx)(?: (?:so much|a lot))?(?: for (?:the|your) (?:review|catch|feedback|comment|note|pointer|suggestion|heads[- ]up))?|ty|cheers|got it|makes sense|(?:good|nice|great) (?:catch|point|call|find)|agreed|will do|done|fixed|addressed|resolved|\+1)(?![\p{L}\p{N}])/giu
+
+/** Whether a clause is acknowledgements, punctuation and emoji alone. */
+const onlyAcknowledges = (clause: string): boolean =>
+	!/[\p{L}\p{N}?]/u.test(Str.replace(ACKNOWLEDGEMENT, "")(clause))
+
+/** "Fixed in" a commit, pull request or link. "Addressed by the mutex" is a rebuttal, not a fix. */
+const STATED_FIX =
+	/\b(?:fixed|addressed|resolved|done)\s+(?:in|by|with|via)\s+`?(?:[0-9a-f]{7,40}\b|(?:(?:pr|pull request)\s+)?#\d+|https?:\/\/[^\s,]*[^\s,.!?]|(?:the )?(?:latest|last) (?:commit|push)\b)`?/i
+
+/** A turn or request that leaves something to answer: "Fixed in c88ba3a, but the race stays". */
+const CONTRAST = /\b(?:but|however|although|though|except|still|please|can you|could you|let me know)\b/i
+
+/** Whether a clause only says which push fixed the finding, and maybe how. */
+const onlyStatesFix = (clause: string): boolean => {
+	const match = STATED_FIX.exec(clause)
+	if (match === null || CONTRAST.test(clause)) return false
+	const after = Str.slice(Num.sum(match.index, match[0].length))(clause)
+	return (
+		onlyAcknowledges(Str.slice(0, match.index)(clause)) &&
+		(/^\s+(?:by|with|via)\s[^?,]*$/i.test(after) || onlyAcknowledges(after))
+	)
+}
+
+/** Another account's handle opening a reply (GitHub caps one at 39), not a scope (`@effect/vitest`). */
+const LEADING_HANDLE = /^@[a-z\d][a-z\d-]{0,38}(?![\w/-])/i
+
+/**
+ * Why a reply that does not mention Maple needs no answer, or `undefined` when it does. A stated
+ * fix is left to the next review, which checks it against the pushed code.
+ */
+export const plainReplySkip = (body: string): "addressed_elsewhere" | "acknowledgement" | undefined => {
+	const text = Str.trim(
+		Arr.join(
+			Arr.filter(Str.split("\n")(body), (line) => !/^\s*>/.test(line)),
+			"\n",
+		),
+	)
+	if (LEADING_HANDLE.test(text)) return "addressed_elsewhere"
+	const settled = Arr.every(clausesOf(text), (clause) => onlyAcknowledges(clause) || onlyStatesFix(clause))
+	return settled ? "acknowledgement" : undefined
+}
+
 const REOPEN_REPLY_PREFIX = "This problem comes back in `"
 
 /** Replies on a thread posted after Maple's latest reopen comment, so pre-regression verdicts do not settle a reopened finding. */

@@ -172,7 +172,8 @@ export const AGENTS: {
 	},
 	"pr-reply": {
 		name: "pr-reply",
-		description: "Answers a mention on a pull request, and makes a fix when asked.",
+		description:
+			"Answers a mention or a reply to a finding on a pull request, and makes a fix when asked.",
 		prompt: PR_REPLY_SYSTEM_PROMPT,
 		permission: DEFAULT_RULESET,
 		autonomousPermission: PR_REVIEW_RULESETS,
