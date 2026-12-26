@@ -230,8 +230,6 @@ const accessAnalyzerFinding = (
 	)
 }
 
-export { FINDING_EVENT_PATTERN } from "@maple/backend-integrations/aws/security-constants"
-
 /** Findings taken from one event. Security Hub sends a handful at most; the rest are left to the poller. */
 export const MAX_FINDINGS_PER_EVENT = 100
 

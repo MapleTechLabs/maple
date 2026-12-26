@@ -21,7 +21,7 @@ const target = {
 	},
 }
 
-// A fake `aws` that logs every call. Metric stream stacks exist in $AWS_STACKS_IN, findings forwarders in
+// A fake `aws` that logs every call. Metric stream stacks exist in $AWS_STACKS_IN, events forwarders in
 // $AWS_EVENTS_IN, and a forwarder deploy fails in $AWS_EVENTS_DEPLOY_FAILS. The account has
 // Maple's OIDC provider when $AWS_PROVIDER_EXISTS is set, and the roles in $AWS_ROLES_LEFT. The first wait
 // fails with $AWS_WAIT_FAILS (Firehose wrote meanwhile); the first delete call with $AWS_DELETE_FAILS.
@@ -181,14 +181,14 @@ describe("AWS setup scripts", () => {
 		)
 	})
 
-	it("with the security module, passes the events key and forwards every other region's findings", () => {
+	it("with a module that is sent events, passes the events key and forwards every other region's events", () => {
 		const setup = Effect.runSync(
 			renderAwsSetupScript(target, "{}\n", null, { key: "maple_awsev_k", forwarderTemplate: "{}\n" }),
 		)
 		const { status, calls, stderr } = run(setup, { stacksIn: [], eventsDeployFails: "us-west-2" })
-		// A region whose forwarder fails is named and left to the poller; the setup still finishes.
+		// A region whose forwarder fails is named; the setup still finishes.
 		expect(status).toBe(0)
-		expect(stderr).toContain("Could not forward findings from us-west-2")
+		expect(stderr).toContain("Could not forward events from us-west-2")
 		// With why, from the region's own output.
 		expect(stderr).toContain("Rule limit exceeded in us-west-2")
 		expect(stderr).not.toContain("eu-central-1")
@@ -207,7 +207,7 @@ describe("AWS setup scripts", () => {
 		expect(forwarders[0]).toContain("ForwardRoleArn=arn:aws:iam::123456789012:role/forward")
 	})
 
-	it("without the security module, and on cleanup, removes the forwarders where they are", () => {
+	it("without one, and on cleanup, removes the forwarders where they are", () => {
 		const setup = Effect.runSync(renderAwsSetupScript(target, "{}\n", null, null))
 		const removed = (calls: ReadonlyArray<string>) =>
 			Arr.filter(
@@ -235,7 +235,7 @@ describe("AWS setup scripts", () => {
 		})
 		expect(refused.status).toBe(0)
 		expect(refused.stderr).toContain(
-			`Could not remove the findings forwarder from eu-central-1; delete the ${target.eventsStackName} stack there`,
+			`Could not remove the events forwarder from eu-central-1; delete the ${target.eventsStackName} stack there`,
 		)
 	})
 })

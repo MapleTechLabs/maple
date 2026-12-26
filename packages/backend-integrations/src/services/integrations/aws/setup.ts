@@ -5,9 +5,9 @@ import {
 	type AwsSetupPlan,
 } from "@maple/domain/aws"
 import type { AwsAccountId, AwsConnectionId } from "@maple/primitives"
-import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import { forPaste } from "../paste-script"
-import { AGGREGATED_PRODUCTS, FINDING_EVENT_PATTERN } from "./security-constants"
+import { type AwsEventModule, awsEventModulesOf, awsEventPattern } from "./events"
 import { AWS_EVENTS_KEY_HEADER } from "./events-key"
 
 const DOCS_URL = "https://maple.dev/docs/integrations/aws"
@@ -32,23 +32,43 @@ const trustingPrincipal = (plan: AwsSetupPlan, principal: unknown) => ({
 	})),
 })
 
-/** Where a connection with the security module sends finding events, and the key it sends. */
+/** Where a connection whose modules read events sends them, and the key it sends. */
 export interface AwsEventsTarget {
 	readonly endpoint: string
 	readonly key: string
 }
 
-/** The finding events the rules forward: one rule pattern for all four services. */
-const findingEventPattern = {
-	$or: Arr.map(Rec.toEntries(FINDING_EVENT_PATTERN), ([source, detailTypes]) => ({
-		source: [source],
-		"detail-type": detailTypes,
-		// Security Hub also carries the other services' findings, which arrive from them directly.
-		...(source === "aws.securityhub" && {
-			detail: { findings: { ProductName: [{ "anything-but": AGGREGATED_PRODUCTS }] } },
-		}),
-	})),
-}
+/** The rule of each module that reads events: its CloudFormation logical id and what it forwards. */
+const EVENT_RULES = {
+	security: { logicalId: "FindingsRule", carries: "security findings" },
+} as const satisfies Record<AwsEventModule, { readonly logicalId: string; readonly carries: string }>
+
+/** One rule per event module, all with the same target: a pattern has a 2048 character limit. */
+const eventRules = (
+	connectionId: AwsConnectionId,
+	modules: ReadonlyArray<AwsEventModule>,
+	destination: string,
+	target: Readonly<Record<string, unknown>>,
+	condition?: string,
+) =>
+	Rec.fromEntries(
+		Arr.map(modules, (module) => [
+			EVENT_RULES[module].logicalId,
+			{
+				Type: "AWS::Events::Rule",
+				...Option.match(Option.fromUndefinedOr(condition), {
+					onNone: () => undefined,
+					onSome: (condition) => ({ Condition: condition }),
+				}),
+				Properties: {
+					Description: `Maple integration ${connectionId}: ${EVENT_RULES[module].carries} to ${destination}`,
+					EventPattern: awsEventPattern(module),
+					State: "ENABLED",
+					Targets: [target],
+				},
+			},
+		]),
+	)
 
 /** A role EventBridge assumes to deliver one rule's events, allowed `action` on `resource` only. */
 const eventsRole = (description: string, action: string, resource: unknown) => ({
@@ -80,17 +100,21 @@ const eventsRole = (description: string, action: string, resource: unknown) => (
 })
 
 /**
- * The main stack's part of finding events, when its `EventsKey` is set (the setup script sets it;
+ * The main stack's part of events, when its `EventsKey` is set (the setup script sets it;
  * a stack made from the template alone has none and is only polled). Its region's events go to
  * Maple's API destination; every other region's forwarder stack sends its events here first, so
  * the account keeps one connection, and one secret, however many regions it uses.
  */
-const eventsResources = (connectionId: AwsConnectionId, events: Pick<AwsEventsTarget, "endpoint">) => ({
+const eventsResources = (
+	connectionId: AwsConnectionId,
+	modules: ReadonlyArray<AwsEventModule>,
+	events: Pick<AwsEventsTarget, "endpoint">,
+) => ({
 	EventsConnection: {
 		Type: "AWS::Events::Connection",
 		Condition: "DeliverEvents",
 		Properties: {
-			Description: `Maple integration ${connectionId}: the key Maple checks on each finding event`,
+			Description: `Maple integration ${connectionId}: the key Maple checks on each event`,
 			AuthorizationType: "API_KEY",
 			AuthParameters: {
 				ApiKeyAuthParameters: {
@@ -104,50 +128,46 @@ const eventsResources = (connectionId: AwsConnectionId, events: Pick<AwsEventsTa
 		Type: "AWS::Events::ApiDestination",
 		Condition: "DeliverEvents",
 		Properties: {
-			Description: `Maple integration ${connectionId}: security findings to Maple`,
+			Description: `Maple integration ${connectionId}: events to Maple`,
 			ConnectionArn: { "Fn::GetAtt": ["EventsConnection", "Arn"] },
 			InvocationEndpoint: events.endpoint,
 			HttpMethod: "POST",
 			InvocationRateLimitPerSecond: 20,
 		},
 	},
-	EventsDeliveryRole: eventsRole(
-		"Lets EventBridge send security findings to Maple",
-		"events:InvokeApiDestination",
-		{ "Fn::GetAtt": ["EventsDestination", "Arn"] },
-	),
+	EventsDeliveryRole: eventsRole("Lets EventBridge send events to Maple", "events:InvokeApiDestination", {
+		"Fn::GetAtt": ["EventsDestination", "Arn"],
+	}),
 	EventsForwardRole: eventsRole(
-		"Lets other regions' EventBridge forward security findings to this region",
+		"Lets other regions' EventBridge forward events to this region",
 		"events:PutEvents",
 		{ "Fn::Sub": "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default" },
 	),
-	FindingsRule: {
-		Type: "AWS::Events::Rule",
-		Condition: "DeliverEvents",
-		Properties: {
-			Description: `Maple integration ${connectionId}: security findings to Maple`,
-			EventPattern: findingEventPattern,
-			State: "ENABLED",
-			Targets: [
-				{
-					Id: "maple",
-					Arn: { "Fn::GetAtt": ["EventsDestination", "Arn"] },
-					RoleArn: { "Fn::GetAtt": ["EventsDeliveryRole", "Arn"] },
-					RetryPolicy: { MaximumEventAgeInSeconds: 86400, MaximumRetryAttempts: 185 },
-				},
-			],
+	...eventRules(
+		connectionId,
+		modules,
+		"Maple",
+		{
+			Id: "maple",
+			Arn: { "Fn::GetAtt": ["EventsDestination", "Arn"] },
+			RoleArn: { "Fn::GetAtt": ["EventsDeliveryRole", "Arn"] },
+			RetryPolicy: { MaximumEventAgeInSeconds: 86400, MaximumRetryAttempts: 185 },
 		},
-	},
+		"DeliverEvents",
+	),
 })
 
 /**
- * One region's forwarder: its finding events go to the main stack's region, whose rule sends them
+ * One region's forwarder: its events go to the main stack's region, whose rule sends them
  * on to Maple. An event keeps the region it came from.
  */
-export const renderAwsEventsForwarderCloudFormation = (connectionId: AwsConnectionId) =>
+export const renderAwsEventsForwarderCloudFormation = (
+	connectionId: AwsConnectionId,
+	modules: ReadonlyArray<AwsEventModule>,
+) =>
 	`${encodePrettyJson({
 		AWSTemplateFormatVersion: "2010-09-09",
-		Description: `Maple integration ${connectionId}: forwards this region's security findings to ${AWS_STACK_REGION}, where they go to Maple. ${DOCS_URL}`,
+		Description: `Maple integration ${connectionId}: forwards this region's events to ${AWS_STACK_REGION}, where they go to Maple. ${DOCS_URL}`,
 		Parameters: {
 			ForwardRoleArn: {
 				Type: "String",
@@ -155,25 +175,17 @@ export const renderAwsEventsForwarderCloudFormation = (connectionId: AwsConnecti
 			},
 		},
 		Resources: {
-			FindingsRule: {
-				Type: "AWS::Events::Rule",
-				Properties: {
-					Description: `Maple integration ${connectionId}: security findings to ${AWS_STACK_REGION}`,
-					EventPattern: findingEventPattern,
-					State: "ENABLED",
-					Targets: [
-						{
-							Id: "maple-home",
-							Arn: {
-								"Fn::Sub": `arn:\${AWS::Partition}:events:${AWS_STACK_REGION}:\${AWS::AccountId}:event-bus/default`,
-							},
-							RoleArn: { Ref: "ForwardRoleArn" },
-						},
-					],
+			...eventRules(connectionId, modules, AWS_STACK_REGION, {
+				Id: "maple-home",
+				Arn: {
+					"Fn::Sub": `arn:\${AWS::Partition}:events:${AWS_STACK_REGION}:\${AWS::AccountId}:event-bus/default`,
 				},
-			},
+				RoleArn: { Ref: "ForwardRoleArn" },
+			}),
 		},
 	})}\n`
+
+const eventModules = (plan: AwsSetupPlan) => awsEventModulesOf(Arr.map(plan.modules, ({ module }) => module))
 
 /**
  * The stack as a CloudFormation template (JSON, which CloudFormation reads as it reads YAML). An
@@ -214,7 +226,7 @@ export const renderAwsCloudFormation = (
 					NoEcho: true,
 					Default: "",
 					Description:
-						"Sent with each security finding event so Maple knows the connection. Empty: Maple only polls.",
+						"Sent with each event so Maple knows the connection. Empty: no events are sent, Maple only polls.",
 				},
 			}),
 		},
@@ -251,7 +263,7 @@ export const renderAwsCloudFormation = (
 					Tags: plan.tags,
 				},
 			},
-			...(events !== null && eventsResources(connectionId, events)),
+			...(events !== null && eventsResources(connectionId, eventModules(plan), events)),
 		},
 		Outputs: {
 			RoleArn: { Description: "The role Maple assumes", Value: { "Fn::GetAtt": ["MapleRole", "Arn"] } },
@@ -516,15 +528,15 @@ done
 `
 
 /**
- * Deploys the findings forwarder to every enabled region but the main stack's, all at once: a
- * region that fails is named and left to the poller, which reads it either way.
+ * Deploys the events forwarder to every enabled region but the main stack's, all at once: a
+ * region that fails is named, and the setup goes on without its events.
  */
 const deployEventsForwarders = (target: AwsScriptTarget, template: string) => `events_template="$(mktemp)"
 cat > "$events_template" <<'MAPLE_EVENTS_TEMPLATE'
 ${template}MAPLE_EVENTS_TEMPLATE
 forward_role="$(aws cloudformation describe-stacks --region ${AWS_STACK_REGION} --stack-name ${target.stackName} --query "Stacks[0].Outputs[?OutputKey=='EventsForwardRoleArn'].OutputValue" --output text)"
 events_logs="$(mktemp -d)"
-echo "Forwarding security findings from every region to ${AWS_STACK_REGION}..."
+echo "Forwarding events from every region to ${AWS_STACK_REGION}..."
 started=0
 for region in $(aws ec2 describe-regions --region ${AWS_STACK_REGION} --query 'Regions[].RegionName' --output text); do
   if [ "$region" = "${AWS_STACK_REGION}" ]; then continue; fi
@@ -551,14 +563,14 @@ done
 wait
 for failed in "$events_logs"/*.failed; do
   [ -e "$failed" ] || continue
-  echo "Could not forward findings from $(basename "$failed" .failed); Maple keeps reading it on its own:" >&2
+  echo "Could not forward events from $(basename "$failed" .failed); security findings there are still polled, other events are not sent:" >&2
   tail -n 3 "$failed" >&2
 done
 rm -rf "$events_template" "$events_logs"
 `
 
 /**
- * Deletes the findings forwarder from every enabled region it is in, six regions at a time. A region
+ * Deletes the events forwarder from every enabled region it is in, six regions at a time. A region
  * whose delete was refused is named with what to delete there by hand; the rest still go.
  */
 const removeEventsForwarders = (stackName: string) => `events_removed="$(mktemp -d)"
@@ -566,7 +578,7 @@ started=0
 for region in $(aws ec2 describe-regions --region ${AWS_STACK_REGION} --query 'Regions[].RegionName' --output text); do
   (
     if aws cloudformation describe-stacks --region "$region" --stack-name ${stackName} >/dev/null 2>&1; then
-      echo "Removing the findings forwarder from $region..."
+      echo "Removing the events forwarder from $region..."
       aws cloudformation delete-stack --region "$region" --stack-name ${stackName} 2>"$events_removed/$region" ||
         mv "$events_removed/$region" "$events_removed/$region.failed"
     fi
@@ -577,7 +589,7 @@ done
 wait
 for failed in "$events_removed"/*.failed; do
   [ -e "$failed" ] || continue
-  echo "Could not remove the findings forwarder from $(basename "$failed" .failed); delete the ${stackName} stack there:" >&2
+  echo "Could not remove the events forwarder from $(basename "$failed" .failed); delete the ${stackName} stack there:" >&2
   tail -n 3 "$failed" >&2
 done
 rm -rf "$events_removed"
@@ -760,7 +772,10 @@ export const renderAwsSetup = Effect.fn("renderAwsSetup")(function* (
 				? null
 				: {
 						key: events.key,
-						forwarderTemplate: renderAwsEventsForwarderCloudFormation(connectionId),
+						forwarderTemplate: renderAwsEventsForwarderCloudFormation(
+							connectionId,
+							eventModules(plan),
+						),
 					},
 		),
 		cleanupScript: yield* renderAwsCleanupScript(target),

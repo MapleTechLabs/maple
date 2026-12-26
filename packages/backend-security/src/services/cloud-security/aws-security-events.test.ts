@@ -8,7 +8,8 @@ import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, executeSql } from "@maple/backend-testing/test-pglite"
 import { AwsConnectionService } from "@maple/backend-integrations/AwsConnectionService"
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws } from "@maple/backend-integrations/aws/fake-aws"
-import { CloudSecurityEventsService } from "./CloudSecurityEventsService"
+import { AwsEventsService } from "@maple/backend-integrations/AwsEventsService"
+import { AwsSecurityEventHandlerLive } from "./AwsSecurityEventHandlerLive"
 import { CloudSecurityStore } from "./CloudSecurityStore"
 import {
 	IntegrationCostLifecycle,
@@ -52,7 +53,7 @@ const decodeTemplate = Schema.decodeUnknownSync(
 const makeWorld = () => {
 	const testDb = freshDb()
 	const layer = Layer.mergeAll(
-		Layer.effect(CloudSecurityEventsService, CloudSecurityEventsService.make),
+		AwsEventsService.layer.pipe(Layer.provide(AwsSecurityEventHandlerLive)),
 		Layer.effect(AwsConnectionService, AwsConnectionService.make),
 	).pipe(
 		Layer.provideMerge(CloudSecurityStore.layer),
@@ -118,7 +119,7 @@ const connect = (
 
 /** One delivery, as the route makes it: the key first, then the body. */
 const deliver = (connectionId: string, key: string | undefined, body: string) =>
-	CloudSecurityEventsService.use((events) =>
+	AwsEventsService.use((events) =>
 		Effect.flatMap(events.authenticate(connectionId, key), (sender) => events.accept(sender, body)),
 	)
 
@@ -127,9 +128,7 @@ const refusal = (connectionId: string, key: string | undefined, body: string) =>
 	deliver(connectionId, key, body).pipe(
 		Effect.flip,
 		Effect.map((error) =>
-			error._tag === "@maple/backend/cloud-security/CloudSecurityEventRejected"
-				? error.reason
-				: error._tag,
+			error._tag === "@maple/backend/integrations/AwsEventRejected" ? error.reason : error._tag,
 		),
 	)
 
@@ -168,24 +167,17 @@ const activeIds = CloudSecurityStore.use((store) =>
 	),
 )
 
-describe("CloudSecurityEventsService", () => {
+describe("AWS security events", () => {
 	it.effect("stores a finding a connection's key delivers, under that connection", () =>
 		Effect.gen(function* () {
 			{
 				const world = makeWorld()
 				yield* Effect.gen(function* () {
-					const events = yield* CloudSecurityEventsService
 					const store = yield* CloudSecurityStore
 					const connection = yield* connect(world)
-					const key = yield* events.eventsKey(connection.id)
+					const key = yield* setupKey(connection.id)
 					const receipt = yield* deliver(connection.id, key, guardDutyEvent())
-					assert.deepStrictEqual(receipt, {
-						outcome: "stored",
-						reason: null,
-						orgId,
-						findings: 1,
-						skipped: 0,
-					})
+					assert.deepStrictEqual(receipt, { outcome: "stored" })
 					const page = yield* store.listFindings(
 						orgId,
 						{ status: "active" },
@@ -207,10 +199,9 @@ describe("CloudSecurityEventsService", () => {
 				// closes a stored Access Analyzer finding when its deletion event arrives
 				const world = makeWorld()
 				yield* Effect.gen(function* () {
-					const events = yield* CloudSecurityEventsService
 					const store = yield* CloudSecurityStore
 					const connection = yield* connect(world)
-					const key = yield* events.eventsKey(connection.id)
+					const key = yield* setupKey(connection.id)
 					const accessEvent = (detail: Record<string, unknown>) =>
 						encodeJson({
 							source: "aws.access-analyzer",
@@ -245,7 +236,6 @@ describe("CloudSecurityEventsService", () => {
 				// marks the feed an event arrived for, so the poller can slow down for it
 				const world = makeWorld()
 				yield* Effect.gen(function* () {
-					const events = yield* CloudSecurityEventsService
 					const store = yield* CloudSecurityStore
 					const connection = yield* connect(world)
 					// The poller's first read made the feed's state; the event marks only that feed.
@@ -263,7 +253,7 @@ describe("CloudSecurityEventsService", () => {
 							checkedAt: 1,
 						}),
 					)
-					yield* deliver(connection.id, yield* events.eventsKey(connection.id), guardDutyEvent())
+					yield* deliver(connection.id, yield* setupKey(connection.id), guardDutyEvent())
 					const states = yield* store.serviceStates(orgId, connection.id)
 					const pushedAt = (source: string) =>
 						Arr.findFirst(states, (state) => state.source === source).pipe(
@@ -282,11 +272,10 @@ describe("CloudSecurityEventsService", () => {
 			{
 				const world = makeWorld()
 				yield* Effect.gen(function* () {
-					const events = yield* CloudSecurityEventsService
 					const store = yield* CloudSecurityStore
 					const first = yield* connect(world)
 					const second = yield* connect(world, ["security"], "333333333333")
-					const secondKey = yield* events.eventsKey(second.id)
+					const secondKey = yield* setupKey(second.id)
 					const wrongKey = yield* refusal(first.id, secondKey, guardDutyEvent())
 					assert.strictEqual(wrongKey, "bad_key")
 					const noKey = yield* refusal(first.id, undefined, guardDutyEvent())
@@ -305,15 +294,11 @@ describe("CloudSecurityEventsService", () => {
 				// acknowledges without storing: another account's finding, a stray event, the module off
 				const world = makeWorld()
 				yield* Effect.gen(function* () {
-					const events = yield* CloudSecurityEventsService
 					const store = yield* CloudSecurityStore
 					const connection = yield* connect(world)
-					const key = yield* events.eventsKey(connection.id)
+					const key = yield* setupKey(connection.id)
 					const member = yield* deliver(connection.id, key, guardDutyEvent("222222222222"))
-					assert.deepStrictEqual(
-						[member.outcome, member.findings, member.skipped],
-						["stored", 0, 1],
-					)
+					assert.deepStrictEqual(member, { outcome: "stored" })
 					const stray = yield* deliver(
 						connection.id,
 						key,
@@ -324,16 +309,20 @@ describe("CloudSecurityEventsService", () => {
 							detail: {},
 						}),
 					)
-					assert.strictEqual(stray.reason, "not_a_finding_event")
-					const costOnly = yield* connect(world, ["cost"], "444444444444")
-					const off = yield* deliver(
-						costOnly.id,
-						yield* events.eventsKey(costOnly.id),
-						guardDutyEvent(),
-					)
-					assert.strictEqual(off.reason, "module_off")
+					assert.deepStrictEqual(stray, { outcome: "ignored", reason: "unread_event" })
+					const notAnEvent = yield* deliver(connection.id, key, "[]")
+					assert.deepStrictEqual(notAnEvent, { outcome: "ignored", reason: "not_an_event" })
 					const malformed = yield* refusal(connection.id, key, "{not json")
 					assert.strictEqual(malformed, "malformed")
+					yield* Effect.promise(() =>
+						executeSql(
+							world.testDb,
+							`UPDATE aws_connections SET modules = '["cost"]' WHERE id = $1`,
+							[connection.id],
+						),
+					)
+					const off = yield* deliver(connection.id, key, guardDutyEvent())
+					assert.deepStrictEqual(off, { outcome: "ignored", reason: "module_off" })
 					const page = yield* store.listFindings(
 						orgId,
 						{ status: "active" },
@@ -425,7 +414,7 @@ describe("CloudSecurityEventsService", () => {
 					const key = yield* setupKey(connection.id)
 					const event = guardDutyEvent(ACCOUNT, { region: elsewhere })
 					const early = yield* deliver(connection.id, key, event)
-					assert.deepStrictEqual([early.outcome, early.reason], ["ignored", "unknown_region"])
+					assert.deepStrictEqual(early, { outcome: "ignored", reason: "unknown_region" })
 					assert.deepStrictEqual(yield* activeIds, [])
 					// Once the poller reads the region, it reconciles what events store there.
 					yield* verify(world, connection.id, [elsewhere])
@@ -440,7 +429,7 @@ describe("CloudSecurityEventsService", () => {
 					const connection = yield* register()
 					const key = yield* setupKey(connection.id)
 					const early = yield* deliver(connection.id, key, guardDutyEvent())
-					assert.deepStrictEqual([early.outcome, early.reason], ["ignored", "not_verified"])
+					assert.deepStrictEqual(early, { outcome: "ignored", reason: "not_verified" })
 					assert.deepStrictEqual(yield* activeIds, [])
 					yield* verify(world, connection.id)
 					assert.strictEqual(
@@ -528,7 +517,7 @@ describe("CloudSecurityEventsService", () => {
 				// returns security_disabled without recording a push when security is disabled mid-delivery
 				const world = makeWorld()
 				yield* Effect.gen(function* () {
-					const events = yield* CloudSecurityEventsService
+					const events = yield* AwsEventsService
 					const store = yield* CloudSecurityStore
 					const connection = yield* connect(world)
 					const key = yield* setupKey(connection.id)
@@ -540,13 +529,7 @@ describe("CloudSecurityEventsService", () => {
 						]),
 					)
 					const receipt = yield* events.accept(sender, guardDutyEvent())
-					assert.deepStrictEqual(receipt, {
-						outcome: "ignored",
-						reason: "security_disabled",
-						orgId,
-						findings: 0,
-						skipped: 0,
-					})
+					assert.deepStrictEqual(receipt, { outcome: "ignored", reason: "security_disabled" })
 					assert.deepStrictEqual(yield* activeIds, [])
 					const states = yield* store.serviceStates(orgId, connection.id)
 					const pushedAt = Arr.findFirst(states, (state) => state.source === "guardduty").pipe(
