@@ -127,11 +127,15 @@ export const makeAlertRuleEvaluator = (options: {
 		if (rule.signalType === "anomaly") {
 			const open = yield* openGroupKeys(orgId, rule.id)
 			return Arr.map(open, (groupKey) => ({
-				evaluation: applyEvaluationLogic(
-					rule,
-					{ value: 0, sampleCount: 1, hasData: true },
-					"Anomaly detection was removed",
-				),
+				evaluation: {
+					...applyEvaluationLogic(
+						rule,
+						{ value: 0, sampleCount: 1, hasData: true },
+						"Anomaly detection was removed",
+					),
+					// Nothing checked that it recovered, so the all-clear says why it closed.
+					resolutionNote: "Anomaly detection was removed",
+				},
 				groupKey,
 			}))
 		}

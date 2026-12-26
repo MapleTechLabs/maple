@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Duration, Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
+import type { IncidentPushEvent } from "@maple/backend-notifications/push/MobilePushService"
 import { executeSql, useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import {
 	DEFAULT_CLOCK_EPOCH_MS,
@@ -26,6 +27,7 @@ describe("anomaly rules left over from the removed detector", () => {
 		() => {
 			const testDb = freshDb()
 			const events: Array<string> = []
+			const pushes: Array<IncidentPushEvent> = []
 			const fetchImpl: typeof fetch = async (_input, init) => {
 				const text = await new Response(init?.body).text()
 				events.push(/"eventType":"(\w+)"/.exec(text)?.[1] ?? text)
@@ -35,6 +37,7 @@ describe("anomaly rules left over from the removed detector", () => {
 			const layer = Layer.mergeAll(
 				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: [breaching] }), {
 					fetch: fetchImpl,
+					pushes,
 				}),
 				testDb.layer,
 			)
@@ -75,6 +78,11 @@ describe("anomaly rules left over from the removed detector", () => {
 
 				assert.deepStrictEqual(yield* statuses, ["resolved"])
 				assert.deepStrictEqual(events, ["trigger", "resolve"])
+				// A push for an ended anomaly says "The anomaly ended" unless it carries this note.
+				assert.deepStrictEqual(
+					Arr.map(pushes, (push) => push.resolutionNote),
+					[null, "Anomaly detection was removed"],
+				)
 
 				// The rule cannot be edited any more, so it must not keep its destination from being deleted.
 				yield* alerts.deleteDestination(orgId, adminGrants, destination.id)
