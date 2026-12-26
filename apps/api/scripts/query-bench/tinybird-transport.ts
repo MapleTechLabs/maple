@@ -45,14 +45,29 @@ export const tinybirdSettings = (options: {
 	}),
 })
 
-/** A hash of `JSONEachRow` rows; `unordered` rows hash the same in any order. */
-const hashRows = (body: string, results: "ordered" | "unordered") => {
-	const rows = Str.split("\n")(Str.trim(body))
+const failed = (message: string) => new Bench.BenchmarkError({ message })
+
+const JsonRow = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown))
+const STRING_OR_NUMBER = /"(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*/g
+
+/** One row with its keys sorted. Numbers keep their digits: parsed, two large ones could hash alike. */
+const canonicalRow = (line: string) =>
+	Schema.decodeEffect(JsonRow)(
+		line.replace(STRING_OR_NUMBER, (token) => (token.startsWith('"') ? token : `{"$number":"${token}"}`)),
+	).pipe(
+		Effect.mapBoth({
+			onSuccess: Bench.canonicalJson,
+			onFailure: () => failed("Tinybird returned invalid JSONEachRow results."),
+		}),
+	)
+
+/** A hash of the `JSONEachRow` rows the runner asks for; `unordered` rows hash the same in any order. */
+const hashRows = Effect.fnUntraced(function* (body: string, results: "ordered" | "unordered") {
+	const lines = Arr.filter(Str.split("\n")(Str.trim(body)), Str.isNonEmpty)
+	const rows = yield* Effect.forEach(lines, canonicalRow)
 	const canonical = results === "ordered" ? rows : Arr.sort(rows, Order.String)
 	return `tinybird-rows-v1:${createHash("sha256").update(Arr.join(canonical, "\n")).digest("hex")}`
-}
-
-const failed = (message: string) => new Bench.BenchmarkError({ message })
+})
 
 /** Runs each case as one read of `/v0/sql`, posted so a long statement fits. */
 export const makeTinybirdTransport = Effect.fn("bench.tinybirdTransport")(function* (
@@ -76,11 +91,12 @@ export const makeTinybirdTransport = Effect.fn("bench.tinybirdTransport")(functi
 				response.headers[STATISTICS_HEADER] ?? "",
 			).pipe(Effect.mapError(() => failed(`Tinybird sent no ${STATISTICS_HEADER} header.`)))
 			const verify = results ?? (options.verifyResults ? "unordered" : "skip")
+			const resultHash = verify === "skip" ? undefined : yield* hashRows(body, verify)
 			return {
 				queryId: response.headers["x-request-id"] ?? "",
 				wallMs: Num.divideUnsafe(Number(BigInt.subtract(finishedAt, startedAt)), 1_000_000),
 				summary,
-				...(verify !== "skip" && { resultHash: hashRows(body, verify) }),
+				...(resultHash !== undefined && { resultHash }),
 			}
 		}).pipe(
 			// The request carries the token, so a transport failure names only its kind.

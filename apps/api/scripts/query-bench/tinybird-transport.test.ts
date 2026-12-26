@@ -59,7 +59,7 @@ describe("the Tinybird benchmark transport", () => {
 		}),
 	)
 
-	it.effect("hashes rows alike in any order, and apart when one changes", () =>
+	it.effect("hashes rows alike in any row or column order, and apart when a value changes", () =>
 		Effect.gen(function* () {
 			const hashes = (bodies: ReadonlyArray<string>) =>
 				run(client(bodies, []), true).pipe(
@@ -69,6 +69,17 @@ describe("the Tinybird benchmark transport", () => {
 				)
 			assert.strictEqual((yield* hashes([`{"u":"a"}\n{"u":"b"}\n`, `{"u":"b"}\n{"u":"a"}\n`])).size, 1)
 			assert.strictEqual((yield* hashes([`{"u":"a"}\n`, `{"u":"c"}\n`])).size, 2)
+			assert.strictEqual((yield* hashes([`{"u":"a 1","n":[-1.5]}`, `{"n":[-1.5],"u":"a 1"}`])).size, 1)
+			// Past 2^53, where a parsed number would round both to the same value.
+			assert.strictEqual((yield* hashes([`{"n":9007199254740993}`, `{"n":9007199254740992}`])).size, 2)
+		}),
+	)
+
+	it.effect("asks for one row per line when it hashes them", () =>
+		Effect.gen(function* () {
+			const sent: Parameters<typeof client>[1] = []
+			yield* run(client([`{"u":"a"}`], sent), true)
+			assert.match(sent[0]?.sql ?? "", /FORMAT JSONEachRow$/)
 		}),
 	)
 
