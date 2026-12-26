@@ -623,6 +623,7 @@ export const MIGRATION_AT = {
 	service_silent: {
 		...IMPORTING,
 		services: servicesLive(190, 186, null, 150),
+		live_at: minutesAgo(190),
 		history: IMPORTED,
 		import_state: "done",
 		import_finished_at: minutesAgo(20),
@@ -633,7 +634,7 @@ export const MIGRATION_AT = {
 		services: servicesLive(420, 415, 409, 380),
 		live_at: minutesAgo(420),
 		import_finished_at: minutesAgo(60),
-		next_step: step("check", "wait", "waiting_to_check", { until: minutesAgo(-1020) }),
+		next_step: step("check", "wait", "waiting_to_check", { until: minutesAgo(-1060) }),
 	},
 	start_check: IN_MAPLE,
 	checking: {
