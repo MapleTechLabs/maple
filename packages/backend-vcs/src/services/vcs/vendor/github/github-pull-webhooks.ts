@@ -276,7 +276,7 @@ export const makePullWebhooks = (reviewerMention: string, appBotLogin: string | 
 		})
 
 	// A comment becomes a job only when it is new, on a pull request, written by a person, and
-	// addressed to the reviewer; everything else is filtered here so the queue never carries it.
+	// either mentions the reviewer or replies in a review thread; everything else is filtered here so the queue never carries it.
 	const commentSkip = (reason: string) =>
 		Effect.annotateCurrentSpan({
 			"vcs.webhook.outcome": "skipped",
@@ -361,7 +361,10 @@ export const makePullWebhooks = (reviewerMention: string, appBotLogin: string | 
 			if (payload.action !== "created") return yield* commentSkip("comment_action")
 			if (payload.comment.user === null || payload.comment.user.type === "Bot")
 				return yield* commentSkip("comment_by_bot")
-			if (!mentionsReviewer(body, reviewerMention)) return yield* commentSkip("comment_no_mention")
+			const mentioned = mentionsReviewer(body, reviewerMention)
+			const rootId = payload.comment.in_reply_to_id
+			if (!mentioned && (rootId === undefined || rootId === null))
+				return yield* commentSkip("comment_no_mention")
 			yield* Effect.annotateCurrentSpan({
 				"vcs.webhook.outcome": "handled",
 				"vcs.pull_request.number": payload.pull_request.number,
@@ -375,11 +378,12 @@ export const makePullWebhooks = (reviewerMention: string, appBotLogin: string | 
 				number: payload.pull_request.number,
 				commentId: String(payload.comment.id),
 				surface: "review_thread",
-				threadRootId: String(payload.comment.in_reply_to_id ?? payload.comment.id),
+				threadRootId: String(rootId ?? payload.comment.id),
 				authorLogin: payload.comment.user.login,
 				authorAssociation: payload.comment.author_association ?? "NONE",
 				body: capQueueText(body, PULL_BODY_MAX_BYTES),
 				command: parseReplyCommand(body, reviewerMention).command,
+				...(mentioned ? undefined : { plainReply: true }),
 				url: payload.comment.html_url,
 				...Option.match(Option.fromUndefinedOr(payload.comment.path), {
 					onNone: () => undefined,

@@ -310,6 +310,7 @@ describe("GithubProvider.webhookToJobs", () => {
 	)
 
 	interface CommentOverrides {
+		readonly in_reply_to_id?: null
 		readonly body?: string
 		readonly user?: { readonly login: string; readonly type: string }
 	}
@@ -362,6 +363,28 @@ describe("GithubProvider.webhookToJobs", () => {
 				assert.strictEqual(job.commentId, "901")
 				assert.strictEqual(job.path, "src/a.ts")
 				assert.strictEqual(job.authorAssociation, "MEMBER")
+				assert.isUndefined(job.plainReply)
+			}).pipe(Effect.provide(providerLayer()))
+
+			// maps a reply without a mention as plain, and drops a thread's first comment without one
+			yield* Effect.gen(function* () {
+				const provider = yield* GithubProvider
+				const map = (body: string) =>
+					provider.webhookToJobs({
+						headers: {
+							"x-github-event": "pull_request_review_comment",
+							"x-hub-signature-256": sign(body),
+						},
+						rawBody: body,
+					})
+				const plain = { body: "This runs in a single worker." }
+				const job = nth(yield* map(commentBody("pull_request_review_comment", plain)), 0)
+				assert.strictEqual(job.kind, "pull-request-comment")
+				if (job.kind !== "pull-request-comment") return
+				assert.isTrue(job.plainReply)
+				assert.strictEqual(job.threadRootId, "800")
+				const root = commentBody("pull_request_review_comment", { ...plain, in_reply_to_id: null })
+				assert.lengthOf(yield* map(root), 0)
 			}).pipe(Effect.provide(providerLayer()))
 
 			// drops comments that do not mention the reviewer, come from a bot, or are on an issue
