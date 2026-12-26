@@ -297,6 +297,12 @@ const readGroupNames = Effect.fn("UsersReads.groupNames")(function* (
  */
 const RECENT_ROWS = [20_000, 200_000] as const
 
+/**
+ * How far back the unfiltered first page looks before ranking the whole window: a busy org fills it
+ * from the last hour, reading one or two of the rollup's day partitions.
+ */
+const RECENT_SPANS_MS = [HOUR_MS, DAY_MS] as const
+
 /** The most users a filter may match and still be read in full; `uniq` is exact up to 65536. */
 const MATCHING_USERS_MAX = 50_000
 
@@ -310,10 +316,15 @@ interface ListPage<Row> {
 	 * it, from this `toString` DateTime64 (the instant after the floor) down.
 	 */
 	readonly resume?: string
+	/** The page's rollup totals, when its users were known before its rows. */
+	readonly totals?: ReadonlyArray<UserTotals>
 }
 
+type UserTotals = CH.InferQueryOutput<ReturnType<typeof CH.userActivityTotalsQuery>>
+
 /**
- * One directory page over a bounded set of users. A filter matching few users reads them all;
+ * One directory page over a bounded set of users. The unfiltered first page names its users first,
+ * from the newest slice that holds enough. A filter matching few users reads them all;
  * otherwise only the users active after the newest {@link RECENT_ROWS} rows, who outrank the rest.
  */
 const listPage = <Row, E, R>(
@@ -323,6 +334,7 @@ const listPage = <Row, E, R>(
 	filter: CH.UsersListFilter,
 	limit: number,
 	run: (bound: CH.UsersListBound | undefined) => Effect.Effect<ReadonlyArray<Row>, E, R>,
+	readTotals: (userIds: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<UserTotals>, E, R>,
 ) =>
 	Effect.gen(function* () {
 		const warehouse = yield* WarehouseQueryService
@@ -344,6 +356,42 @@ const listPage = <Row, E, R>(
 			if (Option.isSome(matching) && matching.value.users <= MATCHING_USERS_MAX)
 				return yield* whole({ matching: true })
 		}
+		/** The page of the users seen in the window's last `spanMs`; none when they do not fill it. */
+		const recent = (spanMs: number) =>
+			Effect.gen(function* () {
+				const { startMs, endMs } = windowMs(params)
+				const sinceMs = Num.subtract(endMs, spanMs)
+				// The rollup's first hour may begin before the window: only a later slice bounds it.
+				const isWhole = sinceMs <= startMs
+				const found = yield* warehouse.compiledQuery(
+					tenant,
+					CH.compile(
+						CH.usersRecentIdsQuery(
+							scope,
+							Num.increment(limit),
+							isWhole ? undefined : formatWarehouseDateTime(sinceMs),
+						),
+						params,
+					),
+					{ profile: "list", context: "usersRecentIds" },
+				)
+				const userIds = Arr.map(found, (row) => row.userId)
+				if (!Arr.isReadonlyArrayNonEmpty(userIds))
+					return isWhole ? Option.some<ListPage<Row>>({ rows: [] }) : Option.none<ListPage<Row>>()
+				if (!isWhole && userIds.length <= limit) return Option.none<ListPage<Row>>()
+				const [rows, totals] = yield* Effect.all([run({ userIds }), readTotals(userIds)], {
+					concurrency: 2,
+				})
+				return Option.some<ListPage<Row>>({ rows, totals })
+			})
+		if (filter.after === undefined && !CH.usersListFiltered(filter)) {
+			const [hour, day] = RECENT_SPANS_MS
+			const page = yield* recent(hour).pipe(
+				Effect.flatMap(Option.match({ onNone: () => recent(day), onSome: Effect.succeedSome })),
+			)
+			yield* Effect.annotateCurrentSpan({ "maple.users.list_recent": Option.isSome(page) })
+			if (Option.isSome(page)) return page.value
+		}
 		/** The users active after the newest `rows` rows; none when the window holds fewer rows. */
 		const ranked = (rows: number) =>
 			warehouse
@@ -356,7 +404,7 @@ const listPage = <Row, E, R>(
 					Effect.flatMap((floor) =>
 						Option.isSome(floor) && floor.value.rows >= rows
 							? Effect.asSome(
-									Effect.map(run({ since: floor.value.floor }), (page) => ({
+									Effect.map(run({ since: floor.value.floor }), (page): ListPage<Row> => ({
 										rows: page,
 										resume: floor.value.resume,
 									})),
@@ -377,9 +425,15 @@ const listPage = <Row, E, R>(
 		return page.rows.length > limit ? { rows: page.rows } : page
 	})
 
+export interface UsersListOptions {
+	/** Answer each user's `topRoute`, else `null`: the costliest column, which the directory never shows. */
+	readonly topRoutes?: boolean
+}
+
 export const readUsersList = Effect.fn("UsersReads.list")(function* (
 	tenant: TenantContext,
 	payload: UsersListRequest,
+	options: UsersListOptions = {},
 ) {
 	const warehouse = yield* WarehouseQueryService
 	yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
@@ -411,7 +465,8 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 		}),
 	}
 	const params = { orgId: tenant.orgId, startTime: payload.startTime, endTime: payload.endTime }
-	// The rollup keeps no name, so a search there first finds the MCP users whose span name matches.
+	// Before migration 0065 the rollup keeps no name, so a search first finds the MCP users whose span
+	// name matches.
 	const searchUserIds = (scope: CH.UsersScope) =>
 		payload.search === undefined || scope.activityRollup !== true || mcpServersInScope(scope).length === 0
 			? Effect.succeed([])
@@ -444,33 +499,52 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 				context: "usersList",
 			},
 		)
-	const fetched = yield* withRollupFallback(scope, { rows: [] }, (scope) =>
-		Effect.flatMap(searchUserIds(scope), (ids) => {
-			const scoped = { ...filter, searchUserIds: ids }
-			const page = (scope: CH.UsersScope) =>
-				listPage(tenant, params, scope, scoped, limit, (bound) => listRows(scope, scoped, bound))
-			const rollup = scope.activityRollup
-			const channels = {
-				...scope,
-				...Option.match(Option.fromUndefinedOr(rollup), {
-					onNone: () => undefined,
-					onSome: (rollup) => ({ requestChannels: rollup }),
-				}),
-			}
-			return page({
-				...channels,
-				...Option.match(Option.fromUndefinedOr(rollup), {
-					onNone: () => undefined,
-					onSome: (rollup) => ({ activityIdentity: rollup }),
-				}),
-			}).pipe(
-				// A rollup without migration 0065's identity: the users, named from replays and MCP only.
-				Effect.catchIf(isMissingUserActivityIdentity, () => page(channels)),
-				// A rollup without migration 0058's channel counts: the users, without channels.
-				Effect.catchIf(isMissingUserActivityChannels, () => page(scope)),
+	const readTotals = (userIds: ReadonlyArray<string>) =>
+		userIds.length === 0
+			? Effect.succeed([])
+			: rollupRead(
+					warehouse.compiledQuery(
+						tenant,
+						CH.compile(
+							CH.userActivityTotalsQuery({
+								userIds,
+								namespaces: scope.namespaces,
+								topRoutes: options.topRoutes === true,
+							}),
+							params,
+						),
+						{ profile: "list", context: "userActivityTotals" },
+					),
+				).pipe(Effect.map((found) => Option.getOrElse(found, () => [])))
+	const fetched = yield* withRollupFallback(scope, { rows: [], isUnnamed: false }, (scope) => {
+		const page = (scope: CH.UsersScope, filter: CH.UsersListFilter) =>
+			listPage(
+				tenant,
+				params,
+				scope,
+				filter,
+				limit,
+				(bound) => listRows(scope, filter, bound),
+				readTotals,
 			)
-		}),
-	)
+		const rollup = scope.activityRollup === true
+		const channels = { ...scope, requestChannels: rollup }
+		// The MCP spans' names, read only where the rollup lacks them: that scan is the page's slowest.
+		const unnamed = (scope: CH.UsersScope) =>
+			Effect.flatMap(searchUserIds(scope), (searchUserIds) =>
+				Effect.map(page(scope, { ...filter, searchUserIds }), (found) => ({
+					...found,
+					isUnnamed: rollup,
+				})),
+			)
+		return page({ ...channels, activityIdentity: rollup }, filter).pipe(
+			Effect.map((found) => ({ ...found, isUnnamed: false })),
+			// A rollup without migration 0065's identity: the users, named from replays and MCP only.
+			Effect.catchIf(isMissingUserActivityIdentity, () => unnamed(channels)),
+			// A rollup without migration 0058's channel counts: the users, without channels.
+			Effect.catchIf(isMissingUserActivityChannels, () => unnamed(scope)),
+		)
+	})
 	const rows = fetched.rows.slice(0, limit)
 	const last = rows.at(-1)
 	// A partial page holds every user above its floor, not a full page: more may follow it, and
@@ -490,7 +564,7 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 						userId: payload.after?.userId ?? RESUME_USER_ID,
 					})),
 				)
-	// The rollup keeps no name: a page's unnamed users take the one their MCP spans carry.
+	// Where the rollup keeps no name, a page's unnamed users take the one their MCP spans carry.
 	// A row missing either the name or the email takes the missing one from its MCP spans.
 	const unnamed = Arr.map(
 		Arr.filter(rows, (row) => row.name === "" || row.email === ""),
@@ -498,22 +572,10 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 	)
 	const [totals, mcpNames, groupNames] = yield* Effect.all(
 		[
-			rows.length === 0
-				? Effect.succeed([])
-				: rollupRead(
-						warehouse.compiledQuery(
-							tenant,
-							CH.compile(
-								CH.userActivityTotalsQuery({
-									userIds: Arr.map(rows, (row) => row.userId),
-									namespaces: scope.namespaces,
-								}),
-								params,
-							),
-							{ profile: "list", context: "userActivityTotals" },
-						),
-					).pipe(Effect.map((found) => Option.getOrElse(found, () => []))),
-			unnamed.length === 0 || mcpServersInScope(scope).length === 0
+			fetched.totals === undefined
+				? readTotals(Arr.map(rows, (row) => row.userId))
+				: Effect.succeed(fetched.totals),
+			!fetched.isUnnamed || unnamed.length === 0 || mcpServersInScope(scope).length === 0
 				? Effect.succeed([])
 				: warehouse.compiledQuery(
 						tenant,
