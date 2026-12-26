@@ -45,6 +45,11 @@ const ITEMS = [
 	"card-in-import",
 	"history-only",
 	"long-quiet",
+	"past-connect",
+	"past-find",
+	"past-live",
+	"past-history",
+	"past-check",
 ] as const
 type Item = (typeof ITEMS)[number]
 
@@ -97,6 +102,13 @@ const answersOf = (item: Item): MigrationAnswers => {
 					agent_last_seen_at: "2026-12-18T09:00:00.000Z",
 				}),
 			}
+		case "past-connect":
+		case "past-find":
+		case "past-live":
+		case "past-history":
+			return { migration: Effect.succeed(MIGRATION_AT.review_check) }
+		case "past-check":
+			return { migration: Effect.succeed(MIGRATION_AT.finished) }
 		default:
 			return { migration: Effect.succeed(MIGRATION_AT[item]) }
 	}
@@ -144,6 +156,16 @@ const seedOf = (item: Item): Partial<MigrationModel> => {
 					question: { _tag: "SkipTool", tool: "datadog", name: "Datadog" },
 				},
 			}
+		case "past-connect":
+			return { openStep: { migrationId: MIGRATION_ID, step: "connect" } }
+		case "past-find":
+			return { openStep: { migrationId: MIGRATION_ID, step: "find" } }
+		case "past-live":
+			return { openStep: { migrationId: MIGRATION_ID, step: "live" } }
+		case "past-history":
+			return { openStep: { migrationId: MIGRATION_ID, step: "history" } }
+		case "past-check":
+			return { openStep: { migrationId: MIGRATION_ID, step: "check" } }
 		default:
 			return {}
 	}

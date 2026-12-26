@@ -175,7 +175,7 @@ const accessRow = (tool: V2MigrationTool): NowRow => {
 }
 
 /** "12 of 15 services send live data". */
-const servicesLiveLabel = (migration: V2Migration): string => {
+export const servicesLiveLabel = (migration: V2Migration): string => {
 	const live = liveServices(migration).length
 	const planned = plannedServices(migration).length
 	return `${live} of ${countLabel(planned, "service")} ${live === 1 || planned === 1 ? "sends" : "send"} live data`

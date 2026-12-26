@@ -5,6 +5,7 @@ import { AnswerTrail } from "@maple/views/kit/AnswerTrail"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
+import { IconButton } from "@maple/views/kit/IconButton"
 import type { MenuEntry } from "@maple/views/kit/MenuView"
 import { Panel } from "@maple/views/kit/Panel"
 import { PageTitle } from "@maple/views/kit/PageLayout"
@@ -15,14 +16,15 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option } from "effect"
 import { DashboardPage } from "../../kit/DashboardPage"
 import type { MigrationQueries, PageState } from "./def"
-import { isOpen, openPrompt, stepPosition, trailSteps } from "./derive"
+import { isOpen, openPrompt, openStepOf, stepPosition, stepsBeside, trailSteps } from "./derive"
 import { HELP_LINKS } from "./help"
-import { type MigrationConfirm, MigrationMessage } from "./messages"
+import { type MigrationConfirm, MigrationMessage, type TrailStep } from "./messages"
 import { CODE_NOTE, MIGRATION_GUIDE_URL, promptSentence } from "./prompt"
 import { CompareProgress, ReviewRows } from "./view-check"
 import { HistoryChoice, ImportProgress } from "./view-history"
 import { NowBox, PromptPreview } from "./view-now"
 import { CopyPromptButton, type H, type Part } from "./view-parts"
+import { PastStep } from "./view-past"
 import { OpenSheet } from "./view-sheets"
 import { ToolsPanel } from "./view-tools"
 import { nowText } from "./words"
@@ -127,21 +129,45 @@ const Actions = (h: H, state: PageState, migration: V2Migration) =>
 		onEmit: (event) => (event._tag === "SelectedItem" ? pickedMore(event.value) : undefined),
 	})
 
+/** The trail on a phone: the step that shows, with the ones beside it. */
+const StepPager = (h: H, migration: V2Migration, open: TrailStep | null) => {
+	const { previous, next } = stepsBeside(migration, open)
+	const arrow = (label: string, icon: IconName, isDisabled: boolean, step: TrailStep | null) => {
+		const button = IconButton(h, { label, variant: "ghost", size: "icon-sm", isDisabled }, [
+			Icon(h, icon),
+		])
+		return isDisabled ? button : button.on("click", MigrationMessage.PickedStep({ step }))
+	}
+	return HStack(h, { gap: "1", className: "-ms-1.5 @2xl/page:hidden" }).children(
+		arrow("Previous step", "ChevronLeftIcon", previous === null, previous),
+		Typography(h, { size: "xs", tone: "muted" }).children(
+			stepPosition(migration, open) ?? "All steps done",
+		),
+		arrow("Next step", "ChevronRightIcon", open === null, next),
+	)
+}
+
 /** The title over the trail, with the actions beside it on every width. */
 const Header = (h: H, state: PageState, migration: V2Migration) => {
-	const position = stepPosition(migration)
+	const open = openStepOf(state.model, migration)
 	return HStack(h, { gap: "3", align: "start", justify: "between", wrap: true }).children(
 		VStack(h, { gap: "2", shrink: true }).children(
 			PageTitle(h, { leading: "row" }).children("Migration to Maple"),
 			AnswerTrail(h, {
-				steps: trailSteps(migration),
+				steps: Arr.map(trailSteps(migration), (entry) => ({
+					...entry,
+					isOpen: entry.step === open,
+					onClick:
+						entry.state === "done"
+							? MigrationMessage.PickedStep({ step: entry.step === open ? null : entry.step })
+							: entry.state !== "next" && open !== null
+								? MigrationMessage.PickedStep({ step: null })
+								: null,
+				})),
 				label: "Migration steps",
 				className: "hidden @2xl/page:flex",
 			}),
-			position !== null &&
-				Typography(h, { size: "xs", tone: "muted", className: "@2xl/page:hidden" }).children(
-					position,
-				),
+			StepPager(h, migration, open),
 		),
 		Actions(h, state, migration),
 	)
@@ -256,17 +282,23 @@ export const StartPage = (h: H, state: PageState) => {
 	])
 }
 
-export const FollowPage = (h: H, state: PageState, migration: V2Migration, queries: MigrationQueries) =>
-	DashboardPage(h, { titleContent: Header(h, state, migration) }, [
+export const FollowPage = (h: H, state: PageState, migration: V2Migration, queries: MigrationQueries) => {
+	const open = openStepOf(state.model, migration)
+	return DashboardPage(h, { titleContent: Header(h, state, migration) }, [
 		VStack(h, { gap: "6", className: "min-w-0" }).children(
-			NowBox(h, state, migration, bodyOf(h, state, migration, queries)),
-			migration.next_step.step === "find" &&
-				migration.tools.length > 0 &&
-				ToolsPanel(h, state, migration, queries.toolItems),
+			...(open === null
+				? [
+						NowBox(h, state, migration, bodyOf(h, state, migration, queries)),
+						migration.next_step.step === "find" &&
+							migration.tools.length > 0 &&
+							ToolsPanel(h, state, migration, queries.toolItems),
+					]
+				: [PastStep(h, state, migration, open, queries)]),
 		),
 		OpenSheet(h, state, migration, queries),
 		Question(h, state, migration),
 	])
+}
 
 export const LoadingPage = (h: H) =>
 	DashboardPage(h, { title: "Migration to Maple" }, [

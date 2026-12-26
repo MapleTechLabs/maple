@@ -8,9 +8,11 @@ import {
 	importedShare,
 	importProgress,
 	openPrompt,
+	openStepOf,
 	pollEvery,
 	sidebarBadge,
 	stepPosition,
+	stepsBeside,
 	toolTabs,
 	trailSteps,
 	usageOf,
@@ -356,6 +358,22 @@ describe("what follows from a migration", () => {
 		const next_step = { ...stopped.next_step, step: "remove" as const }
 		expect(stepPosition({ ...stopped, next_step })).toBeNull()
 		expect(stepPosition(stopped)).toBe("Step 4 of 5: History")
+	})
+
+	it("shows a done step only while it is done, and only of its own migration", () => {
+		const { choose_history: migration, needs_access } = MIGRATION_AT
+		const openStep = { migrationId: migration.id, step: "live" } as const
+		expect(openStepOf({ openStep }, migration)).toBe("live")
+		expect(openStepOf({ openStep }, needs_access)).toBeNull()
+		expect(openStepOf({ openStep }, { ...migration, scope: "history" })).toBeNull()
+		expect(openStepOf({ openStep: { ...openStep, migrationId: "another" } }, migration)).toBeNull()
+		expect(stepsBeside(migration, null)).toEqual({ previous: "live", next: null })
+		expect(stepsBeside(migration, "connect")).toEqual({ previous: null, next: "find" })
+	})
+
+	it("says so when there was no history to import", () => {
+		const migration = { ...MIGRATION_AT.start_check, import_approved_at: null }
+		expect(trailSteps(migration)[3]).toMatchObject({ state: "done", answer: "No history" })
 	})
 
 	it("has a tab for each kind the agent reported about a tool", () => {

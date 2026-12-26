@@ -1,11 +1,11 @@
 /** The box that says what happens now, whose turn it is and what to do about it. */
 import type { V2Migration } from "@maple/domain/http/v2"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
+import { type Tone, TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { Heading } from "@maple/views/kit/Heading"
-import { Icon } from "@maple/views/kit/Icon"
+import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { Meter } from "@maple/views/kit/Meter"
 import { Panel } from "@maple/views/kit/Panel"
 import { Spinner } from "@maple/views/kit/Spinner"
@@ -173,6 +173,64 @@ const NowLine = (h: H, state: PageState, row: NowRow, isFirst: boolean) =>
 		),
 	})
 
+type BoxHeadOptions = Readonly<{
+	/** The state in a word, with its color and icon. */
+	label: string
+	tone: Tone
+	icon: IconName
+	/** Beside the state. */
+	note: string | null
+	title: string
+	detail: string | null
+	actions: ReadonlyArray<Part | false>
+	className?: string | undefined
+}>
+
+/** The top of a step's box: its state, what it says and what to press. */
+export const BoxHead = (h: H, options: BoxHeadOptions) => {
+	const { label, tone, icon, note, title, detail, actions, className } = options
+	return h.div
+		.class(
+			cn(
+				SECTION,
+				"flex flex-col gap-3.5 @2xl/page:flex-row @2xl/page:items-center @2xl/page:gap-6",
+				className,
+			),
+		)
+		.children(
+			VStack(h, { gap: "1", grow: true, shrink: true })
+				.attrs({ role: "status", "aria-live": "polite" })
+				.children(
+					HStack(h, { gap: "1.5", wrap: true }).children(
+						icon === "LoaderIcon"
+							? Spinner(h, `shrink-0 ${TONE_TEXT[tone]}`, 14)
+							: Icon(h, icon, { size: 14, className: `shrink-0 ${TONE_TEXT[tone]}` }),
+						Typography(h, { size: "xs", weight: "medium", statusTone: tone }).children(label),
+						note !== null && Typography(h, { size: "xs", tone: "muted" }).children(note),
+					),
+					Heading(h, {
+						level: 2,
+						variant: "card",
+						className: "text-balance break-words",
+					}).children(title),
+					detail !== null &&
+						Typography(h, {
+							as: "p",
+							size: "ui",
+							tone: "muted",
+							className: "text-pretty",
+						}).children(detail),
+				),
+			actions.length > 0 &&
+				HStack(h, {
+					gap: "2",
+					wrap: true,
+					// Under the text on a phone, the main button comes first.
+					className: "shrink-0 @max-2xl/page:flex-wrap-reverse",
+				}).children(...actions),
+		)
+}
+
 /** `body`: what the step is about, in the same box. */
 export const NowBox = (h: H, state: PageState, migration: V2Migration, body: Part | false | null) => {
 	const next = migration.next_step
@@ -186,60 +244,23 @@ export const NowBox = (h: H, state: PageState, migration: V2Migration, body: Par
 	return Panel(h, { edge, divided: true })
 		.attr("aria-label", "What happens now")
 		.children(
-			h.div
-				.class(
-					cn(
-						SECTION,
-						"flex flex-col gap-3.5 @2xl/page:flex-row @2xl/page:items-center @2xl/page:gap-6",
-						edge === "live" && "bg-primary-a1",
-						edge === "warn" && "bg-severity-warn-a1",
-					),
-				)
-				.children(
-					VStack(h, { gap: "1", grow: true, shrink: true })
-						.attrs({ role: "status", "aria-live": "polite" })
-						.children(
-							HStack(h, { gap: "1.5", wrap: true }).children(
-								turn.icon === "LoaderIcon"
-									? Spinner(h, `shrink-0 ${TONE_TEXT[turn.tone]}`, 14)
-									: Icon(h, turn.icon, {
-											size: 14,
-											className: `shrink-0 ${TONE_TEXT[turn.tone]}`,
-										}),
-								Typography(h, {
-									size: "xs",
-									weight: "medium",
-									statusTone: turn.tone,
-								}).children(turn.label),
-								text.note !== null &&
-									Typography(h, { size: "xs", tone: "muted" }).children(text.note),
-							),
-							Heading(h, {
-								level: 2,
-								variant: "card",
-								className: "text-balance break-words",
-							}).children(text.title),
-							text.detail !== null &&
-								Typography(h, {
-									as: "p",
-									size: "ui",
-									tone: "muted",
-									className: "text-pretty",
-								}).children(text.detail),
-						),
-					(text.main !== null || text.others.length > 0) &&
-						HStack(h, {
-							gap: "2",
-							wrap: true,
-							// Under the text on a phone, the main button comes first.
-							className: "shrink-0 @max-2xl/page:flex-wrap-reverse",
-						}).children(
-							...Arr.map(text.others, (other) =>
-								ActionButton(h, state, other, { variant: "ghost" }),
-							),
-							text.main !== null && ActionButton(h, state, text.main, { variant: "default" }),
-						),
-				),
+			BoxHead(h, {
+				...turn,
+				note: text.note,
+				title: text.title,
+				detail: text.detail,
+				className: cn(edge === "live" && "bg-primary-a1", edge === "warn" && "bg-severity-warn-a1"),
+				actions:
+					text.main === null && text.others.length === 0
+						? []
+						: [
+								...Arr.map(text.others, (other) =>
+									ActionButton(h, state, other, { variant: "ghost" }),
+								),
+								text.main !== null &&
+									ActionButton(h, state, text.main, { variant: "default" }),
+							],
+			}),
 			text.rows.length > 0 &&
 				RowList(
 					h,

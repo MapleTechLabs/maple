@@ -260,8 +260,7 @@ const CannotMoveSheet = (h: H, migration: V2Migration, reads: MigrationQueries["
 export const OpenSheet = (h: H, state: PageState, migration: V2Migration, queries: MigrationQueries) => {
 	const { sheet } = state.model
 	// The page can move on to another migration meanwhile: this is not the one asked for.
-	if (sheet === null || sheet.migrationId !== migration.id || !isOpen(migration)) return null
-	return sheet._tag === "Difference"
-		? DifferenceSheet(h, state, migration, sheet, queries.differing)
-		: CannotMoveSheet(h, migration, queries.cannotMove)
+	if (sheet === null || sheet.migrationId !== migration.id) return null
+	if (sheet._tag === "CannotMove") return CannotMoveSheet(h, migration, queries.cannotMove)
+	return isOpen(migration) ? DifferenceSheet(h, state, migration, sheet, queries.differing) : null
 }

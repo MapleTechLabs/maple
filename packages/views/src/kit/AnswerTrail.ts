@@ -1,3 +1,4 @@
+import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
@@ -34,10 +35,22 @@ const DoneStep = <M>(h: Html.H<M>, step: AnswerTrailStep<M>) => {
 					hasAnswer
 						? "hover:bg-surface-sunken active:bg-surface-sunken"
 						: "hover:text-foreground active:text-foreground",
+					step.isOpen === true && "border-primary bg-surface-sunken text-foreground",
 				),
+				isSelected: step.isOpen,
 			})
 				.on("click", onClick)
 				.children(check, text)
+}
+
+/** The current step is text, and a way back to it while a done one is open. */
+const Current = <M>(h: Html.H<M>, step: AnswerTrailStep<M>, look: string, icon: View.Content<M> | false) => {
+	const onClick = step.onClick ?? null
+	return onClick === null
+		? h.span.class(look).children(icon, step.label)
+		: Pressable(h, { label: `Go to ${step.label}`, className: look })
+				.on("click", onClick)
+				.children(icon, step.label)
 }
 
 const StepBody = <M>(h: Html.H<M>, entry: AnswerTrailStep<M>) => {
@@ -45,17 +58,19 @@ const StepBody = <M>(h: Html.H<M>, entry: AnswerTrailStep<M>) => {
 		case "done":
 			return DoneStep(h, entry)
 		case "blocked":
-			return h.span
-				.class(
-					"inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-severity-warn underline decoration-severity-warn underline-offset-4",
-				)
-				.children(Icon(h, "AlertWarningIcon", { size: 12 }), entry.label)
+			return Current(
+				h,
+				entry,
+				"inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-severity-warn underline decoration-severity-warn underline-offset-4",
+				Icon(h, "AlertWarningIcon", { size: 12 }),
+			)
 		case "current":
-			return h.span
-				.class(
-					"whitespace-nowrap font-medium text-foreground underline decoration-primary underline-offset-4",
-				)
-				.children(entry.label)
+			return Current(
+				h,
+				entry,
+				"whitespace-nowrap font-medium text-foreground underline decoration-primary underline-offset-4",
+				false,
+			)
 		case "next":
 			return h.span.class("whitespace-nowrap text-muted-foreground").children(entry.label)
 	}

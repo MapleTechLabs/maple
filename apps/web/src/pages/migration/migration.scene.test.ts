@@ -544,3 +544,50 @@ it("says how far each part of the import is, and what holds it up", async () => 
 		),
 	).resolves.toBeUndefined()
 })
+
+it("opens a done step to what happened in it, and goes back to now", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.choose_history)
+				const back = button("Back to now")
+				s.expect(back).toHaveCount(0)
+				s.click(button("4 services live, go to Live data"))
+				s.expect(HtmlLocator.role("heading", { name: "4 of 4 services send live data" })).toExist()
+				s.expect(HtmlLocator.role("link", { name: "Open on GitHub" })).toExist()
+				s.expect(Locator.text("email-worker")).toExist()
+				// Nothing of the current step can be pressed from here.
+				s.expect(button("Start import")).toHaveCount(0)
+				s.click(button("3 tools, go to Find tools"))
+				s.expect(Locator.text("Tools your agent found")).toExist()
+				s.click(button("Go to History"))
+				s.expect(button("Start import")).toExist()
+				s.click(button("Previous step"))
+				s.expect(Locator.text("Step 3 of 5: Live data")).toExist()
+				s.click(back)
+				s.expect(button("Start import")).toExist()
+				s.expect(button("Next step")).toBeDisabled()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("shows the past steps of a migration that is over, with what could not move", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.finished)
+				s.click(button("History imported, go to History"))
+				s.expect(HtmlLocator.role("heading", { name: "Your history is in Maple" })).toExist()
+				s.click(button("Checked, go to Check"))
+				s.expect(Locator.text("80 the same; 4 different, accepted")).toExist()
+				s.click(button(/^See list/u))
+				s.loaded("cannotMove", itemsRequest({ state: "cannot_move" }), {
+					data: Arr.filter(MIGRATION_ITEMS, ({ state }) => state === "cannot_move"),
+					nextCursor: null,
+				})
+				s.expect(Locator.text("Host map, all regions")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})

@@ -18,13 +18,16 @@ import {
 	TableRow,
 } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import type { PageState } from "./def"
 import {
+	billedHistory,
 	importedShare,
 	isImportOver,
 	isLeftOut,
 	isShared,
+	issueRows,
+	knownPart,
 	countOf,
 	plannedHistory,
 	selectedHistory,
@@ -138,18 +141,6 @@ const HistoryPeriod = (h: H, state: PageState, migration: V2Migration, row: V2Mi
 	})
 }
 
-type IssueRow = Readonly<{ tool: string; name: string; records: number | null }>
-
-/** Errors come whole: there is no period to choose. */
-const issueRows = (migration: V2Migration): ReadonlyArray<IssueRow> =>
-	Arr.flatMap(migration.tools, ({ id, name, state, signals }) =>
-		Arr.flatMap(signals, ({ signal, unavailable, records }) =>
-			signal === "issues" && unavailable === null && state !== "skipped" && records !== 0
-				? [{ tool: id, name, records }]
-				: [],
-		),
-	)
-
 const ChoiceRow = (
 	h: H,
 	row: Readonly<{ key: string; name: Part; period: Part; size: string; cost: string }>,
@@ -262,6 +253,45 @@ export const ImportProgress = (h: H, migration: V2Migration) => {
 				title: SIGNAL_LABEL.issues,
 				detail: records === null ? "Number unknown" : countLabel(records, "error"),
 				trailing: badge(statusOf(migration, areIssuesIn || isImportOver(migration), false)),
+			}),
+		),
+	])
+}
+
+/** What came into Maple, once the import is over. */
+export const ImportedHistory = (h: H, migration: V2Migration) => {
+	const cost = (usd: number | null) =>
+		Typography(h, { size: "ui" }).children(usageLabel(usd) ?? "Cost unknown")
+	return RowList(h, [
+		...Arr.map(billedHistory(migration), (row) => {
+			const tool = toolNameOf(migration, row.tool)
+			const parts = [
+				countLabel(row.days, "day"),
+				...Arr.fromNullishOr(amountLabel(row.signal, row)),
+				...(row.cut_records === 0
+					? []
+					: [`${countLabel(row.cut_records, "record")} already in Maple`]),
+				...(row.refused_records === 0
+					? []
+					: [`${countLabel(row.refused_records, "record")} could not be read`]),
+			]
+			return LineRow(h, {
+				mark: ToolMark(h, row.tool, tool),
+				title: SIGNAL_LABEL[row.signal],
+				detail: Arr.join(parts, ", "),
+				trailing: cost(
+					row.usage_usd === null
+						? null
+						: Num.multiply(row.usage_usd, Num.subtract(1, knownPart(row))),
+				),
+			})
+		}),
+		...Arr.map(issueRows(migration), ({ tool, name, records }) =>
+			LineRow(h, {
+				mark: ToolMark(h, tool, name),
+				title: SIGNAL_LABEL.issues,
+				detail: records === null ? "Number unknown" : countLabel(records, "error"),
+				trailing: cost(0),
 			}),
 		),
 	])

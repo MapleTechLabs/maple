@@ -7,28 +7,22 @@ import type {
 	V2MigrationService,
 	V2MigrationUpdateParams,
 } from "@maple/domain/http/v2"
-import {
-	MIGRATION_SIDEBAR_AFTER_MS,
-	type MigrationItemKind,
-	type MigrationStep,
-} from "@maple/domain/migration/model"
+import { MIGRATION_SIDEBAR_AFTER_MS, type MigrationItemKind } from "@maple/domain/migration/model"
 import { countLabel } from "@maple/ui/lib/format"
 import type { AnswerTrailStep } from "@maple/views/kit/AnswerTrail"
 import { Array as Arr, DateTime, Duration, Number as Num, Option } from "effect"
 import type { MigrationModel } from "./def"
 import type { NavStatus } from "../../root/shell/nav"
 import { KIND_LABEL, periodAmount, takenDays } from "./format"
-import type { Difference } from "./messages"
+import type { Difference, TrailStep } from "./messages"
 
-/** The steps of the trail. Removing the old tools is an offer after the last one, not a step. */
 const STEP_LABEL = {
 	connect: "Connect",
 	find: "Find tools",
 	live: "Live data",
 	history: "History",
 	check: "Check",
-} as const satisfies { readonly [Step in Exclude<MigrationStep, "remove">]: string }
-type TrailStep = keyof typeof STEP_LABEL
+} as const satisfies { readonly [Step in TrailStep]: string }
 
 /** Neither finished nor stopped. */
 export const isOpen = ({ finished_at, stopped_at }: V2Migration): boolean =>
@@ -81,6 +75,23 @@ export const billedHistory = (migration: V2Migration): ReadonlyArray<V2Migration
 		migration.history,
 		(row) => row.imported_records > 0 || (row.unavailable === null && row.days > 0),
 	)
+
+export type IssueRow = Readonly<{ tool: string; name: string; records: number | null }>
+
+/** Errors come whole: there is no period to choose. */
+export const issueRows = (migration: V2Migration): ReadonlyArray<IssueRow> =>
+	Arr.flatMap(migration.tools, ({ id, name, state, signals }) =>
+		Arr.flatMap(signals, ({ signal, unavailable, records }) =>
+			signal === "issues" && unavailable === null && state !== "skipped" && records !== 0
+				? [{ tool: id, name, records }]
+				: [],
+		),
+	)
+
+/** Whether the import has anything to bring. Without, the step is passed by itself. */
+export const hasImport = (migration: V2Migration): boolean =>
+	migration.import_approved_at !== null &&
+	(billedHistory(migration).length > 0 || issueRows(migration).length > 0)
 
 /** Nothing more is on its way. A service that goes live late can bring new days after the import was done. */
 export const isImportOver = ({ import_state, next_step }: V2Migration): boolean =>
@@ -192,7 +203,7 @@ const answerOf = (migration: V2Migration, step: TrailStep): string => {
 				: `${live} of ${countLabel(planned, "service")} live`
 		}
 		case "history":
-			return "History imported"
+			return hasImport(migration) ? "History imported" : "No history"
 		case "check":
 			return "Checked"
 	}
@@ -207,10 +218,31 @@ const positionOf = (migration: V2Migration, steps: ReadonlyArray<TrailStep>): nu
 				() => 0,
 			)
 
-/** "Step 4 of 5: History", where the trail has no room; null past the last one. */
-export const stepPosition = (migration: V2Migration): string | null => {
+/** The done step to show, or null for what happens now: also once the migration went back before it. */
+export const openStepOf = (
+	{ openStep }: Pick<MigrationModel, "openStep">,
+	migration: V2Migration,
+): TrailStep | null => {
+	if (openStep === null || openStep.migrationId !== migration.id) return null
 	const steps = stepsOf(migration)
-	const position = positionOf(migration, steps)
+	return Arr.contains(Arr.take(steps, positionOf(migration, steps)), openStep.step) ? openStep.step : null
+}
+
+/** The done steps beside the one that shows; `next` is null where what happens now follows. */
+export const stepsBeside = (migration: V2Migration, open: TrailStep | null) => {
+	const steps = stepsOf(migration)
+	const done = Arr.take(steps, positionOf(migration, steps))
+	const index = open === null ? done.length : done.indexOf(open)
+	return {
+		previous: done[Num.decrement(index)] ?? null,
+		next: done[Num.increment(index)] ?? null,
+	}
+}
+
+/** "Step 4 of 5: History", of the open step or the current one; null past the last one. */
+export const stepPosition = (migration: V2Migration, open: TrailStep | null = null): string | null => {
+	const steps = stepsOf(migration)
+	const position = open === null ? positionOf(migration, steps) : steps.indexOf(open)
 	const step = steps[position]
 	return step === undefined
 		? null
@@ -218,14 +250,16 @@ export const stepPosition = (migration: V2Migration): string | null => {
 }
 
 /** The steps with what each done one ended in. */
-export const trailSteps = (migration: V2Migration): ReadonlyArray<AnswerTrailStep<never>> => {
+export const trailSteps = (
+	migration: V2Migration,
+): ReadonlyArray<AnswerTrailStep<never> & Readonly<{ step: TrailStep }>> => {
 	const steps = stepsOf(migration)
 	const current = positionOf(migration, steps)
 	return Arr.map(steps, (step, index) => {
 		const label = STEP_LABEL[step]
-		if (index < current) return { label, state: "done", answer: answerOf(migration, step) }
-		if (index > current) return { label, state: "next" }
-		return { label, state: migration.next_step.turn === "problem" ? "blocked" : "current" }
+		if (index < current) return { step, label, state: "done", answer: answerOf(migration, step) }
+		if (index > current) return { step, label, state: "next" }
+		return { step, label, state: migration.next_step.turn === "problem" ? "blocked" : "current" }
 	})
 }
 

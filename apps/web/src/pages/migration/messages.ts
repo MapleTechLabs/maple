@@ -28,6 +28,10 @@ export const ChangeKind = Schema.Literals([
 ])
 export type ChangeKind = typeof ChangeKind.Type
 
+/** The steps of the trail. Removing the old tools is an offer after the last one, not a step. */
+export const TrailStep = Schema.Literals(["connect", "find", "live", "history", "check"])
+export type TrailStep = typeof TrailStep.Type
+
 /** Items that differ for one reason: a person decides about them at once. */
 export const Difference = Schema.Struct({
 	kind: MigrationItemKind,
@@ -66,6 +70,8 @@ export const MigrationMessage = UiSchema.TaggedEnum({
 	ReadClock: { nowMs: Schema.Number },
 	Ticked: { nowMs: Schema.Number },
 	ClickedRetry: {},
+	/** Opens a done step to see what happened in it; null goes back to what happens now. */
+	PickedStep: { step: Schema.NullOr(TrailStep) },
 	ClickedChange: { kind: ChangeKind, change: V2MigrationUpdateParams },
 	SettledChange: {
 		kind: ChangeKind,

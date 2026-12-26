@@ -85,6 +85,15 @@ export const migrationUpdate: Update = {
 			: next
 	},
 	ClickedRetry: ($) => $.run(RefreshMigration.make({})),
+	PickedStep: ($, { step }) => {
+		const migration = latestValueOf($.queries.migration)
+		return migration === null
+			? $.model
+			: $.evolve({
+					openStep: step === null ? null : { migrationId: migration.id, step },
+					openTool: null,
+				})
+	},
 	ClickedCopy: ($, { source, sentence }) =>
 		$.model.minting !== null
 			? $.model

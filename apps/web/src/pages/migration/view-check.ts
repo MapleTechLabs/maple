@@ -12,7 +12,7 @@ import type { MigrationQueries } from "./def"
 import { cannotMoveTotal, countOf, isSameDifference, setupKinds } from "./derive"
 import { KIND_LABEL, kindCount } from "./format"
 import { type Difference, MigrationMessage } from "./messages"
-import { type H, KindIcon, LineRow, RowList } from "./view-parts"
+import { type H, KindIcon, LineRow, type Part, RowList } from "./view-parts"
 
 /** How many of each kind are compared. */
 export const CompareProgress = (h: H, migration: V2Migration) => {
@@ -56,10 +56,59 @@ export const itemsWith = (
 ): ReadonlyArray<V2MigrationItem> =>
 	Arr.filter(items, (item) => isSameDifference(differenceOf(item), difference))
 
+const RowButton = (h: H, label: string, name: string, message: MigrationMessage) =>
+	Button(h, { variant: "outline", size: "sm" }, [label])
+		.attr("aria-label", `${label}: ${name}`)
+		.on("click", message)
+
+/** What has no equal in Maple, as one line; none without any. */
+const cannotMoveRows = (h: H, migration: V2Migration): ReadonlyArray<Part> => {
+	const total = cannotMoveTotal(migration)
+	if (total === 0) return []
+	const title = countLabel(total, "item")
+	return [
+		LineRow(h, {
+			mark: KindIcon(h, "other"),
+			title,
+			detail: total === 1 ? "Has no equal in Maple" : "Have no equal in Maple",
+			trailing: RowButton(h, "See list", title, MigrationMessage.OpenedCannotMove()),
+		}),
+	]
+}
+
+/** What the comparison came to, for each kind. */
+export const CheckResult = (h: H, migration: V2Migration) => {
+	const kinds = Arr.filter(setupKinds(migration), (kind) => countOf(migration, kind, "created") > 0)
+	return RowList(h, [
+		...Arr.map(kinds, (kind) => {
+			const matches = countOf(migration, kind, "matches")
+			const accepted = countOf(migration, kind, "accepted")
+			const differs = countOf(migration, kind, "differs")
+			const compared = Num.sumAll([matches, accepted, differs])
+			const parts = [
+				[matches, "the same"],
+				[accepted, "different, accepted"],
+				[differs, "different"],
+				[Num.subtract(countOf(migration, kind, "created"), compared), "not compared"],
+			] as const
+			return LineRow(h, {
+				mark: KindIcon(h, kind),
+				title: KIND_LABEL[kind],
+				detail: Arr.join(
+					Arr.flatMap(parts, ([count, words]) =>
+						count > 0 ? [`${count.toLocaleString("en-US")} ${words}`] : [],
+					),
+					"; ",
+				),
+			})
+		}),
+		...cannotMoveRows(h, migration),
+	])
+}
+
 /** One line per reason, so one decision never covers unrelated items. */
 export const ReviewRows = (h: H, migration: V2Migration, read: MigrationQueries["differing"]) => {
 	const differing = Num.sumAll(Arr.map(migration.item_counts, (count) => count.differs))
-	const cannotMove = cannotMoveTotal(migration)
 	const page = latestValueOf(read)
 	const items = page?.data ?? null
 	const failure = failureOf(read)
@@ -74,10 +123,6 @@ export const ReviewRows = (h: H, migration: V2Migration, read: MigrationQueries[
 				})
 	const shown = items ?? []
 	const later = page == null || page.nextCursor === null ? 0 : Num.subtract(differing, shown.length)
-	const button = (label: string, name: string, message: MigrationMessage) =>
-		Button(h, { variant: "outline", size: "sm" }, [label])
-			.attr("aria-label", `${label}: ${name}`)
-			.on("click", message)
 	return RowList(h, [
 		...Arr.map(Arr.dedupeWith(Arr.map(shown, differenceOf), isSameDifference), (difference) => {
 			const title = kindCount(itemsWith(shown, difference).length, difference.kind)
@@ -87,7 +132,7 @@ export const ReviewRows = (h: H, migration: V2Migration, read: MigrationQueries[
 				detail:
 					difference.note ??
 					(difference.kind === "alert" ? "Would fire at other times" : "Show other numbers"),
-				trailing: button("Review", title, MigrationMessage.OpenedDifference({ difference })),
+				trailing: RowButton(h, "Review", title, MigrationMessage.OpenedDifference({ difference })),
 			})
 		}),
 		...(later > 0
@@ -99,19 +144,6 @@ export const ReviewRows = (h: H, migration: V2Migration, read: MigrationQueries[
 					}),
 				]
 			: []),
-		...(cannotMove === 0
-			? []
-			: [
-					LineRow(h, {
-						mark: KindIcon(h, "other"),
-						title: countLabel(cannotMove, "item"),
-						detail: cannotMove === 1 ? "Has no equal in Maple" : "Have no equal in Maple",
-						trailing: button(
-							"See list",
-							countLabel(cannotMove, "item"),
-							MigrationMessage.OpenedCannotMove(),
-						),
-					}),
-				]),
+		...cannotMoveRows(h, migration),
 	])
 }

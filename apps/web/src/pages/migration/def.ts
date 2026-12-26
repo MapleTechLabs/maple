@@ -13,7 +13,7 @@ import { MigrationSearch } from "../../route/search"
 import { COPY_FIELDS, ENTRY_COPY } from "./copy-flow"
 import { toolTabs } from "./derive"
 import type { Clock } from "./format"
-import { ChangeKind, Difference, MigrationConfirm, MigrationMessage } from "./messages"
+import { ChangeKind, Difference, MigrationConfirm, MigrationMessage, TrailStep } from "./messages"
 
 export const MigrationProps = nativePageProps({ search: MigrationSearch })
 export type MigrationProps = typeof MigrationProps.Type
@@ -47,6 +47,8 @@ export const MigrationModel = Schema.Struct({
 	pending: Schema.NullOr(ChangeKind),
 	/** The difference the pending change decides: its sheet closes with it. */
 	deciding: Schema.NullOr(Difference),
+	/** The done step that is open in place of what happens now, of the migration it was opened for. */
+	openStep: Schema.NullOr(Schema.Struct({ migrationId: Schema.String, step: TrailStep })),
 	openTool: Schema.NullOr(OpenTool),
 	sheet: Schema.NullOr(MigrationSheet),
 	/** The open question, about the migration it was asked for. */
@@ -60,6 +62,7 @@ export const ENTRY_MODEL: MigrationModel = {
 	promptFor: null,
 	pending: null,
 	deciding: null,
+	openStep: null,
 	openTool: null,
 	sheet: null,
 	confirm: null,
