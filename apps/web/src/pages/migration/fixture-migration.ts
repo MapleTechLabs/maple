@@ -874,7 +874,7 @@ export const MIGRATION_ITEMS: ReadonlyArray<V2MigrationItem> = [
 		name: "Payments by provider",
 		check_state: "differs",
 		check: compared(
-			[part("p95 latency", 210, 203, { unit: "duration_ms", matches: false })],
+			[part("p99 latency", 210, 203, { unit: "duration_ms", matches: false })],
 			"1 of 6 widgets differs",
 			"The p99 is lower: Datadog rounds it to the next bucket.",
 		),

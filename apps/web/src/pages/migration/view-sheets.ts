@@ -72,10 +72,13 @@ const partLabel = (item: V2MigrationItem, value: number | null, unit: string | n
 		? countLabel(value, "time")
 		: valueLabel(value, unit)
 
+const NOT_COMPARED = "Not compared"
+
 const DifferenceRow = (h: H, item: V2MigrationItem) => {
 	const part = worstPart(item)
 	const expected = part?.expected ?? null
 	const actual = part?.actual ?? null
+	const isCompared = expected !== null && actual !== null
 	const cell = (text: string, tone: "muted" | "foreground" | "warning", className?: string) =>
 		NumericTableCell(h, className).children(Typography(h, { size: "ui", tone }).children(text))
 	return TableRow(h)
@@ -90,11 +93,16 @@ const DifferenceRow = (h: H, item: V2MigrationItem) => {
 				item.kind !== "alert" &&
 					part !== null &&
 					Typography(h, { size: "xs", tone: "muted" }).children(part.name),
+				// Two numbers show their difference themselves, a missing one does not say why.
+				!isCompared &&
+					Typography(h, { size: "xs", tone: "warning", className: "sm:hidden" }).children(
+						NOT_COMPARED,
+					),
 			),
 			cell(partLabel(item, expected, part?.unit ?? null), "muted"),
 			cell(partLabel(item, actual, part?.unit ?? null), "foreground"),
 			cell(
-				expected === null || actual === null ? "Not compared" : differenceLabel(expected, actual),
+				isCompared ? differenceLabel(expected, actual) : NOT_COMPARED,
 				"warning",
 				`${SHEET_WIDE_CELL} ${LAST_CELL}`,
 			),

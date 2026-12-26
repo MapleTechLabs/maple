@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { sharedDataOf } from "./shared-data"
+import { importedPeriodOf, sharedDataOf } from "./shared-data"
 
 const HOUR = 3_600_000
 const LIVE_AT = Date.parse("2026-12-12T11:30:00Z")
@@ -12,6 +12,7 @@ const row = (
 	tool,
 	signal,
 	from_day,
+	to_day: "2026-12-11",
 	days: 7,
 	uploaded_days,
 })
@@ -23,6 +24,14 @@ const history = [
 ]
 const withHistory = { readyAt: Date.parse("2026-12-12T13:00:00Z"), hasHistory: true }
 const withoutHistory = { fromMs: LIVE_AT, readyAt: LIVE_AT + 24 * HOUR, hasHistory: false }
+
+it("knows the days on which all imported data of an item is there", () => {
+	expect(importedPeriodOf(history, "grafana", ["logs", "traces", "metrics"])).toEqual({
+		fromMs: Date.parse("2026-12-05T00:00:00Z"),
+		toMs: Date.parse("2026-12-12T00:00:00Z"),
+	})
+	expect(importedPeriodOf(history, "grafana", ["metrics"])).toBeNull()
+})
 
 describe("sharedDataOf", () => {
 	it("begins where the history of everything the item uses begins", () => {

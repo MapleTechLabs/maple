@@ -23,7 +23,7 @@ import {
 	type MigrationHistorySignal,
 } from "@maple/domain/migration/model"
 import { checkReadyAt, lastLiveAt, movingServices } from "@maple/domain/migration/next-step"
-import { sharedDataOf } from "@maple/domain/migration/shared-data"
+import { importedPeriodOf, sharedDataOf } from "@maple/domain/migration/shared-data"
 import type { MigrationId, OrgId } from "@maple/primitives"
 import { Array as Arr, DateTime, Effect, Number as Num, Option, Record as Rec } from "effect"
 import { cleanLine } from "@maple/backend-core/text/clean-line"
@@ -140,10 +140,18 @@ export const comparePeriodOf = (
 		}),
 	)
 	const liveAt = lastLiveAt(live)
-	if (migration.scope === "history" || liveAt === null || signals.length === 0) {
-		return { _tag: "ready", checksLiveHour: false }
-	}
 	const history = migration.import_state === "done" ? migration.history : []
+	if (migration.scope === "history") {
+		const imported = importedPeriodOf(history, item.tool, signals)
+		return imported !== null && (fromMs < imported.fromMs || toMs > imported.toMs)
+			? {
+					_tag: "refused",
+					message: `The imported history of what "${item.name}" uses goes from ${isoAt(imported.fromMs)} to ${isoAt(imported.toMs)}. Compare a period within it.`,
+				}
+			: { _tag: "ready", checksLiveHour: false }
+	}
+	// The check needs live data to start, and a monitor uses no data.
+	if (liveAt === null || signals.length === 0) return { _tag: "ready", checksLiveHour: false }
 	const shared = sharedDataOf({ liveAt, history }, item.tool, signals)
 	if (now < shared.readyAt) return { _tag: "early", readyAt: shared.readyAt }
 	if (fromMs < shared.fromMs) {

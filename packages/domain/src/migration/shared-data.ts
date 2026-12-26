@@ -1,7 +1,7 @@
 // Since when an item of the check can be compared: from there on both tools hold all the data it uses.
 
 import { Array as Arr, DateTime, Number as Num, Option } from "effect"
-import type { MigrationHistorySignal, MigrationImportState } from "./model"
+import { MIGRATION_DAY_MS, type MigrationHistorySignal, type MigrationImportState } from "./model"
 import { comparableAt } from "./next-step"
 
 export interface MigrationSharedData {
@@ -16,27 +16,55 @@ interface HistoryRow {
 	readonly tool: string
 	readonly signal: MigrationHistorySignal
 	readonly from_day: string | null
+	readonly to_day: string | null
 	readonly days: number
 	readonly uploaded_days: number
 }
 
 const startOfDay = (day: string) => DateTime.toEpochMillis(DateTime.makeUnsafe(`${day}T00:00:00Z`))
 
-/** The start of a signal's imported history. The item's own tool first: its data is what it showed. */
-const importedFrom = (
+/** A signal's imported history. The item's own tool first: its data is what it showed. */
+const importedRow = (
 	history: ReadonlyArray<HistoryRow>,
 	tool: string,
 	signal: MigrationHistorySignal,
-): Option.Option<number> => {
+): Option.Option<{ readonly fromMs: number; readonly toMs: number }> => {
 	const imported = Arr.filter(
 		history,
 		(row) => row.signal === signal && row.days > 0 && row.uploaded_days >= row.days,
 	)
 	return Arr.findFirst(imported, (row) => row.tool === tool).pipe(
 		Option.orElse(() => Arr.head(imported)),
-		Option.flatMapNullishOr((row) => row.from_day),
-		Option.map(startOfDay),
+		Option.flatMap(({ from_day, to_day }) =>
+			from_day === null || to_day === null
+				? Option.none()
+				: Option.some({
+						fromMs: startOfDay(from_day),
+						toMs: Num.sum(startOfDay(to_day), MIGRATION_DAY_MS),
+					}),
+		),
 	)
+}
+
+/** The days on which all the imported data an item uses is there. Null when none of it was imported. */
+export const importedPeriodOf = (
+	history: ReadonlyArray<HistoryRow>,
+	tool: string,
+	signals: ReadonlyArray<MigrationHistorySignal>,
+): { readonly fromMs: number; readonly toMs: number } | null => {
+	const rows = Arr.getSomes(Arr.map(signals, (signal) => importedRow(history, tool, signal)))
+	return Arr.isReadonlyArrayNonEmpty(rows)
+		? {
+				fromMs: Arr.max(
+					Arr.map(rows, (row) => row.fromMs),
+					Num.Order,
+				),
+				toMs: Arr.min(
+					Arr.map(rows, (row) => row.toMs),
+					Num.Order,
+				),
+			}
+		: null
 }
 
 /** `history` is empty until the import is done. `liveAt` is when the last service went live. */
@@ -45,14 +73,10 @@ export const sharedDataOf = (
 	tool: string,
 	signals: ReadonlyArray<MigrationHistorySignal>,
 ): MigrationSharedData => {
-	const starts = Arr.map(signals, (signal) => importedFrom(history, tool, signal))
-	const known = Arr.getSomes(starts)
-	const hasHistory = known.length === starts.length
+	const hasHistory = Arr.every(signals, (signal) => Option.isSome(importedRow(history, tool, signal)))
+	const imported = importedPeriodOf(history, tool, signals)
 	return {
-		fromMs:
-			hasHistory && Arr.isReadonlyArrayNonEmpty(known)
-				? Num.min(liveAt, Arr.max(known, Num.Order))
-				: liveAt,
+		fromMs: hasHistory && imported !== null ? Num.min(liveAt, imported.fromMs) : liveAt,
 		readyAt: comparableAt(liveAt, hasHistory),
 		hasHistory,
 	}

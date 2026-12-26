@@ -685,6 +685,24 @@ describe("compare_migration_item", () => {
 		)
 	})
 
+	it.effect("compares only within the imported days when no live data moves", () =>
+		withItems(
+			(db) =>
+				Effect.gen(function* () {
+					yield* sql(
+						db,
+						"update migrations set scope = 'history', import_approved_at = '2026-12-20T12:00:00Z'",
+					)
+					expect(
+						yield* refusal("compare_migration_item", paramsOf("dashboard", WIDGETS)),
+					).toContain("to 2026-12-20T00:00:00.000Z. Compare a period within it")
+					const within = { from: "2026-12-19 00:00:00", to: "2026-12-20 00:00:00" }
+					expect((yield* compare("dashboard", WIDGETS, within)).item.state).toBe("matches")
+				}),
+			{ p95: 409, hasHistory: true },
+		),
+	)
+
 	it.effect("lets only what uses data without history wait for a day of it", () =>
 		withItems(
 			() =>
