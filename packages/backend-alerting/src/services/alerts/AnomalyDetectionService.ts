@@ -21,6 +21,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
+	AlertRules,
 	AnomalyDetectorSettings,
 	AnomalyDetectorStates,
 	AnomalyIncidents,
@@ -55,6 +56,12 @@ import { issueSeverityFromAlert } from "@maple/backend-errors/severity-map"
 import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import { systemTenant } from "@maple/backend-core/auth/system-tenant"
 import { makePersistenceError, HOUR_MS, TICK_CADENCE_MS } from "./anomaly/incident-model"
+import {
+	anomalyScopeCovers,
+	isDefaultAnomalyScope,
+	storedAnomalyScope,
+	type AnomalyRuleScope,
+} from "./anomaly/anomaly-rule"
 import { makeAnomalySettings } from "./anomaly/settings"
 import { makeDetectorInputs } from "./anomaly/detector-inputs"
 import { makeIncidentOperations } from "./anomaly/incident-operations"
@@ -346,11 +353,14 @@ const make: Effect.Effect<
 		nowMs: number,
 		runRetention: boolean,
 		isSmartAlertHandover: boolean,
+		/** The org's own enabled anomaly rules: all a handed-over org is still evaluated for. */
+		customScopes: ReadonlyArray<AnomalyRuleScope>,
 	) {
 		yield* Effect.annotateCurrentSpan({
 			orgId,
 			"maple.anomaly.run_retention": runRetention,
 			"maple.anomaly.smart_alert_handover": isSmartAlertHandover,
+			"maple.anomaly.custom_rule_count": customScopes.length,
 		})
 		const stats: OrgTickStats = {
 			seriesEvaluated: 0,
@@ -367,8 +377,20 @@ const make: Effect.Effect<
 		const claim = yield* claimOrg(orgId, nowMs)
 		if (claim.length === 0) return stats
 
-		if (!isSmartAlertHandover) {
-			const inputs = yield* prepareDetectorInputs(systemTenant(orgId, SYSTEM_USER_ID), nowMs, settings)
+		if (!isSmartAlertHandover || customScopes.length > 0) {
+			const prepared = yield* prepareDetectorInputs(
+				systemTenant(orgId, SYSTEM_USER_ID),
+				nowMs,
+				settings,
+			)
+			const inputs = isSmartAlertHandover
+				? {
+						...prepared,
+						orderedDecisions: Arr.filter(prepared.orderedDecisions, ({ evaluation }) =>
+							Arr.some(customScopes, (scope) => anomalyScopeCovers(scope, evaluation)),
+						),
+					}
+				: prepared
 			stats.seriesEvaluated = inputs.orderedDecisions.length
 			const persisted = yield* persistDecisions(dbExecute, orgId, nowMs, inputs)
 			stats.incidentsOpened = Num.sum(stats.incidentsOpened, persisted.txStats.incidentsOpened)
@@ -554,8 +576,8 @@ const make: Effect.Effect<
 		)
 		const mustProcess = new Set<OrgId>(Arr.map(openIncidentRows, (r) => decodeOrgIdSync(r.orgId)))
 		// Orgs with live Maple AI Alerts (past warmup, recently scored, and routed to an enabled destination)
-		// replace legacy statistical anomaly detection. Warmup, routing-less, or stale orgs keep legacy
-		// detection, while `mustProcess` keeps open legacy anomalies in scope so they resolve cleanly.
+		// replace legacy detection, except inside the scope of the org's own anomaly rules. Other orgs keep
+		// all of it, while `mustProcess` keeps open legacy anomalies in scope so they resolve cleanly.
 		const smartAlertOrgs = yield* dbExecute((db) => listActiveSmartAlertOrgs(db, nowMs))
 		const smartAlertOrgIds = [...smartAlertOrgs]
 		// Handed-over orgs without open legacy incidents skip `processOrg`; still prune their stale
@@ -576,15 +598,31 @@ const make: Effect.Effect<
 				}),
 			)
 		}
-		const candidates = new Set<OrgId>([
-			...Arr.filter([...knownOrgs], (org) => !HashSet.has(smartAlertOrgs, org)),
-			...mustProcess,
-		])
-
-		const activeOrgs = yield* resolveActiveOrgs(
-			Arr.filter([...candidates], (org) => !HashSet.has(smartAlertOrgs, org)),
-			nowMs,
+		const smartAlertRules = Arr.isReadonlyArrayNonEmpty(smartAlertOrgIds)
+			? yield* dbExecute((db) =>
+					db.run(
+						PG.from(AlertRules)
+							.select("orgId", "serviceNamesJson", "environmentsJson", "anomalySignalsJson")
+							.where(($) => [
+								$.orgId.in_(...smartAlertOrgIds),
+								$.signalType.eq("anomaly"),
+								$.enabled.eq(true),
+							]),
+					),
+				)
+			: []
+		const customScopesByOrg = Arr.groupBy(
+			Arr.filter(
+				Arr.map(smartAlertRules, (rule) => ({ orgId: rule.orgId, ...storedAnomalyScope(rule) })),
+				(scope) => !isDefaultAnomalyScope(scope),
+			),
+			(scope) => scope.orgId,
 		)
+		const customScopesOf = (org: OrgId): ReadonlyArray<AnomalyRuleScope> => customScopesByOrg[org] ?? []
+		const isDetected = (org: OrgId) => !HashSet.has(smartAlertOrgs, org) || customScopesOf(org).length > 0
+		const candidates = new Set<OrgId>([...Arr.filter([...knownOrgs], isDetected), ...mustProcess])
+
+		const activeOrgs = yield* resolveActiveOrgs(Arr.filter([...candidates], isDetected), nowMs)
 		const orgsToProcess = Arr.filter(
 			[...candidates],
 			(org) => activeOrgs.has(org) || mustProcess.has(org),
@@ -613,7 +651,13 @@ const make: Effect.Effect<
 					edgeCache,
 					org,
 					nowMs,
-					processOrg(org, nowMs, runRetention, HashSet.has(smartAlertOrgs, org)),
+					processOrg(
+						org,
+						nowMs,
+						runRetention,
+						HashSet.has(smartAlertOrgs, org),
+						customScopesOf(org),
+					),
 					{
 						skipped: emptyStats,
 						failed: Ref.update(orgFailures, (n) => Num.increment(n)).pipe(Effect.as(emptyStats)),

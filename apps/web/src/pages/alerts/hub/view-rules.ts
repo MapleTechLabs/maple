@@ -3,6 +3,7 @@ import { ListToolbar, ToolbarCount } from "../../../kit/ListToolbar"
 import type { AlertDestinationDocument, AlertRuleDocument } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
+import { isDefaultAnomalyRule } from "@maple/web-data/alerts/anomaly-rule"
 import type { AlertsOverviewReady } from "@maple/web-data/alerts/overview"
 import { ruleBucket, ruleRibbon } from "@maple/web-data/alerts/overview-derive"
 import { worstState } from "@maple/web-data/alerts/rule-status"
@@ -69,9 +70,9 @@ export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 	const model = s.model
 	const { data, destinations, status } = inputs
 	const { derivedByRuleId, incidentsByRule, timelineRange } = data
-	// Maple AI Alerts replaces legacy anomaly rules in the Rules list.
+	// Maple AI Alerts replaces the default anomaly rule; the org's own anomaly rules still run.
 	const rules = s.hasSmartAlerts
-		? Arr.filter(data.rules, (rule) => rule.signalType !== "anomaly")
+		? Arr.filter(data.rules, (rule) => !isDefaultAnomalyRule(rule))
 		: data.rules
 	const now = timelineRange.max
 	if (rules.length === 0)

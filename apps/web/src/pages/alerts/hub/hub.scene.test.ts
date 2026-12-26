@@ -9,6 +9,7 @@ import { incidentRow, NOW, ruleId, ruleRow, stateRow } from "../../../kit/alert-
 import { ShowToast } from "../../../app-requests"
 import { HubMessage as Msg } from "./messages"
 import { button, given, heading, link, run, story, text } from "./scene"
+import { DrawDitherField } from "@maple/views/kit/DitherField"
 import { LOADED, MAPLE_AI, MEMBER, ROUTING } from "./states"
 import { RefreshHubReads } from "../../../queries/alerts-hub"
 import { AcknowledgeIncident, TrackAcknowledged } from "./writes"
@@ -55,6 +56,19 @@ describe("alerts hub", () => {
 					shared.expect(text("Slack #alerts-api")).toHaveCount(1)
 					shared.expect(text("1 destination disabled")).toExist()
 					shared.expect(link("Decision log & settings")).toHaveAttribute("href", "/alerts/smart")
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("keeps the org's own anomaly rules in the Rules list next to Maple AI Alerts", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const rules = yield* given({ ...MAPLE_AI, at: { tab: "rules" } })
+					rules.expect(link("Checkout anomalies")).toExist()
+					rules.expect(link("Anomaly detection")).toBeAbsent()
+					rules.expectMount(DrawDitherField())
 				}),
 			),
 		).resolves.toBeUndefined()

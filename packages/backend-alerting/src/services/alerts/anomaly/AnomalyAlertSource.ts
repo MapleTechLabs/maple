@@ -198,16 +198,30 @@ export class AnomalyAlertSource extends Context.Service<AnomalyAlertSource, Anom
 				)
 				// With detection off, nothing fires and every open alert incident below resolves.
 				const detectionOn = detectionEnabled(settings)
-				const assigned = Arr.filter(detectionOn ? anomalies : [], (incident) =>
-					Option.exists(
+				// Maple AI Alerts stands in for the default rule, which then only keeps what it already pages.
+				const defaultRule = Arr.findFirst(candidates, isDefaultAnomalyScope)
+				const isDefaultReplaced =
+					detectionOn && anomalies.length > 0 && Option.isSome(defaultRule)
+						? yield* Clock.currentTimeMillis.pipe(
+								Effect.flatMap((nowMs) =>
+									dbExecute((db) => listActiveSmartAlertOrgs(db, nowMs, orgId)),
+								),
+								Effect.map((orgs) => HashSet.has(orgs, orgId)),
+							)
+						: false
+				const customCandidates = Arr.filter(candidates, (rule) => !isDefaultAnomalyScope(rule))
+				const assigned = Arr.filter(detectionOn ? anomalies : [], (incident) => {
+					const currentRuleId = Option.getOrNull(HashMap.get(pagingRule, incident.id))
+					const isOnDefault = Option.exists(defaultRule, (rule) => rule.id === currentRuleId)
+					return Option.exists(
 						assignAnomalyRule(
-							candidates,
+							isDefaultReplaced && !isOnDefault ? customCandidates : candidates,
 							incident,
-							Option.getOrNull(HashMap.get(pagingRule, incident.id)),
+							currentRuleId,
 						),
 						(rule) => rule.id === ruleId,
-					),
-				)
+					)
+				})
 				const firing = Arr.map(assigned, (incident): AnomalyAlertObservation => ({
 					groupKey: incident.id,
 					value: anomalySeverityCode(incident.severity),

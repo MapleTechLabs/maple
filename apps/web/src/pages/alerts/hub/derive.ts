@@ -5,6 +5,7 @@ import {
 	type AlertIncidentDocument,
 	isManagedSignalType,
 } from "@maple/domain/http"
+import { isDefaultAnomalyRule } from "@maple/web-data/alerts/anomaly-rule"
 import { type AlertsOverviewReady, deriveOverview } from "@maple/web-data/alerts/overview"
 import { visibleAlertTags } from "@maple/web-data/alerts/tag-grouping"
 import {
@@ -160,7 +161,7 @@ export const isFirstRun = (
 	hasSmartAlerts = false,
 ): boolean => {
 	const visibleRules = hasSmartAlerts
-		? Arr.filter(data.rules, (rule) => rule.signalType !== "anomaly")
+		? Arr.filter(data.rules, (rule) => !isDefaultAnomalyRule(rule))
 		: data.rules
 	if (visibleRules.length > 0) return false
 	if (tab === "rules") return !hasSmartAlerts

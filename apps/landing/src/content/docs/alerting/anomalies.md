@@ -91,7 +91,7 @@ To route anomalies to Slack, PagerDuty, email, or an escalation chain, create an
 
 ## Tuning
 
-Detection is on for every organization with **normal** sensitivity. An engineer or admin can change it over the [API](/docs/reference/api) with `PATCH /v2/anomalies/settings`:
+Detection is on by default with **normal** sensitivity, except where [Maple AI Alerts](#with-maple-ai-alerts) replaces it. An engineer or admin can change it over the [API](/docs/reference/api) with `PATCH /v2/anomalies/settings`:
 
 | Field                   | Values                                                                 | What it does                                                                                                                        |
 | ----------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -108,6 +108,12 @@ curl -X PATCH https://api.maple.dev/v2/anomalies/settings \
 ```
 
 Every change is recorded in the organization's audit log.
+
+## With Maple AI Alerts
+
+Once Maple AI Alerts is scoring your services and sends to at least one enabled destination, it replaces general anomaly detection for your organization. The default anomaly rule then stops picking up new anomalies.
+
+Anomaly rules you created yourself keep working. Maple still detects anomalies inside the services, environments and signals those rules cover, and pages their destinations. Disable or delete a rule to stop it.
 
 ## Next steps
 

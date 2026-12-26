@@ -1,4 +1,5 @@
 /** The open section's body: the Inbox and Rules over the live overview, every other tab over its own read. */
+import { isDefaultAnomalyRule } from "@maple/web-data/alerts/anomaly-rule"
 import type { AlertIncidentId } from "@maple/domain/http"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -71,19 +72,20 @@ const inboxBody = (h: H, s: HubState, data: AlertsOverviewReady, emptyState: Vie
 	// flagship AI card plus first-run setup instead of showing "0 rules watching".
 	const customRules = Arr.filter(
 		data.rules,
-		(rule) => rule.signalType !== "anomaly" && rule.signalType !== "smart_alert",
+		(rule) => !isDefaultAnomalyRule(rule) && rule.signalType !== "smart_alert",
 	)
 	if (s.hasSmartAlerts && signal === null && customRules.length === 0 && data.incidents.length === 0)
-		return h.div
-			.class("space-y-6")
-			.children(...whoIsOnCallStrip(h, s), MapleAiHeroCard(h, s), emptyState)
+		return h.div.class("space-y-6").children(...whoIsOnCallStrip(h, s), MapleAiHeroCard(h, s), emptyState)
 	const openSmartAlerts = Arr.filter(
 		data.openIncidents,
 		(incident) =>
 			incident.signalType === "smart_alert" &&
 			(search.serviceName === undefined || isAboutService(incident, search.serviceName)),
 	).length
-	const hasSmartAlertIncidents = Arr.some(data.incidents, (incident) => incident.signalType === "smart_alert")
+	const hasSmartAlertIncidents = Arr.some(
+		data.incidents,
+		(incident) => incident.signalType === "smart_alert",
+	)
 	const filters = inboxFilters(h, {
 		signal,
 		status: resolveIncidentStatus(search.anomalyStatus),
@@ -92,7 +94,8 @@ const inboxBody = (h: H, s: HubState, data: AlertsOverviewReady, emptyState: Vie
 		hasSmartAlertIncidents,
 		openSmartAlerts,
 		hasAnomalies:
-			!s.hasSmartAlerts && Arr.some(data.incidents, (incident) => incident.signalType === "anomaly"),
+			(!s.hasSmartAlerts || Arr.some(customRules, (rule) => rule.signalType === "anomaly")) &&
+			Arr.some(data.incidents, (incident) => incident.signalType === "anomaly"),
 		// Counted under the same service filter the list applies.
 		openAnomalies: Arr.filter(
 			data.openIncidents,

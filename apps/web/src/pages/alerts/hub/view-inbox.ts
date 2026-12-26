@@ -1,3 +1,4 @@
+import { isDefaultAnomalyRule } from "@maple/web-data/alerts/anomaly-rule"
 import type { AlertIncidentDocument, AlertIncidentId } from "@maple/domain/http"
 import { acknowledgedSummary } from "@maple/web-data/alerts/incident-timeline"
 import { countLabel } from "@maple/ui/lib/format"
@@ -61,14 +62,14 @@ export const inboxTab = <M>(
 	acknowledge: InboxAcknowledge<M>,
 	/** The keyboard-focused open incident, when the page has one. */
 	focusedId: string | null = null,
-	/** When Maple AI Alerts is active, legacy anomaly rules and the synthetic backing rule stay out of blind spots. */
+	/** When Maple AI Alerts is active, the default anomaly rule and the synthetic backing rule stay out of blind spots. */
 	hasSmartAlerts = false,
 	/** Optional summary line override (e.g. for the Maple AI Alerts inbox, which has no manual rule rows). */
 	summaryOverride?: string,
 ) => {
 	const { rules, incidents, openIncidents, derivedByRuleId, statesByRule, timelineRange } = data
 	const visibleRules = hasSmartAlerts
-		? Arr.filter(rules, (r) => r.signalType !== "anomaly" && r.signalType !== "smart_alert")
+		? Arr.filter(rules, (r) => !isDefaultAnomalyRule(r) && r.signalType !== "smart_alert")
 		: Arr.filter(rules, (r) => r.signalType !== "smart_alert")
 	const now = timelineRange.max
 	const sorted = inboxOrder(openIncidents)

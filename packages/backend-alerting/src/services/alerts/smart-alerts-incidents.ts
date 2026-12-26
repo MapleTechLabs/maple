@@ -779,9 +779,9 @@ const SMART_ALERT_ACTIVE_WINDOW_MS = Duration.toMillis(Duration.minutes(15))
 /**
  * Orgs where Maple AI Alerts is live and actively replacing legacy statistical anomaly detection:
  * recently scored (within 15m), past warmup, and with at least one existing, enabled destination
- * saved in `smart_alerts_settings`.
+ * saved in `smart_alerts_settings`. Pass `orgId` to check a single org.
  */
-export const listActiveSmartAlertOrgs = (db: MapleDb, nowMs: number) =>
+export const listActiveSmartAlertOrgs = (db: MapleDb, nowMs: number, orgId?: OrgId) =>
 	Effect.gen(function* () {
 		const activeCutoff = Num.subtract(nowMs, SMART_ALERT_ACTIVE_WINDOW_MS)
 		const [recentStates, settingsRows] = yield* Effect.all([
@@ -791,14 +791,13 @@ export const listActiveSmartAlertOrgs = (db: MapleDb, nowMs: number) =>
 					.where(($) => [
 						$.reportedAt.gte(activeCutoff),
 						$.warmupMinutes.gte(SMART_ALERTS_SHADOW_WARMUP_MINUTES),
+						...(orgId === undefined ? [] : [$.orgId.eq(orgId)]),
 					]),
 			),
 			db.run(
-				PG.from(SmartAlertsSettings).select(
-					"orgId",
-					"pageDestinationIdsJson",
-					"warningDestinationIdsJson",
-				),
+				PG.from(SmartAlertsSettings)
+					.select("orgId", "pageDestinationIdsJson", "warningDestinationIdsJson")
+					.where(($) => (orgId === undefined ? [] : [$.orgId.eq(orgId)])),
 			),
 		])
 		const recentOrgs = HashSet.fromIterable(Arr.map(recentStates, (row) => row.orgId))

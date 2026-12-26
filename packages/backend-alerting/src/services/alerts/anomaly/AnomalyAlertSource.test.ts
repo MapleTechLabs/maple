@@ -1,7 +1,15 @@
 import { assert, describe, it } from "@effect/vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertIncidents, AlertRules, AnomalyIncidents } from "@maple/db/tables"
 import {
+	AlertDestinations,
+	AlertIncidents,
+	AlertRules,
+	AnomalyIncidents,
+	SmartAlertsSettings,
+	SmartAlertsShadowState,
+} from "@maple/db/tables"
+import {
+	AlertDestinationId,
 	AlertIncidentId,
 	AlertRuleId,
 	AnomalyIncidentId,
@@ -11,7 +19,7 @@ import {
 	type AnomalyIncidentSeverity,
 	type AnomalySignalType,
 } from "@maple/domain/http"
-import { Array as Arr, Effect, Layer, Order, Schema } from "effect"
+import { Array as Arr, Clock, Effect, Layer, Order, Schema } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { AnomalyAlertSource } from "./AnomalyAlertSource"
@@ -168,6 +176,96 @@ describe("AnomalyAlertSource.observe", () => {
 			}).pipe(Effect.provide(Layer.merge(makeLayer(testDb), testDb.layer)))
 		},
 	)
+})
+
+const goLiveWithSmartAlerts = Effect.gen(function* () {
+	const database = yield* Database
+	const now = yield* Clock.currentTimeMillis
+	const destinationId = AlertDestinationId.make("00000000-0000-4000-8000-000000000321")
+	yield* database.execute((db) =>
+		Effect.gen(function* () {
+			yield* db.run(
+				PG.insertInto(SmartAlertsShadowState).values({
+					orgId: ORG,
+					processedThrough: now,
+					warmupMinutes: 120,
+					version: "v1",
+					reportedAt: now,
+				}),
+			)
+			yield* db.run(
+				PG.insertInto(AlertDestinations).values({
+					id: destinationId,
+					orgId: ORG,
+					name: "Pager",
+					type: "webhook",
+					enabled: true,
+					configJson: { summary: "Webhook", channelLabel: null },
+					secretCiphertext: "",
+					secretIv: "",
+					secretTag: "",
+					createdAt: now,
+					updatedAt: now,
+					createdBy: USER,
+					updatedBy: USER,
+				}),
+			)
+			yield* db.run(
+				PG.insertInto(SmartAlertsSettings).values({
+					orgId: ORG,
+					pageDestinationIdsJson: [destinationId],
+					warningDestinationIdsJson: [],
+					updatedAt: now,
+					updatedBy: USER,
+				}),
+			)
+		}),
+	)
+})
+
+describe("AnomalyAlertSource.observe with Maple AI Alerts live", () => {
+	it.effect("custom rules keep paging; the default rule only keeps what it already pages", () => {
+		const testDb = freshDb()
+		const PAGED = "00000000-0000-4000-8000-000000000331"
+		const UNPAGED = "00000000-0000-4000-8000-000000000332"
+		const CHECKOUT = "00000000-0000-4000-8000-000000000333"
+		return Effect.gen(function* () {
+			yield* insertRule(ORG, DEFAULT_RULE, DEFAULT_ANOMALY_RULE_NAME)
+			yield* insertRule(ORG, CHECKOUT_RULE, "Checkout anomalies", { serviceNames: ["checkout"] })
+			yield* Effect.forEach(
+				[
+					{ id: PAGED, serviceName: "cart" },
+					{ id: UNPAGED, serviceName: "search" },
+					{ id: CHECKOUT, serviceName: "checkout" },
+				],
+				(anomaly) =>
+					insertAnomaly({
+						...anomaly,
+						signalType: "error_rate",
+						severity: "warning",
+						lastObservedValue: 0.2,
+						baselineMedian: 0.01,
+					}),
+			)
+			yield* insertOpenAlertIncident(DEFAULT_RULE, PAGED)
+			const source = yield* AnomalyAlertSource
+			const firing = (ruleId: AlertRuleId) =>
+				Effect.map(source.observe(ORG, ruleId), (observations) =>
+					Arr.sort(
+						Arr.map(
+							Arr.filter(observations, (observation) => observation.value > 0),
+							(observation) => observation.groupKey,
+						),
+						Order.String,
+					),
+				)
+
+			assert.deepStrictEqual(yield* firing(DEFAULT_RULE), [PAGED, UNPAGED])
+			yield* goLiveWithSmartAlerts
+			assert.deepStrictEqual(yield* firing(DEFAULT_RULE), [PAGED])
+			assert.deepStrictEqual(yield* firing(CHECKOUT_RULE), [CHECKOUT])
+		}).pipe(Effect.provide(Layer.merge(makeLayer(testDb), testDb.layer)))
+	})
 })
 
 describe("AnomalyAlertSource.backfillDefaultRules", () => {

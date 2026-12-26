@@ -1,9 +1,12 @@
 import { describe, expect, it } from "@effect/vitest"
 import { afterEach } from "vitest"
-import { OrgId } from "@maple/domain/http"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { AlertRules } from "@maple/db/tables"
+import { AlertRuleId, OrgId, UserId } from "@maple/domain/http"
 import { Clock, ConfigProvider, Effect, Layer, Schema, Array as Arr } from "effect"
 import { CacheBackend, EdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import { formatWarehouseDateTime } from "@maple/query-engine"
+import { Database } from "@maple/backend-platform/DatabaseLive"
 import { Env } from "@maple/backend-platform/Env"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend-testing/test-pglite"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
@@ -12,9 +15,11 @@ import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehous
 import { compiledQueryOf } from "@maple/query-engine/execution"
 import { AnomalyDetectionService } from "./AnomalyDetectionService"
 import { InvestigationStarter } from "@maple/backend-errors/InvestigationStarter"
+import { defaultAnomalyRuleFields } from "./anomaly/anomaly-rule"
 import { stubCompiledQuery } from "./alerts-warehouse-test-support"
 
 const ORG = Schema.decodeSync(OrgId)("org_anomaly_maintenance")
+const USER = Schema.decodeSync(UserId)("user_1")
 const HOUR_MS = 60 * 60_000
 const DAY_MS = 24 * HOUR_MS
 
@@ -156,7 +161,83 @@ describe("AnomalyDetectionService maintenance baseline exclusion", () => {
 	)
 })
 
+/** A live Maple AI Alerts scorer (past its 120m warmup, just reported) and an enabled routed destination. */
+const seedLiveSmartAlerts = (testDb: TestDb, nowMs: number) =>
+	Effect.gen(function* () {
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`INSERT INTO smart_alerts_shadow_state (org_id, processed_through, warmup_minutes, version, reported_at)
+				 VALUES ($1, to_timestamp($2 / 1000.0), 120, 'v1', to_timestamp($2 / 1000.0))`,
+				[ORG, nowMs],
+			),
+		)
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`INSERT INTO alert_destinations
+				   (id, org_id, name, type, enabled, config_json, secret_ciphertext, secret_iv, secret_tag,
+				    created_at, updated_at, created_by, updated_by)
+				 VALUES ('00000000-0000-4000-8000-000000000001', $1, 'Pager', 'webhook', true,
+				         '{"summary":"Webhook","channelLabel":null}', '', '', '', now(), now(), 'user_1', 'user_1')`,
+				[ORG],
+			),
+		)
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`INSERT INTO smart_alerts_settings (org_id, page_destination_ids_json, warning_destination_ids_json, updated_at, updated_by)
+				 VALUES ($1, '["00000000-0000-4000-8000-000000000001"]'::jsonb, '[]'::jsonb, now(), 'user_1')`,
+				[ORG],
+			),
+		)
+	})
+
+/** Ticks a handed-over org that has the default anomaly rule and one of its own on `serviceName`. */
+const evaluatedWithCustomRule = (rule: { readonly serviceName: string; readonly enabled: boolean }) =>
+	Effect.gen(function* () {
+		const testDb = createTestDb(createdDbs)
+		const nowMs = yield* Clock.currentTimeMillis
+		yield* Effect.promise(() => seedSettings(testDb))
+		yield* seedLiveSmartAlerts(testDb, nowMs)
+		const row = (id: string, name: string) => ({
+			...defaultAnomalyRuleFields(ORG, name),
+			id: AlertRuleId.make(id),
+			lastScheduledAt: null,
+			createdAt: nowMs,
+			updatedAt: nowMs,
+			createdBy: USER,
+			updatedBy: USER,
+		})
+		yield* Database.use((database) =>
+			database.execute((db) =>
+				db.run(
+					PG.insertInto(AlertRules).values([
+						row("00000000-0000-4000-8000-000000000011", "Anomaly detection"),
+						{
+							...row("00000000-0000-4000-8000-000000000012", "Our anomalies"),
+							serviceNamesJson: [rule.serviceName],
+							enabled: rule.enabled,
+						},
+					]),
+				),
+			),
+		).pipe(Effect.provide(testDb.layer))
+		yield* AnomalyDetectionService.use((service) => service.runTick).pipe(
+			Effect.provide(makeLayer(testDb, Math.floor(nowMs / HOUR_MS) * HOUR_MS)),
+		)
+		return (yield* Effect.promise(() => errorRateState(testDb))).rows
+	})
+
 describe("AnomalyDetectionService Maple AI Alerts handover", () => {
+	it.live("keeps detecting for the org's own anomaly rules, only inside their scope", () =>
+		Effect.gen(function* () {
+			expect(yield* evaluatedWithCustomRule({ serviceName: "payments", enabled: true })).toHaveLength(1)
+			expect(yield* evaluatedWithCustomRule({ serviceName: "checkout", enabled: true })).toEqual([])
+			expect(yield* evaluatedWithCustomRule({ serviceName: "payments", enabled: false })).toEqual([])
+		}),
+	)
+
 	it.live(
 		"skips legacy detection while resolving open legacy incidents during live handover, and resumes once stale or unrouted",
 		() =>
@@ -165,34 +246,7 @@ describe("AnomalyDetectionService Maple AI Alerts handover", () => {
 				const nowMs = yield* Clock.currentTimeMillis
 				const currentHourStartMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
 				yield* Effect.promise(() => seedSettings(testDb))
-				// Seed a live Maple AI Alerts scorer (past 120m warmup, recent report) and an enabled routed destination.
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`INSERT INTO smart_alerts_shadow_state (org_id, processed_through, warmup_minutes, version, reported_at)
-						 VALUES ($1, to_timestamp($2 / 1000.0), 120, 'v1', to_timestamp($2 / 1000.0))`,
-						[ORG, nowMs],
-					),
-				)
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`INSERT INTO alert_destinations
-						   (id, org_id, name, type, enabled, config_json, secret_ciphertext, secret_iv, secret_tag,
-						    created_at, updated_at, created_by, updated_by)
-						 VALUES ('00000000-0000-4000-8000-000000000001', $1, 'Pager', 'webhook', true,
-						         '{"summary":"Webhook","channelLabel":null}', '', '', '', now(), now(), 'user_1', 'user_1')`,
-						[ORG],
-					),
-				)
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`INSERT INTO smart_alerts_settings (org_id, page_destination_ids_json, warning_destination_ids_json, updated_at, updated_by)
-						 VALUES ($1, '["00000000-0000-4000-8000-000000000001"]'::jsonb, '[]'::jsonb, now(), 'user_1')`,
-						[ORG],
-					),
-				)
+				yield* seedLiveSmartAlerts(testDb, nowMs)
 				// Seed an existing open legacy anomaly whose series went silent so the no-data sweep resolves it.
 				const staleTriggeredMs = nowMs - 6 * HOUR_MS
 				yield* Effect.promise(() =>
