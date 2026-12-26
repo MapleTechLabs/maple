@@ -7,22 +7,22 @@ shows what is left. Keep `app-privacy.md` in step with `Maple/Resources/PrivacyI
 
 ## App information
 
-| Field             | Value                                                |
-| ----------------- | ---------------------------------------------------- |
-| Name (30)         | Maple Companion                                      |
-| Subtitle (30)     | Alerts, traces and errors                            |
-| Bundle ID         | com.maple.mobile                                     |
-| Primary category  | Developer Tools                                      |
-| Secondary         | Business                                             |
-| Content rights    | Does not contain, show or access third-party content |
-| Age rating        | 4+ (every question "None" / "No", see below)         |
-| Privacy policy    | https://maple.dev/privacy                            |
-| Support URL       | https://maple.dev/contact                            |
-| Marketing URL     | https://maple.dev/docs/alerting/mobile-app           |
-| Copyright         | 2026 Makisuo, Inc.                                   |
-| Price             | Free, no in-app purchases                            |
-| Availability      | All territories                                      |
-| Devices           | iPhone only (iPad not supported)                     |
+| Field            | Value                                                |
+| ---------------- | ---------------------------------------------------- |
+| Name (30)        | Maple Companion                                      |
+| Subtitle (30)    | Alerts, traces and errors                            |
+| Bundle ID        | com.maple.mobile                                     |
+| Primary category | Developer Tools                                      |
+| Secondary        | Business                                             |
+| Content rights   | Does not contain, show or access third-party content |
+| Age rating       | 4+ (every question "None" / "No", see below)         |
+| Privacy policy   | https://maple.dev/privacy                            |
+| Support URL      | https://maple.dev/contact                            |
+| Marketing URL    | https://maple.dev/docs/alerting/mobile-app           |
+| Copyright        | 2026 Makisuo, Inc.                                   |
+| Price            | Free, no in-app purchases                            |
+| Availability     | All territories                                      |
+| Devices          | iPhone only (iPad not supported)                     |
 
 ## Version 1.0.0
 
@@ -45,7 +45,7 @@ Release type: manual (approval does not publish it).
 > Every service with throughput, error rate and p95 latency, sorted worst first. Each service opens to a health verdict with the reason behind it, scrubbable charts for each golden signal, its busiest operations, alerts and errors.
 >
 > TRIAGE
-> Incidents, error issues and anomalies in one place. An incident shows what the rule saw, what changed on the service, and a timeline.
+> Incidents and error issues in one place. An incident shows what the rule saw, what changed on the service, and a timeline.
 >
 > EXPLORE
 > Search traces and logs, open any trace as a waterfall, and read your dashboards.

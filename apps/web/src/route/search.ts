@@ -640,9 +640,9 @@ export type AlertsTab = typeof AlertsTab.Type
 const alertsHubSearchFields = {
 	serviceName: StringParam,
 	status: StringParam,
-	/** The Inbox narrowed to one kind of incident: "anomaly" lists anomalies alone. */
+	/** The Inbox narrowed to one kind of incident: "smart_alert" lists Maple AI Alerts alone. */
 	signal: StringParam,
-	/** The Anomalies view's incidents: open (the default), "resolved" or "all". */
+	/** That view's incidents: open (the default), "resolved" or "all". Named by the view it first served. */
 	anomalyStatus: StringParam,
 	/** The Silences tab narrowed to one maintenance window's occurrences (`mw_…`). */
 	window: StringParam,
@@ -678,17 +678,6 @@ export const ProductAnalyticsSearch = Schema.Struct({
 	direction: Schema.optional(PathsDirection),
 	depth: NumberParam,
 	branches: NumberParam,
-})
-
-/**
- * `/anomalies`, retired: it only redirects to the Alerts Inbox's Anomalies view. Old links spelled
- * the filters several ways (`services=["a"]`, `services=a`, `service=a`), so every value is read
- * as given and the redirect keeps what it can understand; a malformed one is dropped, never a 404.
- */
-export const AnomaliesSearch = Schema.Struct({
-	status: Schema.optional(Schema.Unknown),
-	services: Schema.optional(Schema.Unknown),
-	service: Schema.optional(Schema.Unknown),
 })
 
 export const CodeReviewSearch = Schema.Struct(CodeReviewSearchFields)

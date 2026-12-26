@@ -15,19 +15,12 @@ import { doc } from "../lib/tool-doc"
 import type { ListAlertRulesOutput } from "@maple/mcp-outputs"
 
 const listNotices = (output: typeof ListAlertRulesOutput.Type) => {
-	const notices = [
-		...(output.services === undefined
-			? []
-			: [
-					"Service filter includes rules scoped to every service (Services: all) and raw_query rules whose SQL or name mentions the service.",
-				]),
-		...(Arr.some(output.rules, (r) => r.isDefault === true)
-			? [
-					"(default) marks the org's built-in anomaly rule: it cannot be scoped, disabled or deleted. Create a scoped anomaly rule instead, or silence it with remove_destination_ids listing the destinations it routes to.",
-				]
-			: []),
-	]
-	return notices.length === 0 ? undefined : { notices }
+	if (output.services === undefined) return undefined
+	return {
+		notices: [
+			"Service filter includes rules scoped to every service (Services: all) and raw_query rules whose SQL or name mentions the service.",
+		],
+	}
 }
 
 const hasTags = (output: typeof ListAlertRulesOutput.Type) =>
@@ -151,7 +144,7 @@ export function registerListAlertRulesTool(server: McpToolRegistrar) {
 								],
 								Arr.map(output.rules, (r) => [
 									r.id,
-									r.isDefault === true ? `${r.name} (default)` : r.name,
+									r.name,
 									r.signalType === "raw_query"
 										? "(raw SQL)"
 										: r.serviceNames.length > 0

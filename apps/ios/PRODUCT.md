@@ -26,7 +26,7 @@ Everything above the fold answers question 1.
 
 - **Status headline.** Derived on-device, no new endpoint:
   `All 14 services healthy` · `2 degraded, 1 critical alert` · `No data in
-the last hour` (liveness — an org that stopped sending is _not_ healthy).
+  the last hour` (liveness — an org that stopped sending is _not_ healthy).
   Colour follows the worst thing on screen; amber primary used here and only
   here.
 - **Your shift**, when the organization has on-call schedules: a compact card
@@ -49,7 +49,7 @@ the last hour` (liveness — an org that stopped sending is _not_ healthy).
   sorted worst-first (health-dot · name · error rate · p95). "All healthy"
   collapses this to a single line. Tap → Service detail. "See all" → Services
   tab.
-- **New in the last 24h**: count of new/regressed error issues and anomalies,
+- **New in the last 24h**: count of new/regressed error issues,
   each a row that opens the Alerts tab pre-filtered.
 - Pull-to-refresh; auto-refresh every 60s while foregrounded.
 
@@ -76,8 +76,8 @@ the web for that.
 
 ### Alerts
 
-The triage hub. Segmented control at the top: **Incidents · Errors ·
-Anomalies**. Default segment is whichever has open items, incidents first.
+The triage hub. Segmented control at the top: **Incidents ·
+Errors**. Default segment is whichever has open items, incidents first.
 
 - Incidents: open then resolved; severity badge, service, duration,
   observed/threshold, and who has it. Incidents that paged you
@@ -85,7 +85,6 @@ Anomalies**. Default segment is whichever has open items, incidents first.
   Acknowledge on the row. Filter chips: open · paged to you · all.
 - Errors: the current Issues list, unchanged in content, restyled as rows
   (title · service · count · last seen · sparkline).
-- Anomalies: `GET /v2/anomalies/incidents`, same row shape.
 
 **Incident detail** — the "why" screen. Top to bottom:
 
@@ -159,7 +158,7 @@ Settings app.
 ### Profile sheet
 
 Org switcher (existing), **Notifications** (per-org toggles: critical
-incidents · warning incidents · resolved · new error issues · anomalies), sign
+incidents · warning incidents · resolved · new error issues), sign
 out. Nothing else.
 
 The notifications sheet also has a **Test page** section: **Send a test page**
@@ -188,12 +187,12 @@ health, then bumped to critical if any open incident is critical, then to
 
 Reads needed, all in v2 already:
 
-| Screen   | Operations                                                                                                                                                                                                               |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Home     | `listServices` (1h), `listAlertIncidents?status=open`, `listErrorIssues` (24h, sort first_seen), `listAnomalyIncidents`, `queryTraceTimeseries` for sparklines                                                           |
-| Services | `listServices`, `getService`, `queryTraceTimeseries`, `queryTraceBreakdown`, `listAlertIncidents`, `listErrorIssues`                                                                                                     |
-| Alerts   | `listAlertIncidents`, `getAlertIncident`, `getAlertRule`, `listAlertRuleChecks`, `listAlertDeliveries`, `listErrorIssues`, `getErrorIssue`, `listAnomalyIncidents`, `getAnomalyIncident`, `getAnomalyIncidentTimeseries` |
-| On call  | `getOnCallOverview` (also read by Home for the shift card)                                                                                                                                                               |
+| Screen   | Operations                                                                                                                                 |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Home     | `listServices` (1h), `listAlertIncidents?status=open`, `listErrorIssues` (24h, sort first_seen), `queryTraceTimeseries` for sparklines     |
+| Services | `listServices`, `getService`, `queryTraceTimeseries`, `queryTraceBreakdown`, `listAlertIncidents`, `listErrorIssues`                       |
+| Alerts   | `listAlertIncidents`, `getAlertIncident`, `getAlertRule`, `listAlertRuleChecks`, `listAlertDeliveries`, `listErrorIssues`, `getErrorIssue` |
+| On call  | `getOnCallOverview` (also read by Home for the shift card)                                                                                 |
 
 Every screen also calls `listEnvironments` once per organization, to populate
 the deployment-environment control that sits beside the organization switcher on
@@ -221,7 +220,7 @@ Gaps to fill on the API side (small):
 
 Notify on: incident **triggered** (critical → time-sensitive interruption
 level; warning → active), incident **resolved** (quiet), **new** error issue,
-**regressed** error issue, anomaly opened. Per-org, per-user toggles in the
+**regressed** error issue. Per-org, per-user toggles in the
 profile sheet. Ask for permission the first time the user opens an incident
 or flips a toggle — never at launch.
 
@@ -238,7 +237,7 @@ Shipped: `mobile_devices` table + `/v2/mobile_devices`, `ApnsClient`
 Workers; local `workerd` speaks HTTP/1.1 and can't reach APNs), fan-out from
 `AlertsService.queueIncidentNotifications` for trigger / renotify / resolve,
 the iOS registrar + settings sheet + notification-tap deep link. Not yet:
-issue and anomaly pushes (toggles exist, greyed by copy), Live Activity,
+issue pushes (the toggle exists, greyed by copy), Live Activity,
 delivery rows in the incident timeline.
 
 ### Backend shape
@@ -269,7 +268,7 @@ Alert destinations are **org-scoped** (Slack channel, PagerDuty…); push is
 
 1. Home + Alerts (incidents) + incident detail. Requires only new
    `IOS_OPERATIONS`. This is the app.
-2. Service detail expansion, anomalies segment.
+2. Service detail expansion.
 3. Push: transport spike → devices endpoint → fan-out → iOS registration
    and settings sheet.
 4. Live Activity, follow-a-service, mute-rule — only after 1–3 are in

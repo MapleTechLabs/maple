@@ -148,25 +148,6 @@ export const maintenanceOccurrences = (
 		: []
 }
 
-/**
- * Whether a window's matchers cover a (service, environment) series for baseline
- * exclusion. Only services and environments count, and at least one must be named,
- * so a window scoped by rule or tag alone never touches a baseline.
- */
-export const maintenanceWindowCoversSeries = (
-	matchers: AlertSilenceMatchers,
-	serviceName: string,
-	environment: string,
-): boolean => {
-	const services = matchers.services ?? []
-	const environments = matchers.environments ?? []
-	if (services.length === 0 && environments.length === 0) return false
-	return (
-		(services.length === 0 || services.includes(serviceName)) &&
-		(environments.length === 0 || environments.includes(environment))
-	)
-}
-
 /** The reason a window's occurrence silences with; kept within a silence reason's limit. */
 export const maintenanceSilenceReason = (name: string, reason: string | null): string =>
 	Str.slice(0, 500)(reason === null ? `Maintenance: ${name}` : `Maintenance: ${name} (${reason})`)

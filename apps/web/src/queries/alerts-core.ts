@@ -1,14 +1,13 @@
 /**
  * The alert incident, rule and hub pages' reads: an incident's deliveries, activity, escalation and
- * investigation, a rule's preview and recorded checks, the org's silences, SLOs and monitors, and
- * an anomaly rule's evidence. Live rows (incidents, rules, states) come from `./overview`.
+ * investigation, a rule's preview and recorded checks, the org's silences, SLOs and
+ * monitors. Live rows (incidents, rules, states) come from `./overview`.
  */
 import {
 	AlertDeliveryEventDocument,
 	AlertIncidentId,
 	AlertRuleId,
 	AlertRulePreviewResponse,
-	AnomalyIncidentId,
 	IsoDateTimeString,
 } from "@maple/domain/http"
 import {
@@ -16,8 +15,6 @@ import {
 	V2AlertIncidentEvent,
 	V2AlertRulePreviewParams,
 	V2AlertSilence,
-	V2AnomalyIncident,
-	V2AnomalyIncidentTimeseries,
 	V2Investigation,
 	V2Slo,
 	V2UptimeMonitor,
@@ -165,37 +162,4 @@ export class ListMonitors extends Query.Service<ListMonitors>()("maple/ListUptim
 	tags: [MonitorsTag],
 }) {
 	static readonly layer = this.toLayer(() => listMonitors.pipe(Effect.mapError(toLoadFailure)))
-}
-
-/** An anomaly rule's anomaly, keyed on its alert incident's moves (`version`). */
-export class AlertAnomaly extends Query.Service<AlertAnomaly>()("maple/AlertAnomaly", {
-	args: { orgId: Schema.String, id: AnomalyIncidentId, version: Schema.String },
-	success: V2AnomalyIncident,
-	error: LoadFailure,
-	staleTime: "Infinity",
-}) {
-	static readonly layer = this.toLayer(({ id }) =>
-		Effect.gen(function* () {
-			const client = yield* MapleApiV2Client
-			return yield* client.anomalies.getIncident({ params: { id } })
-		}).pipe(Effect.mapError(toLoadFailure)),
-	)
-}
-
-/** The anomaly's signal around it, with its baseline and threshold; keyed like `AlertAnomaly`. */
-export class AlertAnomalyTimeseries extends Query.Service<AlertAnomalyTimeseries>()(
-	"maple/AlertAnomalyTimeseries",
-	{
-		args: { orgId: Schema.String, id: AnomalyIncidentId, version: Schema.String },
-		success: V2AnomalyIncidentTimeseries,
-		error: LoadFailure,
-		staleTime: "Infinity",
-	},
-) {
-	static readonly layer = this.toLayer(({ id }) =>
-		Effect.gen(function* () {
-			const client = yield* MapleApiV2Client
-			return yield* client.anomalies.getIncidentTimeseries({ params: { id }, query: {} })
-		}).pipe(Effect.mapError(toLoadFailure)),
-	)
 }

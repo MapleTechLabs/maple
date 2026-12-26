@@ -1,4 +1,4 @@
-// Stored shapes shared by the HTTP contract (`./http/anomalies.ts`) and the Postgres tables.
+// Stored shapes of the retired anomaly tables, dropped with them in a follow-up.
 
 import { Schema } from "effect"
 

@@ -8,6 +8,7 @@ public struct PushPreferences: Hashable, Sendable, Codable {
 	public var warningIncidents: Bool
 	public var resolvedIncidents: Bool
 	public var newErrorIssues: Bool
+	/// No longer shown: anomaly detection was removed, but the server still requires the field.
 	public var anomalies: Bool
 
 	public init(

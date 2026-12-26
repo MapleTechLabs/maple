@@ -39,7 +39,7 @@ org=""
 api=""
 clerk_key=""
 settle=7
-routes=(services triage/errors triage/incidents triage/anomalies explore/traces explore/logs explore/dashboards)
+routes=(services triage/errors triage/incidents explore/traces explore/logs explore/dashboards)
 bundle=com.maple.mobile
 
 while [[ $# -gt 0 ]]; do

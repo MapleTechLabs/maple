@@ -75,7 +75,6 @@
 		"./http/alert-flows": "./src/http/alert-flows.ts",
 		"./http/probes": "./src/http/probes.ts",
 		"./http/alerts": "./src/http/alerts.ts",
-		"./http/anomalies": "./src/http/anomalies.ts",
 		"./http/api-keys": "./src/http/api-keys.ts",
 		"./http/auth": "./src/http/auth.ts",
 		"./http/dashboards": "./src/http/dashboards.ts",

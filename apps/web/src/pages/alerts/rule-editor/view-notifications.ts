@@ -66,13 +66,12 @@ const ChainPicker = (
 	chainId: EscalationChainId | null,
 	destinationIds: ReadonlyArray<AlertDestinationId>,
 	label: string,
-	isRouteRequired: boolean,
 	isRevealed: boolean,
 ) => {
 	const id = chainSelectIdOf(tier)
 	const ids = idsOf(id, false)
 	const value = chainId ?? NO_CHAIN
-	const isUnrouted = isRevealed && isRouteRequired && chainId === null && destinationIds.length === 0
+	const isUnrouted = isRevealed && chainId === null && destinationIds.length === 0
 	const state = { ...fieldStateOf(value, undefined), isInvalid: isUnrouted }
 	const nameOf = (destinationId: AlertDestinationId) =>
 		Option.getOrElse(
@@ -134,7 +133,6 @@ const TierRouting = (
 	destinationIds: ReadonlyArray<AlertDestinationId>,
 	chainId: EscalationChainId | null,
 	tiered: boolean,
-	isRouteRequired: boolean,
 	isRevealed: boolean,
 	emptyText: string,
 ) =>
@@ -148,7 +146,6 @@ const TierRouting = (
 			destinationIds,
 			// Two tiers render two pickers, so each needs its own accessible name.
 			tiered ? `${ALERT_SEVERITY_LABEL[tier]} escalation chain` : "Escalation chain",
-			isRouteRequired,
 			isRevealed,
 		),
 	)
@@ -258,7 +255,6 @@ export const NotificationsSection = (h: H, v: EditorView) => {
 	const form = v.form
 	const isRevealed = (tier: Tier) => v.invalid.has(triggerId(chainSelectIdOf(tier)))
 	const escalation = comparatorSupportsTiers(form.comparator) ? form.escalation : null
-	const isRouteRequired = form.signalType !== "anomaly"
 	const isAnySelected = Arr.some(
 		v.destinations,
 		(d) => form.destinationIds.includes(d.id) || (escalation?.destinationIds.includes(d.id) ?? false),
@@ -279,17 +275,12 @@ export const NotificationsSection = (h: H, v: EditorView) => {
 					form.destinationIds,
 					form.escalationChainId,
 					false,
-					isRouteRequired,
 					isRevealed("warning"),
 					emptyTextOf(v, form, escalation, "warning"),
 				)
 			: h.div
 					.class("space-y-4")
 					.children(
-						form.signalType === "anomaly" &&
-							Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-								"Maple rates each anomaly warning or critical by how far it strays from its baseline.",
-							),
 						h.div
 							.class("space-y-1.5")
 							.children(
@@ -301,7 +292,6 @@ export const NotificationsSection = (h: H, v: EditorView) => {
 									form.destinationIds,
 									form.escalationChainId,
 									true,
-									isRouteRequired,
 									isRevealed("warning"),
 									emptyTextOf(v, form, escalation, "warning"),
 								),
@@ -317,7 +307,6 @@ export const NotificationsSection = (h: H, v: EditorView) => {
 									escalation.destinationIds,
 									escalation.escalationChainId,
 									true,
-									isRouteRequired,
 									isRevealed("critical"),
 									emptyTextOf(v, form, escalation, "critical"),
 								),

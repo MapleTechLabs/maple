@@ -17,7 +17,7 @@ import {
 } from "@maple/web-data/alerts/form-utils"
 import { triggerId } from "@maple/views/kit/overlay/popup-state.helpers"
 import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
-import { isProtectedDefault, previewIdentityKey, saveIssues, suggestedName } from "./derive"
+import { previewIdentityKey, saveIssues, suggestedName } from "./derive"
 import type { RuleForm, Tier } from "./form"
 import * as F from "./form-steps"
 import { AUTO_INTERVAL, INTERVAL_SELECT_ID } from "./interval"
@@ -99,14 +99,12 @@ export const pickSeverity = (model: Model, timing: Timing, value: string): Model
 		onSome: (severity) => editForm(model, timing, (form) => F.setSeverity(form, severity)),
 	})
 
-/** The default anomaly rule's scope stays empty: the server refuses any other. */
 export const changeChips = (
 	model: Model,
 	timing: Timing,
 	id: string,
 	selected: ReadonlyArray<string>,
-): Model =>
-	isProtectedDefault(model) ? model : editForm(model, timing, (form) => F.setChips(form, id, selected))
+): Model => editForm(model, timing, (form) => F.setChips(form, id, selected))
 
 export const pickTemplate = (model: Model, timing: Timing, id: string): Model =>
 	editForm({ ...model, isTemplatesOpen: false }, timing, (form) => F.pickTemplate(form, id))
@@ -150,7 +148,7 @@ export type SaveStep =
 export const pressSave = (model: Model, timing: Timing): SaveStep => {
 	const form = model.form
 	if (form === null || model.isSaving) return { _tag: "Ignored" }
-	const first = saveIssues(form, timing, isProtectedDefault(model))[0]
+	const first = saveIssues(form, timing)[0]
 	if (first !== undefined) {
 		const card = cardOfIssue(first)
 		return {

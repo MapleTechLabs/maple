@@ -4,7 +4,6 @@ import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import type { V2AlertMaintenanceWindow } from "@maple/domain/http/v2"
 import { Array as Arr, Option } from "effect"
 import {
-	excludesBaselines,
 	isEndedOnce,
 	occurrenceStateAt,
 	occurrenceText,
@@ -114,9 +113,6 @@ export const windowRow = (
 						}).children(window.name),
 						isRunning ? [Badge(h, { variant: "live" }).children("Running")] : [],
 						isEnded ? [Badge(h, { variant: "muted" }).children("Ended")] : [],
-						excludesBaselines(window)
-							? [Badge(h, { variant: "meta" }).children("Excluded from baselines")]
-							: [],
 					),
 					Typography(h, { size: "xs", tone: "muted", as: "p", className: "break-words" }).children(
 						scheduleSummary(window.schedule, options.nowMs, options.timeZone),

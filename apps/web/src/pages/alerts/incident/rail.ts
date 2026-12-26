@@ -8,7 +8,6 @@ import { pluralize } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { anomalyScopeSummary } from "@maple/web-data/alerts/anomaly-rule"
 import { formatSignalValue } from "@maple/web-data/alerts/form-utils"
 import { conditionPhrase, incidentGroup, signalTitle } from "@maple/web-data/alerts/incident-timeline"
 import type { AlertRuleStateRow } from "@maple/web-data/collections/alerts"
@@ -51,7 +50,7 @@ const GroupsSection = <M>(
 	const rows = Arr.sort(states, byBreachThenValue)
 	const breaching = Arr.filter(rows, (row) => row.last_status === "breached").length
 	const openByGroup = new Map(Arr.map(openIncidents, (open) => [open.groupKey, open]))
-	// An anomaly rule's group key is an incident id; people see the stored label instead.
+	// A past anomaly's group key is an incident id; people see the stored label instead.
 	const groupName = (groupKey: string): string =>
 		openByGroup.get(groupKey)?.groupLabel ??
 		(groupKey === incident.groupKey ? incident.groupLabel : null) ??
@@ -229,10 +228,7 @@ const RuleSection = <M>(
 		(part) => part != null,
 	)
 	const breaches = rule.consecutiveBreachesRequired
-	const summary =
-		rule.signalType === "anomaly"
-			? `Pages on anomalies in ${anomalyScopeSummary(rule)}.`
-			: `${signalTitle(rule.signalType)} ${conditionPhrase(rule)} over ${rule.windowMinutes}m, ${breaches} ${breaches === 1 ? "check" : "checks in a row"} to open${scope.length > 0 ? `, ${Arr.join(scope, ", ")}` : ""}.`
+	const summary = `${signalTitle(rule.signalType)} ${conditionPhrase(rule)} over ${rule.windowMinutes}m, ${breaches} ${breaches === 1 ? "check" : "checks in a row"} to open${scope.length > 0 ? `, ${Arr.join(scope, ", ")}` : ""}.`
 	// A monitor's or SLO's rule is edited through its owner, so it keeps only the history.
 	const isSmartAlert = rule.signalType === "smart_alert"
 	const isManaged = isManagedSignalType(rule.signalType)

@@ -3,7 +3,6 @@ import type { AlertRulePreviewResponse, DashboardDocument } from "@maple/domain/
 import type { V2AlertFlow, V2ChatConnector, V2EscalationChain } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { AlertDestinationRow, AlertIncidentRow, AlertRuleRow } from "@maple/web-data/collections/alerts"
-import { defaultAnomalyRuleRow, scopedAnomalyRuleRow } from "../model/shared/anomaly-test-fixtures"
 import { chainDestinations, populatedChains } from "../model/shared/escalation-test-fixtures"
 import type { RuleCard } from "./form"
 import type { SignalKind, TextField } from "./form"
@@ -128,7 +127,6 @@ export const EDITOR_STATES: ReadonlyArray<readonly [string, EditorAnswers]> = [
 		{ ...NEW, rules: [ruleRow(2)], destinations: [destinationRow()], preview: SERIES },
 	],
 	["template", { ...NEW, search: { template: "high_error_rate" }, ui: [] }],
-	["anomaly-new", { ...NEW, search: { template: "anomaly" }, ui: [] }],
 	["service-prefill", { ...NEW, search: { serviceName: "checkout-api" }, ui: [] }],
 	["missing-rule", { ...NEW, search: { ruleId: ruleId(9) }, ui: [] }],
 	[
@@ -153,14 +151,6 @@ export const EDITOR_STATES: ReadonlyArray<readonly [string, EditorAnswers]> = [
 	["edit-preview-failed", { ...SAVED, preview: { failed: "The preview query failed" } }],
 	["edit-preview-loading", { ...SAVED, preview: undefined }],
 	["edit-chains-failed", { ...SAVED, chains: null, ui: [{ _tag: "Expand", card: "notify" }] }],
-	[
-		"edit-anomaly-scoped",
-		{ ...SAVED, search: { ruleId: ruleId(8) }, rules: [scopedAnomalyRuleRow()], ui: ALL_CARDS },
-	],
-	[
-		"edit-anomaly-default",
-		{ ...SAVED, search: { ruleId: ruleId(7) }, rules: [defaultAnomalyRuleRow()], ui: ALL_CARDS },
-	],
 	[
 		"raw-sql",
 		{

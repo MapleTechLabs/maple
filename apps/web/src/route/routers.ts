@@ -1,10 +1,4 @@
-import {
-	AlertRuleId,
-	AnomalyIncidentId,
-	DashboardId,
-	END_USER_ID_MAX_LENGTH,
-	ErrorIssueId,
-} from "@maple/domain/http"
+import { AlertRuleId, DashboardId, END_USER_ID_MAX_LENGTH, ErrorIssueId } from "@maple/domain/http"
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { pipe, Schema, Record as Rec, Option } from "effect"
 import * as Route from "./parser"
@@ -227,11 +221,7 @@ const routers = {
 		slash(path("view")),
 		Route.mapTo(AppRoute.StatusPageView),
 	),
-	Anomaly: pipe(
-		path("anomalies"),
-		slash(schemaSegment("incidentId", AnomalyIncidentId)),
-		Route.mapTo(AppRoute.Anomaly),
-	),
+	Anomaly: pipe(path("anomalies"), slash(segment("incidentId")), Route.mapTo(AppRoute.Anomaly)),
 	CodeReviewCi: pipe(
 		path("code-review", "ci"),
 		search(Search.CodeReviewCiSearch),
@@ -415,7 +405,7 @@ const routers = {
 		search(Search.ProductAnalyticsSearch),
 		Route.mapTo(AppRoute.ProductAnalytics),
 	),
-	Anomalies: pipe(path("anomalies"), search(Search.AnomaliesSearch), Route.mapTo(AppRoute.Anomalies)),
+	Anomalies: pipe(path("anomalies"), Route.mapTo(AppRoute.Anomalies)),
 	CodeReview: pipe(path("code-review"), search(Search.CodeReviewSearch), Route.mapTo(AppRoute.CodeReview)),
 	Cost: pipe(path("cost"), search(Search.CostSearch), Route.mapTo(AppRoute.Cost)),
 	CostBudgets: pipe(path("cost", "budgets"), Route.mapTo(AppRoute.CostBudgets)),

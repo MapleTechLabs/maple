@@ -36,10 +36,9 @@ struct NotificationSettingsView: View {
 								toggle("Resolved", "Quiet — no sound, no Focus.", \.resolvedIncidents)
 							}
 							liveActivitySection
-							prefsSection("Errors and anomalies") {
+							prefsSection("Errors") {
 								toggle("New error issues", "Not yet delivered; coming with issue notifications.", \.newErrorIssues)
-								toggle("Anomalies", "Not yet delivered; coming with anomaly notifications.", \.anomalies)
-							}
+											}
 							statusFooter
 						}
 					}

@@ -1,7 +1,6 @@
 import { HttpApi, OpenApi } from "effect/http-api"
 import { V2AlertDeliveriesApiGroup } from "./alert-deliveries"
 import { V2AlertDestinationsApiGroup } from "./alert-destinations"
-import { V2AnomaliesApiGroup } from "./anomalies"
 import { V2AlertIncidentsApiGroup } from "./alert-incidents"
 import { V2EscalationChainsApiGroup } from "./escalation-chains"
 import { V2AlertFlowRunsApiGroup, V2AlertFlowsApiGroup } from "./alert-flows"
@@ -142,7 +141,6 @@ const v2Groups = HttpApi.make("MapleApiV2")
 	.add(V2InstrumentationAuditApiGroup)
 	.add(V2TelemetrySignalsApiGroup)
 	.add(V2InvestigationsApiGroup)
-	.add(V2AnomaliesApiGroup)
 	.add(V2OrganizationApiGroup)
 	.add(V2RetentionApiGroup)
 	.add(V2OnboardingChecklistApiGroup)

@@ -233,7 +233,7 @@ describe("withAuditedRead", () => {
 				expect(Arr.map(entries, (entry) => entry.action)).toEqual(["session_replay.read"])
 			}
 			{
-				// records reads of AI sessions, MCP servers, services, the service map and anomaly series
+				// records reads of AI sessions, MCP servers, services and the service map
 				const audit = makeMemoryAuditLog()
 				const ok = Effect.succeed(HttpServerResponse.empty({ status: 200 }))
 				const reads = [
@@ -249,13 +249,8 @@ describe("withAuditedRead", () => {
 					],
 					["GET", "/v2/services", endpointOf(MapleApiV2, "services", "list")],
 					["GET", "/v2/service_map", endpointOf(MapleApiV2, "serviceMap", "retrieve")],
-					[
-						"GET",
-						"/v2/anomalies/incidents/a1/timeseries",
-						endpointOf(MapleApiV2, "anomalies", "getIncidentTimeseries"),
-					],
-					// Incident records and settings are not telemetry.
-					["GET", "/v2/anomalies/incidents", endpointOf(MapleApiV2, "anomalies", "listIncidents")],
+					// Incident records are not telemetry.
+					["GET", "/v2/alerts/incidents", endpointOf(MapleApiV2, "alertIncidents", "list")],
 				] as const
 				yield* Effect.forEach(reads, ([method, url, options]) =>
 					withAuditedRead(audit, request(method, url), options, subject)(ok),
@@ -264,7 +259,6 @@ describe("withAuditedRead", () => {
 				const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
 				expect(Arr.map(entries, (entry) => entry.metadata?.endpoint).sort()).toEqual([
 					"aiSessionsInternal.details",
-					"anomalies.getIncidentTimeseries",
 					"mcpInternal.session",
 					"serviceMap.retrieve",
 					"services.list",

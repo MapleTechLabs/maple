@@ -9,7 +9,7 @@ import { type AlertRuleRow, rowsToAlertDestinationDocuments } from "@maple/web-d
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { TimeWindow } from "../../../data/time-range"
-import { isProtectedDefault, saveIssues } from "./derive"
+import { saveIssues } from "./derive"
 import type { RoutingFlows } from "../model/flows/routed-by"
 import type { RuleForm } from "./form"
 import { revealedInvalidFields } from "./summary"
@@ -39,7 +39,6 @@ export type EditorView = Readonly<{
 	form: RuleForm
 	grants: ReadonlyArray<Policy.Permission>
 	timing: AlertQueryTiming | null
-	isDefault: boolean
 	/** The org's alert flows; `null` until read. */
 	routingFlows: RoutingFlows | null
 	rules: ReadonlyArray<AlertRuleRow> | null
@@ -66,7 +65,6 @@ export const viewOf = (
 	const { props, queries } = source
 	const inputs = inputsOf(source)
 	const timing = timingOf(queries)
-	const isDefault = isProtectedDefault(model)
 	const routingFlows = routingFlowsOf(source)
 	const destinationRows =
 		inputs.destinations === null ? null : rowsToAlertDestinationDocuments(inputs.destinations)
@@ -78,7 +76,6 @@ export const viewOf = (
 		form,
 		grants: grantsOf(source),
 		timing,
-		isDefault,
 		routingFlows,
 		rules: inputs.rules,
 		destinationRows,
@@ -96,11 +93,7 @@ export const viewOf = (
 						max: toEpochMs(normalizeTimestampInput(previewWindow.endTime)),
 					},
 		invalid: new Set(
-			revealedInvalidFields(
-				saveIssues(form, timing, isDefault),
-				model.touchedFields,
-				model.hasAttemptedSave,
-			),
+			revealedInvalidFields(saveIssues(form, timing), model.touchedFields, model.hasAttemptedSave),
 		),
 	}
 }

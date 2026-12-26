@@ -49,7 +49,6 @@ import { DashboardPersistenceService } from "@maple/backend-observability/dashbo
 import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
 import { AlertRuntime, AlertsService } from "@maple/backend-alerting/AlertsService"
 import { UptimeAlertSource } from "@maple/backend-alerting/uptime/UptimeAlertSource"
-import { AnomalyAlertSource } from "@maple/backend-alerting/anomaly/AnomalyAlertSource"
 import { SloAlertSource } from "@maple/backend-alerting/slos/SloAlertSource"
 import { AuditTrailService } from "@maple/backend-core/audit-trail/AuditTrailService"
 import { CostBudgetSource, makeCostBudgetSource } from "@maple/backend-cost/CostBudgetSource"
@@ -245,7 +244,6 @@ const makeHarness = () => {
 				alertRulesLive,
 				alertDeliveryLive,
 				UptimeAlertSource.layer.pipe(Layer.provide(testDb.layer)),
-				AnomalyAlertSource.layer.pipe(Layer.provide(testDb.layer)),
 				Layer.effect(SloAlertSource, SloAlertSource.make).pipe(
 					Layer.provide(Layer.effect(SloReadService, SloReadService.make)),
 					Layer.provide(Layer.mergeAll(testDb.layer, warehouseLive)),

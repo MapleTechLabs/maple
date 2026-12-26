@@ -121,7 +121,6 @@ export const updateMaintenanceWindowAction = (family: McpToolFamilyBuilder<"mana
 			tags: P.optionalList("Replace the rule tags it silences"),
 			services: P.optionalList("Replace the services it silences"),
 			environments: P.optionalList("Replace the environments it silences"),
-			exclude_from_baselines: P.optionalFlag("Leave the window's hours out of anomaly baselines"),
 		}),
 		aliases: { service_names: "services", start_time: "start_time_of_day" },
 		hints: { readOnly: false, destructive: false, idempotent: true },
@@ -184,12 +183,6 @@ export const updateMaintenanceWindowAction = (family: McpToolFamilyBuilder<"mana
 						onSome: (schedule) => ({ schedule }),
 					}),
 					...(matchersGiven ? { matchers } : undefined),
-					...Option.match(Option.fromUndefinedOr(params.exclude_from_baselines), {
-						onNone: () => undefined,
-						onSome: (exclude_from_baselines) => ({
-							excludeFromBaselines: exclude_from_baselines,
-						}),
-					}),
 				}
 				if (Struct.keys(change).length === 0) {
 					return yield* invalid(

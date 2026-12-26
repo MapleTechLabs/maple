@@ -44,10 +44,7 @@ const STATUS_OPTIONS: ReadonlyArray<{ value: IncidentStatusFilter; label: string
 	{ value: "all", label: "All" },
 ]
 
-/**
- * The Inbox's filter row: Maple AI Alerts view toggle (for orgs with Maple AI Alerts) or the
- * legacy Anomalies toggle, plus status and service filters when narrowed.
- */
+/** The Inbox's filter row: the Maple AI Alerts view toggle, plus status and service filters when narrowed. */
 export const inboxFilters = (
 	h: H,
 	options: Readonly<{
@@ -57,18 +54,11 @@ export const inboxFilters = (
 		hasSmartAlerts: boolean
 		hasSmartAlertIncidents: boolean
 		openSmartAlerts: number
-		openAnomalies: number
-		/** Any anomaly incident on hand, open or resolved: the view has something to show. */
-		hasAnomalies: boolean
 	}>,
-): ReadonlyArray<View.Content<Message>> => {
-	const showAiChip =
-		options.signal === "smart_alert" || (options.hasSmartAlerts && options.hasSmartAlertIncidents)
-	const showAnomalyChip = options.signal === "anomaly" || options.hasAnomalies
-	return showAiChip || showAnomalyChip
-		? [inboxFilterRow(h, { ...options, showAiChip, showAnomalyChip })]
+): ReadonlyArray<View.Content<Message>> =>
+	options.signal === "smart_alert" || (options.hasSmartAlerts && options.hasSmartAlertIncidents)
+		? [inboxFilterRow(h, options)]
 		: []
-}
 
 const inboxFilterRow = (
 	h: H,
@@ -76,57 +66,30 @@ const inboxFilterRow = (
 		signal: InboxSignal
 		status: IncidentStatusFilter
 		serviceName: string | undefined
-		showAiChip: boolean
-		showAnomalyChip: boolean
 		openSmartAlerts: number
-		openAnomalies: number
 	}>,
 ) =>
 	ListToolbar(h, {
 		className: "pb-0",
 		leading: HStack(h, { gap: "2", wrap: true }).children(
-			options.showAiChip
-				? [
-						FilterChip(
-							h,
-							{
-								isPressed: options.signal === "smart_alert",
-								onClick: Message.ClickedInboxSignal({
-									signal: options.signal === "smart_alert" ? null : "smart_alert",
-								}),
-								...(options.openSmartAlerts > 0
-									? { count: String(options.openSmartAlerts) }
-									: undefined),
-							},
-							["Maple AI"],
-						),
-					]
-				: [],
-			options.showAnomalyChip
-				? [
-						FilterChip(
-							h,
-							{
-								isPressed: options.signal === "anomaly",
-								onClick: Message.ClickedInboxSignal({
-									signal: options.signal === "anomaly" ? null : "anomaly",
-								}),
-								...(options.openAnomalies > 0
-									? { count: String(options.openAnomalies) }
-									: undefined),
-							},
-							["Anomalies"],
-						),
-					]
-				: [],
+			FilterChip(
+				h,
+				{
+					isPressed: options.signal === "smart_alert",
+					onClick: Message.ClickedInboxSignal({
+						signal: options.signal === "smart_alert" ? null : "smart_alert",
+					}),
+					...(options.openSmartAlerts > 0 ? { count: String(options.openSmartAlerts) } : undefined),
+				},
+				["Maple AI"],
+			),
 			options.signal !== null
 				? [
 						SegmentedSelect(h, {
 							options: STATUS_OPTIONS,
 							value: options.status,
 							onChange: (status) => Message.ClickedIncidentStatus({ status }),
-							ariaLabel:
-								options.signal === "smart_alert" ? "Maple AI alert status" : "Anomaly status",
+							ariaLabel: "Maple AI alert status",
 							size: "xs",
 						}),
 						...(options.serviceName === undefined
@@ -141,21 +104,6 @@ const inboxFilterRow = (
 				: [],
 		),
 	})
-
-/** Nothing to list: the detector watches every service and opens an anomaly here when it finds one. */
-const anomaliesEmpty = (h: H, status: IncidentStatusFilter, serviceName: string | undefined) =>
-	Empty(h, "rounded-md border border-dashed py-12").children(
-		EmptyHeader(h).children(
-			EmptyMedia(h, { variant: "icon" }).children(Icon(h, "PulseIcon", { size: 16 })),
-			EmptyTitle(h).children(
-				status === "resolved" ? "No anomalies resolved in the last 30 days" : "No anomalies",
-				serviceName === undefined ? [] : [` on ${serviceName}`],
-			),
-			EmptyDescription(h).children(
-				`Maple watches error rate, latency, throughput, error spikes and log volume on ${serviceName ?? "every service"}, and opens an anomaly here when one looks unusual against its baseline.`,
-			),
-		),
-	)
 
 const byResolvedDesc = Order.flip(
 	Order.mapInput(Order.Number, (incident: AlertIncidentDocument) =>
@@ -219,32 +167,6 @@ const resolvedList = (h: H, incidents: ReadonlyArray<AlertIncidentDocument>, now
 	)
 }
 
-/** The Anomalies view of the Inbox, over the overview narrowed to anomalies. */
-export const anomalyInbox = (
-	h: H,
-	data: AlertsOverviewReady,
-	options: Readonly<{
-		status: IncidentStatusFilter
-		serviceName: string | undefined
-		acknowledge: InboxAcknowledge<Message>
-	}>,
-) => {
-	const resolved = Arr.filter(data.incidents, (incident) => incident.status === "resolved")
-	const now = data.timelineRange.max
-	const hasOpenView = options.status !== "resolved"
-	const hasResolvedView = options.status !== "open"
-	// `incidents` also holds recently resolved ones, so the open side reads `openIncidents`.
-	const showOpen = hasOpenView && data.openIncidents.length > 0
-	const showResolved = hasResolvedView && resolved.length > 0
-	if (!showOpen && !showResolved) return anomaliesEmpty(h, options.status, options.serviceName)
-	return h.div
-		.class("space-y-8")
-		.children(
-			showOpen ? [inboxTab(h, data, options.acknowledge)] : [],
-			showResolved ? [resolvedList(h, resolved, now)] : [],
-		)
-}
-
 const smartAlertsEmpty = (h: H, status: IncidentStatusFilter, serviceName: string | undefined) =>
 	Empty(h, "rounded-md border border-dashed py-12").children(
 		EmptyHeader(h).children(
@@ -294,7 +216,6 @@ export const smartAlertsInbox = (
 							data,
 							options.acknowledge,
 							null,
-							true,
 							"Maple AI Alerts · auto-detecting across every service",
 						),
 					]

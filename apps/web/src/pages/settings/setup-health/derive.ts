@@ -93,8 +93,6 @@ export const setupHealthAction = (check: Check): SetupHealthAction | null => {
 			return ruleAction(check, "Add a destination")
 		case "CFG-ALERT-05":
 			return ruleAction(check, "Open rule")
-		case "CFG-ANOM-01":
-			return link("Open anomalies", hrefOf(AppRoute.Anomalies({ search: {} })))
 		case "CFG-DASH-01":
 			return link("Browse templates", hrefOf(AppRoute.DashboardsTemplates({ search: {} })))
 		case "CFG-SAMP-01":

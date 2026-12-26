@@ -35,7 +35,6 @@ export const IncidentMessage = UiSchema.TaggedEnum({
 	CreatedSilence: { silence: V2AlertSilence },
 	FailedSilence: { message: Schema.String },
 	GotChartMessage: { message: Chart.Message },
-	GotAnomalyChartMessage: { message: Chart.Message },
 	/** The incidents' sync stalled: ask the app to reconnect it. */
 	ClickedReconnect: {},
 	ClosedRailSheet: {},

@@ -1,6 +1,6 @@
 /**
  * The alerting Worker's config-sourced env, resolved as one `Config`. Holds only what the core
- * observability lanes (alerts, errors, escalations, anomalies, maintenance windows, service map
+ * observability lanes (alerts, errors, escalations, maintenance windows, service map
  * rollups) need; third-party integration pollers live in `apps/pollers`.
  */
 import { chatConnectorOutboundConfigKeys } from "@maple/chat-platform"

@@ -3,14 +3,7 @@ import { DateTime, Schema, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 
 import { formatSignalValue } from "./form-utils"
-import {
-	blindSpots,
-	fireLanes,
-	incidentTitle,
-	incidentValues,
-	ruleConditionSummary,
-	ruleHeadroom,
-} from "./overview-derive"
+import { blindSpots, fireLanes, incidentTitle, incidentValues, ruleHeadroom } from "./overview-derive"
 import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 import type { DerivedRuleStatus } from "./rule-status"
@@ -204,23 +197,5 @@ describe("blindSpots", () => {
 			[slowed.id, "slowed"],
 		])
 		expect(spots[2]?.detail).toBe("Checked every 5 min because its query kept hitting its limit")
-	})
-})
-
-describe("anomaly rules in the rules list", () => {
-	it("reads an anomaly rule's scope instead of a threshold, all of it when unscoped", () => {
-		expect(ruleConditionSummary(makeRule({ signalType: "anomaly" }))).toBe(
-			"Anomaly · all services · all environments · all signals",
-		)
-		expect(
-			ruleConditionSummary(
-				makeRule({
-					signalType: "anomaly",
-					serviceNames: ["checkout"],
-					environments: ["production"],
-					anomalySignals: ["error_rate", "latency_p95"],
-				}),
-			),
-		).toBe("Anomaly · checkout · production · Error rate, p95 latency")
 	})
 })

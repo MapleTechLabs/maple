@@ -38,7 +38,6 @@ export const MaintenanceDialogMessage = UiSchema.TaggedEnum({
 	ChangedStartTime: { value: Schema.String },
 	ChangedDuration: { value: Schema.String },
 	PickedZone: { value: Schema.String },
-	ToggledExcludeFromBaselines: {},
 	ToggledEnabled: {},
 	ClickedSave: {},
 	SucceededSave: {},

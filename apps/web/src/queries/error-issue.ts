@@ -1,6 +1,6 @@
 /**
  * The error issue page's reads: its window, the issue over it, the rail's affected users, the
- * timeline, escalations, pull requests, verifications, linked investigations and anomalies, the
+ * timeline, escalations, pull requests, verifications, linked investigations, the
  * attach dialog's GitHub connection and pull requests, the Grouping tab, and the alert destinations.
  */
 import {
@@ -15,7 +15,7 @@ import {
 	IssueEscalationAttemptsResponse,
 	VcsPullRequestsResponse,
 } from "@maple/domain/http"
-import { V2AnomalyIncident, V2ErrorIssueDetail, V2Investigation } from "@maple/domain/http/v2"
+import { V2ErrorIssueDetail, V2Investigation } from "@maple/domain/http/v2"
 import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Clock, Effect, Schema, Stream } from "effect"
@@ -216,29 +216,6 @@ export class ListIssueInvestigations extends Query.Service<ListIssueInvestigatio
 					loadFailure(
 						Effect.map(
 							client.investigations.list({ query: { issue_id: issueId, limit: 10 } }),
-							(response) => response.data,
-						),
-					),
-		),
-	)
-}
-
-/** Detector incidents linked to this issue. */
-export class ListIssueAnomalies extends Query.Service<ListIssueAnomalies>()("maple/ListIssueAnomalies", {
-	args: IssueArgs,
-	success: Schema.Array(V2AnomalyIncident),
-	error: LoadFailure,
-	staleTime: "1 minute",
-	tags: [ErrorIssueTag],
-}) {
-	static readonly layer = this.toLayer(
-		Effect.map(
-			MapleApiV2Client,
-			(client) =>
-				({ issueId }) =>
-					loadFailure(
-						Effect.map(
-							client.anomalies.listIncidents({ query: { error_issue_id: issueId, limit: 50 } }),
 							(response) => response.data,
 						),
 					),

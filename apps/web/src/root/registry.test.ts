@@ -34,6 +34,7 @@ const NON_PAGE_ROUTES: ReadonlyArray<RouteTag> = [
 	"RecommendationsIndex",
 	"InfraDiscover",
 	"Anomalies",
+	"Anomaly",
 	"Releases",
 	"Release",
 	"ErrorIssues",

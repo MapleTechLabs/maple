@@ -10,7 +10,7 @@ export const servicesListPageSpec: NativePageSpec<"Services", typeof ServicesLis
 	propsSchema: ServicesListProps,
 	props: (route, envelope) => ({ search: route.search, ...envelope }),
 	breadcrumbs: [{ label: "Services", isPageHeading: true }],
-	// Back finds the list as it was left; it re-resolves its window and the open anomalies (`Revived`).
+	// Back finds the list as it was left; it re-resolves its window (`Revived`).
 	isRevivable: true,
 	// A services link warms the overview, sparklines and facets for the snapped window.
 	preload: (route, envelope, nowMs) => {

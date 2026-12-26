@@ -17,7 +17,6 @@ import type { ErrorIssueSearch } from "../../route/search"
 import {
 	AFFECTED_USERS,
 	ALERT_KIND,
-	ANOMALIES,
 	DONE,
 	ESCALATIONS,
 	EVENTS,
@@ -89,7 +88,6 @@ const loaded = (detail: Detail = {}, extra: IssueAnswers = {}): IssueAnswers => 
 	pullRequests: ok(NO_PULL_REQUESTS),
 	verifications: ok(NO_VERIFICATIONS),
 	investigations: ok([]),
-	anomalies: ok([]),
 	githubStatus: ok(GITHUB_CONNECTED),
 	chartRuntime: true,
 	colors: ISSUE_COLORS,
@@ -193,7 +191,6 @@ export const ISSUE_STATES: ReadonlyArray<readonly [string, IssueState]> = [
 		},
 	],
 	["investigating", { answers: loaded(), seed: { ...RAIL, isStartingInvestigation: true } }],
-	["anomalies", { answers: loaded({}, { anomalies: ok(ANOMALIES) }), seed: RAIL }],
 	["reloading", { answers: loaded(), seed: { ...RAIL, refreshVersion: 1, isReloading: true } }],
 	["claiming", { answers: loaded(), seed: { ...RAIL, busy: ["claim"] } }],
 	["occurrences", { search: OCCURRENCES, answers: loaded(), seed: RAIL }],

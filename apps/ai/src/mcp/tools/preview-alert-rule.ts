@@ -223,14 +223,6 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 				),
 			)
 
-			if (request.rule.signalType === "anomaly") {
-				return yield* new McpInvalidInputError({
-					message:
-						"An anomaly rule has no query to replay: it pages on the anomaly detector's open incidents. Use list_alert_incidents to see what it opened.",
-					parameter: "signal_type",
-				})
-			}
-
 			// As on /v2: replaying raw SQL runs the caller's query, which creating the rule needs
 			// `alerts:write` for. Keys carry root roles, so scope is what tells a narrower key apart.
 			if (

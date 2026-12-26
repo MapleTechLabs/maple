@@ -13,8 +13,6 @@ import {
 	AlertIncidents,
 	AlertRules,
 	AlertRuleStates,
-	AnomalyDetectorSettings,
-	AnomalyIncidents,
 	ApiKeys,
 	CancellationReviews,
 	DigestSubscriptions,
@@ -83,7 +81,6 @@ const SAME_CANCELLATION_MS = Num.multiply(2, DAY_MS)
 const SUB_READ_TIMEOUT = "3 seconds"
 const INTEGRATIONS_SHOWN = 15
 const DESTINATIONS_SHOWN = 10
-const MUTED_SIGNALS_SHOWN = 10
 const FEEDBACK_SHOWN = 5
 const PRIOR_REVIEWS_SHOWN = 5
 /** Scrape checks are read per target id: the table has no org index. */
@@ -545,38 +542,6 @@ export class CancellationAppEvidenceReader extends Context.Service<
 				} satisfies CancellationAlertsEvidence
 			})
 
-		const readAnomalies = ({ orgId, atMs }: CancellationEvidenceInput) =>
-			Effect.gen(function* () {
-				const incidents = yield* one((db) =>
-					db.run(
-						PG.from(AnomalyIncidents)
-							.select(($) => ({
-								recent: PG.count(),
-								reopened: PG.countIf($.reopenCount.gt(0)),
-							}))
-							.where(($) => [
-								$.orgId.eq(orgId),
-								$.firstTriggeredAt.gte(Num.subtract(atMs, WINDOW_MS)),
-								$.firstTriggeredAt.lt(atMs),
-							]),
-					),
-				)
-				// No settings row is the zero-config default: enabled, nothing muted.
-				const settings = yield* rows((db) =>
-					db.run(
-						PG.from(AnomalyDetectorSettings)
-							.select("enabled", "mutedSignalsJson")
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
-				)
-				return {
-					incidentsRecent: incidents.recent,
-					reopenedRecent: incidents.reopened,
-					detectorEnabled: settings[0]?.enabled ?? true,
-					mutedSignals: (settings[0]?.mutedSignalsJson ?? []).slice(0, MUTED_SIGNALS_SHOWN),
-				}
-			})
-
 		const readInvestigations = ({ orgId, atMs }: CancellationEvidenceInput) =>
 			one((db) =>
 				db.run(
@@ -784,7 +749,6 @@ export class CancellationAppEvidenceReader extends Context.Service<
 					),
 					onboarding: part("CancellationAppEvidenceReader.readOnboarding", readOnboarding(input)),
 					alerts: part("CancellationAppEvidenceReader.readAlerts", readAlerts(input)),
-					anomalies: part("CancellationAppEvidenceReader.readAnomalies", readAnomalies(input)),
 					investigations: part(
 						"CancellationAppEvidenceReader.readInvestigations",
 						readInvestigations(input),

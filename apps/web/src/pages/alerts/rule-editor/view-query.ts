@@ -1,10 +1,9 @@
-/** The "When" card: the query mode, and the built-in signals, anomaly scope, query builder or SQL. */
-import type { AlertSignalType, AnomalySignalType } from "@maple/domain/http"
+/** The "When" card: the query mode, and the built-in signals, query builder or SQL. */
+import type { AlertSignalType } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { GROUP_BY_OPTIONS } from "@maple/query-client/query-builder"
 import { QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 import { cn } from "@maple/ui/lib/utils"
-import { ANOMALY_SIGNAL_LABELS, ANOMALY_SIGNALS } from "@maple/web-data/alerts/anomaly-rule"
 import { signalTypeToKind } from "@maple/web-data/alerts/rule-modes"
 import { Button } from "@maple/views/kit/Button"
 import { Combobox, inputId } from "@maple/views/kit/Combobox"
@@ -14,7 +13,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@m
 import { Label } from "@maple/views/kit/Label"
 import { Panel } from "@maple/views/kit/Panel"
 import { Radio, type RadioGroupConfig } from "@maple/views/kit/RadioGroup"
-import { MultiSegmentedSelect, SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
+import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
@@ -39,22 +38,13 @@ const KIND_OPTIONS: ReadonlyArray<{ value: SignalKind; label: string }> = [
 	{ value: "builtin", label: "Built-in" },
 	{ value: "builder_query", label: "Query builder" },
 	{ value: "raw_query", label: "SQL" },
-	{ value: "anomaly", label: "Anomaly" },
 ]
 
 const KIND_HINT = new Map<SignalKind, string>([
 	["builtin", "Five common signals on entry spans. Switching modes carries the filters over."],
 	["builder_query", "Same builder as dashboards. Switching to Built-in keeps what it can express."],
 	["raw_query", "ClickHouse SQL, replayed per evaluation window."],
-	["anomaly", "No query to write: Maple's anomaly detector decides what is unusual."],
 ])
-
-const ANOMALY_DESCRIPTION =
-	"Pages when Maple detects unusual error rate, latency, throughput, error spikes or log volume. The most specific anomaly rule handles each anomaly."
-const SCOPE_NEEDED_NOTE =
-	"Pick at least one service, environment or signal. Maple's default anomaly rule already covers everything."
-const DEFAULT_ANOMALY_NOTE =
-	"This is the default anomaly rule. It handles every anomaly no narrower rule covers, so its scope stays empty and it stays on."
 
 const BUILTIN_SIGNALS: ReadonlyArray<{
 	value: AlertSignalType
@@ -274,80 +264,6 @@ const BuiltinForm = (h: H, v: EditorView, form: RuleForm) => {
 	)
 }
 
-const ANOMALY_SIGNALS_ID = "rule-anomaly-signals"
-
-/** An anomaly rule's scope: services, environments and detector signals, each empty for all. */
-const AnomalyForm = (h: H, v: EditorView, form: RuleForm) => {
-	const isLocked = v.isDefault
-	const isUnscoped =
-		form.serviceNames.length === 0 && form.environments.length === 0 && form.anomalySignals.length === 0
-	return Panel(h, {}).children(
-		h.div.class("space-y-1 border-b px-3 py-2.5").children(
-			Typography(h, { size: "sm", tone: "foreground", as: "p" }).children(ANOMALY_DESCRIPTION),
-			isLocked
-				? HStack(h, {
-						gap: "1.5",
-						align: "start",
-						className: typographyClass({ size: "xs", tone: "muted" }),
-					}).children(
-						Icon(h, "LockIcon", { size: 12, className: "mt-0.5 shrink-0" }),
-						h.span.children(DEFAULT_ANOMALY_NOTE),
-					)
-				: isUnscoped &&
-						Typography(h, { size: "xs", tone: "warning", as: "p" }).children(SCOPE_NEEDED_NOTE),
-		),
-		h.div.class("space-y-2 p-3").children(
-			BuiltinRow(
-				h,
-				"Services",
-				inputId("rule-services"),
-				"Empty covers every service.",
-				ChipsPicker(h, "rule-services", form.serviceNames, {
-					items: facetsOf(v, "services"),
-					placeholder: form.serviceNames.length > 0 ? "Add service…" : "All services",
-					emptyText: "No services match",
-					isDisabled: isLocked,
-				}),
-			),
-			BuiltinRow(
-				h,
-				"Environment",
-				inputId("rule-environments"),
-				"Empty covers every environment.",
-				ChipsPicker(h, "rule-environments", form.environments, {
-					items: facetsOf(v, "environments"),
-					placeholder: form.environments.length === 0 ? "All environments" : "Add environment…",
-					emptyText: "No environments match",
-					isDisabled: isLocked,
-				}),
-			),
-			BuiltinRow(
-				h,
-				"Signals",
-				ANOMALY_SIGNALS_ID,
-				form.anomalySignals.length === 0
-					? "None picked: every signal pages."
-					: "Only the picked signals page.",
-				h.div.attr("id", ANOMALY_SIGNALS_ID).children(
-					MultiSegmentedSelect<AnomalySignalType, Msg>(h, {
-						options: Arr.map(ANOMALY_SIGNALS, (signal) => ({
-							value: signal,
-							label: ANOMALY_SIGNAL_LABELS[signal],
-							ariaLabel: ANOMALY_SIGNAL_LABELS[signal],
-						})),
-						value: form.anomalySignals,
-						onToggle: (signal) => Msg.ToggledAnomalySignal({ signal }),
-						size: "sm",
-						ariaLabel: "Anomaly signals",
-						isDisabled: isLocked,
-						className: "flex-wrap",
-					}),
-				),
-			),
-		),
-	)
-}
-
 /** `autocompleteValues[query.dataSource]`: what the where editor suggests, from the lookups read. */
 export const whereValuesOf = (v: EditorView, query: QueryDraft): WhereClauseAutocompleteValues => {
 	const field = (lookup: string, name: string) => slotField(v.slots, lookup, name)
@@ -441,16 +357,14 @@ export const QuerySection = (h: H, v: EditorView, form: RuleForm) => {
 	// A SQL rule runs as the org on every evaluation, so writing one needs `query:sql`.
 	const sqlLock =
 		kind !== "raw_query" && !Policy.can(v.grants, "query:sql") ? denialTooltip("query:sql") : undefined
-	const kinds = v.isDefault
-		? Arr.map(KIND_OPTIONS, (option) => ({ ...option, isDisabled: option.value !== "anomaly" }))
-		: Arr.map(KIND_OPTIONS, (option) =>
-				option.value === "raw_query" && sqlLock !== undefined
-					? { ...option, isDisabled: true, lockedReason: sqlLock }
-					: option,
-			)
+	const kinds = Arr.map(KIND_OPTIONS, (option) =>
+		option.value === "raw_query" && sqlLock !== undefined
+			? { ...option, isDisabled: true, lockedReason: sqlLock }
+			: option,
+	)
 	return h.div.class("space-y-2").children(
 		HStack(h, { gap: "3", wrap: true }).children(
-			// Four modes outgrow a phone's width: below `sm` the switch is a select.
+			// The modes outgrow a phone's width: below `sm` the switch is a select.
 			FormSelect(h, KIND_SELECT_ID, kind, kinds, {
 				className: "w-full",
 				ariaLabel: "Query mode",
@@ -467,12 +381,10 @@ export const QuerySection = (h: H, v: EditorView, form: RuleForm) => {
 				v.model.kindNotice ?? KIND_HINT.get(kind) ?? "",
 			),
 		),
-		kind === "anomaly"
-			? AnomalyForm(h, v, form)
-			: kind === "builtin"
-				? BuiltinForm(h, v, form)
-				: kind === "builder_query"
-					? BuilderPanel(h, v, form)
-					: RawQueryEditor(h, v, form),
+		kind === "builtin"
+			? BuiltinForm(h, v, form)
+			: kind === "builder_query"
+				? BuilderPanel(h, v, form)
+				: RawQueryEditor(h, v, form),
 	)
 }

@@ -25,7 +25,6 @@ import { budgetsHref } from "../../cost/shared/budget-format"
 import { slosTabHref } from "../model/shared/slo-commands"
 import { uptimeTabHref } from "../../../kit/uptime/commands"
 import { RuleChart } from "../../../kit/RuleChart"
-import { AnomalyEvidenceSection, type AnomalyEvidenceInputs } from "./anomaly"
 import { SmartAlertEvidenceSection, type SmartAlertEvidenceInputs } from "./smart-alert"
 import { IncidentTimeline } from "./timeline"
 
@@ -51,8 +50,6 @@ export type IncidentBodyInputs<M> = Readonly<{
 	chart: Chart.Model
 	onChartMessage: (message: Chart.Message) => M
 	colors: ThemeColors
-	/** An anomaly rule's incident: the detector's evidence, in place of the rule's chart. */
-	anomaly: AnomalyEvidenceInputs<M> | null
 	/** A Maple AI Alerts incident: the scorer's evidence and decisions in place of a threshold chart. */
 	smartAlert?: SmartAlertEvidenceInputs | null
 }>
@@ -91,7 +88,7 @@ const SignalContent = <M>(h: Html.H<M>, inputs: IncidentBodyInputs<M>) => {
 		case "anomaly":
 			return muted(
 				h,
-				"The anomaly behind this incident is no longer recorded, so its signal cannot be shown.",
+				"Maple's anomaly detection opened this incident. It has since been removed, so the signal cannot be shown.",
 			)
 		case "uptime":
 			return SourceNote(h, {
@@ -157,24 +154,21 @@ export const IncidentBody = <M>(h: Html.H<M>, inputs: IncidentBodyInputs<M>) => 
 	const { incident } = inputs
 	const group = incidentGroup(incident)
 	const heading = `${signalTitle(incident.signalType)}${group != null ? ` · ${group}` : ""}`
-	const anomaly = inputs.anomaly
 	const smartAlert = inputs.smartAlert ?? null
 	return h.div.class("min-w-0 space-y-8").children(
 		incident.signalType === "smart_alert" && smartAlert !== null
 			? SmartAlertEvidenceSection(h, heading, smartAlert)
-			: incident.signalType === "anomaly" && anomaly !== null
-				? AnomalyEvidenceSection(h, heading, anomaly)
-				: h.section
-						.class("space-y-3")
-						.children(
-							Eyebrow(h, { as: "h2" }, [
-								isSloBudgetIncident(incident)
-									? "SLO error budget"
-									: signalTitle(incident.signalType),
-								...(group != null ? [` · ${group}`] : []),
-							]),
-							SignalContent(h, inputs),
-						),
+			: h.section
+					.class("space-y-3")
+					.children(
+						Eyebrow(h, { as: "h2" }, [
+							isSloBudgetIncident(incident)
+								? "SLO error budget"
+								: signalTitle(incident.signalType),
+							...(group != null ? [` · ${group}`] : []),
+						]),
+						SignalContent(h, inputs),
+					),
 		IncidentTimeline(h, {
 			entries: inputs.entries,
 			timeZone: inputs.timeZone,

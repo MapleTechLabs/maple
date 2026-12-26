@@ -19,7 +19,6 @@ import { buildPlanetScaleMetric } from "./definitions/planetscale-metric"
 import { buildLogsVolume } from "./definitions/logs-volume"
 import { buildPie } from "./definitions/pie"
 import { buildOccurrences } from "./definitions/occurrences"
-import { buildAnomalySignal } from "./definitions/anomaly-signal"
 import { buildStackedBreakdown } from "./definitions/stacked-breakdown"
 import { buildToolSeries } from "./definitions/tool-series"
 import { buildSpendCumulative } from "./definitions/spend"
@@ -64,8 +63,6 @@ const definedHost = (
 		FixedMetric: (metric) =>
 			hostFor(container, metric, height, variant("FixedMetric"), buildFixedMetric, options),
 		AlertRule: (rule) => hostFor(container, rule, height, variant("AlertRule"), buildAlertRule, options),
-		AnomalySignal: (signal) =>
-			hostFor(container, signal, height, variant("AnomalySignal"), buildAnomalySignal, options),
 		SpendCumulative: (spend) =>
 			hostFor(container, spend, height, variant("SpendCumulative"), buildSpendCumulative, options),
 		InfraMetric: (metric) =>

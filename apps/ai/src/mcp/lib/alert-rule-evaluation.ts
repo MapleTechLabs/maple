@@ -76,16 +76,6 @@ export const firstEvaluation = Effect.fn("McpTool.alertFirstEvaluation")(functio
 				),
 			)
 		: null
-	// An anomaly rule reads the detector's open incidents, not a query, so there is nothing to preview.
-	if (rule.signalType === "anomaly") {
-		const evaluation: typeof AlertRuleFirstEvaluation.Type = {
-			nextEvaluationAt,
-			current: [],
-			previewSkipped:
-				"An anomaly rule pages on the anomaly detector's open anomalies, so there is no query window to preview.",
-		}
-		return { evaluation, warnings: noWarnings }
-	}
 	// The preview's values are telemetry: a caller who may manage alerts but not read it sees none.
 	if (!Policy.can(tenant.permissions, "telemetry:read")) {
 		const evaluation: typeof AlertRuleFirstEvaluation.Type = {

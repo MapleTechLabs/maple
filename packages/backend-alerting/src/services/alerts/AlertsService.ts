@@ -48,7 +48,6 @@ import { isolate, type AlertDestinationStorageError } from "./alert-service-shar
 import { AlertReadModelsService } from "./AlertReadModelsService"
 import type { AlertSchedulerLane } from "./AlertRuleModel"
 import { AlertRuntime } from "@maple/backend-notifications/AlertRuntime"
-import { AnomalyAlertSource } from "./anomaly/AnomalyAlertSource"
 import { AlertDestinationDelivery } from "@maple/backend-notifications/AlertDestinationDelivery"
 import { AlertDeliveryService } from "./AlertDeliveryService"
 import { AlertEvaluation } from "./alert-evaluation"
@@ -318,7 +317,6 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				AlertReadModelsService.layer,
 				UptimeAlertSource.layer,
 				SloAlertSource.layer,
-				AnomalyAlertSource.layer,
 				AuditTrailService.layer,
 			),
 		),

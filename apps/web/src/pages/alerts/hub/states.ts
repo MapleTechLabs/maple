@@ -18,11 +18,6 @@ import type {
 	AlertRuleRow,
 	AlertRuleStateRow,
 } from "@maple/web-data/collections/alerts"
-import {
-	anomalyIncidentRow,
-	defaultAnomalyRuleRow,
-	scopedAnomalyRuleRow,
-} from "../model/shared/anomaly-test-fixtures"
 import { chainDestinations, populatedChains } from "../model/shared/escalation-test-fixtures"
 import {
 	populatedWindows,
@@ -165,35 +160,6 @@ export const LOADED: HubAnswers = {
 
 const FIRST_RUN: HubAnswers = { ...LOADED, rules: [], states: [], incidents: [] }
 
-const ANOMALIES: HubAnswers = {
-	...LOADED,
-	rules: [ruleRow(2, { name: "Payment p95 latency" }), defaultAnomalyRuleRow(), scopedAnomalyRuleRow()],
-	incidents: [
-		anomalyIncidentRow({
-			n: 1,
-			ruleN: 8,
-			severity: "critical",
-			service: "checkout",
-			environment: "production",
-		}),
-		anomalyIncidentRow({
-			n: 2,
-			ruleN: 7,
-			severity: "warning",
-			service: "search",
-			environment: "production",
-		}),
-		anomalyIncidentRow({
-			n: 3,
-			ruleN: 8,
-			severity: "warning",
-			service: "checkout",
-			environment: "staging",
-			status: "resolved",
-		}),
-	],
-}
-
 const MONITORS = [httpMonitor(), downMonitor(), pausedMonitor()]
 const UPTIME: HubAnswers = {
 	...LOADED,
@@ -305,7 +271,7 @@ const MAPLE_AI_SETTINGS: V2SmartAlertsSettings = {
 export const MAPLE_AI = {
 	...LOADED,
 	hasSmartAlerts: true,
-	rules: [SMART_ALERT_RULE, ...RULES, defaultAnomalyRuleRow(), scopedAnomalyRuleRow()],
+	rules: [SMART_ALERT_RULE, ...RULES],
 	incidents: [...SMART_ALERT_INCIDENTS, ...INCIDENTS],
 	destinations: chainDestinations,
 	smartAlertsStatus: ok(MAPLE_AI_STATUS),
@@ -351,9 +317,6 @@ export const HUB_STATES: ReadonlyArray<readonly [string, HubAnswers]> = [
 	["inbox-analyst", { ...LOADED, grants: ANALYST, audience: "analyst" }],
 	["inbox-first-run", FIRST_RUN],
 	["inbox-strip", { ...LOADED, schedules: ok(populatedSchedules(NOW)) }],
-	["inbox-anomalies", { ...ANOMALIES, at: { signal: "anomaly" } }],
-	["inbox-anomalies-resolved", { ...ANOMALIES, at: { signal: "anomaly", anomalyStatus: "resolved" } }],
-	["inbox-anomalies-service", { ...ANOMALIES, at: { signal: "anomaly", serviceName: "checkout" } }],
 	["inbox-maple-ai", MAPLE_AI],
 	["inbox-maple-ai-first-run", MAPLE_AI_FIRST_RUN],
 	["rules", { ...LOADED, at: { tab: "rules" } }],
@@ -362,7 +325,6 @@ export const HUB_STATES: ReadonlyArray<readonly [string, HubAnswers]> = [
 	["rules-first-run", { ...FIRST_RUN, at: { tab: "rules" } }],
 	["rules-firing", { ...LOADED, at: { tab: "rules", status: "firing" } }],
 	["rules-search", { ...LOADED, at: { tab: "rules" }, rulesQuery: "checkout" }],
-	["rules-anomaly", { ...ANOMALIES, at: { tab: "rules" } }],
 	["uptime-loading", { ...LOADED, at: { tab: "uptime" } }],
 	["uptime-failed", { ...LOADED, at: { tab: "uptime" }, monitors: failed, namespaces: ok({}) }],
 	["uptime-empty", { ...UPTIME, monitors: ok([]) }],

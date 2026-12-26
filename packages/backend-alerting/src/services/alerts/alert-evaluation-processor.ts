@@ -1,7 +1,5 @@
 import { highestBreachedLevel, planAlertLifecycle, type AlertLifecycleInput } from "@maple/alerting-core"
 import type { AlertChecksRow } from "@maple/domain/tinybird"
-import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertIncidents } from "@maple/db/tables"
 import { Array as Arr, Chunk, Effect, HashMap, Metric, Number as Num, Option, Ref } from "effect"
 import * as AlertingMetrics from "@maple/backend-platform/observability/AlertingMetrics"
 import { Database, type DatabaseApi } from "@maple/backend-platform/DatabaseLive"
@@ -423,36 +421,16 @@ export const makeAlertEvaluationProcessor = (options: {
 			Effect.onExit((exit) => flushHeldOpenStateOnExit(exit, heldOpenState, claim, writeUnderClaim)),
 		)
 
-		// An anomaly can gain its issue after the alert incident opened; copy it across once.
-		const linkedIssueId = evaluation.anomaly?.errorIssueId ?? null
-		const linkTarget = prefetch.openIncidentFor(row.orgId, row.id, groupKey)
-		if (linkedIssueId !== null && linkTarget !== null && linkTarget.errorIssueId === null) {
-			yield* writeUnderClaim(claim, (db) =>
-				db.run(
-					PG.update(AlertIncidents)
-						.set({ errorIssueId: linkedIssueId, updatedAt: timestamp })
-						.where(($) => [
-							$.orgId.eq(row.orgId),
-							$.id.eq(linkTarget.id),
-							$.status.eq("open"),
-							$.errorIssueId.isNull(),
-						]),
-				),
-			)
-		}
-
 		if (outcome.transition === "opened") {
 			yield* Metric.update(AlertingMetrics.incidentsOpenedTotal, 1)
 		}
 		if (outcome.transition === "resolved") {
 			yield* Metric.update(AlertingMetrics.incidentsResolvedTotal, 1)
 		}
-		// An anomaly incident already has its issue and AI triage; the alert must not add a second.
 		// An audit detection is no fault in a service: it has no place in the triage queue,
 		// and a root-cause run over telemetry has nothing to find.
 		// Neither is a budget that is spent, nor a certificate to renew.
 		const ownsIssue =
-			normalized.signalType !== "anomaly" &&
 			normalized.signalType !== "audit" &&
 			normalized.signalType !== "cost_budget" &&
 			normalized.signalType !== "smart_alert" &&

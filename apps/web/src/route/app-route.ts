@@ -1,4 +1,4 @@
-import { AlertRuleId, AnomalyIncidentId, DashboardId, EndUserId, ErrorIssueId } from "@maple/domain/http"
+import { AlertRuleId, DashboardId, EndUserId, ErrorIssueId } from "@maple/domain/http"
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { Schema } from "effect"
 import { defineTaggedUnion } from "@maple/views/data/tagged-union"
@@ -56,7 +56,7 @@ export const AppRoute = defineTaggedUnion({
 	StatusPageNew: { search: Search.StatusPageNewSearch },
 	StatusPage: { pageId: Schema.String, search: Search.StatusPageSearch },
 	StatusPageView: { pageId: Schema.String },
-	Anomaly: { incidentId: AnomalyIncidentId },
+	Anomaly: { incidentId: Schema.String },
 	CodeReviewCi: { search: Search.CodeReviewCiSearch },
 	CodeReviewTeam: { search: Search.CodeReviewTeamSearch },
 	CodeReviewIssues: { search: Search.CodeReviewIssuesSearch },
@@ -104,7 +104,7 @@ export const AppRoute = defineTaggedUnion({
 	AlertsSection: { section: Search.AlertsSection, search: Search.AlertsHubSearch },
 	Analytics: { search: Search.AnalyticsSearch },
 	ProductAnalytics: { search: Search.ProductAnalyticsSearch },
-	Anomalies: { search: Search.AnomaliesSearch },
+	Anomalies: {},
 	CodeReview: { search: Search.CodeReviewSearch },
 	Cost: { search: Search.CostSearch },
 	CostBudgets: {},

@@ -54,7 +54,6 @@ import { AlertRuntime, AlertsService } from "@maple/backend-alerting/AlertsServi
 import { AlertIncidentLifecycle } from "@maple/backend-alerting/AlertIncidentLifecycle"
 import { AlertIncidentResolver } from "@maple/backend-alerting/AlertIncidentResolver"
 import { UptimeAlertSource } from "@maple/backend-alerting/uptime/UptimeAlertSource"
-import { AnomalyAlertSource } from "@maple/backend-alerting/anomaly/AnomalyAlertSource"
 import { SloAlertSource } from "@maple/backend-alerting/slos/SloAlertSource"
 import { AuditTrailService } from "@maple/backend-core/audit-trail/AuditTrailService"
 import { CostBudgetSource, makeCostBudgetSource } from "@maple/backend-cost/CostBudgetSource"
@@ -313,7 +312,6 @@ const makeHarness = (
 				alertRulesLive,
 				alertDeliveryLive,
 				UptimeAlertSource.layer.pipe(Layer.provide(testDb.layer)),
-				AnomalyAlertSource.layer.pipe(Layer.provide(testDb.layer)),
 				Layer.effect(SloAlertSource, SloAlertSource.make).pipe(
 					Layer.provide(Layer.effect(SloReadService, SloReadService.make)),
 					Layer.provide(Layer.mergeAll(testDb.layer, warehouseLive)),
@@ -908,46 +906,21 @@ describe("v2 alerts over HTTP", () => {
 		await harness.dispose()
 	})
 
-	it("round-trips an anomaly rule's anomaly_signals and keeps them through PATCH", async () => {
+	it("refuses new anomaly rules, which are no longer supported", async () => {
 		const harness = makeHarness()
 		const key = await harness.bootstrapKey(["alerts:write"])
-		const { rule: errorRate } = await createWebhookAndRule(harness, key.secret)
-		expect(errorRate.body).not.toHaveProperty("anomaly_signals")
-
-		const created = await harness.request("POST", "/v2/alerts/rules", key.secret, {
+		const { rule } = await createWebhookAndRule(harness, key.secret)
+		const refused = await harness.request("POST", "/v2/alerts/rules", key.secret, {
 			name: "Checkout anomalies",
 			signal_type: "anomaly",
 			severity: "critical",
 			comparator: "gte",
+			threshold: 1,
 			window_minutes: 5,
-			service_names: ["checkout"],
-			anomaly_signals: ["error_rate", "latency_p95"],
-			destination_ids: [errorRate.body.destination_ids[0]],
+			destination_ids: [rule.body.destination_ids[0]],
 		})
-		expect(created.status, JSON.stringify(created.body)).toBe(200)
-		expect(created.body.anomaly_signals).toEqual(["error_rate", "latency_p95"])
-
-		const renamed = await harness.request("PATCH", `/v2/alerts/rules/${created.body.id}`, key.secret, {
-			name: "Renamed anomalies",
-		})
-		expect(renamed.status, JSON.stringify(renamed.body)).toBe(200)
-		expect(renamed.body.anomaly_signals).toEqual(["error_rate", "latency_p95"])
-
-		const widened = await harness.request("PATCH", `/v2/alerts/rules/${created.body.id}`, key.secret, {
-			anomaly_signals: [],
-		})
-		expect(widened.body.anomaly_signals).toEqual([])
-
-		const misplaced = await harness.request(
-			"PATCH",
-			`/v2/alerts/rules/${errorRate.body.id}`,
-			key.secret,
-			{
-				anomaly_signals: ["throughput"],
-			},
-		)
-		expect(misplaced.status).toBe(400)
-
+		expect(refused.status).toBe(400)
+		expect(JSON.stringify(refused.body)).toContain("no longer supported")
 		await harness.dispose()
 	})
 

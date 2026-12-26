@@ -35,7 +35,6 @@ export const nativeEntries: ReadonlyArray<PageEntry> = [
 			"AlertsEscalationChainNew",
 			"AlertsEscalationChain",
 			"SmartAlerts",
-			"Anomaly",
 			"Recommendation",
 		],
 		() => import("./sections/alerts").then((m) => m.entries),

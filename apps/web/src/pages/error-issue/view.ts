@@ -23,7 +23,6 @@ import { IssueMessage } from "./messages"
 import { CommentComposer, IssueTimeline } from "./view-activity"
 import { affectedUserHref } from "./view-affected-users"
 import { GetItFixedPanel } from "./view-agent-handoff"
-import { RelatedAnomaliesSection } from "./view-anomalies"
 import { chartCaption, formatBucket, occurrenceChart, occurrencePointsOf, signalOf } from "./view-chart"
 import {
 	canRunInvestigations,
@@ -205,11 +204,10 @@ const Overview = (h: H, view: IssueView, detail: Detail, signal: Signal | null) 
 		canRunInvestigations(view) || investigation !== null
 			? [GetItFixedPanel(h, view, issue, investigation, view.aiCardGate)]
 			: []
-	const anomalies = RelatedAnomaliesSection(h, view.anomalies, clockOf(view))
 	return VStack(h, { gap: "4" }).children(
 		MergedNotice(h, view, issue),
 		issue.kind === "alert"
-			? [AlertSourceCard(h, issue), IssueStats(h, issue, statInputs), ...fix, ...anomalies]
+			? [AlertSourceCard(h, issue), IssueStats(h, issue, statInputs), ...fix]
 			: [
 					ExceptionPanel(h, view.model, issue, detail.latestStacktrace, detail.latestStack),
 					// How often and since when, over the window's bars: one panel, read top to bottom.
@@ -220,7 +218,6 @@ const Overview = (h: H, view: IssueView, detail: Detail, signal: Signal | null) 
 					...fix,
 					...LatestOccurrences(h, view, detail),
 					IncidentsPanel(h, view, detail),
-					...anomalies,
 				],
 	)
 }
@@ -348,13 +345,7 @@ export const IssueLoaded = (
 	return DashboardPage(
 		h,
 		{
-			titleContent: HeaderTitle(
-				h,
-				detail.issue,
-				linkedInvestigationOf(view),
-				view.anomalies,
-				signal?.surge ?? null,
-			),
+			titleContent: HeaderTitle(h, detail.issue, linkedInvestigationOf(view), signal?.surge ?? null),
 			actions: HeaderActions(h, view, detail.issue),
 			tabs: IssueTabs(h, view.issueId, view.search, {
 				active: tab,

@@ -87,8 +87,6 @@ export const maintenanceDialogImpl: Parameters<typeof MaintenanceDialogDef.make>
 				? edited($.model, (form) => inZone(form, value))
 				: $.model
 		},
-		ToggledExcludeFromBaselines: ($) =>
-			edited($.model, (form) => ({ ...form, excludeFromBaselines: !form.excludeFromBaselines })),
 		ToggledEnabled: ($) => edited($.model, (form) => ({ ...form, enabled: !form.enabled })),
 		ClickedSave: ($) =>
 			$.model.isSaving

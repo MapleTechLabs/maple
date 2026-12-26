@@ -1,6 +1,6 @@
 /** Pieces the alert MCP tools share: parameter vocabularies, rule rows, and error mapping. */
 import { dashboardPage } from "./dashboard-page"
-import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import type { AlertRuleFirstEvaluation, AlertRuleRow } from "@maple/mcp-outputs"
 import {
 	AlertCheckStatus,
@@ -10,7 +10,6 @@ import {
 	AlertRuleId,
 	AlertSeverity,
 	AlertSignalType,
-	AnomalySignalType,
 	isRangeComparator,
 	MAX_ALERT_BREACH_WINDOW,
 	type AlertIncidentDocument,
@@ -24,7 +23,6 @@ import { rawAlertSampleCountWarning } from "@maple/domain/raw-sql"
 import { alertRuleIntervalMinutes } from "@maple/query-engine/datetime"
 import { McpInvalidInputError } from "../tools/types"
 import { doc, type ToolDoc } from "./tool-doc"
-import { anomalySignalName, isDefaultAnomalyScope } from "@maple/backend-alerting/anomaly/anomaly-rule"
 import { recoveryValueFits } from "@maple/backend-alerting/alert-thresholds"
 
 export const ALERT_SEVERITIES = AlertSeverity.literals
@@ -37,12 +35,7 @@ export const ALERT_SIGNAL_TYPES = AlertSignalType.pick([
 	"throughput",
 	"builder_query",
 	"raw_query",
-	"anomaly",
 ]).literals
-export const ANOMALY_SIGNAL_TYPES = AnomalySignalType.literals
-/** Shared wording for the `anomaly_signals` parameter of the rule tools. */
-export const ANOMALY_SIGNALS_DESCRIPTION =
-	"signal_type=anomaly only: detector signals the rule pages on (empty or omitted: every signal). An anomaly rule takes no comparator, threshold or window: it opens when the anomaly detector opens an anomaly in its scope (services, environments, anomaly_signals) at or above its severity, and resolves when that anomaly does."
 /** `between` and `not_between` take `threshold_upper` as the range's upper bound. */
 export const ALERT_COMPARATORS = AlertComparator.literals
 export const COMPARATOR_DESCRIPTION =
@@ -118,30 +111,6 @@ export const checkRuleCondition = (input: {
 }
 
 /**
- * An anomaly rule's condition is pinned by the detector. The server drops these fields from
- * one without a word, so the tools refuse them instead of saving something else.
- */
-export const checkAnomalyCondition = (params: {
-	readonly threshold_upper?: number | undefined
-	readonly recovery_value?: number | null | undefined
-	readonly breaches_out_of?: number | null | undefined
-}): Effect.Effect<void, McpInvalidInputError> =>
-	Option.match(
-		Arr.findFirst(
-			["threshold_upper", "recovery_value", "breaches_out_of"] as const,
-			(key) => params[key] !== undefined,
-		),
-		{
-			onNone: () => Effect.void,
-			onSome: (key) =>
-				invalidCondition(
-					`${key} does not apply to signal_type=anomaly: the anomaly detector decides when the rule opens and resolves.`,
-					key,
-				),
-		},
-	)
-
-/**
  * A stored recovery value an edit no longer fits is left out; say so, as the hysteresis is gone.
  * Tiers pair up by position: an edit keeps their count and order.
  */
@@ -149,18 +118,14 @@ export const clearedRecoveryWarnings = (
 	before: ReadonlyArray<{ readonly recoveryValue: number | null }>,
 	after: ReadonlyArray<{ readonly severity: string; readonly recoveryValue: number | null }>,
 	outcome: string,
-	rule: { readonly comparator: AlertComparator; readonly signalType: string },
+	rule: { readonly comparator: AlertComparator },
 ): ReadonlyArray<string> => {
-	// Only advice the rule tools accept: an anomaly rule and some comparators take no recovery
-	// value, and one recovery_value cannot name a tier.
-	const remedy =
-		rule.signalType === "anomaly"
-			? "An anomaly rule takes no recovery value: the detector decides when it resolves."
-			: !takesRecoveryValue(rule.comparator)
-				? `comparator=${rule.comparator} takes no recovery value.`
-				: before.length > 1
-					? "Set it per tier in the rule editor."
-					: "Pass recovery_value to set one."
+	// Only advice the rule tools accept: some comparators take no recovery value, and one recovery_value cannot name a tier.
+	const remedy = !takesRecoveryValue(rule.comparator)
+		? `comparator=${rule.comparator} takes no recovery value.`
+		: before.length > 1
+			? "Set it per tier in the rule editor."
+			: "Pass recovery_value to set one."
 	return Arr.flatMap(before, (tier, index) =>
 		Option.match(Arr.get(after, index), {
 			onNone: (): ReadonlyArray<string> => [],
@@ -244,56 +209,17 @@ export const formatCondition = (rule: {
 		? `${rule.comparator} ${rule.threshold} and ${rule.thresholdUpper}`
 		: `${comparatorLabel(rule.comparator)} ${rule.threshold}`
 
-const isAnomalySignal = Schema.is(AnomalySignalType)
-
-/** "a", "a and b", "a, b and c". */
-const joinWithAnd = (items: ReadonlyArray<string>): string =>
-	items.length <= 2
-		? Arr.join(items, " and ")
-		: `${Arr.join(items.slice(0, -1), ", ")} and ${items[Num.decrement(items.length)]}`
-
-/**
- * What an anomaly rule pages on, in one phrase: "checkout, production, error rate and p95 latency",
- * or "every anomaly" for the unscoped default. Undefined on other rules.
- */
-export const formatAnomalyScope = (rule: {
-	readonly signalType: string
-	readonly serviceNames: ReadonlyArray<string>
-	readonly environments: ReadonlyArray<string>
-	readonly anomalySignals?: ReadonlyArray<string> | undefined
-}): string | undefined => {
-	if (rule.signalType !== "anomaly") return undefined
-	const signals = Arr.map(rule.anomalySignals ?? [], (signal) =>
-		isAnomalySignal(signal) ? anomalySignalName(signal) : signal,
-	)
-	const parts = Arr.filter(
-		[joinWithAnd(rule.serviceNames), joinWithAnd(rule.environments), joinWithAnd(signals)],
-		(part) => part.length > 0,
-	)
-	return parts.length === 0 ? "every anomaly" : Arr.join(parts, ", ")
-}
-
-/** The condition rows of a rule's text: comparison and window, or an anomaly rule's scope and cadence. */
+/** The condition rows of a rule's text: comparison and window. */
 export const ruleConditionFields = (
 	rule: RuleCadence & {
-		readonly signalType: string
 		readonly comparator: string
 		readonly threshold: number
 		readonly thresholdUpper?: number | null | undefined
-		readonly serviceNames: ReadonlyArray<string>
-		readonly environments: ReadonlyArray<string>
-		readonly anomalySignals?: ReadonlyArray<string> | undefined
 	},
-): ReadonlyArray<readonly [string, string | undefined]> =>
-	rule.signalType === "anomaly"
-		? [
-				["Scope", formatAnomalyScope(rule)],
-				["Checked", formatCheckInterval(rule)],
-			]
-		: [
-				["Condition", formatCondition(rule)],
-				["Window", `${rule.windowMinutes}m, checked ${formatCheckInterval(rule)}`],
-			]
+): ReadonlyArray<readonly [string, string | undefined]> => [
+	["Condition", formatCondition(rule)],
+	["Window", `${rule.windowMinutes}m, checked ${formatCheckInterval(rule)}`],
+]
 
 export const toAlertRuleRow = (rule: AlertRuleDocument): typeof AlertRuleRow.Type => ({
 	id: rule.id,
@@ -302,10 +228,6 @@ export const toAlertRuleRow = (rule: AlertRuleDocument): typeof AlertRuleRow.Typ
 	severity: rule.severity,
 	serviceNames: [...rule.serviceNames],
 	environments: [...rule.environments],
-	...Option.match(Option.fromUndefinedOr(rule.anomalySignals), {
-		onNone: () => undefined,
-		onSome: (anomalySignals) => ({ anomalySignals: [...anomalySignals] }),
-	}),
 	signalType: rule.signalType,
 	comparator: rule.comparator,
 	threshold: rule.threshold,
@@ -328,17 +250,7 @@ export const toAlertRuleRow = (rule: AlertRuleDocument): typeof AlertRuleRow.Typ
 	...escalationChainsOf(rule),
 	createdAt: rule.createdAt,
 	updatedAt: rule.updatedAt,
-	isDefault: isDefaultAnomalyRule(rule),
 })
-
-/** Only Maple creates an unscoped anomaly rule, so one is always the org's default. */
-export const isDefaultAnomalyRule = (rule: AlertRuleDocument): boolean =>
-	rule.signalType === "anomaly" &&
-	isDefaultAnomalyScope({
-		serviceNames: rule.serviceNames,
-		environments: rule.environments,
-		anomalySignals: rule.anomalySignals ?? [],
-	})
 
 /** The chains a rule's tiers start, keyed by severity; absent when no tier names one. */
 const escalationChainsOf = (rule: Pick<AlertRuleDocument, "thresholds">) => {
@@ -410,62 +322,6 @@ export const ruleServiceMatch = (
 }
 
 const decodeAlertRuleId = Schema.decodeUnknownOption(AlertRuleId)
-
-/** The scope an agent tried to give the default rule, carried over to the rule it should create. */
-/** Forwarded from a rule request: undefined, like empty, is unscoped. */
-export interface DefaultRuleScope {
-	readonly services?: ReadonlyArray<string> | undefined
-	readonly environments?: ReadonlyArray<string> | undefined
-	readonly anomalySignals?: ReadonlyArray<string> | undefined
-}
-
-const nonEmpty = (values: ReadonlyArray<string> | undefined) =>
-	values === undefined || values.length === 0 ? undefined : values
-
-/**
- * Refusing a change to the default anomaly rule, with what to do instead: a scoped anomaly
- * rule for a narrower page, or no destinations to silence it.
- */
-export const defaultAnomalyRuleRefused = (
-	rule: Pick<AlertRuleDocument, "id">,
-	attempted: "delete" | "disable" | "scope",
-	scope: DefaultRuleScope = {},
-) => {
-	const scoped = {
-		services: nonEmpty(scope.services),
-		environments: nonEmpty(scope.environments),
-		anomaly_signals: nonEmpty(scope.anomalySignals),
-	}
-	// An unscoped anomaly rule is refused too, so suggest the call only when a scope is known.
-	const hasScope = Arr.some(Rec.values(scoped), (values) => values !== undefined)
-	return new McpInvalidInputError({
-		message:
-			`${
-				`Rule ${rule.id} is the org's default anomaly rule (isDefault in list_alert_rules), which Maple keeps enabled, unscoped and of the anomaly type, so it cannot be ${attempted === "delete" ? "deleted" : attempted === "disable" ? "disabled" : hasScope ? "scoped" : "changed to another signal type"}. ` +
-				"To page on some services, environments or signals only, create a scoped anomaly rule with create_alert_rule"
-			}${hasScope ? ". " : ", giving at least one of services, environments or anomaly_signals. "}` +
-			"To stop the default rule notifying anyone, update it with remove_destination_ids listing the destinations it routes to (this keeps both tiers; scoped anomaly rules still page).",
-		parameter:
-			attempted === "delete"
-				? "rule_id"
-				: attempted === "disable"
-					? "enabled"
-					: // The scope field the caller set; with none, the refused change was the signal type.
-						Arr.findFirst(Rec.toEntries(scoped), ([, values]) => values !== undefined).pipe(
-							Option.map(([key]) => key),
-							Option.getOrElse(() => "signal_type"),
-						),
-		next: hasScope
-			? [
-					doc.next(
-						"create_alert_rule",
-						{ signal_type: "anomaly", ...scoped },
-						"a scoped anomaly rule; add a name and destination_ids",
-					),
-				]
-			: [],
-	})
-}
 
 export const ruleNotFound = (ruleId: string) =>
 	new McpInvalidInputError({
@@ -597,13 +453,10 @@ export const renderRuleWrite = (
 				["Name", rule.name],
 				[
 					"Service Names",
-					rule.serviceNames.length > 0 && rule.signalType !== "anomaly"
-						? Arr.join(rule.serviceNames, ", ")
-						: undefined,
+					rule.serviceNames.length > 0 ? Arr.join(rule.serviceNames, ", ") : undefined,
 				],
 				["Severity", rule.severity],
 				["Signal", rule.signalType],
-				// An anomaly rule's comparison and window are pinned; its scope is what it means.
 				...ruleConditionFields(rule),
 				["Recovers past", rule.recoveryValue ?? undefined],
 				["Fires after", formatBreachWindow(rule)],
@@ -618,9 +471,7 @@ export const renderRuleWrite = (
 				["Escalation", formatEscalationChains(rule.escalationChains)],
 				[
 					"Environments",
-					rule.environments.length > 0 && rule.signalType !== "anomaly"
-						? Arr.join(rule.environments, ", ")
-						: undefined,
+					rule.environments.length > 0 ? Arr.join(rule.environments, ", ") : undefined,
 				],
 			]),
 		],

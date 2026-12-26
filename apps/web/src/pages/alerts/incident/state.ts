@@ -6,19 +6,11 @@ import type { AlertIncidentRow, AlertRuleRow, AlertRuleStateRow } from "@maple/w
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { RULE_CHART_TOKENS } from "../../../kit/RuleChart"
-import { ANOMALY_CHART_TOKENS } from "../../../kit/AnomalyEvidence"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
 import { ruleHref } from "../../../kit/alert-links"
 import { flowHref } from "../model/flows/data"
 import { smartAlertsHref } from "../model/smart/data"
 import { type IncidentView, incidentViewOf, patchedRows, type RowPatch } from "./derive"
-
-/** The rule chart's tokens and the anomaly chart's, which an anomaly rule's incident draws instead. */
-export const INCIDENT_CHART_TOKENS: ReadonlyArray<string> = Arr.dedupe([
-	...RULE_CHART_TOKENS,
-	...ANOMALY_CHART_TOKENS,
-])
 
 /** How long the incidents' sync may take before the page says it is unavailable. */
 export const INCIDENTS_LOAD_TIMEOUT_MS = 10_000
@@ -124,8 +116,8 @@ export const activityVersion = (incident: AlertIncidentDocument, refresh: number
 		refresh,
 	])
 
-/** The anomaly's evidence is read again whenever its alert incident moves (status, severity, a new breach). */
-export const anomalyVersion = (incident: AlertIncidentDocument): string =>
+/** The scorer's decisions are read again whenever its alert incident moves (status, severity, a new breach). */
+export const signalVersion = (incident: AlertIncidentDocument): string =>
 	versionOf([incident.status, incident.severity, toEpochMs(incident.lastTriggeredAt)])
 
 /** A page the escalation sent is still queued or sending. */

@@ -45,7 +45,6 @@ export type ArtifactId =
 	| "funnel"
 	| "pr-review"
 	| "uptime"
-	| "anomaly"
 	| "status-page"
 
 export type SectionId =

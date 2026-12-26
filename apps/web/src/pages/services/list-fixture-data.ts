@@ -1,5 +1,4 @@
 /** The services list's fixture data: rows, series, facets, health inputs and commits, for its tests and lab. */
-import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { HealthIncident } from "../../kit/service-health"
 import type { CommitSummary, LatencyBaseline, ServiceRow, ServicesFacets, Sparklines } from "./list-data"
@@ -138,19 +137,6 @@ export const INCIDENTS: ReadonlyArray<HealthIncident> = [
 		groupKey: "checkout-api",
 		severity: "critical",
 		signalType: "error_rate",
-	},
-]
-
-/** A latency anomaly on search-api in staging: it reads degraded. */
-export const ANOMALIES: ReadonlyArray<V2AnomalyServiceCount> = [
-	{
-		object: "anomaly_service_count",
-		service_name: "search-api",
-		deployment_env: "staging",
-		signal_type: "latency_p95",
-		severity: "warning",
-		incident_count: 1,
-		last_triggered_at: "2026-10-01T11:40:00.000Z",
 	},
 ]
 

@@ -2,12 +2,10 @@ import { createHash, randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertDeliveryEvents,
-	AlertDestinations,
 	AlertIncidentEvents,
 	AlertIncidents,
 	AlertRules,
 	SmartAlertsSettings,
-	SmartAlertsShadowState,
 	type AlertIncidentRow,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
@@ -23,7 +21,6 @@ import {
 } from "@maple/primitives"
 import { alertThresholdLegacyFields, type AlertEventType, type AlertThresholds } from "@maple/domain/http"
 import {
-	SMART_ALERTS_SHADOW_WARMUP_MINUTES,
 	type SmartAlertsEvidence,
 	type SmartAlertsShadowDecisionKind,
 } from "@maple/domain/smart-alerts-shadow"
@@ -772,57 +769,4 @@ export const recordSmartAlertDeliveryEvent = (
 				if (succeeded) done = true
 			},
 		})
-	})
-
-const SMART_ALERT_ACTIVE_WINDOW_MS = Duration.toMillis(Duration.minutes(15))
-
-/**
- * Orgs where Maple AI Alerts is live and actively replacing legacy statistical anomaly detection:
- * recently scored (within 15m), past warmup, and with at least one existing, enabled destination
- * saved in `smart_alerts_settings`.
- */
-export const listActiveSmartAlertOrgs = (db: MapleDb, nowMs: number) =>
-	Effect.gen(function* () {
-		const activeCutoff = Num.subtract(nowMs, SMART_ALERT_ACTIVE_WINDOW_MS)
-		const [recentStates, settingsRows] = yield* Effect.all([
-			db.run(
-				PG.from(SmartAlertsShadowState)
-					.select("orgId")
-					.where(($) => [
-						$.reportedAt.gte(activeCutoff),
-						$.warmupMinutes.gte(SMART_ALERTS_SHADOW_WARMUP_MINUTES),
-					]),
-			),
-			db.run(
-				PG.from(SmartAlertsSettings).select(
-					"orgId",
-					"pageDestinationIdsJson",
-					"warningDestinationIdsJson",
-				),
-			),
-		])
-		const recentOrgs = HashSet.fromIterable(Arr.map(recentStates, (row) => row.orgId))
-		const recentSettings = Arr.filter(settingsRows, (row) => HashSet.has(recentOrgs, row.orgId))
-		const referencedDestIds = Arr.dedupe(
-			Arr.flatMap(recentSettings, (row) => [
-				...row.pageDestinationIdsJson,
-				...row.warningDestinationIdsJson,
-			]),
-		)
-		if (!Arr.isReadonlyArrayNonEmpty(referencedDestIds)) return HashSet.empty<OrgId>()
-		const liveDestinations = yield* db.run(
-			PG.from(AlertDestinations)
-				.select("orgId", "id")
-				.where(($) => [$.id.in_(...referencedDestIds), $.enabled.eq(true)]),
-		)
-		const liveDestKeys = new Set(Arr.map(liveDestinations, (dest) => `${dest.orgId}:${dest.id}`))
-		return HashSet.fromIterable(
-			Arr.filterMap(recentSettings, (row) =>
-				Arr.some([...row.pageDestinationIdsJson, ...row.warningDestinationIdsJson], (destId) =>
-					liveDestKeys.has(`${row.orgId}:${destId}`),
-				)
-					? Result.succeed(row.orgId)
-					: Result.failVoid,
-			),
-		)
 	})

@@ -80,26 +80,25 @@ export const isAboutService = (incident: AlertIncidentDocument, serviceName: str
 		: incident.groupLabel === serviceName ||
 			(incident.groupLabel != null && Str.startsWith(`${serviceName} (`)(incident.groupLabel))
 
-/** The overview narrowed to one signal's rules and incidents (`smart_alert` or `anomaly`), and optionally one service. */
-const signalOverviewFor = lastBy(
-	([rules, states, incidents, deliveries, nowMs, signalType, serviceName]: readonly [
+/** The overview narrowed to Maple AI Alerts incidents, and optionally one service. */
+const smartAlertsOverviewFor = lastBy(
+	([rules, states, incidents, deliveries, nowMs, serviceName]: readonly [
 		OverviewInputs["rules"],
 		OverviewInputs["states"],
 		OverviewInputs["incidents"],
 		OverviewInputs["deliveries"],
 		OverviewInputs["nowMs"],
-		"anomaly" | "smart_alert",
 		string | undefined,
 	]): Option.Option<AlertsOverviewReady> => {
 		if (rules === null || incidents === null || nowMs === null) return Option.none()
 		const matchingIncidents = Arr.filter(
-			rowsToAlertIncidentDocuments(Arr.filter(incidents, (row) => row.signal_type === signalType)),
+			rowsToAlertIncidentDocuments(Arr.filter(incidents, (row) => row.signal_type === "smart_alert")),
 			(incident) => serviceName === undefined || isAboutService(incident, serviceName),
 		)
 		return Option.some(
 			deriveOverview({
 				rules: rowsToAlertRuleDocuments(
-					Arr.filter(rules, (row) => row.signal_type === signalType),
+					Arr.filter(rules, (row) => row.signal_type === "smart_alert"),
 					buildRuleStatesByRuleId(states),
 				),
 				incidents: matchingIncidents,
@@ -111,43 +110,23 @@ const signalOverviewFor = lastBy(
 	},
 )
 
-/** The overview narrowed to anomaly rules and incidents, and to one service when the view names one. */
-export const anomalyOverviewOf = (
-	inputs: Omit<OverviewInputs, "routingFlows">,
-	serviceName: string | undefined,
-): Option.Option<AlertsOverviewReady> =>
-	signalOverviewFor([
-		inputs.rules,
-		inputs.states,
-		inputs.incidents,
-		inputs.deliveries,
-		inputs.nowMs,
-		"anomaly",
-		serviceName,
-	])
-
 /** The overview narrowed to Maple AI Alerts incidents, and to one service when the view names one. */
 export const smartAlertsOverviewOf = (
 	inputs: Omit<OverviewInputs, "routingFlows">,
 	serviceName: string | undefined,
 ): Option.Option<AlertsOverviewReady> =>
-	signalOverviewFor([
+	smartAlertsOverviewFor([
 		inputs.rules,
 		inputs.states,
 		inputs.incidents,
 		inputs.deliveries,
 		inputs.nowMs,
-		"smart_alert",
 		serviceName,
 	])
 
-/** The Inbox's signal view; old anomaly links say "anomalies". */
+/** The Inbox's signal view; anything else, such as an old anomaly link, is the plain Inbox. */
 export const resolveSignal = (signal: string | undefined): InboxSignal =>
-	signal === "smart_alert"
-		? "smart_alert"
-		: signal === "anomaly" || signal === "anomalies"
-			? "anomaly"
-			: null
+	signal === "smart_alert" ? "smart_alert" : null
 
 /**
  * The first-run empty state fills the section: no rules yet, and on the Inbox nothing else to list
@@ -159,16 +138,12 @@ export const isFirstRun = (
 	tab: "inbox" | "rules",
 	hasSmartAlerts = false,
 ): boolean => {
-	const visibleRules = hasSmartAlerts
-		? Arr.filter(data.rules, (rule) => rule.signalType !== "anomaly")
-		: data.rules
-	if (visibleRules.length > 0) return false
+	if (data.rules.length > 0) return false
 	if (tab === "rules") return !hasSmartAlerts
 	if (hasSmartAlerts) return false
 	return (
 		resolveSignal(signal) === null &&
-		!Arr.some(data.openIncidents, (incident) => isManagedSignalType(incident.signalType)) &&
-		!Arr.some(data.incidents, (incident) => incident.signalType === "anomaly")
+		!Arr.some(data.openIncidents, (incident) => isManagedSignalType(incident.signalType))
 	)
 }
 

@@ -87,7 +87,7 @@ export const createMaintenanceWindowAction = (family: McpToolFamilyBuilder<"mana
 			"Schedule a maintenance window: alert notifications for matching rules are held back during each occurrence (incidents still open and resolve). " +
 			"schedule_type=once takes starts_at (default now) and ends_at or duration_minutes (max 30 days); " +
 			"schedule_type=weekly takes days, start_time_of_day (HH:MM, local to time_zone) and duration_minutes (5 to 10080). " +
-			"Matchers AND together, values inside one OR; pass at least one. With services or environments, the window's hours are also left out of anomaly baselines unless exclude_from_baselines=false.",
+			"Matchers AND together, values inside one OR; pass at least one.",
 		parameters: Schema.Struct({
 			name: P.text("Short name, shown on the window and on the silences it writes"),
 			reason: P.optionalText("Why the window exists"),
@@ -108,9 +108,6 @@ export const createMaintenanceWindowAction = (family: McpToolFamilyBuilder<"mana
 			tags: P.optionalList("Silence rules carrying any of these tags"),
 			services: P.optionalList("Silence rules and incident groups covered by these services"),
 			environments: P.optionalList("Silence rules and incident groups covered by these environments"),
-			exclude_from_baselines: P.optionalFlag(
-				"Leave the window's hours out of anomaly baselines (default true; needs services or environments)",
-			),
 		}),
 		aliases: { service_names: "services", start_time: "start_time_of_day" },
 		hints: { readOnly: false, destructive: false, idempotent: false },
@@ -143,10 +140,6 @@ export const createMaintenanceWindowAction = (family: McpToolFamilyBuilder<"mana
 				}),
 				matchers,
 				schedule,
-				...Option.match(Option.fromUndefinedOr(params.exclude_from_baselines), {
-					onNone: () => undefined,
-					onSome: (exclude_from_baselines) => ({ excludeFromBaselines: exclude_from_baselines }),
-				}),
 			}).pipe(Effect.mapError((error) => invalid(`Invalid maintenance window: ${error.message}`)))
 
 			const tenant = yield* CurrentMcpTenant

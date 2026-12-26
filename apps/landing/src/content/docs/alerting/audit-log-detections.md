@@ -15,12 +15,12 @@ Detections are managed by organization admins under **Security → Detections**.
 There are two ways to create one:
 
 - **From templates:** Open **Security → Detections** and click **New detection**. Before your organization has any detections, the page offers five ready-made templates:
-  - A member added or removed
-  - A permission or role changed
-  - A credential created, rotated, or revoked
-  - A burst of refused requests
-  - Repeated sign-in failures
-  Picking a template pre-fills the editor; nothing is created until you save.
+    - A member added or removed
+    - A permission or role changed
+    - A credential created, rotated, or revoked
+    - A burst of refused requests
+    - Repeated sign-in failures
+      Picking a template pre-fills the editor; nothing is created until you save.
 - **From the audit log:** Filter events under **Security → Audit log** and click **Alert on these events**. The editor opens pre-filled with your selected **Platform**, **Category**, and **Outcome** (actor filters are not carried over).
 
 ## Matching and thresholds
@@ -44,7 +44,7 @@ An organization can have up to **50 detections**, each evaluated every minute.
 
 ## Next steps
 
-- [Alert rules](/docs/alerting/alert-rules): threshold, query builder, SQL, and anomaly rules on telemetry signals.
+- [Alert rules](/docs/alerting/alert-rules): threshold, query builder and SQL rules on telemetry signals.
 - [Notification destinations](/docs/alerting/notification-destinations): route security incidents to Slack, PagerDuty, email, or webhooks.
 - [GitHub integration](/docs/integrations/github#audit-log): stream GitHub organization and repository audit events.
 - [Fleet integration](/docs/integrations/fleet#audit-log): stream Fleet device management activity into the audit log.

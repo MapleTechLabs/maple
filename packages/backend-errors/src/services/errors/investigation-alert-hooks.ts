@@ -1,13 +1,5 @@
 import type { MapleDb, MapleDbError } from "@maple/db/client"
-import type {
-	AlertFlowRunId,
-	AnomalyIncidentId,
-	AnomalyTriageStatus,
-	ErrorIssueId,
-	InvestigationId,
-	OrgId,
-} from "@maple/domain/http"
-import { type NonEmptyReadonlyArray } from "effect/Array"
+import type { AlertFlowRunId, ErrorIssueId, InvestigationId, OrgId } from "@maple/domain/http"
 import { Context, Effect, Layer } from "effect"
 
 /**
@@ -15,13 +7,6 @@ import { Context, Effect, Layer } from "effect"
  * Implemented by `services/alerts` so `services/errors` stays strictly below `services/alerts`.
  */
 export interface InvestigationAlertHooksApi {
-	readonly setAnomalyTriageStatus: (
-		db: MapleDb,
-		orgId: OrgId,
-		incidentIds: NonEmptyReadonlyArray<AnomalyIncidentId>,
-		status: AnomalyTriageStatus,
-		nowMs: number,
-	) => Effect.Effect<unknown, MapleDbError>
 	readonly recordDiagnosisReady: (
 		db: MapleDb,
 		orgId: OrgId,
@@ -44,7 +29,6 @@ export class InvestigationAlertHooks extends Context.Service<
 	InvestigationAlertHooksApi
 >()("@maple/backend/services/errors/InvestigationAlertHooks") {
 	static readonly noop = Layer.succeed(this, {
-		setAnomalyTriageStatus: () => Effect.void,
 		recordDiagnosisReady: () => Effect.succeed([]),
 		wakeFlowRunsAfterCommit: () => Effect.void,
 		deleteIssueEscalations: () => Effect.void,

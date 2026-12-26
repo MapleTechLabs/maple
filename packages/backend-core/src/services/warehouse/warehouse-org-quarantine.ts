@@ -4,8 +4,7 @@ import { Number as Num, Cause, Effect, Option, Predicate, Schema, Array as Arr }
 import { summarizeCause } from "@maple/backend-platform/describe-cause"
 
 /**
- * Per-org quarantine for the cross-org alerting ticks (errors / anomalies /
- * digests). An org whose warehouse rejects queries with an auth/config-class
+ * Per-org quarantine for the cross-org alerting ticks (errors / digests). An org whose warehouse rejects queries with an auth/config-class
  * error (e.g. a Tinybird token whose workspace no longer exists) fails
  * identically on every tick — retrying each 1–5 min only burns quota and floods
  * the error dashboards. When a tick's per-org failure carries such an error,
@@ -32,7 +31,7 @@ const hasQuarantineTag = (value: unknown, depth = 0): boolean => {
 	if (depth > 8 || typeof value !== "object" || value === null) return false
 	if (isAuthError(value) || isConfigError(value)) return true
 	// Services wrap warehouse failures in their own tagged errors (e.g.
-	// AnomalyPersistenceError) with the original error as `cause`: walk it.
+	// ErrorPersistenceError) with the original error as `cause`: walk it.
 	return Predicate.hasProperty(value, "cause") && hasQuarantineTag(value.cause, Num.increment(depth))
 }
 

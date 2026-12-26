@@ -5,7 +5,6 @@ import { buildRuleCreateParamsV2, buildRuleTestParamsV2 } from "@maple/web-data/
 import { Array as Arr, Option, Result, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { returns } from "../../../data/poll"
-import { isProtectedDefault } from "./derive"
 import * as F from "./form-steps"
 import * as ChatConnect from "../model/shared/chat-connect"
 import * as ChatConnectStream from "../model/shared/chat-connect-stream"
@@ -104,8 +103,6 @@ export const ruleEditorUpdate: Handlers = {
 		const moved = F.switchKind(form, "builder_query")
 		return $.set(editForm({ ...$.model, kindNotice: moved.notice }, timing($), () => moved.form))
 	},
-	ToggledAnomalySignal: ($, { signal }) =>
-		isProtectedDefault($.model) ? $.model : edit($, (form) => F.toggleAnomalySignal(form, signal)),
 	ChangedQuery: ($, { change }) =>
 		edit($, (form) => ({ ...form, queryBuilderDraft: applyQueryChange(form.queryBuilderDraft, change) })),
 	PickedMetric: ($, { value }) => {

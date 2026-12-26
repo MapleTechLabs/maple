@@ -6,7 +6,7 @@ import { Array as Arr, Record as Rec } from "effect"
  * lists of these keys.
  *
  * - `code` is the permission's stable number. Custom roles and pinned credentials store codes, not
- *   keys, so a code is never reused or renumbered; a retired permission keeps its number.
+ *   keys, so a code is never reused or renumbered. 16 is retired (anomaly detection).
  * - `action` finishes a sentence about someone who can or cannot do it ("can't … ").
  * - `label` and `description` are what the role editor shows.
  * - `customRoles: false` keeps a permission out of custom roles: it stays with Admin.
@@ -145,7 +145,7 @@ export const permissions = {
 		code: 2,
 		group: "incidents",
 		label: "Respond to incidents",
-		description: "Acknowledge and resolve alert and anomaly incidents.",
+		description: "Acknowledge and resolve alert incidents.",
 		action: "acknowledge and resolve incidents",
 	},
 	"investigations:run": {
@@ -206,13 +206,6 @@ export const permissions = {
 		label: "Manage error notifications",
 		description: "Who hears about new errors, and the escalation policy.",
 		action: "manage error notifications and escalation",
-	},
-	"anomalies:configure": {
-		code: 16,
-		group: "alerting",
-		label: "Configure anomaly detection",
-		description: "Detector sensitivity and which services it watches.",
-		action: "manage anomaly detector settings",
 	},
 	"ai_triage:configure": {
 		code: 18,

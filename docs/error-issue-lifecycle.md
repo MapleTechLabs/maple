@@ -149,7 +149,7 @@ Three gates stand between an open incident and that pass, cheapest first, and ev
 on the `AiTriageEnqueue.maybeStartInvestigation` span as `maple.investigation.start_result`:
 
 1. **The issue's own history** (`evaluateIssueGate`, no model). An issue past `triage`/`regressed`
-   is somebody's already; one diagnosed within the last week (a day for alerts and anomalies) is
+   is somebody's already; one diagnosed within the last week (a day for alerts) is
    answered already, unless the incident is a `regression`; a pass still under way answers for
    this flare-up too. This is where the repeats die: an error incident auto-resolves after thirty
    quiet minutes and the next occurrence opens a fresh one, so an issue firing on a retry cadence

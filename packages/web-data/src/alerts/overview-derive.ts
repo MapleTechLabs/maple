@@ -10,7 +10,6 @@ import {
 	isRangeComparator,
 	signalLabels,
 } from "./form-utils"
-import { anomalyScopeSummary, anomalySeverityLabel } from "./anomaly-rule"
 import { incidentGroup } from "./incident-timeline"
 import { type DerivedRuleStatus, needsAttention } from "./rule-status"
 import { parseEpochMs } from "../lib/parse-epoch-ms"
@@ -29,8 +28,8 @@ export function ruleBucket(derived: DerivedRuleStatus | undefined): RuleBucket {
 
 /** "Error rate > 5% · 5m · per service.name · checkout" */
 export function ruleConditionSummary(rule: AlertRuleDocument): string {
-	// An anomaly rule has no threshold of its own: what it covers is the whole condition.
-	if (rule.signalType === "anomaly") return `Anomaly · ${anomalyScopeSummary(rule)}`
+	// Left over from the removed anomaly detector: it never had a threshold of its own.
+	if (rule.signalType === "anomaly") return "Anomaly detection was removed"
 	// Builder rules format in the display unit (5%, not the stored 0.05) and name their aggregation.
 	const display = displaySignalType({
 		signalType: rule.signalType,
@@ -152,7 +151,7 @@ export function incidentValues(incident: IncidentLine): Readonly<{ now: string; 
 		return { now: incident.status === "resolved" ? "Recovered" : "Spent", threshold: NO_THRESHOLD }
 	// An anomaly's threshold is the detector's, not the rule's: its severity is the whole reading.
 	if (incident.signalType === "anomaly")
-		return { now: anomalySeverityLabel(incident.lastObservedValue), threshold: null }
+		return { now: formatSignalValue("anomaly", incident.lastObservedValue ?? 0), threshold: null }
 	// Maple AI Alerts scores services against learned baselines rather than a fixed threshold.
 	if (incident.signalType === "smart_alert")
 		return {

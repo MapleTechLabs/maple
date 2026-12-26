@@ -1,5 +1,5 @@
 /** The error issue page's header: its title and badges, the time controls and overflow menu, the tabs. */
-import type { AnomalyIncidentDocument, ErrorIssueDocument, ErrorIssueId } from "@maple/domain/http"
+import type { ErrorIssueDocument, ErrorIssueId } from "@maple/domain/http"
 import type { V2Investigation } from "@maple/domain/http/v2"
 import { AlertRuleId } from "@maple/primitives"
 import type { Html } from "effect/ui/html"
@@ -22,7 +22,6 @@ import { TimeControls } from "../../kit/TimeControls"
 import { TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicker"
 import { DEFAULT_PRESET, headlineOf, type Search, type Tab } from "./issue-data"
 import { IssueMessage } from "./messages"
-import { OpenAnomalyBadge } from "./view-anomalies"
 import type { IssueView } from "./view-context"
 
 type H = Html.H<IssueMessage>
@@ -37,7 +36,6 @@ export const HeaderTitle = (
 	h: H,
 	issue: ErrorIssueDocument,
 	investigation: V2Investigation | null,
-	anomalies: ReadonlyArray<AnomalyIncidentDocument>,
 	surge: number | null,
 ) => {
 	const state = resolveSignalState(issue, liveInvestigationSummary(investigation))
@@ -68,7 +66,6 @@ export const HeaderTitle = (
 						),
 					]
 				: []),
-			...OpenAnomalyBadge(h, anomalies),
 		],
 	})
 }

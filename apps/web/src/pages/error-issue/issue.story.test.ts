@@ -10,7 +10,7 @@ import { AppRoute, hrefOf } from "../../route"
 import { describe, expect, it } from "vitest"
 import type { ErrorIssueSearch } from "../../route/search"
 import { Navigate, ShowToast } from "../../app-requests"
-import { ListIssueAnomalies, ListIssueInvestigations } from "../../queries/error-issue"
+import { ListIssueInvestigations } from "../../queries/error-issue"
 import {
 	CommentOnIssue,
 	EvaluateEscalation,
@@ -62,7 +62,6 @@ const entered = (search: Search = {}, detail: Readonly<Record<string, unknown>> 
 			.loaded("themeColors", {})
 			.loaded("affectedUsers", AFFECTED_USERS)
 			.loaded("detail", issueDetail(detail))
-			.loaded("anomalies", [])
 		return s
 	})
 
@@ -307,8 +306,7 @@ it("attach and comment", async () => {
 	)
 })
 
-it("Reload reads the investigations and anomalies again, not only the issue", () => {
+it("Reload reads the investigations again, not only the issue", () => {
 	const args = { orgId: "org_view", issueId: issueDetail().id }
 	expect(Query.invalidatesEntry(RefreshErrorIssue.make({}), ListIssueInvestigations, args)).toBe(true)
-	expect(Query.invalidatesEntry(RefreshErrorIssue.make({}), ListIssueAnomalies, args)).toBe(true)
 })

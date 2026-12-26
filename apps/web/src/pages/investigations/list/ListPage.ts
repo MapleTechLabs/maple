@@ -176,7 +176,7 @@ export const MountInvestigationRows = Mount.makeStream("MountInvestigationRows",
 	}),
 )
 
-/** As the anomaly page polls its running investigation. */
+/** How often a running investigation is polled. */
 const RUNNING_POLL = Duration.seconds(15)
 
 const KIND_LIST_ID = "investigations-kind-list"

@@ -1,5 +1,4 @@
 /** The engineers' Overview on fixture data, for its tests and lab entry: no API, no writes. */
-import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import { Component } from "effect/ui"
 import type { FixedMetricRow } from "@maple/views/charts/chart-spec"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
@@ -60,7 +59,6 @@ import {
 	GetOverviewUsage,
 	GetSetupServices,
 	GetThroughputRefinement,
-	ListOpenAnomalies,
 	ReadOverviewEntry,
 	ReadOverviewPresence,
 	ReadQuickStart,
@@ -77,8 +75,6 @@ import {
 } from "./data"
 import {
 	ABSENT,
-	ANOMALIES,
-	ANOMALY_ONLY,
 	FACETS,
 	FIRING,
 	LOG_SERIES,
@@ -133,7 +129,6 @@ export type OverviewAnswers = Readonly<{
 	infraPresence?: typeof INFRA_PRESENT
 	facets?: Answer<OverviewFacets>
 	snapshot?: Answer<ReadonlyArray<HealthSnapshot>>
-	anomalies?: Answer<ReadonlyArray<V2AnomalyServiceCount>>
 	usage?: Answer<Usage>
 	series?: Answer<ReadonlyArray<OverviewPoint>>
 	logs?: Answer<ReadonlyArray<FixedMetricRow>>
@@ -157,7 +152,6 @@ const ARRIVAL_MS = {
 	github: 700,
 	incidents: 850,
 	rules: 950,
-	anomalies: 600,
 	usage: 800,
 	snapshot: 1500,
 	series: 1200,
@@ -291,7 +285,6 @@ const fixtureData = (answers: OverviewAnswers) => {
 		GetOverviewFacets.toLayer(() =>
 			after("facets", Effect.map(answered(answers.facets), facetsResponse)),
 		),
-		ListOpenAnomalies.toLayer(() => after("anomalies", answered(answers.anomalies))),
 		GetOverviewUsage.toLayer(() => after("usage", answered(answers.usage))),
 		GetHealthSnapshot.toLayer(() => after("snapshot", answered(answers.snapshot))),
 		GetOverviewSeries.toLayer(() => after("series", answered(answers.series))),
@@ -418,7 +411,6 @@ const slow: LoadFailure = toLoadFailure("The request timed out")
 export const LOADED: OverviewAnswers = {
 	facets: ok(FACETS),
 	snapshot: ok(SNAPSHOT),
-	anomalies: ok(ANOMALIES),
 	usage: ok(USAGE),
 	series: ok(SERIES),
 	logs: ok(LOG_SERIES),
@@ -439,7 +431,6 @@ const QUIET: OverviewAnswers = {
 	infraPresence: [],
 	facets: ok(EMPTY_FACETS),
 	snapshot: ok([]),
-	anomalies: ok([]),
 	usage: ok({ totals: { logs: 0, traces: 0, metrics: 0 }, previous: { logs: 0, traces: 0, metrics: 0 } }),
 	series: ok([]),
 	logs: ok([]),
@@ -485,7 +476,7 @@ export const OPERATOR_STATES: ReadonlyArray<readonly [string, Search, OverviewAn
 	[
 		"arriving-clear",
 		{},
-		{ ...LOADED, home: { layout: AUTO, visits: [] }, incidents: [], anomalies: ok([]), isArriving: true },
+		{ ...LOADED, home: { layout: AUTO, visits: [] }, incidents: [], isArriving: true },
 	],
 	["arriving-quiet", {}, { ...QUIET, isArriving: true }],
 	// A return visit: the cards the last one settled on, before any probe answers.
@@ -547,7 +538,6 @@ export const OPERATOR_STATES: ReadonlyArray<readonly [string, Search, OverviewAn
 			series: ok([]),
 			logs: ok([]),
 			incidents: [],
-			anomalies: ok([]),
 			presence: ABSENT,
 			setup: { state: waiting, keys: "engineer", services: ok([]) },
 			isArriving: true,
@@ -597,11 +587,9 @@ export const OPERATOR_STATES: ReadonlyArray<readonly [string, Search, OverviewAn
 	["staging", { environment: "staging" }, LOADED],
 	["custom-range", { startTime: "2026-09-30 00:00:00", endTime: "2026-09-30 12:00:00" }, LOADED],
 	["preset", { timePreset: "1h" }, LOADED],
-	["all-clear", {}, { ...LOADED, incidents: [], anomalies: ok([]) }],
+	["all-clear", {}, { ...LOADED, incidents: [] }],
 	["many-firing", {}, { ...LOADED, incidents: MANY_FIRING }],
-	["anomalies-only", {}, { ...LOADED, incidents: ANOMALY_ONLY }],
 	["alerts-unavailable", {}, { ...LOADED, incidents: "failed", rules: "failed" }],
-	["anomalies-failed", {}, { ...LOADED, anomalies: fail(slow) }],
 	["facets-failed", {}, { ...LOADED, facets: fail(outage) }],
 	[
 		"all-failed",
@@ -642,18 +630,13 @@ export const OPERATOR_STATES: ReadonlyArray<readonly [string, Search, OverviewAn
 			series: ok([]),
 			logs: ok([]),
 			incidents: [],
-			anomalies: ok([]),
 			presence: ABSENT,
 		},
 	],
 	["quiet", {}, QUIET],
 	["never-sent", {}, { ...QUIET, presence: ABSENT }],
 	["empty-never-waiting", {}, { facets: ok(EMPTY_FACETS), presence: ABSENT }],
-	[
-		"empty-present",
-		{},
-		{ ...LOADED, snapshot: ok([]), series: ok([]), logs: ok([]), incidents: [], anomalies: ok([]) },
-	],
+	["empty-present", {}, { ...LOADED, snapshot: ok([]), series: ok([]), logs: ok([]), incidents: [] }],
 	[
 		"empty-presence-loading",
 		{},

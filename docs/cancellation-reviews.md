@@ -101,15 +101,15 @@ After the rules, maple-ai reads the snapshot with everything the rules cannot se
 (`POST /internal/cancellation-review/read` over the `AI_WORKER` binding, `INTERNAL_SERVICE_TOKEN`).
 Each section has its own reader, and each part of a section is `null` on its own when it fails:
 
-| Section        | Reader                  | What                                                                                                                                                 |
-| -------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| stripeFeedback | `evidence.ts`           | Stripe's survey answer and comment for this cancellation (never an earlier one's)                                                                    |
-| sessions       | `evidence.ts`           | the last 20 browser sessions in Maple's app, the 5 newest with last pages and errors                                                                 |
-| auditLog       | `evidence.ts`           | the last 40 changes; reads and tool calls are filtered out in the query                                                                              |
-| company        | `evidence-company.ts`   | org and billing name, country and tax id types, company email domains, homepage, people                                                              |
-| billing        | `evidence-billing.ts`   | the subscription's trial, price, discount and Stripe reason; other subscriptions; invoices; charges; spend controls                                  |
-| app            | `evidence-app.ts`       | integration health, onboarding, alerts, anomalies, investigations, error issues, agent feedback, earlier cancellations, scrape targets, keys, digest |
-| telemetry      | `evidence-telemetry.ts` | per-service volume, environment and SDK, alert checks, error volume, product events, audit activity and tool calls by actor                          |
+| Section        | Reader                  | What                                                                                                                                      |
+| -------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| stripeFeedback | `evidence.ts`           | Stripe's survey answer and comment for this cancellation (never an earlier one's)                                                         |
+| sessions       | `evidence.ts`           | the last 20 browser sessions in Maple's app, the 5 newest with last pages and errors                                                      |
+| auditLog       | `evidence.ts`           | the last 40 changes; reads and tool calls are filtered out in the query                                                                   |
+| company        | `evidence-company.ts`   | org and billing name, country and tax id types, company email domains, homepage, people                                                   |
+| billing        | `evidence-billing.ts`   | the subscription's trial, price, discount and Stripe reason; other subscriptions; invoices; charges; spend controls                       |
+| app            | `evidence-app.ts`       | integration health, onboarding, alerts, investigations, error issues, agent feedback, earlier cancellations, scrape targets, keys, digest |
+| telemetry      | `evidence-telemetry.ts` | per-service volume, environment and SDK, alert checks, error volume, product events, audit activity and tool calls by actor               |
 
 Every window ends at the cancellation (an hour later at most): a review that runs late never reads
 what happened after. Times are whole days before the cancellation.

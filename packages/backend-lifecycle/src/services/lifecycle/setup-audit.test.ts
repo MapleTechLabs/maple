@@ -42,7 +42,6 @@ const healthyConfig: ConfigAuditInputs = {
 		{ id: "dest-1", name: "#alerts", enabled: true, lastTestError: null, ...deliveringOk },
 	],
 	errorNotificationPolicy: { enabled: true, destinationIds: ["dest-1"] },
-	anomalyDetector: { enabled: true },
 	dashboardCount: 2,
 	samplingPolicy: null,
 	attributeMappings: [],

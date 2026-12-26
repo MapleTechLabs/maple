@@ -222,8 +222,6 @@ enum Screen {
 	static let incidentDetail = "Incident"
 	static let issues = "Issues"
 	static let issueDetail = "Issue"
-	static let anomalies = "Anomalies"
-	static let anomalyDetail = "Anomaly"
 	static let onCall = "On Call"
 	static let onCallSchedule = "On Call Schedule"
 	static let traces = "Traces"

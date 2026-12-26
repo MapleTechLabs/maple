@@ -12,7 +12,6 @@ import {
 import type {
 	V2AlertIncident,
 	V2AlertRulePreviewParams,
-	V2AnomalyIncident,
 	V2InvestigationCreateParams,
 } from "@maple/domain/http/v2"
 import { isSloBudgetIncident } from "@maple/domain/slo"
@@ -20,10 +19,6 @@ import { formatWarehouseDateTime } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { formatSignalValue, ruleToFormState, signalLabels } from "@maple/web-data/alerts/form-utils"
 import { budgetUsedLabel, incidentGroup } from "@maple/web-data/alerts/incident-timeline"
-import {
-	formatSignalValue as formatAnomalyValue,
-	SIGNAL_LABEL as ANOMALY_SIGNAL_LABEL,
-} from "@maple/web-data/anomalies/format"
 import {
 	type AlertIncidentRow,
 	type AlertRuleRow,
@@ -139,11 +134,8 @@ const incidentView = (
 		start: Num.subtract(start, pad),
 		end: Num.ReducerMax.combine(end, Num.sum(start, MINUTE_MS)),
 	}
-	// A monitor's or SLO's rule has no query to replay, and an anomaly rule records only severity codes.
-	const replayable =
-		rule === null || isManagedSignalType(incident.signalType) || incident.signalType === "anomaly"
-			? null
-			: rule
+	// A monitor's or SLO's rule has no query to replay.
+	const replayable = rule === null || isManagedSignalType(incident.signalType) ? null : rule
 	return {
 		incident,
 		rule,
@@ -204,8 +196,8 @@ export const silenceScopeOf = (view: IncidentView): FixedScope => {
 	const label = group === null ? name : `${name} · ${group}`
 	const service = incident.labels?.service
 	const environment = incident.labels?.environment
-	// An anomaly's or Maple AI Alert's group is its service (and environment): silence those, not the whole rule.
-	if ((incident.signalType === "anomaly" || incident.signalType === "smart_alert") && service !== undefined)
+	// A Maple AI Alert's group is its service (and environment): silence those, not the whole rule.
+	if (incident.signalType === "smart_alert" && service !== undefined)
 		return {
 			_tag: "Fixed",
 			label,
@@ -230,27 +222,8 @@ const thresholdFacts = (incident: AlertIncidentDocument) => [
 	{ label: "Threshold", value: formatSignalValue(incident.signalType, incident.threshold) },
 ]
 
-/** An anomaly's facts are the detector's readings; with none loaded (or a stale one), none are sent. */
-const anomalyFacts = (anomaly: V2AnomalyIncident | null) =>
-	anomaly === null
-		? []
-		: [
-				{ label: "Signal", value: ANOMALY_SIGNAL_LABEL[anomaly.signal_type] },
-				{
-					label: "Observed",
-					value: formatAnomalyValue(anomaly.signal_type, anomaly.last_observed_value),
-				},
-				{
-					label: "Baseline",
-					value: formatAnomalyValue(anomaly.signal_type, anomaly.baseline_median),
-				},
-			]
-
 /** The investigation to start for the incident, with its facts. */
-export const investigationPayload = (
-	incident: AlertIncidentDocument,
-	anomaly: V2AnomalyIncident | null,
-): V2InvestigationCreateParams => ({
+export const investigationPayload = (incident: AlertIncidentDocument): V2InvestigationCreateParams => ({
 	subject:
 		incident.errorIssueId != null
 			? {
@@ -267,7 +240,7 @@ export const investigationPayload = (
 		severity: incident.severity === "critical" ? "critical" : "medium",
 		facts:
 			incident.signalType === "anomaly"
-				? anomalyFacts(anomaly)
+				? []
 				: isSloBudgetIncident(incident)
 					? budgetFacts(incident)
 					: thresholdFacts(incident),

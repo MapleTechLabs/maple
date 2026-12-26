@@ -1,4 +1,4 @@
-/** The rule's Overview tab: diagnosis, signal (or anomalies), investigation, configuration, checks. */
+/** The rule's Overview tab: diagnosis, signal, investigation, configuration, checks. */
 import type { AlertRuleDocument } from "@maple/domain/http"
 import { Cause, Option, Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -20,7 +20,6 @@ import { RoutingUnknownLine } from "../flows/routed-by-view"
 import { RuleChart } from "../../../kit/RuleChart"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { previewResultState } from "../shared-preview"
-import { AnomalyConfiguration, AnomalyIncidentsSection } from "./anomaly"
 import { ChecksPanel } from "./checks"
 import { Configuration } from "./configuration"
 import { DiagnosisPanel } from "./diagnosis"
@@ -156,8 +155,6 @@ const ChecksSection = (h: ViewH, model: RuleModel, state: PageState, rule: Alert
 				onRetry: Msg.ClickedReload(),
 			}),
 		)
-	// An anomaly rule's checks only record a severity code: its incidents say more.
-	if (rule.signalType === "anomaly") return null
 	return ChecksPanel(h, model, {
 		rule,
 		page: state.page,
@@ -168,7 +165,6 @@ const ChecksSection = (h: ViewH, model: RuleModel, state: PageState, rule: Alert
 
 export const OverviewTab = (h: ViewH, model: RuleModel, state: PageState, rule: AlertRuleDocument) => {
 	const timeZone = h.props.context.timeZone
-	const isAnomaly = rule.signalType === "anomaly"
 	const checks = state.page?.checks ?? []
 	const routingFlows = routingFlowsOfRead(h.props.context.hasAlertFlows, h.queries.flows)
 	return h.div.class("space-y-6").children(
@@ -182,21 +178,10 @@ export const OverviewTab = (h: ViewH, model: RuleModel, state: PageState, rule: 
 			now: model.nowMs,
 			timeZone,
 		}),
-		...(isAnomaly
-			? [
-					AnomalyIncidentsSection(h, {
-						incidents: state.incidents,
-						range: timelineRangeOf(state.window),
-						rangeLabel: rangeLabelOf(h.props.search),
-						now: model.nowMs,
-						timeZone,
-					}),
-				]
-			: [QueryTimeCard(h, rule, checks, timeZone), SignalSection(h, model, state, rule)]),
+		QueryTimeCard(h, rule, checks, timeZone),
+		SignalSection(h, model, state, rule),
 		InvestigationCard(h, state),
-		isAnomaly
-			? AnomalyConfiguration(h, rule, state.destinations)
-			: Configuration(h, rule, routingFlowOf(routingFlows, rule.id)),
+		Configuration(h, rule, routingFlowOf(routingFlows, rule.id)),
 		isRoutingUnknown(routingFlows) ? RoutingUnknownLine(h, Msg.ClickedRetryRoutingFlows()) : null,
 		ChecksSection(h, model, state, rule),
 	)

@@ -10,7 +10,7 @@ export const overviewPageSpec: NativePageSpec<"Home", OverviewProps> = {
 	propsSchema: OverviewPropsSchema,
 	props: (route, envelope) => ({ search: route.search, ...envelope }),
 	breadcrumbs: [{ label: "Overview", isPageHeading: true }],
-	// Back finds the page as it was left; it re-reads its clock and the open anomalies (`Revived`).
+	// Back finds the page as it was left; it re-reads its clock (`Revived`).
 	isRevivable: true,
 	// The engineers' page: the entry clock, then the reads its window and stored hint resolve.
 	preload: (route, envelope) =>

@@ -9,7 +9,6 @@ import { AlertReadModelsService } from "./services/alerts/AlertReadModelsService
 import { AlertRulesService } from "./services/alerts/AlertRulesService"
 import { AlertSilencesService } from "./services/alerts/AlertSilencesService"
 import { AlertsService } from "./services/alerts/AlertsService"
-import { AnomalyDetectionService } from "./services/alerts/AnomalyDetectionService"
 import { AuditDetectionsService } from "./services/alerts/AuditDetectionsService"
 import { EscalationChainsService } from "./services/alerts/EscalationChainsService"
 import { OnCallSchedulesService } from "./services/alerts/OnCallSchedulesService"
@@ -22,7 +21,7 @@ import { StatusPageSnapshotBuilder } from "./services/status-pages/StatusPageSna
 import { StatusPagesService } from "./services/status-pages/StatusPagesService"
 import { UptimeMonitorsService } from "./services/uptime/UptimeMonitorsService"
 
-/** Alerting, escalation, on-call, anomaly detection, SLO, uptime, and status page services. */
+/** Alerting, escalation, on-call, SLO, uptime, and status page services. */
 export const AlertingServicesLive = Layer.mergeAll(
 	AlertsService.layer,
 	AlertReadModelsService.layer,
@@ -36,7 +35,6 @@ export const AlertingServicesLive = Layer.mergeAll(
 	AlertFlowsService.layer,
 	AlertFlowBacktestService.layer,
 	OnCallSchedulesService.layer,
-	AnomalyDetectionService.layer,
 	SmartAlertsShadowService.layer,
 	SmartAlertsNotifier.layer.pipe(Layer.provide(SmartAlertsShadowService.layer)),
 	AuditDetectionsService.layer,

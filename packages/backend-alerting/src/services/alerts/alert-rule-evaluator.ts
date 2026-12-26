@@ -1,6 +1,7 @@
 import { formatWarehouseDateTime, snapAlertWindowEndMs } from "@maple/query-engine"
 import {
 	type AlertPersistenceError,
+	type AlertRuleId,
 	type AlertValidationError,
 	type OrgId,
 	type QueryEngineTimeoutError,
@@ -25,7 +26,6 @@ import {
 	sloBurnTierThresholds,
 } from "@maple/backend-alerting/slos/slo-alert-rule"
 import { SLO_BUDGET_GROUP_KEY } from "@maple/domain/slo"
-import type { AnomalyAlertSourceApi } from "./anomaly/AnomalyAlertSource"
 import type { AlertRuntimeApi } from "@maple/backend-notifications/AlertRuntime"
 import { makePersistenceError } from "@maple/backend-notifications/alert-persistence"
 import {
@@ -44,20 +44,24 @@ import {
 } from "./alert-service-shared"
 
 /**
- * Evaluates a normalized alert rule against its backing signal source (uptime, anomaly, SLO burn
+ * Evaluates a normalized alert rule against its backing signal source (uptime, SLO burn
  * rate, cost budget, audit trail, or compiled ClickHouse query plan) and returns storage-keyed
  * per-group evaluations.
  */
 export const makeAlertRuleEvaluator = (options: {
 	readonly runtime: AlertRuntimeApi
 	readonly uptimeAlerts: UptimeAlertSourceApi
-	readonly anomalyAlerts: AnomalyAlertSourceApi
+	/** The group keys of a rule's open incidents. */
+	readonly openGroupKeys: (
+		orgId: OrgId,
+		ruleId: AlertRuleId,
+	) => Effect.Effect<ReadonlyArray<string>, AlertPersistenceError>
 	readonly sloAlerts: SloAlertSourceApi
 	readonly costBudgets: CostBudgetSourceApi
 	readonly auditTrail: AuditTrailServiceApi
 	readonly queryEngine: QueryEngineServiceApi
 }) => {
-	const { runtime, uptimeAlerts, anomalyAlerts, sloAlerts, costBudgets, auditTrail, queryEngine } = options
+	const { runtime, uptimeAlerts, openGroupKeys, sloAlerts, costBudgets, auditTrail, queryEngine } = options
 	const now = runtime.now
 
 	/**
@@ -118,34 +122,18 @@ export const makeAlertRuleEvaluator = (options: {
 				}
 			})
 		}
-		// An anomaly rule observes the detector's open incidents: one group per anomaly
-		// incident, valued by severity (0 once it ended), never the warehouse.
+		// The anomaly detector is gone: whatever a leftover rule still has open recovers, so its
+		// incidents close and the places they paged hear about it.
 		if (rule.signalType === "anomaly") {
-			const observations = yield* anomalyAlerts.observe(orgId, rule.id)
-			// A healthy heartbeat on the rule's ungrouped key, so an idle rule still records that it
-			// ran. Value 0 sits below every tier (1 and 2), so it can never open an incident.
-			const heartbeat = {
+			const open = yield* openGroupKeys(orgId, rule.id)
+			return Arr.map(open, (groupKey) => ({
 				evaluation: applyEvaluationLogic(
 					rule,
 					{ value: 0, sampleCount: 1, hasData: true },
-					"No open anomaly",
+					"Anomaly detection was removed",
 				),
-				groupKey: UNGROUPED_GROUP_KEY,
-			}
-			return Arr.append(
-				Arr.map(observations, (observed) => ({
-					evaluation: {
-						...applyEvaluationLogic(
-							rule,
-							{ value: observed.value, sampleCount: 1, hasData: true },
-							observed.detail,
-						),
-						anomaly: observed,
-					},
-					groupKey: observed.groupKey,
-				})),
-				heartbeat,
-			)
+				groupKey,
+			}))
 		}
 		// Snapped, not raw `now`: excludes the still-filling current minute and
 		// lets rules over the same signal share bucket reads within a tick. See

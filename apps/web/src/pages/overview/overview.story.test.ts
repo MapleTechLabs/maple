@@ -235,7 +235,7 @@ describe("overview reads", () => {
 					page.expect(preview).toBeAbsent()
 					// The restored card takes the focus, and its reads start again.
 					page.expectMount(TakeFocus({}))
-					page.keepPending("anomalies").keepPending("series")
+					page.keepPending("series")
 				}),
 			),
 		).resolves.toBeUndefined()

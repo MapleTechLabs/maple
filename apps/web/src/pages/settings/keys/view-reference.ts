@@ -39,7 +39,6 @@ const SCOPE_DESCRIPTION = {
 	instrumentation: "Instrumentation recommendations",
 	investigations: "AI investigation war-rooms: list, open, and update status",
 	error_issues: "Error issues and their events; triage actions need write",
-	anomalies: "Anomaly incidents (incl. timeseries/resolve/link-issue) and detector settings",
 	session_replays: "Search sessions, retrieve detail, events, and transcripts",
 	source_maps: "Upload JavaScript source maps and list the builds that have them",
 	deployments: "Record deployments and read the ones recorded",

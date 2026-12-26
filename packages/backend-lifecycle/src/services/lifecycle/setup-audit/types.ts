@@ -90,7 +90,6 @@ export interface ConfigAuditInputs {
 		readonly destinationIds: ReadonlyArray<string>
 	} | null
 	/** Missing row means enabled — the detector is zero-config. */
-	readonly anomalyDetector: { readonly enabled: boolean } | null
 	readonly dashboardCount: number
 	/** Missing row means no sampling (ratio 1). */
 	readonly samplingPolicy: {

@@ -4,7 +4,7 @@ export type LaneDeadline = `${number} ${"seconds" | "minutes"}`
 
 /**
  * The core observability schedule: latency-sensitive alert evaluation, error ingestion, status page
- * publishing, overdue outbox wakes, anomaly detection, maintenance-window materialization, service-map
+ * publishing, overdue outbox wakes, maintenance-window materialization, service-map
  * rollups, and hourly cluster reconciliation.
  *
  * Per-item stateful lifecycles (error fix verification, status-page custom domains, alert flow run
@@ -35,10 +35,6 @@ export const ALERTING_SCHEDULE = {
 		lanes: ["ai_outbox_wake", "alert", "alert_long_query", "error", "status_pages"],
 		deadline: "110 seconds",
 		laneDeadlines: { ai_outbox_wake: "50 seconds" },
-	},
-	"*/5 * * * *": {
-		lanes: ["anomaly"],
-		deadline: "270 seconds",
 	},
 	// `maintenance_windows` writes the next 48 hours of maintenance occurrences as silences.
 	"*/15 * * * *": {

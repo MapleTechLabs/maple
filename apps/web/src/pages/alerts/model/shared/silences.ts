@@ -147,7 +147,7 @@ export const activeSilenceFor = (
 	>,
 	groupKey: string | null,
 	nowMs: number,
-	/** The incident's own service and environment (anomaly incidents): they win over the rule's scope. */
+	/** The incident's own service and environment (Maple AI Alerts incidents): they win over the rule's scope. */
 	labels: AlertSilenceTarget["labels"] = null,
 ): Option.Option<V2AlertSilence> =>
 	Arr.head(

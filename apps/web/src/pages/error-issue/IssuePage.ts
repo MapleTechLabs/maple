@@ -6,7 +6,6 @@ import * as Chart from "@maple/views/charts/chart"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { anomalyIncidentFromV2 } from "../../data/anomaly-incidents"
 import { errorIssueDetailFromV2 } from "../../data/error-issues"
 import { ErrorIssueSearch } from "../../route/search"
 import { nativePageProps } from "../../context"
@@ -16,7 +15,6 @@ import {
 	GetGithubStatus,
 	GetIssueGrouping,
 	ListIssueAffectedUsers,
-	ListIssueAnomalies,
 	ListIssueEscalations,
 	ListIssueEvents,
 	ListIssueInvestigations,
@@ -95,12 +93,6 @@ export const IssueDef = Html.component({
 		pullRequests: { query: ListIssuePullRequests, args: ({ props }) => issueArgs(props) },
 		verifications: { query: ListIssueVerifications, args: ({ props }) => issueArgs(props) },
 		escalations: { query: ListIssueEscalations, args: ({ props }) => issueArgs(props) },
-		/** Linked detector incidents, read once the issue loads. */
-		anomalies: {
-			query: ListIssueAnomalies,
-			args: ({ props, queries }) =>
-				AsyncResult.isSuccess(queries.detail) ? issueArgs(props) : undefined,
-		},
 		/** The attach dialog's GitHub connection, read once the rail with the dialog mounts. */
 		githubStatus: {
 			query: GetGithubStatus,
@@ -223,9 +215,6 @@ export const issueViewOf = (props: IssueProps, model: IssueModel, queries: Issue
 		search: props.search,
 		reads: queries,
 		markdown: markdownOf(queries),
-		anomalies: AsyncResult.isSuccess(queries.anomalies)
-			? Arr.map(queries.anomalies.value, anomalyIncidentFromV2)
-			: [],
 		grants: grantsOf(props, queries),
 		window: resolved?.window ?? null,
 		nowMs: resolved?.nowMs ?? 0,

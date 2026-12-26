@@ -72,21 +72,6 @@ export const isMissingServiceOperationsRollup = isMissingWarehouseTable(
 	Datasources.serviceOperationsHourly,
 )
 
-/**
- * The operations rollups predate migration 0023's span-kind counters: drift that reports one of them
- * missing. ClickHouse echoes the query, which names both, so only the reported identifier counts.
- */
-const isMissingServiceOperationsKindCounts = namesDriftedColumn(
-	/(?:identifier|Missing columns:|[Nn]o (?:such )?column)\s+[`'"]?(?:ServerSpanCount|ClassifiedSpanCount)\b/,
-)
-
-/** The anomaly golden signals cannot read requests: an operations rollup or its span-kind counters are missing. */
-export const isMissingRequestRollup = (error: unknown): boolean =>
-	isMissingServiceOperationsRollup(error) || isMissingServiceOperationsKindCounts(error)
-
-/** `service_overview_minutely` ships with `requiredForIngest: false`; the anomaly detector's current window then reads hourly rows. */
-export const isMissingServiceOverviewMinutely = isMissingWarehouseTable(Datasources.serviceOverviewMinutely)
-
 /** `service_map_db_edges_minutely` ships in migration 0049; the map's DB edges then read raw traces. */
 export const isMissingServiceMapDbEdgesMinutely = isMissingWarehouseTable(
 	Datasources.serviceMapDbEdgesMinutely,

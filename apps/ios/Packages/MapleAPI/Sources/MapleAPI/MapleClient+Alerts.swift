@@ -101,48 +101,6 @@ extension MapleClient {
 			return try output.ok.body.json.data
 		}
 	}
-
-	public func anomalyIncidents(
-		status: AnomalyIncidentStatus? = nil,
-		serviceName: String? = nil,
-		window: ResolvedTimeWindow? = nil,
-		limit: Int = 20,
-		cursor: String? = nil
-	) async throws -> Page<AnomalyIncident> {
-		try await mapping {
-			let output = try await client.listAnomalyIncidents(
-				.init(
-					query: .init(
-						limit: String(limit),
-						cursor: cursor,
-						status: status,
-						serviceName: serviceName,
-						// `deployment_env`, not `deployment_environment`: this is the
-						// one v2 endpoint that spells the parameter short, and the
-						// generated names follow the wire.
-						deploymentEnv: environment,
-						startTime: window?.startTime,
-						endTime: window?.endTime
-					)
-				)
-			)
-			let list = try output.ok.body.json
-			return Page(items: list.data, hasMore: list.hasMore, nextCursor: list.nextCursor)
-		}
-	}
-
-	public func anomalyIncident(id: String) async throws -> AnomalyIncident {
-		try await mapping {
-			try await client.getAnomalyIncident(.init(path: .init(id: id))).ok.body.json
-		}
-	}
-
-	/// Defaults to the incident's own window server-side.
-	public func anomalyIncidentTimeseries(id: String) async throws -> AnomalyIncidentTimeseries {
-		try await mapping {
-			try await client.getAnomalyIncidentTimeseries(.init(path: .init(id: id))).ok.body.json
-		}
-	}
 }
 
 extension AlertRule {

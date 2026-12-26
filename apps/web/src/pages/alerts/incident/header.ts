@@ -93,33 +93,33 @@ const sublineOf = (incident: AlertIncidentDocument, rule: AlertRuleDocument | nu
 			? ["Uptime check", group]
 			: // An anomaly's severity badge says how bad it is: no threshold to read out.
 				incident.signalType === "anomaly"
-				? [`Rule ${rule?.name ?? incident.ruleName}`, "detected by Maple's anomaly detector"]
+				? [`Rule ${rule?.name ?? incident.ruleName}`, "opened by anomaly detection, since removed"]
 				: incident.signalType === "smart_alert"
 					? ["Maple AI Alerts", "scored continuously against learned baselines"]
 					: isSloBudgetIncident(incident)
-					? [
-							// A spent budget is no burn: it reads the share used, never a factor.
-							"SLO error budget",
-							incident.status === "resolved"
-								? null
-								: Str.uncapitalize(budgetUsedLabel(incident.lastObservedValue)),
-						]
-					: incident.signalType === "slo_burn_rate"
 						? [
-								"SLO burn rate",
-								// A resolved incident's last value is the healthy burn it ended on.
+								// A spent budget is no burn: it reads the share used, never a factor.
+								"SLO error budget",
 								incident.status === "resolved"
 									? null
-									: `now ${formatSignalValue(incident.signalType, incident.lastObservedValue)}`,
-								group,
+									: Str.uncapitalize(budgetUsedLabel(incident.lastObservedValue)),
 							]
-						: [
-								isQuery ? group : `Rule ${rule?.name ?? incident.ruleName}`,
-								`${isQuery ? "value" : Str.toLowerCase(signalLabels[incident.signalType])} ${conditionPhrase(incident)}${rule != null ? ` over ${rule.windowMinutes}m` : ""}`,
-								rule != null && rule.environments.length > 0
-									? Arr.join(rule.environments, ", ")
-									: null,
-							]
+						: incident.signalType === "slo_burn_rate"
+							? [
+									"SLO burn rate",
+									// A resolved incident's last value is the healthy burn it ended on.
+									incident.status === "resolved"
+										? null
+										: `now ${formatSignalValue(incident.signalType, incident.lastObservedValue)}`,
+									group,
+								]
+							: [
+									isQuery ? group : `Rule ${rule?.name ?? incident.ruleName}`,
+									`${isQuery ? "value" : Str.toLowerCase(signalLabels[incident.signalType])} ${conditionPhrase(incident)}${rule != null ? ` over ${rule.windowMinutes}m` : ""}`,
+									rule != null && rule.environments.length > 0
+										? Arr.join(rule.environments, ", ")
+										: null,
+								]
 	return Arr.join(
 		Arr.filter(parts, (part) => part != null),
 		" · ",

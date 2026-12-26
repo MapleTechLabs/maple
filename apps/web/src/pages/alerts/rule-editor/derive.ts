@@ -12,17 +12,10 @@ import {
 	signalLabels,
 	thresholdUnitLabel,
 } from "@maple/web-data/alerts/form-utils"
-import { anomalyScopeSummary, isDefaultAnomalyRule } from "@maple/web-data/alerts/anomaly-rule"
 import { destinationProvider } from "../model/shared/providers"
 import type { RuleForm } from "./form"
 import { intervalWindowIssue, queryTimingIssue } from "./interval"
 import { nonZeroOr } from "@maple/ui/lib/number"
-
-/** Editing the org's default anomaly rule: its scope, kind and enabled state are the server's. */
-export const isProtectedDefault = (
-	model: Readonly<{ editingRuleId: string | null; savedForm: RuleForm | null }>,
-): boolean =>
-	model.editingRuleId !== null && model.savedForm !== null && isDefaultAnomalyRule(model.savedForm)
 
 export const COMPARATOR_WORDS = new Map<AlertComparator, string>([
 	["gt", "is above"],
@@ -38,7 +31,6 @@ export const comparatorWords = (comparator: AlertComparator): string => COMPARAT
 
 /** What the threshold is compared against, in words: the aggregation for a query, the signal otherwise. */
 export const conditionSubject = (form: RuleForm): string => {
-	if (form.signalType === "anomaly") return "anomalies"
 	if (form.signalType === "raw_query") return "the SQL value"
 	if (form.signalType === "builder_query") {
 		const aggregation = Str.trim(Str.replaceAll("_", " ")(form.queryBuilderDraft.aggregation))
@@ -66,13 +58,7 @@ export const checksPhrase = (form: RuleForm): string => {
 }
 
 /** The rule in one plain sentence, shown in the action bar. */
-export const describeRuleCondition = (form: RuleForm, isDefault = false): string => {
-	if (form.signalType === "anomaly")
-		return isDefault
-			? "Pages on every anomaly no narrower rule handles"
-			: isDefaultAnomalyRule(form)
-				? "Anomalies in a service, environment or signal"
-				: `Pages on anomalies in ${anomalyScopeSummary(form)}`
+export const describeRuleCondition = (form: RuleForm): string => {
 	const value = (raw: string) => thresholdValue(form, raw)
 	const threshold = isRangeComparator(form.comparator)
 		? `${value(form.threshold)} and ${value(form.thresholdUpper)}`
@@ -102,8 +88,7 @@ export const suggestCriticalThreshold = (form: RuleForm): string => {
 }
 
 /** What the action bar lists as missing. */
-export const validationIssues = (form: RuleForm, isDefault = false): ReadonlyArray<string> => {
-	if (form.signalType === "anomaly") return anomalyIssues(form, isDefault)
+export const validationIssues = (form: RuleForm): ReadonlyArray<string> => {
 	const issues: Array<string> = []
 	if (Str.trim(form.name).length === 0) issues.push("Rule name")
 	if (!isFilledNumber(form.threshold)) issues.push("Threshold")
@@ -133,32 +118,10 @@ export const validationIssues = (form: RuleForm, isDefault = false): ReadonlyArr
 	return issues
 }
 
-/** Whether an anomaly rule pages nobody: no destination and no escalation chain on either tier. */
-export const isAnomalyUnrouted = (form: RuleForm): boolean =>
-	form.destinationIds.length === 0 &&
-	form.escalationChainId === null &&
-	(form.escalation?.destinationIds.length ?? 0) === 0 &&
-	(form.escalation?.escalationChainId ?? null) === null
-
-/**
- * An anomaly rule has no query or timing to get wrong: a name, a scope and someone to page. Only
- * Maple creates the unscoped default rule, which may stay unrouted (anomaly paging is opt-in); the
- * server refuses any other unscoped enabled anomaly rule with no destination or escalation chain.
- */
-const anomalyIssues = (form: RuleForm, isDefault: boolean): ReadonlyArray<string> => [
-	...(Str.trim(form.name).length === 0 ? ["Rule name"] : []),
-	...(!isDefault && isDefaultAnomalyRule(form) ? ["Scope"] : []),
-	...(!isDefault && isAnomalyUnrouted(form) ? ["Who gets notified"] : []),
-]
-
 /** What blocks saving: the form's own issues and a query too slow for its interval. */
-export const saveIssues = (
-	form: RuleForm,
-	timing: AlertQueryTiming | null,
-	isDefault = false,
-): ReadonlyArray<string> => {
+export const saveIssues = (form: RuleForm, timing: AlertQueryTiming | null): ReadonlyArray<string> => {
 	const timingIssue = queryTimingIssue(form, timing)
-	const issues = validationIssues(form, isDefault)
+	const issues = validationIssues(form)
 	return timingIssue === null ? issues : [...issues, timingIssue]
 }
 
@@ -185,7 +148,6 @@ export const previewIdentityKey = (form: RuleForm): string => {
 /** Signal and scope, offered while the name is empty. */
 export const suggestedName = (form: RuleForm): string | null => {
 	if (Str.trim(form.name).length > 0) return null
-	if (form.signalType === "anomaly") return `Anomalies · ${anomalyScopeSummary(form)}`
 	const subject = conditionSubject(form)
 	const base = `${Str.toUpperCase(Str.slice(0, 1)(subject))}${Str.slice(1)(subject)}`
 	const queryGroupBy =

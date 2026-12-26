@@ -42,7 +42,6 @@ import {
 	Fiber,
 	HashSet,
 	Option,
-	Order,
 	Struct,
 } from "effect"
 import type { DatabaseApi } from "@maple/backend-platform/DatabaseLive"
@@ -66,7 +65,6 @@ import {
 	type NormalizedRule,
 } from "./AlertRuleModel"
 import type { AlertRuntimeApi } from "@maple/backend-notifications/AlertRuntime"
-import type { AnomalyAlertObservation, AnomalyAlertSourceApi } from "./anomaly/AnomalyAlertSource"
 import type { AlertDestinationDeliveryApi } from "@maple/backend-notifications/AlertDestinationDelivery"
 import type { AlertIncidentNotifications } from "./alert-incident-notifications"
 import type { AlertIncidentResolution, AlertRulePersistenceApi } from "./alert-incident-resolution"
@@ -114,7 +112,6 @@ export const makeAlertRuleOperations = (options: {
 	readonly runtime: AlertRuntimeApi
 	readonly queryEngine: QueryEngineServiceApi
 	readonly warehouse: Pick<WarehouseQueryServiceApi, "warmRoute">
-	readonly anomalyAlerts: AnomalyAlertSourceApi
 	readonly destinationDelivery: AlertDestinationDeliveryApi
 	readonly rulePersistence: AlertRulePersistenceApi
 	readonly notifications: AlertIncidentNotifications
@@ -126,7 +123,6 @@ export const makeAlertRuleOperations = (options: {
 		runtime,
 		queryEngine,
 		warehouse,
-		anomalyAlerts,
 		destinationDelivery,
 		rulePersistence,
 		notifications,
@@ -184,31 +180,7 @@ export const makeAlertRuleOperations = (options: {
 		yield* requireDestinationIds(orgId, normalized.destinationIds)
 
 		let evaluation: EvaluatedRule
-		// An unsaved anomaly rule has no anomalies assigned yet, so it reads every open one in
-		// its scope; the most severe is the result, and none in scope is healthy, not no-data.
-		if (normalized.signalType === "anomaly") {
-			const observations = yield* anomalyAlerts.observeScope(orgId, normalized)
-			const worst = Arr.head(
-				Arr.sort(
-					observations,
-					Order.flip(
-						Order.mapInput(Order.Number, (observed: AnomalyAlertObservation) => observed.value),
-					),
-				),
-			)
-			evaluation = applyEvaluationLogic(
-				normalized,
-				{
-					value: Option.match(worst, { onNone: () => 0, onSome: (o) => o.value }),
-					sampleCount: 1,
-					hasData: true,
-				},
-				Option.match(worst, {
-					onNone: () => "No open anomaly in this rule's scope",
-					onSome: (o) => o.detail,
-				}),
-			)
-		} else if (normalized.serviceNames.length > 1) {
+		if (normalized.serviceNames.length > 1) {
 			const serviceRules = yield* perServiceRules(normalized)
 			const results = yield* Effect.forEach(
 				serviceRules,
@@ -396,9 +368,6 @@ export const makeAlertRuleOperations = (options: {
 		const normalized = yield* normalizeRule(orgId, request.rule, {
 			forPreview: true,
 		})
-		if (normalized.signalType === "anomaly") {
-			return yield* makeValidationError("Anomaly rules have no query to preview")
-		}
 		const plan = normalized.compiledPlan
 
 		// A raw-SQL preview runs the author's ClickHouse once, as Explore does, so it takes

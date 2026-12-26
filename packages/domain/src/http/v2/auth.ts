@@ -263,7 +263,6 @@ export const INVESTIGATION_READ_FAMILIES = [
 	"error_issues",
 	"session_replays",
 	"alerts",
-	"anomalies",
 	"dashboards",
 	"sources",
 	"instrumentation",

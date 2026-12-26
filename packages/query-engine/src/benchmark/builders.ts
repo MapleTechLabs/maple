@@ -904,7 +904,7 @@ const productEventsExploreFixtures: ReadonlyArray<BuilderFixture> = [
 const RULE_ID = "rule_0af7651916cd43dd"
 const alertWindow = { orgId: ORG_ID, ruleId: RULE_ID, since: START_UTC, until: END_UTC }
 
-// Alerting correctness (alert checks, anomaly detection, liveness).
+// Alerting correctness (alert checks, liveness).
 const alertingFixtures: ReadonlyArray<BuilderFixture> = [
 	{
 		// backend AlertReadModelsService, first page of a rule's check history.
@@ -986,109 +986,6 @@ const alertingFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () =>
 			CH.compileUnsafe(CH.alertChecksSummaryQuery({ topGroupKeys: [] }), {
 				...alertWindow,
-				bucketSeconds: 300,
-			}),
-	},
-
-	// backend AnomalyDetectionService, detector baselines on the hours its windows straddle.
-	{
-		module: "anomaly",
-		name: "anomalyTraceSignalsQuery",
-		label: "baselineHours",
-		compile: () => CH.compileUnsafe(CH.anomalyTraceSignalsQuery({ hoursOfDay: [8, 9, 10, 11] }), window),
-	},
-	// AnomalyDetectionService, the rolling 60-minute current window.
-	{
-		module: "anomaly",
-		name: "anomalyTraceSignalsWindowQuery",
-		label: "lastHour",
-		compile: () => CH.compileUnsafe(CH.anomalyTraceSignalsWindowQuery(), window),
-	},
-	// The same reads on the entry-point rollups, for clusters without the request rollup.
-	{
-		module: "anomaly",
-		name: "anomalyEntrySignalsQuery",
-		label: "baselineHours",
-		compile: () => CH.compileUnsafe(CH.anomalyEntrySignalsQuery({ hoursOfDay: [8, 9, 10, 11] }), window),
-	},
-	{
-		module: "anomaly",
-		name: "anomalyEntrySignalsWindowQuery",
-		label: "lastHour",
-		compile: () => CH.compileUnsafe(CH.anomalyEntrySignalsWindowQuery(), window),
-	},
-	{
-		module: "anomaly",
-		name: "anomalyLogVolumeQuery",
-		label: "baselineHours",
-		compile: () => CH.compileUnsafe(CH.anomalyLogVolumeQuery({ hoursOfDay: [8, 9, 10, 11] }), window),
-	},
-	// AnomalyDetectionService, error-spike current and baseline windows.
-	{
-		module: "anomaly",
-		name: "anomalyErrorSpikeCurrentQuery",
-		label: "default",
-		compile: () =>
-			CH.compileUnsafe(CH.anomalyErrorSpikeCurrentQuery({}), {
-				orgId: ORG_ID,
-				startTime: START_UTC,
-				endTime: END_UTC,
-			}),
-	},
-	{
-		module: "anomaly",
-		name: "anomalyErrorSpikeBaselineQuery",
-		label: "default",
-		compile: () =>
-			CH.compileUnsafe(CH.anomalyErrorSpikeBaselineQuery({}), {
-				orgId: ORG_ID,
-				startTime: START_UTC,
-				endTime: END_UTC,
-			}),
-	},
-	// AnomalyDetectionService, the incident detail chart series.
-	{
-		module: "anomaly",
-		name: "anomalyTraceSignalTimeseriesQuery",
-		label: "default",
-		compile: () =>
-			CH.compileUnsafe(CH.anomalyTraceSignalTimeseriesQuery(), {
-				...window,
-				serviceName: "api",
-				deploymentEnv: "production",
-			}),
-	},
-	{
-		module: "anomaly",
-		name: "anomalyEntrySignalTimeseriesQuery",
-		label: "default",
-		compile: () =>
-			CH.compileUnsafe(CH.anomalyEntrySignalTimeseriesQuery(), {
-				...window,
-				serviceName: "api",
-				deploymentEnv: "production",
-			}),
-	},
-	{
-		module: "anomaly",
-		name: "anomalyLogVolumeTimeseriesQuery",
-		label: "default",
-		compile: () =>
-			CH.compileUnsafe(CH.anomalyLogVolumeTimeseriesQuery(), {
-				...window,
-				serviceName: "api",
-				deploymentEnv: "production",
-			}),
-	},
-	{
-		module: "anomaly",
-		name: "anomalyErrorSpikeTimeseriesQuery",
-		label: "default",
-		compile: () =>
-			CH.compileUnsafe(CH.anomalyErrorSpikeTimeseriesQuery(), {
-				...window,
-				fingerprintHash: FINGERPRINT,
-				deploymentEnv: "production",
 				bucketSeconds: 300,
 			}),
 	},
@@ -4374,13 +4271,6 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		name: "activeOrgsByTracesQuery",
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.activeOrgsByTracesQuery(), { startTime: START_TIME }),
-		sampleValues: { orgId: ORG_ID },
-	},
-	{
-		module: "activity",
-		name: "activeOrgsByLogsQuery",
-		label: "default",
-		compile: () => CH.compileUnsafe(CH.activeOrgsByLogsQuery(), { startTime: START_TIME }),
 		sampleValues: { orgId: ORG_ID },
 	},
 

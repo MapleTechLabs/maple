@@ -18,7 +18,6 @@ export const featureNav = {
 	alerts: { navLabel: m.nav_alerts, navDesc: m.nav_desc_alerts },
 	"uptime-monitoring": { navLabel: m.nav_uptime, navDesc: m.nav_desc_uptime },
 	"status-pages": { navLabel: m.nav_status_pages, navDesc: m.nav_desc_status_pages },
-	anomalies: { navLabel: m.nav_anomalies, navDesc: m.nav_desc_anomalies },
 	"agent-sessions": { navLabel: m.nav_agent_sessions, navDesc: m.nav_desc_agent_sessions },
 	"ai-mcp-integration": { navLabel: m.nav_ai_mcp, navDesc: m.nav_desc_ai_mcp },
 	"kubernetes-monitoring": { navLabel: m.nav_kubernetes, navDesc: m.nav_desc_kubernetes },

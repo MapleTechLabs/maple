@@ -107,7 +107,6 @@ struct HomeSnapshot: Codable {
 	/// way", which is a different statement from 0.
 	var openIssues: Int?
 	var newIssues: Int?
-	var openAnomalies: Int?
 	var loadedAt: Date
 
 	// MARK: Totals (the stat tiles)
@@ -182,9 +181,6 @@ struct HomeSnapshot: Codable {
 			if !attention.isEmpty {
 				parts.append("\(attention.count) of \(services.count) services degraded")
 			}
-		}
-		if let openAnomalies, openAnomalies > 0 {
-			parts.append(openAnomalies == 1 ? "1 open anomaly" : "\(openAnomalies) open anomalies")
 		}
 		let rest = parts.dropFirst().map { "· \($0)" }.joined(separator: " ")
 		return (parts.first ?? "", rest)
@@ -336,7 +332,6 @@ final class HomeModel {
 			incidents: cards,
 			openIssues: previous?.openIssues,
 			newIssues: previous?.newIssues,
-			openAnomalies: previous?.openAnomalies,
 			loadedAt: now
 		)
 	}
@@ -362,11 +357,10 @@ final class HomeModel {
 	private struct Decorations: Sendable {
 		var openIssues: Int?
 		var newIssues: Int?
-		var openAnomalies: Int?
 		var observations: [String: [Double]] = [:]
 	}
 
-	/// The second pass: issue counts, anomaly counts, sparklines, fetched
+	/// The second pass: issue counts and sparklines, fetched
 	/// after the board is on screen and merged into it in place.
 	private func scheduleDecorations(cards: [IncidentCard], rates: ResolvedTimeWindow, recent: ResolvedTimeWindow) {
 		// Captured before the task starts: if a newer load supersedes this one,
@@ -381,9 +375,6 @@ final class HomeModel {
 				async let issuesTask = api.issues(
 					query: IssueQuery(actionableOnly: true, sort: .lastSeen), window: recent, limit: 100, cursor: nil
 				)
-				async let anomaliesTask = api.anomalyIncidents(
-					status: .open, serviceName: nil, window: nil, limit: 100, cursor: nil
-				)
 				async let observationsTask = Self.observations(for: cards, api: api, since: rates.start)
 
 				var result = Decorations()
@@ -396,9 +387,6 @@ final class HomeModel {
 					result.openIssues = issues.count
 					result.newIssues = newIssues
 				}
-				if let anomalies = try? await anomaliesTask.items {
-					result.openAnomalies = anomalies.count
-				}
 				result.observations = await observationsTask
 				return result
 			}
@@ -410,7 +398,6 @@ final class HomeModel {
 					next.openIssues = openIssues
 					next.newIssues = decorations.newIssues
 				}
-				if let openAnomalies = decorations.openAnomalies { next.openAnomalies = openAnomalies }
 				for index in next.incidents.indices {
 					if let values = decorations.observations[next.incidents[index].id] {
 						next.incidents[index].observations = values

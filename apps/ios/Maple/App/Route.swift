@@ -12,7 +12,6 @@ enum Route: Hashable {
 	case service(name: String, window: TimeWindow = .default)
 	case issue(id: String)
 	case incident(id: String)
-	case anomaly(id: String)
 	/// A trace's waterfall, optionally opened on one span.
 	case trace(id: String, spanId: String? = nil)
 	case dashboard(id: String, name: String)
@@ -30,7 +29,6 @@ enum Route: Hashable {
 enum AlertsSegment: String, CaseIterable, Identifiable, Hashable {
 	case errors
 	case incidents
-	case anomalies
 
 	var id: String { rawValue }
 
@@ -38,7 +36,6 @@ enum AlertsSegment: String, CaseIterable, Identifiable, Hashable {
 		switch self {
 		case .incidents: "Alerts"
 		case .errors: "Errors"
-		case .anomalies: "Anomalies"
 		}
 	}
 }
@@ -54,8 +51,6 @@ extension View {
 					IssueDetailView(issueID: id)
 				case .incident(let id):
 					IncidentDetailView(incidentID: id)
-				case .anomaly(let id):
-					AnomalyDetailView(anomalyID: id)
 				case .trace(let id, let spanId):
 					TraceDetailView(traceID: id, initialSpanID: spanId)
 				case .dashboard(let id, let name):

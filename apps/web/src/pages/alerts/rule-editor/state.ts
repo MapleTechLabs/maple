@@ -4,7 +4,6 @@
  */
 import type { AlertQueryTiming, AlertRuleDocument, DashboardDocument } from "@maple/domain/http"
 import { pickDefaultDestination, ruleToFormState } from "@maple/web-data/alerts/form-utils"
-import { switchSignalKind } from "@maple/web-data/alerts/rule-modes"
 import { visibleAlertTags } from "@maple/web-data/alerts/tag-grouping"
 import {
 	type AlertDestinationRow,
@@ -17,7 +16,7 @@ import {
 } from "@maple/web-data/collections/alerts"
 import { Array as Arr, Option, String as Str } from "effect"
 import { resolveWindow, type TimeWindow } from "../../../data/time-range"
-import { isProtectedDefault, previewIdentityKey } from "./derive"
+import { previewIdentityKey } from "./derive"
 import { baseForm, decodeChartParam } from "./form"
 import { diffRuleForms } from "@maple/web-data/alerts/preview-insights"
 import { fromFormState, type RuleForm } from "./form"
@@ -147,9 +146,6 @@ const initialization = (inputs: EditorInputs, draftId: string): Initialization =
 			{ severity: "warning", message: "Couldn't load dashboards. Starting from a blank alert." },
 		])
 	}
-	// "New rule → Anomaly rule" in the hub: the editor opens on the anomaly kind.
-	if (search.template === "anomaly")
-		return ready("new:anomaly", fromFormState(switchSignalKind(base, "anomaly").form))
 	const template = Arr.findFirst(ALERT_TEMPLATES, (candidate) => candidate.id === search.template)
 	if (Option.isSome(template))
 		return ready(`new:template:${template.value.id}`, F.pickTemplate(base, template.value.id))
@@ -169,8 +165,6 @@ export const applyDefaultDestination = (model: Model, inputs: EditorInputs): Mod
 	if (
 		model.isDefaultDestinationApplied ||
 		model.form === null ||
-		// Anomaly paging is opt-in: a new anomaly rule pages nobody until someone is picked.
-		model.form.signalType === "anomaly" ||
 		destinations.length === 0 ||
 		inputs.rules === null
 	)
@@ -218,7 +212,7 @@ export const initialize = (model: Model, inputs: EditorInputs): Model => {
 	// A new rule opens every card; a saved one opens on its summaries, with any gap left open.
 	const withCards: Model = {
 		...opened,
-		expandedCards: isEditing ? missingCards(form, null, isProtectedDefault(opened)) : RULE_CARDS,
+		expandedCards: isEditing ? missingCards(form, null) : RULE_CARDS,
 	}
 	return applyDefaultDestination(withCards, inputs)
 }
@@ -246,10 +240,7 @@ export const withMissingCardsOpen = (model: Model, timing: AlertQueryTiming | nu
 		? model
 		: {
 				...model,
-				expandedCards: Arr.union(
-					model.expandedCards,
-					missingCards(model.form, timing, isProtectedDefault(model)),
-				),
+				expandedCards: Arr.union(model.expandedCards, missingCards(model.form, timing)),
 			}
 
 /**
@@ -267,25 +258,11 @@ export const editForm = (
 	return withMissingCardsOpen({ ...model, form }, kept)
 }
 
-/** The mode switch: the filters carry over, and a destination the editor chose leaves an anomaly rule. */
+/** The mode switch: the filters carry over. */
 export const switchKind = (model: Model, timing: AlertQueryTiming | null, kind: SignalKind): Model => {
-	if (model.form === null || isProtectedDefault(model)) return model
+	if (model.form === null) return model
 	const moved = F.switchKind(model.form, kind)
-	// Anomaly paging is opt-in: a destination the editor chose, not the user, does not carry over.
-	const auto = model.autoDestinationId
-	const form =
-		kind === "anomaly" && auto !== null
-			? F.updateTierIds(
-					F.updateTierIds(moved.form, "warning", F.removeId(auto)),
-					"critical",
-					F.removeId(auto),
-				)
-			: moved.form
-	return editForm(
-		{ ...model, kindNotice: moved.notice, autoDestinationId: kind === "anomaly" ? null : auto },
-		timing,
-		() => form,
-	)
+	return editForm({ ...model, kindNotice: moved.notice }, timing, () => moved.form)
 }
 
 /** Tags already in use across the org's rules, sorted. */

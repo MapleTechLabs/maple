@@ -1,6 +1,6 @@
 ---
 title: "AI investigations and root-cause analysis"
-description: "Use Maple AI Investigations to diagnose errors, alerts, and anomalies from traces, logs, metrics, and GitHub source code with evidence."
+description: "Use Maple AI Investigations to diagnose errors and alerts from traces, logs, metrics, and GitHub source code with evidence."
 group: "Investigations"
 order: 1
 navLabel: "Overview"
@@ -19,17 +19,16 @@ An investigation is one agent pass. A run past 15 minutes that has recorded no p
 | **Investigations** page | Type a question in the box ("Why did checkout latency spike this afternoon?") and click **Investigate**.                                                                                                  |
 | An error issue          | Click **Start investigation** on the issue page. Shown for issues from exceptions.                                                                                                                        |
 | An alert incident       | Click **Investigate** on the incident page.                                                                                                                                                               |
-| An anomaly              | Click **Open investigation** on the anomaly page.                                                                                                                                                         |
-| Automatically           | With [auto-triage](#automatic-investigations) on, Maple investigates new error, alert and anomaly incidents.                                                                                              |
+| Automatically           | With [auto-triage](#automatic-investigations) on, Maple investigates new error and alert incidents.                                                                                                       |
 | A merged fix            | When [fix verification](/docs/errors/overview#fix-verification) cannot decide from occurrence counts alone, Maple runs a short investigation to check whether the fix holds. These show as **Fix check**. |
 
 Once an incident has an investigation, the same button reads **Open investigation** and takes you to it. An incident has at most one investigation. To try again, open it and click **Run again**.
 
-The **Investigations** page has two tabs: **Active** for investigations that are in progress or diagnosed, and **History** for inconclusive, resolved and failed ones. Filter by kind (**Error**, **Alert**, **Anomaly**, **Question**, **Fix check**) or search subjects and findings. Each row shows whether it was **Manual** or **Automatic**.
+The **Investigations** page has two tabs: **Active** for investigations that are in progress or diagnosed, and **History** for inconclusive, resolved and failed ones. Filter by kind (**Error**, **Alert**, **Question**, **Fix check**) or search subjects and findings. Each row shows whether it was **Manual** or **Automatic**.
 
 ## What the agent reads
 
-The agent starts from the subject: the error's fingerprint and samples, the alert rule and the window it fired in, the anomaly's service and signal, or your question and the page you asked from. It pins every query to the incident's time window, then works through the evidence with read-only tools:
+The agent starts from the subject: the error's fingerprint and samples, the alert rule and the window it fired in, or your question and the page you asked from. It pins every query to the incident's time window, then works through the evidence with read-only tools:
 
 - **Errors and services**: error details for the fingerprint, and a health summary of the affected service.
 - **Traces**: one or two representative traces, read span by span.
@@ -96,7 +95,7 @@ If a pass runs out of time before it files a diagnosis, Maple asks the agent onc
 
 ## Automatic investigations
 
-Auto-triage investigates new incidents without anyone asking: new error incidents, alert rule incidents and anomalies. It is in early access. Contact support to turn it on for your organization. Until then, **Settings → AI** shows the **Auto-triage** section as **Coming soon**.
+Auto-triage investigates new incidents without anyone asking: new error incidents and alert rule incidents. It is in early access. Contact support to turn it on for your organization. Until then, **Settings → AI** shows the **Auto-triage** section as **Coming soon**.
 
 Once it is available, configure it under **Settings → AI → Auto-triage**:
 
@@ -108,7 +107,7 @@ Auto-triage skips an incident when an investigation would add nothing:
 
 - The issue is no longer in **Triage** or **Regressed**, because someone already took it.
 - An investigation for the issue is already running.
-- The issue was diagnosed recently: within 7 days for errors, within 1 day for alerts and anomalies. A regression always gets a new investigation.
+- The issue was diagnosed recently: within 7 days for errors, within 1 day for alerts. A regression always gets a new investigation.
 - A quick model check judges the incident to be noise, or already explained by an earlier diagnosis.
 
 Investigations you start or run again yourself skip these checks.
@@ -152,5 +151,5 @@ The [MCP server](/docs/reference/mcp) has `get_investigation`, which returns one
 
 - [Errors and issues](/docs/errors/overview): launch investigations directly from an error issue.
 - [GitHub integration](/docs/integrations/github): give Maple AI read access to source code and commits.
-- [Alert rules](/docs/alerting/alert-rules): investigate alert incidents and anomalies.
+- [Alert rules](/docs/alerting/alert-rules): investigate alert incidents.
 - [Connect AI coding agents](/docs/getting-started/ai-agents): hand off fixes to Claude Code or Cursor via MCP.
