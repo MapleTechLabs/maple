@@ -418,6 +418,35 @@ describe("an unfiltered first page", () => {
 		}),
 	)
 
+	it.effect("finds a user by an MCP email that another source's newer one hides", () =>
+		Effect.gen(function* () {
+			const ran: Ran = []
+			yield* readUsersList(
+				tenant,
+				new UsersListRequest({
+					startTime: "2026-10-26 00:00:00",
+					endTime: "2026-11-02 00:00:00",
+					search: "ada@work.example",
+				}),
+			).pipe(
+				Effect.provide(
+					warehouse(
+						new Map([
+							...rowsOf(1),
+							["usersMcpNameSearch", [{ userId: "user_ada" }]] as const,
+							["usersMatching", [{ users: "1" }]] as const,
+						]),
+						ran,
+					),
+				),
+			)
+			assert.include(contexts(ran, "usersMatching")[0]?.sql ?? "", "'user_ada'")
+			// Once to pick the candidates, once on the merged user.
+			assert.isAtLeast(Str.split("'user_ada'")(contexts(ran, "usersList")[0]?.sql ?? "").length, 3)
+			assert.deepStrictEqual(contexts(ran, "usersMcpNames"), [])
+		}),
+	)
+
 	it.effect("names users from their MCP spans on a rollup without migration 0065", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []

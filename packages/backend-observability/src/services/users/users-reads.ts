@@ -465,8 +465,8 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 		}),
 	}
 	const params = { orgId: tenant.orgId, startTime: payload.startTime, endTime: payload.endTime }
-	// Before migration 0065 the rollup keeps no name, so a search first finds the MCP users whose span
-	// name matches.
+	// The directory keeps one name per user, so a search also takes the ids whose MCP spans carry a
+	// matching name or email that another source's newer one hides.
 	const searchUserIds = (scope: CH.UsersScope) =>
 		payload.search === undefined || scope.activityRollup !== true || mcpServersInScope(scope).length === 0
 			? Effect.succeed([])
@@ -529,21 +529,19 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 			)
 		const rollup = scope.activityRollup === true
 		const channels = { ...scope, requestChannels: rollup }
-		// The MCP spans' names, read only where the rollup lacks them: that scan is the page's slowest.
-		const unnamed = (scope: CH.UsersScope) =>
-			Effect.flatMap(searchUserIds(scope), (searchUserIds) =>
-				Effect.map(page(scope, { ...filter, searchUserIds }), (found) => ({
-					...found,
-					isUnnamed: rollup,
-				})),
+		return Effect.flatMap(searchUserIds(scope), (searchUserIds) => {
+			const searched = { ...filter, searchUserIds }
+			// The page's MCP names are read only where the rollup lacks them: that scan is the slowest.
+			const unnamed = (scope: CH.UsersScope) =>
+				Effect.map(page(scope, searched), (found) => ({ ...found, isUnnamed: rollup }))
+			return page({ ...channels, activityIdentity: rollup }, searched).pipe(
+				Effect.map((found) => ({ ...found, isUnnamed: false })),
+				// A rollup without migration 0065's identity: the users, named from replays and MCP only.
+				Effect.catchIf(isMissingUserActivityIdentity, () => unnamed(channels)),
+				// A rollup without migration 0058's channel counts: the users, without channels.
+				Effect.catchIf(isMissingUserActivityChannels, () => unnamed(scope)),
 			)
-		return page({ ...channels, activityIdentity: rollup }, filter).pipe(
-			Effect.map((found) => ({ ...found, isUnnamed: false })),
-			// A rollup without migration 0065's identity: the users, named from replays and MCP only.
-			Effect.catchIf(isMissingUserActivityIdentity, () => unnamed(channels)),
-			// A rollup without migration 0058's channel counts: the users, without channels.
-			Effect.catchIf(isMissingUserActivityChannels, () => unnamed(scope)),
-		)
+		})
 	})
 	const rows = fetched.rows.slice(0, limit)
 	const last = rows.at(-1)

@@ -52,7 +52,7 @@ export const UserListItem = Schema.Struct({
 	errors: Schema.Number,
 	/** Entry-point requests carrying the user's id; MCP tool calls where the span rollup is absent. */
 	requests: Schema.Number,
-	/** The user's busiest route, `null` without requests. */
+	/** The user's busiest route, `null` without requests or where the read left it out (the directory). */
 	topRoute: Schema.NullOr(Schema.String),
 	/** Requests in 7 equal slices of the window, oldest first; empty without the span rollup. */
 	activity: Schema.Array(Schema.Number),

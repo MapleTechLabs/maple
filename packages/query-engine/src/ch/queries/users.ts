@@ -49,7 +49,7 @@ export interface UsersScope {
 export interface UsersListFilter {
 	/** Case-insensitive substring of the user id, name or email. */
 	readonly search?: string
-	/** Users the search matched outside this query: MCP users whose name the rollup does not keep. */
+	/** Users the search matched outside this query: MCP users whose spans carry a matching name or email. */
 	readonly searchUserIds?: ReadonlyArray<string>
 	readonly hasErrors?: boolean
 	readonly hasReplay?: boolean
@@ -372,8 +372,8 @@ export function usersGroupNamesQuery(groupIds: ReadonlyArray<string>, scope?: Us
 const MCP_NAME_SEARCH_LIMIT = 500
 
 /**
- * MCP users whose span `user.name` or `user.email` contains `search`: the rollup keeps no name, so
- * the directory's search also accepts these ids.
+ * MCP users whose span `user.name` or `user.email` contains `search`. The directory keeps one name
+ * per user, and another source's newer one can hide theirs, so its search also accepts these ids.
  */
 export function usersMcpNameSearchQuery(
 	mcpServices: ReadonlyArray<string>,
