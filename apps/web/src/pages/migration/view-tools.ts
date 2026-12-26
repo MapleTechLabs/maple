@@ -368,18 +368,23 @@ const ToolRow = (
 				.id(bodyId)
 				.children(
 					tabs.length > 1 &&
-						h.div.class("max-w-full overflow-x-auto").children(
-							SegmentedSelect(h, {
-								size: "sm",
-								ariaLabel: `What ${tool.name} holds`,
-								value: tab.id,
-								options: Arr.map(tabs, ({ id, label: name, count }) => ({
-									value: id,
-									label: `${name} ${count.toLocaleString("en-US")}`,
-								})),
-								onChange: (id) => MigrationMessage.PickedToolTab({ tab: id }),
-							}),
-						),
+						// The padding keeps a tab's focus ring inside the scrolling box.
+						h.div
+							.class(
+								"-m-1 max-w-[calc(100%+--spacing(2))] overflow-x-auto overflow-y-hidden scroll-fade-x p-1 [scrollbar-width:none]",
+							)
+							.children(
+								SegmentedSelect(h, {
+									size: "sm",
+									ariaLabel: `What ${tool.name} holds`,
+									value: tab.id,
+									options: Arr.map(tabs, ({ id, label: name, count }) => ({
+										value: id,
+										label: `${name} ${count.toLocaleString("en-US")}`,
+									})),
+									onChange: (id) => MigrationMessage.PickedToolTab({ tab: id }),
+								}),
+							),
 					h.div.class("w-full").children(TabBody(h, migration, tool, tab, open.isAll, reads)),
 				),
 	)
