@@ -1,5 +1,45 @@
 # @maple/cli
 
+## 0.8.0
+
+### Minor Changes
+
+- adc4289: `maple incidents` lists what is alerting in your workspace, and `maple incidents ack`, `unack` and `resolve` answer an incident from the terminal.
+
+### Patch Changes
+
+- fe80f27: `maple archive list --signal` filters the summary and JSON output too, and refuses an unknown signal.
+- dbcb4b2: `maple breakdown --limit` above 100 now returns the first 100 groups from a workspace instead of failing.
+- d7c2076: When a checkpoint fails on a store that never had one, `maple start` no longer says the previous one still stands.
+- 4f3281e: `maple start` keeps accepting telemetry and answering queries while a checkpoint copies the store. Before, a checkpoint of a large store paused the server until the copy was done. Telemetry that arrives during a checkpoint is only in the next one, so a crash can lose one checkpoint interval plus the time two checkpoints take. `maple stop` now cancels a copy that is still running instead of letting it finish.
+- 7ee7845: `maple start` sends less telemetry about itself: a request is no longer traced through event projections when none are active.
+- d7c2076: Commands that `maple start` and `maple schema` suggest now carry your `--data-dir`, so pasting one acts on the store the message is about. With no store yet, `maple schema` says so.
+- d7c2076: With `--key`, `maple send-test` and `maple run` send to the region of the workspace you are signed in to, or the one `MAPLE_REGION` names, instead of always the US.
+- adc4289: `maple checkpoint` and `maple restore` no longer give up on a large store. The last check reopens the restored copy in a new process, and that process was stopped after 30 seconds however much data it had to load.
+- a04c3a8: `maple start` stores large exports faster: an export of more than 200 KB of rows now goes into the database in pieces of up to 4 MB (one row larger than that still goes in by itself), so 1,000 spans are answered about four times sooner.
+- f7106a6: In the local dashboard, "Clear filters" on traces, services and metrics now empties the search box as well as the search.
+- f7106a6: When the local server is down, the local dashboard names the command that starts it, `maple start`.
+- 3801f67: `maple checkpoint` and other maintenance commands no longer fail with "ownership is uncertain" when another one is just starting or finishing. They now report that it is active, or go ahead once it is done.
+- dbcb4b2: `maple metrics show <name>` finds a metric in a local store even when fifty newer metrics have longer names that contain it.
+- fe80f27: `maple checkpoint` says when no server is running, and how to start one, instead of `local query failed (0)`.
+- 4d5234b: In remote mode, `--env` now works together with `--offset` on `maple traces` and `maple logs`, and `maple log-patterns --env` clusters the full 10,000-log sample instead of the newest 100 logs.
+- 4d5234b: In remote mode, `maple services` lists every service instead of the first 100, and `maple metrics --limit` above 100 returns that many metrics.
+- fe80f27: `maple schema migrate` and `maple schema abandon` exit 1 when they stop to ask for `--yes`, as `reset` and `restore` do.
+- dbcb4b2: When `maple services --service` or `--env` matches nothing, the message names the filter instead of saying the window has no services.
+- 2e52d1a: `maple sourcemaps upload` skips a map that maps no sources, instead of failing the whole upload on it.
+- 2e52d1a: `maple sourcemaps upload` waits and retries when the API's rate limit refuses a map, instead of failing the upload.
+- fe80f27: Closing the terminal now shuts a foreground `maple start` down cleanly, so the next start no longer finds the store dirty.
+- 65e7f12: The local UI follows the refreshed Maple design: steadier tables, clearer failure messages, and menus that close on Tab and Escape.
+- Updated dependencies [80c8a7d]
+- Updated dependencies [4d5234b]
+- Updated dependencies [f7106a6]
+- Updated dependencies [f7106a6]
+- Updated dependencies [f3b3848]
+- Updated dependencies [dbcb4b2]
+- Updated dependencies [4d5234b]
+- Updated dependencies [96df052]
+    - @maple-dev/effect-sdk@0.19.2
+
 ## 0.7.1
 
 ### Patch Changes

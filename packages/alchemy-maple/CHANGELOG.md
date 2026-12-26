@@ -1,5 +1,21 @@
 # @maple-dev/alchemy
 
+## 0.10.2
+
+### Patch Changes
+
+- f7106a6: Removing `signing_secret` from a webhook alert destination clears it, so its requests stop being signed with the old secret.
+- f7106a6: A create or update that hits the API's rate limit is retried instead of failing the deploy.
+- Updated dependencies [80c8a7d]
+- Updated dependencies [4d5234b]
+- Updated dependencies [f7106a6]
+- Updated dependencies [f7106a6]
+- Updated dependencies [f3b3848]
+- Updated dependencies [dbcb4b2]
+- Updated dependencies [4d5234b]
+- Updated dependencies [96df052]
+    - @maple-dev/effect-sdk@0.19.2
+
 ## 0.10.1
 
 ### Patch Changes

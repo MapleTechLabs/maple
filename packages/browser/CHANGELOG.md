@@ -1,5 +1,17 @@
 # @maple-dev/browser
 
+## 0.17.5
+
+### Patch Changes
+
+- dbcb4b2: A click on an icon or label inside a button or link is recorded as a click on that button or link (`button#save` instead of `span.flex-1`), and an icon-only target takes the control's visible text.
+- f3b3848: `fetch()` gets a `Request` made in another frame as it is, instead of requesting `/[object Request]`, and a URL or option `fetch` refuses rejects as it does without the SDK instead of throwing.
+- 4d5234b: With tracing on, `fetch(url, request)` goes to `url`. It was sent to the URL of the `Request` passed as the options.
+- 4d5234b: Cancelling a streamed response stops its download for JSON lines and the other streaming media types, as it does for event streams. The span of such a response ends at its headers.
+- 4d5234b: With `privacy.maskAllText`, the trail sent with an error leaves out console lines. Levels listed in `logs.captureConsole` are still sent.
+- 80c8a7d: The default error filters also drop the `Object Not Found Matching Id:…, MethodName:…, ParamCount:…` rejection that Microsoft's link scanner (Outlook Safe Links) raises when it opens a page.
+- 4d5234b: Going back to a page the browser kept in memory counts as a page view, and that page is the exit page again.
+
 ## 0.17.4
 
 ### Patch Changes
