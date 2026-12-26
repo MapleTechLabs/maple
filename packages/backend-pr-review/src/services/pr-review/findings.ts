@@ -148,7 +148,7 @@ const verdictOf = (body: string): ReplyVerdict | undefined => {
 
 /** Phrases that only acknowledge: a clause of nothing else ("Good catch, fixed.") needs no answer. */
 const ACKNOWLEDGEMENT =
-	/(?<![\p{L}\p{N}])(?:ok(?:ay)?|thanks|thank you|thx|ty|cheers|got it|makes sense|(?:good|nice|great) (?:catch|point|call|find)|agreed|will do|done|fixed|addressed|resolved|\+1)(?![\p{L}\p{N}])/giu
+	/(?<![\p{L}\p{N}])(?:ok(?:ay)?|(?:thanks|thank you|thx)(?: (?:so much|a lot))?(?: for (?:the|your) (?:review|catch|feedback|comment|note|pointer|suggestion|heads[- ]up))?|ty|cheers|got it|makes sense|(?:good|nice|great) (?:catch|point|call|find)|agreed|will do|done|fixed|addressed|resolved|\+1)(?![\p{L}\p{N}])/giu
 
 /** Whether a clause is acknowledgements, punctuation and emoji alone. */
 const onlyAcknowledges = (clause: string): boolean =>
@@ -156,10 +156,10 @@ const onlyAcknowledges = (clause: string): boolean =>
 
 /** "Fixed in" a commit, pull request or link. "Addressed by the mutex" is a rebuttal, not a fix. */
 const STATED_FIX =
-	/\b(?:fixed|addressed|resolved|done)\s+(?:in|by|with|via)\s+`?(?:[0-9a-f]{7,40}\b|#\d+|https?:\/\/[^\s,]+|(?:the )?(?:latest|last) (?:commit|push)\b)`?/i
+	/\b(?:fixed|addressed|resolved|done)\s+(?:in|by|with|via)\s+`?(?:[0-9a-f]{7,40}\b|(?:(?:pr|pull request)\s+)?#\d+|https?:\/\/[^\s,]*[^\s,.!?]|(?:the )?(?:latest|last) (?:commit|push)\b)`?/i
 
-/** A turn that leaves something to answer: "Fixed in c88ba3a by a lock, but the race stays". */
-const CONTRAST = /\b(?:but|however|although|though|except|still)\b/i
+/** A turn or request that leaves something to answer: "Fixed in c88ba3a, but the race stays". */
+const CONTRAST = /\b(?:but|however|although|though|except|still|please|can you|could you|let me know)\b/i
 
 /** Whether a clause only says which push fixed the finding, and maybe how. */
 const onlyStatesFix = (clause: string): boolean => {
@@ -168,7 +168,7 @@ const onlyStatesFix = (clause: string): boolean => {
 	const after = Str.slice(Num.sum(match.index, match[0].length))(clause)
 	return (
 		onlyAcknowledges(Str.slice(0, match.index)(clause)) &&
-		(/^\s+(?:by|with|via)\s[^?]*$/i.test(after) || onlyAcknowledges(after))
+		(/^\s+(?:by|with|via)\s[^?,]*$/i.test(after) || onlyAcknowledges(after))
 	)
 }
 

@@ -640,7 +640,7 @@ export class PrReviewConversationService extends Context.Service<
 			const thread = yield* earlierInThread(
 				provider.fetchReviewThreads(installation, ref, job.number),
 				finding,
-				job.commentId,
+				{ commentId: job.commentId, authorLogin: job.authorLogin, command },
 			)
 
 			const sessionId = prReplySessionId(orgId, replyId)

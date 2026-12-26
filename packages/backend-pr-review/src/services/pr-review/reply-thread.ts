@@ -1,6 +1,7 @@
 /** The review thread a reply sits on: which finding it is about, and what was said there before. */
 import type {
 	OrgId,
+	PrReviewReplyCommand,
 	PullRequestCommentJob,
 	PullRequestReviewThread,
 	VcsRepositoryId,
@@ -58,7 +59,7 @@ export const makeReplyThread = (dbExecute: ReviewDbExecute) => ({
 					),
 				).pipe(Effect.map((rows) => rows[0])),
 
-	/** How many answers Maple has started in the thread, whoever asked and however. */
+	/** How many answers Maple has started in the thread; a review asked for there posts none. */
 	answersInThread: (orgId: OrgId, repositoryId: VcsRepositoryId, job: PullRequestCommentJob) =>
 		dbExecute((db) =>
 			db.run(
@@ -69,25 +70,40 @@ export const makeReplyThread = (dbExecute: ReviewDbExecute) => ({
 						$.repositoryId.eq(repositoryId),
 						$.number.eq(job.number),
 						$.threadRootId.eq(job.threadRootId ?? ""),
+						$.command.in_("ask", "fix"),
 					]),
 			),
 		).pipe(Effect.map((rows) => rows[0]?.total ?? 0)),
 
-	/** What the finding's thread said before `commentId`; nothing when the thread cannot be read. */
+	/**
+	 * What the finding's thread said before this comment; nothing when it cannot be read. A `fix` can
+	 * push, so it hears only Maple and the person who asked, whose access was checked.
+	 */
 	earlierInThread: <E2, R>(
 		read: Effect.Effect<ReadonlyArray<PullRequestReviewThread>, E2, R>,
 		finding: TrackedFinding | undefined,
-		commentId: string,
+		ask: {
+			readonly commentId: string
+			readonly authorLogin: string
+			readonly command: PrReviewReplyCommand
+		},
 	): Effect.Effect<ReadonlyArray<ThreadComment>, never, R> =>
 		finding === undefined
 			? Effect.succeed([])
 			: read.pipe(
-					Effect.map((threads) =>
-						threadBefore(threadForFinding(finding, threads)?.comments ?? [], commentId),
-					),
+					Effect.map((threads) => {
+						const comments = threadForFinding(finding, threads)?.comments ?? []
+						const heard = [comments[0]?.author, ask.authorLogin]
+						return threadBefore(
+							ask.command === "fix"
+								? Arr.filter(comments, (comment) => heard.includes(comment.author))
+								: comments,
+							ask.commentId,
+						)
+					}),
 					Effect.tapCause((cause) =>
 						Effect.logWarning("[PrReply] could not read the thread").pipe(
-							Effect.annotateLogs({ commentId, cause: summarizeCause(cause) }),
+							Effect.annotateLogs({ commentId: ask.commentId, cause: summarizeCause(cause) }),
 						),
 					),
 					Effect.orElseSucceed((): ReadonlyArray<ThreadComment> => []),
