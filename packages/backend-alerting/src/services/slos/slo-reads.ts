@@ -46,19 +46,18 @@ const toBuckets = (rows: ReadonlyArray<CH.SloBucketsOutput>): ReadonlyArray<SloB
 		samples: row.samples,
 	}))
 
-/** Good and total events over the SLO window ending at `endMs`. */
-export const readWindowTotals = Effect.fn("SloReads.windowTotals")(function* (
+const readTotals = Effect.fnUntraced(function* (
 	tenant: TenantContext,
 	slo: SloTarget,
-	endMs: number,
+	period: { readonly startMs: number; readonly endMs: number },
 ) {
 	const warehouse = yield* WarehouseQueryService
 	const rows = yield* warehouse.compiledQuery(
 		tenant,
 		CH.compile(CH.sloTotalsQuery(queryOpts(slo)), {
 			orgId: slo.orgId,
-			startTime: formatWarehouseDateTime(Num.subtract(endMs, Num.multiply(slo.windowDays, DAY_MS))),
-			endTime: formatWarehouseDateTime(endMs),
+			startTime: formatWarehouseDateTime(period.startMs),
+			endTime: formatWarehouseDateTime(period.endMs),
 		}),
 		{ profile: "aggregation", context: "sloWindowTotals" },
 	)
@@ -69,6 +68,18 @@ export const readWindowTotals = Effect.fn("SloReads.windowTotals")(function* (
 		samples: row?.samples ?? 0,
 	} satisfies SloCounts
 })
+
+/** Good and total events from `startMs` to `endMs`. */
+export const readPeriodTotals = Effect.fn("SloReads.periodTotals")(readTotals)
+
+/** Good and total events over the SLO window ending at `endMs`. */
+export const readWindowTotals = Effect.fn("SloReads.windowTotals")(
+	(tenant: TenantContext, slo: SloTarget, endMs: number) =>
+		readTotals(tenant, slo, {
+			startMs: Num.subtract(endMs, Num.multiply(slo.windowDays, DAY_MS)),
+			endMs,
+		}),
+)
 
 /** The burn of each alert window (5m to 24h) ending at `endMs`, from one minute-grain read. */
 export const readBurnWindows = Effect.fn("SloReads.burnWindows")(function* (

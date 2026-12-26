@@ -49,13 +49,16 @@ const makeLayer = (testDb: TestDb, overrides: Record<string, string> = {}) => {
 /** A handoff as the start route makes it: the code, then the run it hands to the agent. */
 const startHandoff = Effect.gen(function* () {
 	const auth = yield* CliDeviceAuthService
-	const handoff = yield* auth.createHandoff({
-		orgId,
-		userId,
-		roles: [memberRole],
-		permissions: memberGrants,
-		userEmail: null,
-	})
+	const handoff = yield* auth.createHandoff(
+		{
+			orgId,
+			userId,
+			roles: [memberRole],
+			permissions: memberGrants,
+			userEmail: null,
+		},
+		"onboarding",
+	)
 	yield* (yield* OnboardingAgentRunService).start({ orgId, userId }, handoff.codeHash)
 	return handoff
 })
@@ -198,13 +201,16 @@ describe("CliDeviceAuthService", () => {
 					// Copying the prompt again replaces the run the first code was for.
 					yield* startHandoff
 					expect((yield* auth.poll(replaced.code)).status).toBe("expired")
-					const orphan = yield* auth.createHandoff({
-						orgId,
-						userId,
-						roles: [memberRole],
-						permissions: memberGrants,
-						userEmail: null,
-					})
+					const orphan = yield* auth.createHandoff(
+						{
+							orgId,
+							userId,
+							roles: [memberRole],
+							permissions: memberGrants,
+							userEmail: null,
+						},
+						"onboarding",
+					)
 					expect((yield* auth.poll(orphan.code)).status).toBe("expired")
 					// The refused claims rolled back: neither code holds a key.
 					const keys = yield* Effect.promise(() =>

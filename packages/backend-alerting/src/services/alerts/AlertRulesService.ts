@@ -324,6 +324,16 @@ export const makeAlertRulePersistence = (options: {
 					// whose deletion validated "unreferenced" concurrently.
 					const missing = yield* missingDestination(db, orgId, normalized.destinationIds)
 					if (Option.isSome(missing)) return yield* unknownDestination(missing.value)
+					const sameName = yield* db.run(
+						PG.from(AlertRules)
+							.select("id")
+							.where(($) => [$.orgId.eq(orgId), $.name.eq(normalized.name), $.id.neq(ruleId)]),
+					)
+					if (sameName.length > 0) {
+						return yield* makeAlertValidationError(
+							`There is already an alert rule named "${normalized.name}". Choose another name.`,
+						)
+					}
 					// Chains likewise: their deletion scans rules for references under this lock.
 					const chainIds = Arr.dedupe(
 						Arr.filterMap(normalized.thresholds, (tier) =>

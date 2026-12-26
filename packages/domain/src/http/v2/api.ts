@@ -32,6 +32,7 @@ import { V2AgentFeedbackApiGroup } from "./agent-feedback"
 import { V2SmartAlertsApiGroup } from "./smart-alerts"
 import { V2MobileDevicesApiGroup } from "./mobile-devices"
 import { V2McpConnectionsApiGroup } from "./mcp-connections"
+import { V2MigrationsApiGroup } from "./migrations"
 import { V2OnboardingChecklistApiGroup } from "./onboarding-checklist"
 import { V2OnboardingAgentRunApiGroup } from "./onboarding-agent-run"
 import { V2OrganizationApiGroup } from "./organization"
@@ -145,6 +146,7 @@ const v2Groups = HttpApi.make("MapleApiV2")
 	.add(V2AnomaliesApiGroup)
 	.add(V2OrganizationApiGroup)
 	.add(V2RetentionApiGroup)
+	.add(V2MigrationsApiGroup)
 	.add(V2OnboardingChecklistApiGroup)
 	.add(V2OnboardingAgentRunApiGroup)
 	.add(V2SupportChannelApiGroup)

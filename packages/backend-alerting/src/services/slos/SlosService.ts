@@ -136,6 +136,12 @@ export interface SlosServiceApi {
 	) => Effect.Effect<SloId, SloNotFoundError | SloPersistenceError>
 	/** Where the SLO stands now: its SLI, budget left and each burn window. */
 	readonly status: (tenant: TenantContext, sloId: SloId) => Effect.Effect<SloStatus, SloReadError>
+	/** The good share from `startMs` to `endMs`, `null` without events. */
+	readonly attainment: (
+		tenant: TenantContext,
+		sloId: SloId,
+		period: { readonly startMs: number; readonly endMs: number },
+	) => Effect.Effect<number | null, SloReadError>
 	/** Every SLO's status at once, for the SLOs list: a handful of reads, not two per SLO. */
 	readonly statuses: (
 		tenant: TenantContext,
@@ -545,6 +551,17 @@ export class SlosService extends Context.Service<SlosService, SlosServiceApi>()(
 				} satisfies SloStatus
 			})
 
+			const attainment = Effect.fn("SlosService.attainment")(function* (
+				tenant: TenantContext,
+				sloId: SloId,
+				period: { readonly startMs: number; readonly endMs: number },
+			) {
+				yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, "maple.slo.id": sloId })
+				const slo = yield* selectOne(tenant.orgId, sloId)
+				const totals = yield* reads.periodTotals(tenant, slo, period)
+				return sliRatio(totals)
+			})
+
 			const statuses = Effect.fn("SlosService.statuses")(function* (tenant: TenantContext) {
 				yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
 				const slos = yield* list(tenant.orgId)
@@ -583,6 +600,7 @@ export class SlosService extends Context.Service<SlosService, SlosServiceApi>()(
 				update,
 				delete: remove,
 				status,
+				attainment,
 				statuses,
 				history,
 			} satisfies SlosServiceApi

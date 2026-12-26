@@ -15,6 +15,7 @@ import { IngestRulePreviewService } from "./services/org/IngestRulePreviewServic
 import { IngestRuleService } from "./services/org/IngestRuleService"
 import { McpConnectionsService } from "./services/auth/McpConnectionsService"
 import { McpOAuthService } from "./services/auth/McpOAuthService"
+import { MigrationService } from "./services/migration/MigrationService"
 import { OnboardingAgentRunService } from "./services/onboarding/OnboardingAgentRunService"
 import { OrgClickHouseRuntimeConfig } from "./services/org/OrgClickHouseRuntimeConfig"
 import { OrgClickHouseSettingsService } from "./services/org/OrgClickHouseSettingsService"
@@ -64,6 +65,7 @@ export const CoreServicesLive = Layer.mergeAll(
 	SignalPresenceService.layer,
 	DemoService.layer,
 	OnboardingAgentRunService.layer,
+	MigrationService.layer,
 	AutumnClient.layer,
 	StripeClient.layer,
 	DailySpendService.layer,
