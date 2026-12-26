@@ -185,6 +185,8 @@ export const MigrationItems = PG.table("migration_items", {
 		mapleId: PG.column(PG.nullable(PG.text), { name: "maple_id" }),
 		checkState: PG.column(PG.brand(PG.text, MigrationCheckState), { name: "check_state" }),
 		check: PG.nullable(PG.jsonb(MigrationItemCheck)),
+		/** Not before then: it uses data whose history is not in Maple. Set once the agent tried. */
+		checkAfter: PG.column(PG.nullable(PG.timestamptzMillis), { name: "check_after" }),
 		createdAt,
 		updatedAt,
 	},

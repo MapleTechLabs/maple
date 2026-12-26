@@ -11,6 +11,7 @@ import {
 	Migrations,
 	type MigrationRow,
 } from "@maple/db/tables"
+import { isoTimestamp } from "@maple/domain/http/v2"
 import type {
 	OffsetPage,
 	V2Migration,
@@ -57,6 +58,9 @@ import {
 	writeCheckFinished,
 	writeComparison,
 	type MigrationComparison,
+	comparePeriodOf,
+	writeCheckAfter,
+	type MigrationItemPeriod,
 	type MigrationItemRef,
 	type MigrationItemToCheck,
 } from "./migration-check"
@@ -156,11 +160,20 @@ export class MigrationService extends Context.Service<
 		readonly linkItems: Report<ReadonlyArray<MigrationItemReport>>
 		readonly reportPullRequest: Report<MigrationPullRequestReport>
 		readonly reportProblem: Report<MigrationProblemReport>
-		/** The item to compare and its object in Maple, once both tools have a day of live data. */
+		/** The item to compare and its object in Maple, once the check can start. */
 		readonly itemToCheck: (
 			orgId: OrgId,
 			ref: MigrationItemRef,
 		) => Effect.Effect<MigrationItemToCheck, ReportError | MigrationConflictError>
+		/**
+		 * Whether both tools hold the data of an item over a period. Refuses with the time when it is too
+		 * early for this item; the others can go on.
+		 */
+		readonly periodToCheck: (
+			orgId: OrgId,
+			item: MigrationItemToCheck,
+			period: MigrationItemPeriod,
+		) => Effect.Effect<{ readonly checksLiveHour: boolean }, ReportError | MigrationConflictError>
 		readonly recordComparison: (
 			orgId: OrgId,
 			comparison: MigrationComparison,
@@ -640,6 +653,37 @@ export class MigrationService extends Context.Service<
 			}
 			return yield* dbExecute((db) => findItemToCheck(db, owner, ref))
 		})
+		const periodToCheck = Effect.fn("MigrationService.periodToCheck")(function* (
+			orgId: OrgId,
+			item: MigrationItemToCheck,
+			period: MigrationItemPeriod,
+		) {
+			yield* Effect.annotateCurrentSpan({ orgId, "maple.migration.check.signals": period.signals })
+			const migration = yield* current(orgId)
+			if (migration === null) {
+				return yield* new MigrationNotFoundError({ message: "There is no such migration." })
+			}
+			const now = yield* Clock.currentTimeMillis
+			const found = comparePeriodOf(migration, item, period, now)
+			yield* Effect.annotateCurrentSpan({ "maple.migration.check.period": found._tag })
+			switch (found._tag) {
+				case "ready":
+					return { checksLiveHour: found.checksLiveHour }
+				case "refused":
+					return yield* new MigrationInvalidError({ message: found.message })
+				case "early": {
+					const { id } = migration
+					yield* dbExecute((db) =>
+						db.transaction(writeCheckAfter(db, { orgId, id }, item.id, found.readyAt, now)),
+					)
+					yield* wakeImport(orgId, id)
+					return yield* new MigrationConflictError({
+						message: `"${item.name}" uses data whose history is not in Maple, so both tools need a day of it first. Compare this one after ${isoTimestamp(found.readyAt)}, and go on with the others now.`,
+						migrationId: id,
+					})
+				}
+			}
+		})
 		const recordComparison = Effect.fn("MigrationService.recordComparison")(function* (
 			orgId: OrgId,
 			comparison: MigrationComparison,
@@ -648,6 +692,8 @@ export class MigrationService extends Context.Service<
 				writeComparison(db, row, comparison, now),
 			)
 			const item = toMigrationItem(written, appUrl)
+			// Only the import's poller knows the time of the next email.
+			if (migration.next_step.code === "waiting_for_rest") yield* wakeImport(orgId, migration.id)
 			yield* Effect.annotateCurrentSpan({
 				"maple.migration.item.kind": item.kind,
 				"maple.migration.check.parts": comparison.parts.length,
@@ -723,6 +769,7 @@ export class MigrationService extends Context.Service<
 			reportPullRequest,
 			reportProblem,
 			itemToCheck,
+			periodToCheck,
 			recordComparison,
 			itemsToCheck,
 			finishCheck,

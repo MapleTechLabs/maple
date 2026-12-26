@@ -173,15 +173,19 @@ node .maple-migration/run.mjs tool link_migration_items @.maple-migration/items.
 
 ## 6. Check
 
-Both tools need a day of the same live data. When only the history moves, compare the last 24 full hours that were imported instead. `get_migration` says when it is time and lists what is not compared yet.
+Both tools need the same data: the imported history and an hour of live data. What uses data without imported history needs a day of live data first. `get_migration` says when it is time and lists what is not compared yet. When Maple refuses an item because it is too early, go on with the others and compare that one later.
 
-You read the numbers from the old tool; Maple works out its own and decides whether they match. For each dashboard, alert, SLO and monitor you made, take the last 24 full hours in UTC and write what the old tool shows to `.maple-migration/compare.json`:
+You read the numbers from the old tool; Maple works out its own and decides whether they match. For each dashboard, alert, SLO and monitor you made, take the last 7 days in UTC, up to the last full hour, and write what the old tool shows to `.maple-migration/compare.json`:
 
 ```json
 {"tool":"sentry","kind":"dashboard","source_id":"1",
-  "from":"2026-03-02 12:00:00","to":"2026-03-03 12:00:00",
+  "from":"2026-02-24 12:00:00","to":"2026-03-03 12:00:00",
   "expected":[
     {"name":"Checkout p95 latency","value":412},
+    {"name":"Slowest routes","value":10},
+    {"name":"Refunds","value":null}],
+  "expected_last_hour":[
+    {"name":"Checkout p95 latency","value":398},
     {"name":"Slowest routes","value":10},
     {"name":"Refunds","value":null}]}
 ```
@@ -190,6 +194,8 @@ You read the numbers from the old tool; Maple works out its own and decides whet
 node .maple-migration/run.mjs tool compare_migration_item @.maple-migration/compare.json
 ```
 
+- When both tools hold less than 7 days of the item's data, Maple refuses the period and says from when to compare. When only the history moves, take its last 7 days.
+- `expected_last_hour`, for a dashboard whose period begins in the imported history: the same numbers for the last hour before `to` alone, so from 11:00 to 12:00 here. It shows whether the live data is right.
 - Dashboard: every widget by its title in Maple, or its id when two share a title. A single number: that number. A chart with one line: the total of the period when it counts something, else the average, also for a line worked out from other queries. A table or a chart with several lines: how many rows or lines, or `null` to only check that it runs. `null` anywhere else means the old tool shows no data.
 - Alert: how often it fired, `{"name":"fired","value":0}`, and `last_value` if the old tool shows one.
 - SLO: `attainment`, in percent. Monitor: `interval_seconds`. Both in the same form.

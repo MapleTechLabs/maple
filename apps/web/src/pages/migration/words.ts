@@ -6,6 +6,7 @@ import type {
 	V2MigrationTool,
 } from "@maple/domain/http/v2"
 import type { MigrationNextStepCode, MigrationTurn } from "@maple/domain/migration/next-step"
+import { holdsHistory } from "@maple/domain/migration/shared-data"
 import { countLabel } from "@maple/ui/lib/format"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import type { IconName } from "@maple/views/kit/icon.helpers"
@@ -231,6 +232,7 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 	const remove = latestPullRequest(removals)
 	const sendName = pullRequestName(send)
 	const oldTools = tools.length === 0 ? "your old tools" : listOf(tools)
+	const hasHistory = migration !== null && holdsHistory(migration)
 	const untilLabel =
 		until === null ? null : formatTimestampInTimezone(until, { timeZone: clock.timeZone, style: "range" })
 	switch (code) {
@@ -415,13 +417,26 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 		}
 		case "waiting_to_check":
 			return {
-				title: "Checking starts after a full day",
-				detail: "Both tools need the same 24 hours before they can be compared. We email you when it is time.",
+				title: hasHistory
+					? "Checking starts after an hour of live data"
+					: "Checking starts after a full day",
+				detail: hasHistory
+					? "Then your agent compares the last 7 days, and the live hour on its own. We email you when it is time."
+					: "Both tools need the same 24 hours before they can be compared. We email you when it is time.",
+				note: untilLabel === null ? null : `until ${untilLabel}`,
+			}
+		case "waiting_for_rest":
+			return {
+				title: "The rest is checked after a full day",
+				detail: "What is left shows data without imported history, so both tools need 24 hours of it first. We email you when it is time.",
 				note: untilLabel === null ? null : `until ${untilLabel}`,
 			}
 		case "start_check":
 			return {
-				title: "Ask your agent to check everything",
+				title:
+					migration?.check_started_at == null
+						? "Ask your agent to check everything"
+						: "Ask your agent to check the rest",
 				detail: "It compares your dashboards and alerts in Maple with your old tools.",
 				main: copy("Copy prompt", { _tag: "Check" }),
 			}

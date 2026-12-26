@@ -207,11 +207,25 @@ interface Maple {
 	readonly truncatedToStart?: string
 	readonly permissions?: Policy.Grants
 	readonly scopes?: ReadonlyArray<string>
+	/** The requests of a single hour. */
+	readonly requestsInHour?: number
+	readonly rule?: AlertRuleDocument
+	/** The traces of the days before the live data are imported. */
+	readonly hasHistory?: boolean
 }
 
-const answerOf = (maple: Maple, metric: string) => {
+const answerOf = (maple: Maple, metric: string, isHour: boolean) => {
 	switch (metric) {
 		case "count":
+			if (isHour) {
+				return {
+					kind: "timeseries",
+					source: "traces",
+					data: [
+						{ bucket: "2026-12-20T11:00:00.000Z", series: { all: maple.requestsInHour ?? 40 } },
+					],
+				}
+			}
 			return {
 				kind: "timeseries",
 				source: "traces",
@@ -267,11 +281,15 @@ const layer = (db: TestDb, maple: Maple) =>
 			execute: (_, request) =>
 				Effect.succeed(
 					Schema.decodeUnknownSync(QueryEngineExecuteResponse)({
-						result: answerOf(maple, "metric" in request.query ? request.query.metric : ""),
+						result: answerOf(
+							maple,
+							"metric" in request.query ? request.query.metric : "",
+							request.startTime === "2026-12-20 11:00:00",
+						),
 					}),
 				),
 		}),
-		Layer.mock(AlertRulesService)({ listRules: () => Effect.succeed({ rules: [rule] }) }),
+		Layer.mock(AlertRulesService)({ listRules: () => Effect.succeed({ rules: [maple.rule ?? rule] }) }),
 		Layer.mock(AlertsService)({
 			previewRule: () =>
 				Effect.succeed(
@@ -424,6 +442,19 @@ const withItems = <A, E>(
 			yield* sql(db, "update migration_services set live_since = $1::jsonb", [
 				JSON.stringify({ traces: liveSince, logs: null, metrics: null }),
 			])
+			if (maple.hasHistory) {
+				yield* sql(db, "update migration_tools set signals = $1::jsonb", [
+					JSON.stringify([
+						{ signal: "traces", days: 7, records: 100, bytes: 1000, unavailable: null },
+					]),
+				])
+				yield* sql(
+					db,
+					`insert into migration_days (org_id, migration_id, tool, signal, day, parts, updated_at)
+					select org_id, id, 'sentry', 'traces', to_char(day, 'YYYY-MM-DD'), 1, now()
+					from migrations, generate_series('2026-12-10'::date, '2026-12-20'::date, '1 day') as day`,
+				)
+			}
 			for (const [kind, sourceId, name, mapleId] of ITEMS) {
 				yield* sql(
 					db,
@@ -609,6 +640,85 @@ describe("compare_migration_item", () => {
 				}),
 			{},
 			NOW - DAY / 2,
+		),
+	)
+
+	const LAST_HOUR = [
+		{ name: "Checkout p95 latency", value: 390 },
+		{ name: "Requests", value: 42 },
+		{ name: "w-routes", value: 2 },
+	]
+
+	it.effect("compares the imported history right away, and the last live hour on its own", () => {
+		const maple = { p95: 409, hasHistory: true, requestsInHour: 40 }
+		return withItems(
+			() =>
+				Effect.gen(function* () {
+					expect(
+						yield* refusal("compare_migration_item", paramsOf("dashboard", WIDGETS)),
+					).toContain("Send what the old tool shows for that hour alone as expected_last_hour")
+					const same = yield* compare("dashboard", WIDGETS, { expected_last_hour: LAST_HOUR })
+					expect(same.item.summary).toBe("All 3 widgets match")
+					maple.requestsInHour = 20
+					const broken = yield* compare("dashboard", WIDGETS, { expected_last_hour: LAST_HOUR })
+					expect(broken.item.summary).toBe("1 of 3 widgets differs")
+					expect(broken.parts[1]).toMatchObject({
+						expected: 1010,
+						actual: 1000,
+						matches: false,
+						note: "In the last hour, which is live data: 42 in the old tool, 20 in Maple",
+					})
+					const partial = yield* compare("dashboard", WIDGETS, {
+						expected_last_hour: Arr.take(LAST_HOUR, 2),
+					})
+					expect(partial.parts[2]?.note).toContain("number of the last hour was not sent")
+					// The live data began at 10:00, so nothing older than the history is shared.
+					expect(
+						yield* refusal("compare_migration_item", {
+							...paramsOf("dashboard", WIDGETS),
+							from: "2026-12-01 00:00:00",
+						}),
+					).toContain("only since 2026-12-13T00:00:00.000Z")
+				}),
+			maple,
+			NOW - DAY / 12,
+		)
+	})
+
+	it.effect("lets only what uses data without history wait for a day of it", () =>
+		withItems(
+			() =>
+				Effect.gen(function* () {
+					const alert = paramsOf("alert", [{ name: "fired", value: 3 }])
+					expect(yield* refusal("compare_migration_item", alert)).toContain(
+						'"Checkout errors" uses data whose history is not in Maple, so both tools need a day of it first. Compare this one after 2026-12-21T10:00:00.000Z',
+					)
+					yield* compare("slo", [{ name: "attainment", value: 99.8 }])
+					yield* compare("monitor", [{ name: "interval_seconds", value: 60 }])
+					const last = yield* compare("dashboard", WIDGETS, { expected_last_hour: LAST_HOUR })
+					expect(last.nextStep).toMatchObject({
+						code: "waiting_for_rest",
+						until: "2026-12-21T10:00:00.000Z",
+					})
+					expect(last.text).toContain("Come back after 2026-12-21T10:00:00.000Z")
+
+					yield* TestClock.adjust("23 hours")
+					const back = yield* compare("alert", [{ name: "fired", value: 3 }], {
+						from: "2026-12-20 10:00:00",
+						to: "2026-12-21 10:00:00",
+					})
+					expect(back.item.state).toBe("matches")
+				}),
+			{
+				hasHistory: true,
+				rule: new AlertRuleDocument({
+					...rule,
+					signalType: "raw_query",
+					rawQuerySql: "SELECT avg(Value) AS value FROM metrics_gauge WHERE $__orgFilter",
+					rawQueryReducer: "identity",
+				}),
+			},
+			NOW - DAY / 12,
 		),
 	)
 

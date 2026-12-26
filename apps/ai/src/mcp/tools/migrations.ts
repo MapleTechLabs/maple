@@ -1,6 +1,7 @@
 import { Array as Arr, Clock, Effect, Number as Num, Option, Schema } from "effect"
 import type { V2Migration } from "@maple/domain/http/v2"
 import {
+	MIGRATION_CHECK_DAYS,
 	MIGRATION_ITEMS_PER_REPORT,
 	MIGRATION_DAY_MS,
 	MIGRATION_NAME_MAX,
@@ -461,7 +462,7 @@ export function registerMigrationTools(server: McpToolRegistrar) {
 		...common,
 		name: "compare_migration_item",
 		title: "Compare Migration Item",
-		description: `Compare a dashboard, alert, SLO or monitor you made in Maple with its original, once both tools hold a day of the same live data, or the imported history when no live data moves. Send what the old tool shows from \`from\` to \`to\`; Maple works out its own numbers for the same period and decides whether they match. ${MATCH_RULE} dashboard: one number per widget. A widget with one number: that number. A chart with one line: the total of the period when it counts something, else the average, also for a line worked out from other queries. A table or a chart with several lines: how many rows or lines, or null to only check that it runs. alert: fired, how often it fired, and last_value if you have it. slo: attainment in percent. monitor: interval_seconds. When it differs, repair the object in Maple and compare again; if the difference is right, say why in \`note\`. ${OPEN_MIGRATION}`,
+		description: `Compare a dashboard, alert, SLO or monitor you made in Maple with its original, over the last ${MIGRATION_CHECK_DAYS} days, or as far back as both tools hold its data: the imported history and the live data together. An item whose data has no imported history has to wait for a day of live data; the answer says until when. Send what the old tool shows from \`from\` to \`to\`; Maple works out its own numbers for the same period and decides whether they match. ${MATCH_RULE} dashboard: one number per widget. A widget with one number: that number. A chart with one line: the total of the period when it counts something, else the average, also for a line worked out from other queries. A table or a chart with several lines: how many rows or lines, or null to only check that it runs. When \`from\` lies in the imported history, send the same for the last hour alone in \`expected_last_hour\`: it shows whether the live data is right. alert: fired, how often it fired, and last_value if you have it. slo: attainment in percent. monitor: interval_seconds. When it differs, repair the object in Maple and compare again; if the difference is right, say why in \`note\`. ${OPEN_MIGRATION}`,
 		parameters: Schema.Struct({
 			tool: MigrationItemReport.fields.tool,
 			kind: Schema.Literals(["dashboard", "alert", "slo", "monitor"]).annotate({
@@ -472,11 +473,15 @@ export function registerMigrationTools(server: McpToolRegistrar) {
 			}),
 			from: P.timestamp("Start of the compared period"),
 			to: P.timestamp(
-				`End of the compared period, at most ${COMPARE_DAYS_MAX} days later. The last 24 full hours are best`,
+				`End of the compared period, at most ${COMPARE_DAYS_MAX} days later. The last full hour is best`,
 			),
 			expected: P.json(
 				Schema.Array(MigrationExpectedValue),
 				'What the old tool shows, such as [{"name":"Requests","value":1940000}]. Name every widget of a dashboard',
+			),
+			expected_last_hour: P.optionalJson(
+				Schema.Array(MigrationExpectedValue),
+				"dashboard: what the old tool shows for the last hour before `to` alone, with the same names. Needed when `from` lies in the imported history. Matches a bit less strictly",
 			),
 			note: MigrationComparisonNote,
 		}),
@@ -517,7 +522,15 @@ export function registerMigrationTools(server: McpToolRegistrar) {
 					sourceId: params.source_id,
 				})
 				.pipe(Effect.catchTags(refused))
-			const parts = yield* compareItem(found, period, params.expected)
+			const parts = yield* compareItem(found, {
+				period,
+				expected: params.expected,
+				expectedLastHour: params.expected_last_hour,
+				periodToCheck: (signals) =>
+					migrations
+						.periodToCheck(tenant.orgId, found, { ...period, signals })
+						.pipe(Effect.catchTags(refused)),
+			})
 			const { migration, item } = yield* migrations
 				.recordComparison(tenant.orgId, {
 					itemId: found.id,

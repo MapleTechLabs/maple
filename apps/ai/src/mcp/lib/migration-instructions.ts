@@ -5,13 +5,15 @@
  */
 import type { V2Migration, V2MigrationHistory, V2MigrationTool } from "@maple/domain/http/v2"
 import {
+	MIGRATION_CHECK_DAYS,
 	READY_MIGRATION_TOOLS,
 	readyMigrationToolOf,
 	type MigrationItemKind,
 } from "@maple/domain/migration/model"
 import type { MigrationNextStepCode } from "@maple/domain/migration/next-step"
+import { holdsHistory } from "@maple/domain/migration/shared-data"
 import { shellQuoted } from "@maple/domain/migration/web-address"
-import { Array as Arr, Number as Num, Option } from "effect"
+import { Array as Arr, Number as Num, Option, Order } from "effect"
 import { untrustedText } from "./format"
 
 const GUIDE_URL = "https://maple.dev/migrate.md"
@@ -195,6 +197,22 @@ const leftToReview = (migration: V2Migration): ReadonlyArray<string> => {
 const FINISH_CHECK =
 	"Call `finish_migration_check`, with one line on what still differs and why in `summary`."
 
+/** When the last service went live. The times are of one format, so their order is that of the text. */
+const lastLiveOf = (migration: V2Migration): string => {
+	const live = Arr.flatMap(migration.services, ({ skipped, live_since }) =>
+		skipped || live_since === null ? [] : [live_since],
+	)
+	return Arr.isReadonlyArrayNonEmpty(live) ? Arr.max(live, Order.String) : "the last service went live"
+}
+
+const periodOf = (migration: V2Migration): string => {
+	const days = `the last ${MIGRATION_CHECK_DAYS} days`
+	if (migration.scope === "history") return `${days} of the imported history, or all of it if it is shorter`
+	return holdsHistory(migration)
+		? `${days} up to the last full hour, or as far back as the history was imported. For a dashboard also read the last full hour alone. An item whose data has no imported history has to wait for a day of live data: go on with the others`
+		: `${days} up to the last full hour, but not from before ${lastLiveOf(migration)}: since then both tools hold the same live data`
+}
+
 const compareItems = (migration: V2Migration): ReadonlyArray<string> => {
 	const unchecked = uncheckedOf(migration)
 	const differing = differingOf(migration)
@@ -203,7 +221,8 @@ const compareItems = (migration: V2Migration): ReadonlyArray<string> => {
 		...(unchecked === 0
 			? []
 			: [
-					`Compare what is not compared yet (${numberOf(unchecked, "item")}): \`get_migration\` lists them. For each one read the numbers from the old tool, for ${migration.scope === "history" ? "the last 24 full hours of the imported history" : "the last 24 full hours"}, and hand them to \`compare_migration_item\`. Send what the old tool shows, also when you think it is wrong: Maple works out its own numbers and decides whether they match.`,
+					`Compare what is not compared yet (${numberOf(unchecked, "item")}): \`get_migration\` lists them. Read the numbers of each from the old tool and hand them to \`compare_migration_item\`. Send what the old tool shows, also when you think it is wrong: Maple works out its own numbers and decides whether they match.`,
+					`Compare ${periodOf(migration)}.`,
 				]),
 		...(differing === 0
 			? unchecked === 0
@@ -435,12 +454,26 @@ const INSTRUCTIONS = {
 		],
 	}),
 	waiting_to_check: (migration) => ({
-		stands: `Both tools need a day of the same data before you compare them. The check can start at ${migration.next_step.until ?? "a later time"}.`,
+		stands: `Both tools need ${holdsHistory(migration) ? "an hour" : "a day"} of the same live data before you compare them. The check can start at ${migration.next_step.until ?? "a later time"}.`,
 		doNow: [
 			"If an `upload --wait` still runs, leave it running.",
 			...itemsToMove(migration),
 			endTurn(
-				`Maple and your old tools now collect the same data for a day. Come back after ${migration.next_step.until ?? "that day"} and say 'Start the check'.`,
+				`Maple and your old tools now collect the same data for ${holdsHistory(migration) ? "an hour" : "a day"}. Come back after ${migration.next_step.until ?? "that"} and say 'Start the check'.`,
+			),
+		],
+	}),
+	waiting_for_rest: (migration) => ({
+		stands: `What is not compared yet uses data whose history is not in Maple. Both tools hold a day of it at ${migration.next_step.until ?? "a later time"}.`,
+		doNow: [
+			...itemsToMove(migration),
+			...(differingOf(migration) === 0
+				? []
+				: [
+						"Go on repairing what differs, and compare it again, or once more with a `note` that says why.",
+					]),
+			endTurn(
+				`I compared everything I can now. The rest needs a full day of live data first. Come back after ${migration.next_step.until ?? "that day"} and say 'Go on with the check'.`,
 			),
 		],
 	}),
@@ -448,7 +481,7 @@ const INSTRUCTIONS = {
 		stands:
 			migration.scope === "history"
 				? "The history is in Maple. Now compare it with the old tools."
-				: "Everything is in Maple, and both tools hold a day of the same live data. Now compare them.",
+				: "Maple and the old tools hold the same data now. Compare them.",
 		doNow: [
 			...itemsToMove(migration),
 			`If the person just asked for the check, start. Otherwise ask first: "${migration.scope === "history" ? "Your history" : "Everything"} is in Maple. May I compare it with your old tools now?"`,

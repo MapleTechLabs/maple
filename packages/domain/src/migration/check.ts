@@ -27,6 +27,19 @@ export const numbersMatch = (expected: number | null, actual: number | null): bo
 	return difference <= Num.multiply(0.050000001, distance(expected, 0))
 }
 
+/** For a single hour: late records and the edges of the hour weigh more there than over days. */
+export const hourMatches = (expected: number | null, actual: number | null): boolean => {
+	if (expected === null || actual === null) return numbersMatch(expected, actual)
+	const difference = distance(actual, expected)
+	return (
+		(Number.isInteger(expected) &&
+			Number.isInteger(actual) &&
+			distance(expected, 0) < 100 &&
+			difference <= 5) ||
+		difference <= Num.multiply(0.100000001, distance(expected, 0))
+	)
+}
+
 /** 99.9% and 95% are close as numbers and far apart as attainment. */
 export const attainmentMatches = (expected: number | null, actual: number | null): boolean =>
 	expected === null || actual === null
@@ -34,7 +47,7 @@ export const attainmentMatches = (expected: number | null, actual: number | null
 		: Num.round(distance(actual, expected), 6) <= 0.1
 
 /** A small number keeps its digits: two that differ must not both read as 0. */
-const plain = (value: number | null): string =>
+export const plainNumber = (value: number | null): string =>
 	value === null
 		? "no data"
 		: `${value !== 0 && distance(value, 0) < 0.01 ? Number(value.toPrecision(3)) : Num.round(value, 4)}`
@@ -64,7 +77,7 @@ export const checkSummary = (kind: MigrationItemKind, parts: ReadonlyArray<Migra
 	if (first === undefined) return "The same as in the old tool"
 	return first.actual === null && first.note !== null
 		? first.note
-		: `${partLabel(kind, first.name)}: ${plain(first.expected)} in the old tool, ${plain(first.actual)} in Maple`
+		: `${partLabel(kind, first.name)}: ${plainNumber(first.expected)} in the old tool, ${plainNumber(first.actual)} in Maple`
 }
 
 const sameNumbers = (before: ReadonlyArray<MigrationCheckPart>, now: ReadonlyArray<MigrationCheckPart>) =>

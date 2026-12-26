@@ -5,6 +5,7 @@ import { Array as Arr, Number as Num, Option, Schema } from "effect"
 import {
 	MIGRATION_AGENT_QUIET_MS,
 	MIGRATION_CHECK_AFTER_MS,
+	MIGRATION_LIVE_CHECK_MS,
 	MIGRATION_NOTHING_ARRIVED_MS,
 	MIGRATION_SERVICE_SILENT_MS,
 	type MigrationAdapterKind,
@@ -21,6 +22,8 @@ import {
 /** `person` acts, `agent` or `maple` works, `wait` needs only time, `problem` is stuck, `done` is over. */
 export const MigrationTurn = Schema.Literals(["person", "agent", "maple", "wait", "problem", "done"])
 export type MigrationTurn = typeof MigrationTurn.Type
+
+const HOUR_MS = 3_600_000
 
 export const MIGRATION_NEXT_STEP_CODES = [
 	"copy_prompt",
@@ -51,6 +54,7 @@ export const MIGRATION_NEXT_STEP_CODES = [
 	"waiting_to_check",
 	"start_check",
 	"checking",
+	"waiting_for_rest",
 	"turn_on_alerts",
 	"review_check",
 	"offer_removal",
@@ -97,10 +101,14 @@ export interface MigrationFacts {
 	readonly nextDayAt: number | null
 	/** Files ready to import and not imported yet. A file of a day still being sent does not count. */
 	readonly filesToImport: number
+	/** The import is done and brought at least one day. */
+	readonly hasImportedHistory: boolean
 	/** The history is larger than the plan or trial takes. */
 	readonly needsCard: boolean
 	readonly checkStartedAt: number | null
 	readonly checkFinishedAt: number | null
+	/** When the last item can be compared, while each one left waits for a day of its live data. */
+	readonly restReadyAt: number | null
 	/** Alerts that match their original and are still off. */
 	readonly alertsReadyToTurnOn: number
 	/** When a person chose which of them to turn on. */
@@ -163,12 +171,33 @@ export const firstLiveAt = (services: MigrationFacts["services"]): number | null
 	return Arr.isReadonlyArrayNonEmpty(live) ? Arr.min(live, Num.Order) : null
 }
 
-/** When the check can start: a day after the last service that went live. Null while none is. */
-export const checkReadyAt = (services: MigrationFacts["services"]): number | null => {
+/** When the last service went live. */
+export const lastLiveAt = (services: MigrationFacts["services"]): number | null => {
 	const live = liveTimes(services)
-	return Arr.isReadonlyArrayNonEmpty(live)
-		? Num.sum(Arr.max(live, Num.Order), MIGRATION_CHECK_AFTER_MS)
-		: null
+	return Arr.isReadonlyArrayNonEmpty(live) ? Arr.max(live, Num.Order) : null
+}
+
+/** The start of the first full hour at or after `at`: old tools show their numbers by the hour. */
+const nextFullHour = (at: number): number => {
+	const past = Num.remainder(at, HOUR_MS)
+	return past === 0 ? at : Num.sum(Num.subtract(at, past), HOUR_MS)
+}
+
+/**
+ * When data can be compared, counted from the last service that went live: after its first full hour
+ * when both tools also hold the history, else after a day.
+ */
+export const comparableAt = (liveAt: number, hasHistory: boolean): number =>
+	hasHistory
+		? Num.sum(nextFullHour(liveAt), MIGRATION_LIVE_CHECK_MS)
+		: Num.sum(liveAt, MIGRATION_CHECK_AFTER_MS)
+
+/** When the check can start. Null while no service is live. */
+export const checkReadyAt = (
+	facts: Pick<MigrationFacts, "services" | "hasImportedHistory">,
+): number | null => {
+	const liveAt = lastLiveAt(facts.services)
+	return liveAt === null ? null : comparableAt(liveAt, facts.hasImportedHistory)
 }
 
 const connectStep = (facts: MigrationFacts, now: number): MigrationNextStep => {
@@ -321,19 +350,31 @@ const historyStep = (facts: MigrationFacts, now: number): MigrationNextStep | nu
 				? next("history", "maple", "importing")
 				: next("history", "wait", "waiting_for_last_day", { until: facts.nextDayAt })
 		case "done":
-			return merge ?? silent
+			if (merge !== null || silent !== null) return merge ?? silent
+			return isMissing && facts.checkStartedAt === null
+				? next("history", "maple", "services_going_live")
+				: null
 	}
 }
 
 const checkStep = (facts: MigrationFacts, now: number): MigrationNextStep | null => {
-	if (facts.checkStartedAt === null) {
+	if (facts.checkFinishedAt === null) {
 		// Without live data there is only the history to compare, and that is in.
-		const readyAt = facts.scope === "history" ? null : checkReadyAt(facts.services)
-		return readyAt !== null && now < readyAt
-			? next("check", "wait", "waiting_to_check", { until: readyAt })
-			: next("check", "person", "start_check")
+		const readyAt =
+			facts.checkStartedAt !== null || facts.scope === "history" ? null : checkReadyAt(facts)
+		if (readyAt !== null && now < readyAt) {
+			return next("check", "wait", "waiting_to_check", { until: readyAt })
+		}
+		if (facts.checkStartedAt === null) return next("check", "person", "start_check")
+		if (facts.restReadyAt === null) return agentWorks(facts, now, "check", "checking")
+		if (now < facts.restReadyAt) {
+			return next("check", "wait", "waiting_for_rest", { until: facts.restReadyAt })
+		}
+		// The agent ended its turn for the wait, so it takes the person to go on.
+		return (facts.agentLastSeenAt ?? 0) < facts.restReadyAt
+			? next("check", "person", "start_check")
+			: agentWorks(facts, now, "check", "checking")
 	}
-	if (facts.checkFinishedAt === null) return agentWorks(facts, now, "check", "checking")
 	// An alert on a service that sends nothing to Maple would never fire.
 	if (facts.scope !== "history" && facts.alertsReadyToTurnOn > 0 && facts.alertsDecidedAt === null) {
 		return next("check", "person", "turn_on_alerts")

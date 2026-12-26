@@ -631,10 +631,10 @@ export const MIGRATION_AT = {
 	},
 	waiting_to_check: {
 		...IN_MAPLE,
-		services: servicesLive(420, 415, 409, 380),
-		live_at: minutesAgo(420),
-		import_finished_at: minutesAgo(60),
-		next_step: step("check", "wait", "waiting_to_check", { until: minutesAgo(-1060) }),
+		services: servicesLive(68, 63, 57, 31),
+		live_at: minutesAgo(68),
+		import_finished_at: minutesAgo(2),
+		next_step: step("check", "wait", "waiting_to_check", { until: minutesAgo(-48) }),
 	},
 	start_check: IN_MAPLE,
 	checking: {
@@ -643,6 +643,13 @@ export const MIGRATION_AT = {
 		item_counts: HALF_CHECKED_ITEMS,
 		activity: CHECK_ACTIVITY,
 		next_step: step("check", "agent", "checking"),
+	},
+	waiting_for_rest: {
+		...IN_MAPLE,
+		check_started_at: minutesAgo(40),
+		item_counts: HALF_CHECKED_ITEMS,
+		activity: CHECK_ACTIVITY,
+		next_step: step("check", "wait", "waiting_for_rest", { until: minutesAgo(-1060) }),
 	},
 	turn_on_alerts: CHECKED,
 	review_check: { ...CHECKED, alerts_to_turn_on: [], next_step: step("check", "person", "review_check") },

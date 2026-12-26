@@ -5,12 +5,14 @@
 import type { AlertRulePreviewFiringSpan } from "@maple/domain/http"
 import { AlertRulePreviewRequest, IsoDateTimeString, widgetTypeByVisualization } from "@maple/domain/http"
 import { scopeAllows } from "@maple/domain/http/v2"
-import { attainmentMatches, numbersMatch } from "@maple/domain/migration/check"
+import { attainmentMatches, hourMatches, numbersMatch, plainNumber } from "@maple/domain/migration/check"
 import {
 	MIGRATION_CHECK_PARTS_MAX,
+	MIGRATION_LIVE_CHECK_MS,
 	MIGRATION_NAME_MAX,
 	MIGRATION_NOTE_MAX,
 	type MigrationCheckPart,
+	type MigrationHistorySignal,
 } from "@maple/domain/migration/model"
 import type { MigrationExpectedValue } from "@maple/domain/migration/reports"
 import type { UptimeMonitorConfig } from "@maple/domain/uptime"
@@ -46,6 +48,7 @@ import {
 	type InspectionOutcome,
 } from "./inspect-widget"
 import { toMcpHttpError } from "./map-http-error"
+import { signalsOfRule, signalsOfWidgets } from "./migration-signals"
 import { makeVariableOptionsLister } from "./widget-variables"
 
 const TOOL = "compare_migration_item"
@@ -59,6 +62,17 @@ export interface ComparisonPeriod {
 	readonly toMs: number
 }
 type Expected = ReadonlyArray<MigrationExpectedValue>
+
+export interface Comparison<E> {
+	readonly period: ComparisonPeriod
+	readonly expected: Expected
+	/** A dashboard's numbers of the last hour of the period. */
+	readonly expectedLastHour: Expected | undefined
+	/** Refuses the period when the tools don't both hold this data over it. */
+	readonly periodToCheck: (
+		signals: ReadonlyArray<MigrationHistorySignal>,
+	) => Effect.Effect<{ readonly checksLiveHour: boolean }, E>
+}
 
 /** Maple's side of one part. */
 interface Worked {
@@ -77,6 +91,7 @@ const nameKey = (name: string): string => Str.toLowerCase(Str.trim(name))
 const short = (text: string) => Str.slice(0, MIGRATION_NOTE_MAX)(text)
 
 const RAN = "Ran without error"
+const HOUR_NOT_SENT = "Not compared: the old tool's number of the last hour was not sent"
 const NOT_SENT = "Not compared: the old tool's number was not sent"
 
 const partOf = (
@@ -102,6 +117,16 @@ const partOf = (
 	return Option.isNone(expected)
 		? { ...base, actual: value, unit, matches: false, note: NOT_SENT }
 		: { ...base, actual: value, unit, matches: matches(base.expected, value), note }
+}
+
+/** The part of the whole period, which only matches when its last hour, all live data, does as well. */
+export const withLastHour = (part: MigrationCheckPart, hour: MigrationCheckPart): MigrationCheckPart => {
+	if (!part.matches || hour.matches) return part
+	const note =
+		hour.actual === null && hour.note !== null
+			? `In the last hour: ${hour.note}`
+			: `In the last hour, which is live data: ${plainNumber(hour.expected)} in the old tool, ${plainNumber(hour.actual)} in Maple`
+	return { ...part, matches: false, note: hour.note === NOT_SENT ? HOUR_NOT_SENT : short(note) }
 }
 
 // Dashboards
@@ -252,7 +277,7 @@ export const outcomeOfWidget = (widget: DashboardWidget, inspection: InspectionO
 const titleOf = (widget: DashboardWidget) => widget.display.title ?? widget.id
 
 /** Which widget each sent number belongs to, by id or title. */
-const matchWidgets = (widgets: ReadonlyArray<DashboardWidget>, expected: Expected) =>
+const matchWidgets = (widgets: ReadonlyArray<DashboardWidget>, expected: Expected, parameter = "expected") =>
 	Effect.forEach(expected, ({ name, value }) => {
 		const byId = Arr.filter(widgets, (widget) => widget.id === Str.trim(name))
 		const found =
@@ -267,6 +292,7 @@ const matchWidgets = (widgets: ReadonlyArray<DashboardWidget>, expected: Expecte
 						Arr.map(widgets, (one) => `"${titleOf(one)}" (${one.id})`),
 						", ",
 					)}.`,
+					parameter,
 				),
 			)
 		}
@@ -278,29 +304,32 @@ const matchWidgets = (widgets: ReadonlyArray<DashboardWidget>, expected: Expecte
 							Arr.map(found, (one) => one.id),
 							", ",
 						)}.`,
+						parameter,
 					),
 				)
 	}).pipe(Effect.map((entries) => new Map(entries)))
 
-const compareDashboard = Effect.fnUntraced(function* (
+const compareDashboard = Effect.fnUntraced(function* <E>(
 	id: string,
-	period: ComparisonPeriod,
-	expected: Expected,
+	{ period, expected, expectedLastHour = [], periodToCheck }: Comparison<E>,
 ) {
 	const tenant = yield* CurrentMcpTenant
 	const dashboard = yield* loadDashboard(id, TOOL)
 	// A note shows no data.
 	const withData = Arr.filter(dashboard.widgets, (widget) => widget.visualization !== "markdown")
 	const values = yield* matchWidgets(withData, expected)
+	const hourValues = yield* matchWidgets(withData, expectedLastHour, "expected_last_hour")
+	const { checksLiveHour } = yield* periodToCheck(signalsOfWidgets(withData))
+	if (checksLiveHour && values.size > 0 && hourValues.size === 0) {
+		return yield* invalid(
+			"the period begins in the imported history, so its last hour is compared as well, which is live data. Send what the old tool shows for that hour alone as expected_last_hour.",
+			"expected_last_hour",
+		)
+	}
 	const [named, others] = Arr.partition(withData, (widget) =>
 		values.has(widget.id) ? Result.succeed(widget) : Result.fail(widget),
 	)
 	const widgets = Arr.take([...named, ...others], MIGRATION_CHECK_PARTS_MAX)
-	const timeRange = {
-		startTime: warehouseDateTime(period.fromMs),
-		endTime: warehouseDateTime(period.toMs),
-		source: "override",
-	} as const
 	const listVariableOptions = yield* makeVariableOptionsLister(tenant)
 	const startedAt = yield* Clock.currentTimeMillis
 	const deadline = Num.sum(startedAt, TIME_LIMIT_MS)
@@ -308,23 +337,37 @@ const compareDashboard = Effect.fnUntraced(function* (
 		widgets,
 		(widget) =>
 			Effect.gen(function* () {
-				const now = yield* Clock.currentTimeMillis
-				const left = Num.max(0, Num.subtract(deadline, now))
-				const inspection = yield* inspectWidget({
-					tenant,
-					dashboardName: dashboard.name,
-					widget,
-					timeRange,
-					variables: dashboard.variables,
-					listVariableOptions,
-				}).pipe(Effect.timeoutOption(left))
-				const outcome = Option.match(inspection, {
-					onNone: (): Outcome => ({
-						failed: "Maple ran out of time. Compare it over a shorter period",
-					}),
-					onSome: (done) => outcomeOfWidget(widget, done),
+				const outcomeOver = Effect.fnUntraced(function* ({ fromMs, toMs }: ComparisonPeriod) {
+					const now = yield* Clock.currentTimeMillis
+					const left = Num.max(0, Num.subtract(deadline, now))
+					const inspection = yield* inspectWidget({
+						tenant,
+						dashboardName: dashboard.name,
+						widget,
+						timeRange: {
+							startTime: warehouseDateTime(fromMs),
+							endTime: warehouseDateTime(toMs),
+							source: "override",
+						},
+						variables: dashboard.variables,
+						listVariableOptions,
+					}).pipe(Effect.timeoutOption(left))
+					return Option.match(inspection, {
+						onNone: (): Outcome => ({
+							failed: "Maple ran out of time. Compare it over a shorter period",
+						}),
+						onSome: (done) => outcomeOfWidget(widget, done),
+					})
 				})
-				return partOf(titleOf(widget), Option.fromUndefinedOr(values.get(widget.id)), outcome)
+				const valueIn = (sent: typeof values) => Option.fromUndefinedOr(sent.get(widget.id))
+				const outcome = yield* outcomeOver(period)
+				const part = partOf(titleOf(widget), valueIn(values), outcome)
+				if (!checksLiveHour || !part.matches) return part
+				const lastHour = yield* outcomeOver({
+					fromMs: Num.subtract(period.toMs, MIGRATION_LIVE_CHECK_MS),
+					toMs: period.toMs,
+				})
+				return withLastHour(part, partOf(part.name, valueIn(hourValues), lastHour, hourMatches))
 			}),
 		{ concurrency: WIDGETS_AT_ONCE },
 	)
@@ -374,7 +417,10 @@ const timesFired = (spans: ReadonlyArray<AlertRulePreviewFiringSpan>): number =>
 			),
 	).length
 
-const compareAlert = Effect.fnUntraced(function* (id: string, period: ComparisonPeriod, expected: Expected) {
+const compareAlert = Effect.fnUntraced(function* <E>(
+	id: string,
+	{ period, expected, periodToCheck }: Comparison<E>,
+) {
 	const tenant = yield* CurrentMcpTenant
 	const sent = yield* valuesNamed("an alert", ["fired", "last_value"], expected)
 	const { rules } = yield* (yield* AlertRulesService)
@@ -398,6 +444,7 @@ const compareAlert = Effect.fnUntraced(function* (id: string, period: Comparison
 			reason: "insufficient_scope",
 		})
 	}
+	yield* periodToCheck(signalsOfRule(rule))
 	const request = yield* decodePreviewRequest({
 		rule: yield* buildUpdatedRequest(rule, { rule_id: rule.id }),
 		startTime: isoAt(period.fromMs),
@@ -458,9 +505,13 @@ const requireScope = Effect.fnUntraced(function* (family: "slos" | "uptime_monit
 	})
 })
 
-const compareSlo = Effect.fnUntraced(function* (id: string, period: ComparisonPeriod, expected: Expected) {
+const compareSlo = Effect.fnUntraced(function* <E>(
+	id: string,
+	{ period, expected, periodToCheck }: Comparison<E>,
+) {
 	const tenant = yield* requireScope("slos")
 	const sent = yield* valuesNamed("an SLO", ["attainment"], expected)
+	yield* periodToCheck(["traces"])
 	const ratio = yield* (yield* SlosService)
 		.attainment(tenant, sloIdOf(id), { startMs: period.fromMs, endMs: period.toMs })
 		.pipe(Effect.mapError(toMcpHttpError(TOOL)))
@@ -517,21 +568,20 @@ const compareMonitor = Effect.fnUntraced(function* (id: string, expected: Expect
 })
 
 /** Every number of the item over the period, next to what the old tool showed. */
-export const compareItem = Effect.fn("McpMigration.compareItem")(function* (
+export const compareItem = Effect.fn("McpMigration.compareItem")(function* <E>(
 	item: MigrationItemToCheck,
-	period: ComparisonPeriod,
-	expected: Expected,
+	comparison: Comparison<E>,
 ) {
 	const compare = () => {
 		switch (item.kind) {
 			case "dashboard":
-				return compareDashboard(item.mapleId, period, expected)
+				return compareDashboard(item.mapleId, comparison)
 			case "alert":
-				return compareAlert(item.mapleId, period, expected)
+				return compareAlert(item.mapleId, comparison)
 			case "slo":
-				return compareSlo(item.mapleId, period, expected)
+				return compareSlo(item.mapleId, comparison)
 			case "monitor":
-				return compareMonitor(item.mapleId, expected)
+				return compareMonitor(item.mapleId, comparison.expected)
 		}
 	}
 	const parts: ReadonlyArray<MigrationCheckPart> = yield* compare()

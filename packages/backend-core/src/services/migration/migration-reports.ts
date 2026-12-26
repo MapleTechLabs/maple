@@ -369,11 +369,12 @@ const mergeItem = (
 			mapleId,
 			checkState: "unchecked",
 			check: null,
+			checkAfter: null,
 		} as const
 	}
 	if (item.state === "found") {
-		const { state, reason, checkState, check } = before
-		return { state, reason, mapleId: before.mapleId, checkState, check }
+		const { state, reason, checkState, check, checkAfter } = before
+		return { state, reason, mapleId: before.mapleId, checkState, check, checkAfter }
 	}
 	const isSame = before.state === item.state && before.mapleId === mapleId
 	return {
@@ -382,6 +383,7 @@ const mergeItem = (
 		mapleId,
 		checkState: isSame ? before.checkState : "unchecked",
 		check: isSame ? before.check : null,
+		checkAfter: isSame ? before.checkAfter : null,
 	} as const
 }
 

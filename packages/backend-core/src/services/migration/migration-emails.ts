@@ -84,12 +84,20 @@ export const historyEmail = (
 export const checkEmail = (appUrl: string): Email => ({
 	title: "One prompt left",
 	tone: "accent",
-	text: "Maple and your old tools now hold the same day of data. Paste this into your coding agent to compare every dashboard and alert.",
+	text: "Maple and your old tools now hold the same data. Paste this into your coding agent to compare every dashboard and alert.",
 	prompt: {
 		text: `Finish the Maple migration of this project: compare Maple with the old tools and repair what differs.\nFollow ${GUIDE_URL}`,
 		note: "If your agent asks for a migration code, copy the prompt from the migration page instead.",
 	},
 	link: { url: `${appUrl}/migration`, label: "Open the migration" },
+})
+
+/** The history is in and the check can start right away. */
+export const arrivedAndCheckEmail = (arrived: Email, appUrl: string): Email => ({
+	...checkEmail(appUrl),
+	title: arrived.title,
+	text: "The import finished. Paste this into your coding agent to compare every dashboard and alert with your old tools.",
+	rows: arrived.rows,
 })
 
 export const importFailedEmail = (migration: MigrationRow, appUrl: string): Email => ({

@@ -24,8 +24,10 @@ const started: MigrationFacts = {
 	nextDayAt: null,
 	filesToImport: 0,
 	needsCard: false,
+	hasImportedHistory: false,
 	checkStartedAt: null,
 	checkFinishedAt: null,
+	restReadyAt: null,
 	alertsReadyToTurnOn: 0,
 	alertsDecidedAt: null,
 	leftToReview: 0,
@@ -56,6 +58,11 @@ const live = (ago: number): MigrationFacts => ({
 	],
 })
 const imported = (ago: number): MigrationFacts => ({ ...live(ago), importState: "done" })
+const comparing: MigrationFacts = {
+	...imported(5 * HOUR),
+	hasImportedHistory: true,
+	checkStartedAt: NOW - 4 * HOUR,
+}
 const checked: MigrationFacts = {
 	...imported(30 * HOUR),
 	checkStartedAt: NOW - HOUR,
@@ -296,8 +303,50 @@ const cases: ReadonlyArray<readonly [string, MigrationFacts, string, string, str
 		"problem",
 		"service_silent",
 	],
+	[
+		"the import is done before the last service is live",
+		{ ...imported(HOUR), ...oneMissing, hasImportedHistory: true },
+		"history",
+		"maple",
+		"services_going_live",
+	],
 	["a day to go", imported(3 * HOUR), "check", "wait", "waiting_to_check"],
 	["a day later", imported(25 * HOUR), "check", "person", "start_check"],
+	[
+		"an hour to go with the history in Maple",
+		{ ...imported(HOUR / 2), hasImportedHistory: true },
+		"check",
+		"wait",
+		"waiting_to_check",
+	],
+	[
+		"an hour later with the history in Maple",
+		{ ...imported(HOUR), hasImportedHistory: true },
+		"check",
+		"person",
+		"start_check",
+	],
+	[
+		"the rest waits for a day of its data, also with a silent agent",
+		{ ...comparing, restReadyAt: NOW + HOUR, agentLastSeenAt: NOW - 5 * HOUR },
+		"check",
+		"wait",
+		"waiting_for_rest",
+	],
+	[
+		"the rest can be compared and the agent is gone",
+		{ ...comparing, restReadyAt: NOW - HOUR, agentLastSeenAt: NOW - 5 * HOUR },
+		"check",
+		"person",
+		"start_check",
+	],
+	[
+		"the agent is back for the rest",
+		{ ...comparing, restReadyAt: NOW - HOUR },
+		"check",
+		"agent",
+		"checking",
+	],
 	[
 		"days missing after a late service",
 		{ ...imported(3 * HOUR), daysToUpload: 1 },
@@ -375,6 +424,9 @@ describe("nextStepOf", () => {
 
 	it("says when the check can start", () => {
 		expect(nextStepOf(imported(3 * HOUR), NOW).until).toBe(NOW + 21 * HOUR)
+		// One full hour after the switch: 11:30 is followed by the hour from 12:00 to 13:00.
+		const withHistory = { ...imported(HOUR / 2), hasImportedHistory: true }
+		expect(nextStepOf(withHistory, NOW).until).toBe(NOW + HOUR)
 	})
 
 	it("says when the last day can be sent", () => {

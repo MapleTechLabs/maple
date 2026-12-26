@@ -52,7 +52,8 @@ import {
 import { migrationUsageOf } from "@maple/domain/migration/usage"
 import type { RetentionDaysBySignal } from "@maple/domain/retention"
 import type { MigrationId, OrgId } from "@maple/primitives"
-import { Array as Arr, Effect, Number as Num, Option } from "effect"
+import { Array as Arr, Effect, Number as Num, Option, Predicate } from "effect"
+import { isLinkedKind } from "./maple-objects"
 
 const CAN_TURN_ON: ReadonlySet<MigrationCheckState> = new Set(["matches", "accepted"])
 
@@ -148,6 +149,8 @@ export const loadMigrationParts = (db: MapleDb, orgId: OrgId, ids: ReadonlyArray
 						state: $.state,
 						checkState: $.checkState,
 						count: PG.count(),
+						waiting: PG.countIf($.checkAfter.isNotNull()),
+						checkAfter: PG.max($.checkAfter),
 					}))
 					.where(($) => [$.orgId.eq(orgId), $.migrationId.in_(...ids)])
 					.groupBy("migrationId", "tool", "kind", "kindName", "state", "checkState")
@@ -303,6 +306,28 @@ const historyOf = (
 	)
 }
 
+/** When the last item can be compared, if each one left waits for data. Null while the agent can go on. */
+const restReadyAt = (items: MigrationParts["items"]): number | null => {
+	const open = Arr.filter(
+		items,
+		({ kind, state, checkState }) =>
+			isLinkedKind(kind) && state === "created" && checkState === "unchecked",
+	)
+	const times = Arr.filter(
+		Arr.map(open, (row) => (row.waiting === row.count ? row.checkAfter : null)),
+		Predicate.isNotNull,
+	)
+	return times.length === open.length && Arr.isReadonlyArrayNonEmpty(times)
+		? Arr.max(times, Num.Order)
+		: null
+}
+
+/** Errors don't count: they have no numbers a dashboard could show. */
+export const hasImportedHistory = (
+	migration: Pick<MigrationRow, "importState">,
+	uploadedDays: ReadonlyArray<{ readonly signal: MigrationFileSignal }>,
+): boolean => migration.importState === "done" && Arr.some(uploadedDays, (day) => day.signal !== "issues")
+
 const factsOf = (
 	migration: MigrationRow,
 	parts: MigrationParts,
@@ -351,9 +376,11 @@ const factsOf = (
 		daysToUpload: Num.sum(Num.subtract(missing.length, later.length), withoutIssues.length),
 		nextDayAt: Arr.isReadonlyArrayNonEmpty(later) ? Arr.min(later, Num.Order) : null,
 		filesToImport: sumOf(parts.filesToImport, (row) => row.files),
+		hasImportedHistory: hasImportedHistory(migration, parts.uploadedDays),
 		needsCard: migration.needsCard,
 		checkStartedAt: migration.checkStartedAt,
 		checkFinishedAt: migration.checkFinishedAt,
+		restReadyAt: restReadyAt(parts.items),
 		alertsReadyToTurnOn: parts.alertsReady.length,
 		alertsDecidedAt: migration.alertsDecidedAt,
 		leftToReview: sumOf(
