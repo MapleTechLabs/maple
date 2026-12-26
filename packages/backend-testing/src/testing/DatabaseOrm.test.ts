@@ -1,11 +1,11 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ApiKeys } from "@maple/db/tables"
+import { ApiKeys, ProbeReports } from "@maple/db/tables"
 import { ApiKeyId, OrgId, UserId } from "@maple/primitives"
 import { Effect, Schema, Tracer, Array as Arr, Option } from "effect"
-import { Database } from "@maple/backend-platform/DatabaseLive"
+import { Database, DatabaseError } from "@maple/backend-platform/DatabaseLive"
 
-import { cleanupTestDbs, createTestDb, type TestDb } from "./test-pglite"
+import { cleanupTestDbs, createTestDb, executeSql, queryFirstRow, type TestDb } from "./test-pglite"
 import { at } from "./indexed"
 
 // effect-orm through Maple's `Database.execute`: one span per call, statement
@@ -87,5 +87,51 @@ describe("effect-orm through Database.execute", () => {
 			const left = yield* database.execute((db) => db.run(PG.from(ApiKeys).select("id")))
 			assert.deepStrictEqual(left, [])
 		}).pipe(Effect.provide(createTestDb(trackedDbs).layer)),
+	)
+
+	it.effect("round-trips an int8 up to 2^53-1 and refuses one past it, on write and on read", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(trackedDbs)
+			yield* Effect.gen(function* () {
+				const database = yield* Database
+				const report = (instance: string, revision: number) =>
+					database.execute((db) =>
+						db.run(
+							PG.insertInto(ProbeReports).values({
+								orgId: org,
+								service: "api",
+								environment: "production",
+								instance,
+								revision,
+								targets: [],
+								reportedAt: 1_700_000_000_000,
+							}),
+						),
+					)
+				const revisions = database.execute((db) => db.run(PG.from(ProbeReports).select("revision")))
+				const stored = Effect.promise(() =>
+					queryFirstRow<{ readonly rows: string; readonly highest: string }>(
+						testDb,
+						"SELECT count(*)::text AS rows, max(revision)::text AS highest FROM probe_reports",
+					),
+				)
+
+				yield* report("safe", Number.MAX_SAFE_INTEGER)
+				assert.deepStrictEqual(yield* revisions, [{ revision: 9_007_199_254_740_991 }])
+
+				// 2^53+1 has no JS number of its own: the nearest one, 2^53, is what a caller holds.
+				const refusedWrite = yield* report("unsafe", Number("9007199254740993")).pipe(Effect.flip)
+				assert.instanceOf(refusedWrite, DatabaseError)
+				assert.include(refusedWrite.message, "not a safe integer")
+				assert.deepStrictEqual(yield* stored, { rows: "1", highest: "9007199254740991" })
+
+				yield* Effect.promise(() =>
+					executeSql(testDb, "UPDATE probe_reports SET revision = 9007199254740993"),
+				)
+				const refusedRead = yield* revisions.pipe(Effect.flip)
+				assert.instanceOf(refusedRead, DatabaseError)
+				assert.include(refusedRead.message, "within 2^53")
+			}).pipe(Effect.provide(testDb.layer))
+		}),
 	)
 })

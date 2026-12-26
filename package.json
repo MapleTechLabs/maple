@@ -90,7 +90,7 @@
 		"@effect/tsgo": "0.78.0",
 		"@effect/vitest": "catalog:effect",
 		"@maple-dev/changesets": "0.1.2",
-		"@maple-dev/effect-orm": "1.4.1",
+		"@maple-dev/effect-orm": "2.0.0",
 		"@maple/alchemy-portless": "workspace:*",
 		"@maple/db": "workspace:*",
 		"@maple/domain": "workspace:*",

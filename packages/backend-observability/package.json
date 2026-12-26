@@ -13,7 +13,7 @@
 	},
 	"dependencies": {
 		"@distilled.cloud/clerk": "1.0.0-rc.23",
-		"@maple-dev/effect-orm": "1.4.1",
+		"@maple-dev/effect-orm": "2.0.0",
 		"@maple/agent-sessions": "workspace:*",
 		"@maple/auth": "workspace:*",
 		"@maple/backend-core": "workspace:*",

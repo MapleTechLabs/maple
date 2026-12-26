@@ -15,7 +15,7 @@
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",
 		"@cloudflare/workers-types": "catalog:alchemy",
-		"@maple-dev/effect-orm": "1.4.1",
+		"@maple-dev/effect-orm": "2.0.0",
 		"@maple/auth": "workspace:*",
 		"@maple/cache": "workspace:*",
 		"@maple/chat-platform": "workspace:*",
