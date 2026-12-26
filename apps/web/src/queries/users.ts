@@ -4,6 +4,7 @@
  * through the app's query cache, so a hovered link warms it.
  */
 import {
+	USER_ROWS_MAX_OFFSET,
 	UserActivityItem,
 	UserCalendarDay,
 	UserEventItem,
@@ -25,9 +26,12 @@ import { awaitHighlighter } from "@maple/views/lib/highlight"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { SignalPresences } from "@maple/views/data/signal-presence"
 import {
+	getUserActivity,
 	getUserCalendar,
+	getUserEvents,
 	getUserLogs,
 	getUserOverview,
+	getUserSessions,
 	getUserTraces,
 	getUsersActivity,
 	getUsersFacets,
@@ -38,6 +42,7 @@ import {
 	listUsers,
 } from "@maple/web-data/warehouse/users"
 import { Array as Arr, Clock, Effect, Number as Num, Option, Schema } from "effect"
+import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 import { TimeWindow } from "../data/time-range"
 import { loadSignalPresences } from "../kit/signal-presence"
 import { resolveUsersWindow } from "../pages/users/window"
@@ -243,15 +248,26 @@ export class ReadSignalPresence extends Query.Service<ReadSignalPresence>()("map
 export const UserArgs = Schema.Struct({ ...WindowFields, userId: Schema.String })
 export type UserArgs = typeof UserArgs.Type
 
+const UserActivityData = Schema.Struct({
+	sessions: Schema.Array(UserSessionItem),
+	events: Schema.Array(UserEventItem),
+	mcpSessions: Schema.Array(UserMcpSessionItem),
+	activity: Schema.Array(UserActivityItem),
+	/** Where the timeline stops being complete; absent when it holds everything. */
+	olderThan: Schema.optionalKey(Schema.String),
+})
+
+/** A timeline without the rows at or before `olderThan`, which the next stretch reads. */
+export const completeRows = <A extends Readonly<{ atMs: number }>>(
+	rows: ReadonlyArray<A>,
+	olderThan: string | undefined,
+): ReadonlyArray<A> =>
+	olderThan === undefined ? rows : Arr.filter(rows, (row) => row.atMs > parseWarehouseDateTime(olderThan))
+
 /** The overview's profile: `null` when nothing in the window and scope carries the user. */
 export const UserOverview = Schema.Struct({
 	profile: Schema.NullOr(UserProfileItem),
-	activity: Schema.Struct({
-		sessions: Schema.Array(UserSessionItem),
-		events: Schema.Array(UserEventItem),
-		mcpSessions: Schema.Array(UserMcpSessionItem),
-		activity: Schema.Array(UserActivityItem),
-	}),
+	activity: UserActivityData,
 	issues: Schema.Struct({ issues: Schema.Array(UserIssueItem), attributed: Schema.Boolean }),
 })
 export type UserOverview = typeof UserOverview.Type
@@ -276,6 +292,10 @@ export const userOverviewRead = (args: UserArgs) =>
 					events: activity.events,
 					mcpSessions: activity.mcpSessions,
 					activity: activity.activity,
+					...Option.match(Option.fromUndefinedOr(activity.olderThan), {
+						onNone: () => undefined,
+						onSome: (olderThan) => ({ olderThan }),
+					}),
 				},
 			}),
 		),
@@ -292,50 +312,168 @@ export class GetUserOverview extends Query.Service<GetUserOverview>()("maple/Get
 	static readonly layer = this.toLayer(userOverviewRead)
 }
 
-/** `getUserTraces`: the Traces tab's requests, read only while the tab is open. */
-export const UserTraces = Schema.Struct({
-	traces: Schema.Array(UserTraceItem),
-	operations: Schema.Array(UserOperationItem),
+/** The offset after `rows` rows; none once the read ran out, or past the deepest offset the API takes. */
+const nextOffset =
+	<Page extends Readonly<{ hasMore: boolean }>>(rowsOf: (page: Page) => number) =>
+	(lastPage: Page, allPages: ReadonlyArray<Page>): Option.Option<number> => {
+		const read = Num.sumAll(Arr.map(allPages, rowsOf))
+		return lastPage.hasMore && read <= USER_ROWS_MAX_OFFSET ? Option.some(read) : Option.none()
+	}
+
+const rowsData = (args: UserArgs, offset: Option.Option<number>) => ({
+	...userData(args),
+	offset: Option.getOrUndefined(offset),
 })
-export type UserTraces = typeof UserTraces.Type
 
-export const userTracesRead = (args: UserArgs) =>
-	warehouseRead(
-		Effect.map(getUserTraces({ data: userData(args) }), (response): UserTraces => ({
-			traces: response.traces,
-			operations: response.operations,
-		})),
-	)
+const rowKey = (...parts: ReadonlyArray<string | number>): string =>
+	Arr.join(Arr.map(parts, String), "\u0000")
 
-export class GetUserTraces extends Query.Service<GetUserTraces>()("maple/GetUserTraces", {
+const UserTracesPage = Schema.Struct({
+	traces: Schema.Array(UserTraceItem),
+	/** The endpoint summary over the whole window; only the first page carries it. */
+	operations: Schema.Array(UserOperationItem),
+	hasMore: Schema.Boolean,
+})
+export type UserTracesPage = typeof UserTracesPage.Type
+
+/** The Traces tab's requests, a page at a time, read only while the tab is open. */
+export class ListUserTraces extends Query.InfiniteService<ListUserTraces>()("maple/ListUserTraces", {
 	args: UserArgs,
-	success: UserTraces,
+	page: UserTracesPage,
+	items: (page: UserTracesPage) => page.traces,
+	key: (row) => rowKey(row.traceId, row.spanId),
+	cursor: Schema.Number,
+	next: nextOffset<UserTracesPage>((page) => page.traces.length),
 	error: LoadFailure,
 	staleTime: "30 seconds",
 	tags: [UsersTag],
 }) {
-	static readonly layer = this.toLayer(userTracesRead)
+	static readonly layer = this.toLayer((args: UserArgs, offset: Option.Option<number>) =>
+		warehouseRead(
+			Effect.map(
+				getUserTraces({ data: rowsData(args, offset) }),
+				({ traces, operations, hasMore }): UserTracesPage => ({ traces, operations, hasMore }),
+			),
+		),
+	)
 }
 
-/** `getUserLogs`: the Logs tab's lines, read only while the tab is open. */
-export const UserLogs = Schema.Struct({ logs: Schema.Array(UserLogItem) })
-export type UserLogs = typeof UserLogs.Type
+const UserLogsPage = Schema.Struct({ logs: Schema.Array(UserLogItem), hasMore: Schema.Boolean })
+export type UserLogsPage = typeof UserLogsPage.Type
 
-export const userLogsRead = (args: UserArgs) =>
-	warehouseRead(
-		Effect.map(getUserLogs({ data: userData(args) }), (response): UserLogs => ({
-			logs: response.logs,
-		})),
-	)
-
-export class GetUserLogs extends Query.Service<GetUserLogs>()("maple/GetUserLogs", {
+/** The Logs tab's lines, a page at a time, read only while the tab is open. */
+export class ListUserLogs extends Query.InfiniteService<ListUserLogs>()("maple/ListUserLogs", {
 	args: UserArgs,
-	success: UserLogs,
+	page: UserLogsPage,
+	items: (page: UserLogsPage) => page.logs,
+	key: (row) => rowKey(row.atMs, row.service, row.traceId, row.spanId, row.body),
+	cursor: Schema.Number,
+	next: nextOffset<UserLogsPage>((page) => page.logs.length),
 	error: LoadFailure,
 	staleTime: "30 seconds",
 	tags: [UsersTag],
 }) {
-	static readonly layer = this.toLayer(userLogsRead)
+	static readonly layer = this.toLayer((args: UserArgs, offset: Option.Option<number>) =>
+		warehouseRead(
+			Effect.map(getUserLogs({ data: rowsData(args, offset) }), ({ logs, hasMore }): UserLogsPage => ({
+				logs,
+				hasMore,
+			})),
+		),
+	)
+}
+
+const UserSessionsPage = Schema.Struct({ sessions: Schema.Array(UserSessionItem), hasMore: Schema.Boolean })
+export type UserSessionsPage = typeof UserSessionsPage.Type
+
+/** The Sessions tab past what the overview carries. */
+export class ListUserSessions extends Query.InfiniteService<ListUserSessions>()("maple/ListUserSessions", {
+	args: UserArgs,
+	page: UserSessionsPage,
+	items: (page: UserSessionsPage) => page.sessions,
+	key: (row) => row.sessionId,
+	cursor: Schema.Number,
+	next: nextOffset<UserSessionsPage>((page) => page.sessions.length),
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [UsersTag],
+}) {
+	static readonly layer = this.toLayer((args: UserArgs, offset: Option.Option<number>) =>
+		warehouseRead(
+			Effect.map(
+				getUserSessions({ data: rowsData(args, offset) }),
+				({ sessions, hasMore }): UserSessionsPage => ({ sessions, hasMore }),
+			),
+		),
+	)
+}
+
+const UserEventsPage = Schema.Struct({ events: Schema.Array(UserEventItem), hasMore: Schema.Boolean })
+export type UserEventsPage = typeof UserEventsPage.Type
+
+/** The Events tab past what the overview carries. */
+export class ListUserEvents extends Query.InfiniteService<ListUserEvents>()("maple/ListUserEvents", {
+	args: UserArgs,
+	page: UserEventsPage,
+	items: (page: UserEventsPage) => page.events,
+	key: (row) => rowKey(row.atMs, row.name, row.service, row.sessionId, row.traceId, row.detail),
+	cursor: Schema.Number,
+	next: nextOffset<UserEventsPage>((page) => page.events.length),
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [UsersTag],
+}) {
+	static readonly layer = this.toLayer((args: UserArgs, offset: Option.Option<number>) =>
+		warehouseRead(
+			Effect.map(
+				getUserEvents({ data: rowsData(args, offset) }),
+				({ events, hasMore }): UserEventsPage => ({ events, hasMore }),
+			),
+		),
+	)
+}
+
+const UserTimelinePage = Schema.Struct({
+	/** The window's end this page was read to. */
+	endTime: Schema.String,
+	activity: Schema.Array(UserActivityItem),
+	olderThan: Schema.optionalKey(Schema.String),
+})
+export type UserTimelinePage = typeof UserTimelinePage.Type
+
+/** The next stretch ends where this one stops being complete; one that did not move is the last. */
+export const nextTimelineEnd = ({ endTime, olderThan }: UserTimelinePage): Option.Option<string> =>
+	Option.filter(Option.fromUndefinedOr(olderThan), (end) => end !== endTime)
+
+/** The Activity timeline before the overview's: `endTime` is where the stretch on screen ends. */
+export class ListUserTimeline extends Query.InfiniteService<ListUserTimeline>()("maple/ListUserTimeline", {
+	args: UserArgs,
+	page: UserTimelinePage,
+	items: (page: UserTimelinePage) => page.activity,
+	key: (row) => rowKey(row.kind, row.atMs, row.service, row.title, row.sessionId ?? "", row.traceId ?? ""),
+	cursor: Schema.String,
+	next: nextTimelineEnd,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [UsersTag],
+}) {
+	static readonly layer = this.toLayer((args: UserArgs, cursor: Option.Option<string>) => {
+		const endTime = Option.getOrElse(cursor, () => args.endTime)
+		return warehouseRead(
+			Effect.map(
+				getUserActivity({ data: { ...userData(args), endTime } }),
+				({ activity, olderThan }): UserTimelinePage => ({
+					endTime,
+					// The stretch's last rows may miss older neighbours; the next one reads them whole.
+					activity: completeRows(activity, olderThan),
+					...Option.match(Option.fromUndefinedOr(olderThan), {
+						onNone: () => undefined,
+						onSome: (olderThan) => ({ olderThan }),
+					}),
+				}),
+			),
+		)
+	})
 }
 
 /** `getUserCalendar`: the user's active days over the last year, read while Activity is open. */

@@ -8,9 +8,11 @@ import {
 	mergeCalendarDays,
 	mergeServices,
 	mergeTraits,
+	requestTitle,
 	resolveUsersScope,
 	severityOf,
 	signalsOf,
+	timelineFloor,
 } from "./users-reads"
 
 const rows = [
@@ -74,8 +76,26 @@ describe("mergeActivity", () => {
 		errors: 1,
 		entryPath: "/pricing",
 		device: "Chrome · macOS",
+		browser: "Chrome",
+		os: "macOS",
+		country: "DE",
+		clicks: 4,
+		isRecorded: true,
+		status: "ended",
+		lastActivityMs: 61_000,
 	}
-	const event = { atMs: 3_000, name: "plan_upgraded", source: "server", service: "api", detail: "plan=pro" }
+	const event = {
+		atMs: 3_000,
+		name: "plan_upgraded",
+		source: "server",
+		service: "api",
+		detail: "plan=pro",
+		pagePath: "",
+		host: "",
+		properties: [{ key: "plan", value: "pro" }],
+		sessionId: "",
+		traceId: "",
+	}
 	const mcpSession = {
 		service: "maple-ai",
 		sessionId: "user:2000:Q2xhdWRl:dXNlcg",
@@ -127,13 +147,24 @@ describe("mergeActivity", () => {
 			durationMs,
 			status,
 			isRoot: true,
+			spanKind: "Server",
+			attributes: {},
 		})
 		const items = mergeActivity({
 			sessions: [],
 			events: [],
 			mcpSessions: [],
 			traces: [trace(5_000, "Error", 120), trace(4_000, "Ok", 2_400)],
-			logs: [{ atMs: 6_000, severity: "WARN", service: "api", body: "card declined", traceId: "" }],
+			logs: [
+				{
+					atMs: 6_000,
+					severity: "WARN",
+					service: "api",
+					body: "card declined",
+					traceId: "",
+					spanId: "",
+				},
+			],
 		})
 		expect.soft(Arr.map(items, (item) => [item.kind, item.tone, item.traceId])).toEqual([
 			["log", "warn", null],
@@ -141,6 +172,34 @@ describe("mergeActivity", () => {
 			["request", "warn", "t4000"],
 		])
 		expect.soft(items[1]?.detail).toBe("Failed · 120 ms · api")
+
+		// names a request by its route or URL when the span carries only the method
+		const named = (attributes: Readonly<Record<string, string>>) =>
+			requestTitle({ ...trace(1, "Error", 1), spanName: "HTTP GET", attributes })
+		expect.soft(named({ "http.method": "get", "http.route": "/orders/:id" })).toBe("GET /orders/:id")
+		expect
+			.soft(named({ "http.request.method": "GET", "url.full": "https://api.example.com/v1/me?q=1" }))
+			.toBe("GET api.example.com/v1/me")
+		expect.soft(named({})).toBe("HTTP GET")
+	})
+})
+
+describe("timelineFloor", () => {
+	const rows = (...times: ReadonlyArray<number>) => Arr.map(times, (atMs) => ({ atMs }))
+
+	it("stops at the newest of the full sources' last rows, and at the merge's own cap", () => {
+		// Nothing filled its limit: the timeline is complete.
+		expect.soft(timelineFloor(rows(9, 5), 2, [{ rows: rows(9, 5), limit: 3 }])).toBeNull()
+		// Events may hold more rows under 6, so sessions older than 6 wait for the next read.
+		expect
+			.soft(
+				timelineFloor(rows(9, 8, 6, 2), 4, [
+					{ rows: rows(9, 2), limit: 5 },
+					{ rows: rows(8, 6), limit: 2 },
+				]),
+			)
+			.toBe(6)
+		expect.soft(timelineFloor(rows(9, 8), 5, [{ rows: rows(9, 8, 7, 6, 5), limit: 9 }])).toBe(8)
 	})
 })
 

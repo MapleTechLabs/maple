@@ -108,10 +108,11 @@ const inboxBody = (h: H, s: HubState, data: AlertsOverviewReady, emptyState: Vie
 								status: resolveIncidentStatus(search.anomalyStatus),
 								serviceName: search.serviceName,
 								acknowledge,
+								timeZone: s.props.context.timeZone,
 							}),
 					},
 				)
-			: inboxTab(h, data, acknowledge, s.model.focusedIncidentId)
+			: inboxTab(h, data, acknowledge, s.props.context.timeZone, s.model.focusedIncidentId)
 	return h.div
 		.class("space-y-6")
 		.children(

@@ -29,7 +29,8 @@ import {
 import type { Model } from "./model"
 
 /** What the hub's rows read: the status reads, the clock, the data sources flag and the grants. */
-export type HubState = Pick<Model, "statuses" | "nowMs" | "hasDataSources" | "grants">
+export type HubState = Pick<Model, "statuses" | "nowMs" | "hasDataSources" | "grants"> &
+	Readonly<{ timeZone: string }>
 
 export type ConnectedRow =
 	| Readonly<{

@@ -6,7 +6,7 @@ import { eyebrowVariants } from "./eyebrow.styles"
 import type { IconName } from "./icons.generated"
 import { CopyButton } from "./CopyButton"
 import { Eyebrow } from "./Eyebrow"
-import { tooltipTrigger } from "./TooltipTrigger"
+import { tooltipScope, tooltipTrigger } from "./TooltipTrigger"
 import { Icon } from "./Icon"
 import { styleText } from "./style-text"
 import { Typography } from "./Typography"
@@ -59,6 +59,7 @@ export const DetailRailRow = <M>(h: Html.H<M>, options: DetailRailRowOptions) =>
 		h.div
 			.attrs({
 				"data-slot": "detail-rail-row",
+				...tooltipScope,
 				title: options.title,
 				class: cn("grid min-h-8 items-center gap-x-3 py-0.5", options.className),
 				style: styleText({
@@ -124,6 +125,7 @@ export const DetailRailField = <M>(
 		h.div
 			.attrs({
 				"data-slot": "detail-rail-field",
+				...tooltipScope,
 				title: options.title,
 				class: "flex flex-col gap-1 py-1",
 			})
@@ -175,6 +177,7 @@ export const DetailRailMetaRow = <M, R = never>(h: Html.H<M>, options: DetailRai
 	return h.div
 		.attrs({
 			"data-slot": "detail-rail-meta-row",
+			...tooltipScope,
 			class: "group flex items-baseline justify-between gap-3 border-b border-border-subtle py-1.5 last:border-0",
 		})
 		.children(

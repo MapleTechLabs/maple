@@ -1,12 +1,12 @@
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import type { PersonCardPerson } from "./person-avatar.helpers"
-import { encodeTooltipRows, type TriggerOptions } from "./tooltip-host.helpers"
+import { encodeTooltipRows, SCOPE_ATTRIBUTE, type TriggerOptions } from "./tooltip-host.helpers"
 import { Option } from "effect"
 
 // The app tooltip's trigger attributes (`../ui/tooltip-host`) as a record for `.attrs(...)`:
 // `h.span.attrs(tooltipTrigger("Copy"))`. An `undefined` value draws no attribute.
 
-export type { TooltipRow, TriggerOptions } from "./tooltip-host.helpers"
+export { ROW_LINK_ATTRIBUTE, type TooltipRow, type TriggerOptions } from "./tooltip-host.helpers"
 
 export type TriggerAttributes = Readonly<Record<string, string | undefined>>
 
@@ -24,6 +24,9 @@ export const tooltipTrigger = (content: string, options: TriggerOptions = {}): T
 	"data-tooltip-footer": options.footer,
 	"data-tooltip-group": options.isGrouped === true ? "" : undefined,
 })
+
+/** A row whose one trigger opens wherever the row is hovered, not only on the value itself. */
+export const tooltipScope = { [SCOPE_ATTRIBUTE]: "" } as const satisfies TriggerAttributes
 
 /** A trigger that opens the timezone card for this instant; `data-tooltip` keeps a plain reading. */
 export const timestampTrigger = (

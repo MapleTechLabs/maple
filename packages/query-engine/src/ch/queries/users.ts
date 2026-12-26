@@ -880,6 +880,16 @@ export function usersListQuery(
 }
 
 /**
+ * The users some row put in one of `groups`. Only replays and events carry a group, so the span
+ * sources stay unread, and the per-user aggregation holds a group's users instead of the org's.
+ */
+const groupMembers = (scope: UsersScope, groups: ReadonlyArray<string>) =>
+	userRows(scope, { spans: false })
+		.select(($) => ({ userId: $.userId }))
+		.where(($) => rowMatches($, { groups }))
+		.groupBy("userId")
+
+/**
  * The directory grouped: one row per group over the same filtered users, the largest first. A
  * user in two groups counts in both; users in none share the `''` row. A user's requests and
  * errors count in full toward each of their groups, though spans carry no group themselves.
@@ -887,7 +897,8 @@ export function usersListQuery(
  */
 export function usersGroupsQuery(scope: UsersScope, filter: UsersListFilter = {}, limit = 200) {
 	const picked = filter.groups ?? []
-	return fromQuery(usersPerUser(scope, filter), "per_user")
+	const members = picked.length === 0 ? undefined : groupMembers(scope, picked)
+	return fromQuery(usersPerUser(scope, filter, members), "per_user")
 		.select(($) => {
 			const groups =
 				picked.length === 0
@@ -1130,6 +1141,10 @@ const userAttributedEvents = (scope: UsersScope) =>
 			source: $.Source,
 			service: CH.if_($.ServiceName.neq(""), $.ServiceName, CH.ifNull($.session.service, CH.lit(""))),
 			pagePath: $.PagePath,
+			host: $.Host,
+			sessionId: $.SessionId,
+			traceId: $.TraceId,
+			seq: $.Seq,
 			propertyKeys: CH.mapKeys($.Attributes),
 			propertyValues: CH.mapValues($.Attributes),
 		}))
@@ -1149,20 +1164,28 @@ export function userEventsSummaryQuery(scope: UsersScope) {
 }
 
 /** The user's product events, the latest first, with their page, properties and service. */
-export function userEventsQuery(scope: UsersScope, limit = 200) {
-	return fromQuery(userAttributedEvents(scope), "events")
-		.select(($) => ({
-			timestamp: $.timestamp,
-			name: $.name,
-			source: $.source,
-			service: $.service,
-			pagePath: $.pagePath,
-			propertyKeys: $.propertyKeys,
-			propertyValues: $.propertyValues,
-		}))
-		.orderBy(["timestamp", "desc"])
-		.limit(limit)
-		.format("JSON")
+export function userEventsQuery(scope: UsersScope, limit = 200, offset = 0) {
+	return (
+		fromQuery(userAttributedEvents(scope), "events")
+			.select(($) => ({
+				timestamp: $.timestamp,
+				name: $.name,
+				source: $.source,
+				service: $.service,
+				pagePath: $.pagePath,
+				host: $.host,
+				sessionId: $.sessionId,
+				traceId: $.traceId,
+				seq: $.seq,
+				propertyKeys: $.propertyKeys,
+				propertyValues: $.propertyValues,
+			}))
+			// A total order, so a page at an offset neither repeats nor skips a tie.
+			.orderBy(["timestamp", "desc"], ["sessionId", "asc"], ["seq", "desc"], ["name", "asc"])
+			.limit(limit)
+			.offset(offset)
+			.format("JSON")
+	)
 }
 
 const userMcpSpans = ($: ColumnAccessor<typeof Datasources.traces.columns>, scope: UsersScope) => [

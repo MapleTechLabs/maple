@@ -4,7 +4,9 @@ import { Effect, Schema, Option } from "effect"
 import {
 	EndUserId,
 	ServiceNamespace,
+	USER_ROWS_MAX_OFFSET,
 	UserDetailRequest,
+	UserRowsRequest,
 	UsersAnalyticsInterval,
 	UsersAnalyticsIntervalRequest,
 	UsersAnalyticsRequest,
@@ -117,6 +119,25 @@ type UserDetailInput = typeof UserDetailInput.Encoded
 const detailRequest = (input: typeof UserDetailInput.Type) =>
 	new UserDetailRequest({ ...windowOf(input), userId: input.userId })
 
+const UserRowsInput = Schema.Struct({
+	...UserDetailInput.fields,
+	/** Rows to skip: the ones already on screen. */
+	offset: Schema.optional(
+		Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: USER_ROWS_MAX_OFFSET })),
+	),
+})
+export type UserRowsInput = typeof UserRowsInput.Encoded
+
+const rowsRequest = (input: typeof UserRowsInput.Type) =>
+	new UserRowsRequest({
+		...windowOf(input),
+		userId: input.userId,
+		...Option.match(Option.fromUndefinedOr(input.offset), {
+			onNone: () => undefined,
+			onSome: (offset) => ({ offset }),
+		}),
+	})
+
 /** The user page's first paint: the profile and the activity in one request, over one scope read. */
 export const getUserOverview = Effect.fn("Users.overview")(function* ({ data }: { data: UserDetailInput }) {
 	const input = yield* decodeInput(UserDetailInput, data, "userOverview")
@@ -125,19 +146,43 @@ export const getUserOverview = Effect.fn("Users.overview")(function* ({ data }: 
 	)
 })
 
-/** One user's requests (entry-point spans), the latest first; read only where the rollup saw them. */
-export const getUserTraces = Effect.fn("Users.traces")(function* ({ data }: { data: UserDetailInput }) {
-	const input = yield* decodeInput(UserDetailInput, data, "userTraces")
-	return yield* runInternalHttp("userTraces", (client) =>
-		client.usersInternal.traces({ payload: detailRequest(input) }),
+/** One user's timeline and lists over a window; the page reads older stretches of the timeline with it. */
+export const getUserActivity = Effect.fn("Users.activity")(function* ({ data }: { data: UserDetailInput }) {
+	const input = yield* decodeInput(UserDetailInput, data, "userActivity")
+	return yield* runInternalHttp("userActivity", (client) =>
+		client.usersInternal.activity({ payload: detailRequest(input) }),
 	)
 })
 
-/** One user's log lines, the latest first; read only where the rollup saw them. */
-export const getUserLogs = Effect.fn("Users.logs")(function* ({ data }: { data: UserDetailInput }) {
-	const input = yield* decodeInput(UserDetailInput, data, "userLogs")
+/** A page of one user's replay sessions, the latest first. */
+export const getUserSessions = Effect.fn("Users.sessions")(function* ({ data }: { data: UserRowsInput }) {
+	const input = yield* decodeInput(UserRowsInput, data, "userSessions")
+	return yield* runInternalHttp("userSessions", (client) =>
+		client.usersInternal.sessions({ payload: rowsRequest(input) }),
+	)
+})
+
+/** A page of one user's product events, the latest first. */
+export const getUserEvents = Effect.fn("Users.events")(function* ({ data }: { data: UserRowsInput }) {
+	const input = yield* decodeInput(UserRowsInput, data, "userEvents")
+	return yield* runInternalHttp("userEvents", (client) =>
+		client.usersInternal.events({ payload: rowsRequest(input) }),
+	)
+})
+
+/** A page of one user's requests (entry-point spans), the latest first; read only where the rollup saw them. */
+export const getUserTraces = Effect.fn("Users.traces")(function* ({ data }: { data: UserRowsInput }) {
+	const input = yield* decodeInput(UserRowsInput, data, "userTraces")
+	return yield* runInternalHttp("userTraces", (client) =>
+		client.usersInternal.traces({ payload: rowsRequest(input) }),
+	)
+})
+
+/** A page of one user's log lines, the latest first; read only where the rollup saw them. */
+export const getUserLogs = Effect.fn("Users.logs")(function* ({ data }: { data: UserRowsInput }) {
+	const input = yield* decodeInput(UserRowsInput, data, "userLogs")
 	return yield* runInternalHttp("userLogs", (client) =>
-		client.usersInternal.logs({ payload: detailRequest(input) }),
+		client.usersInternal.logs({ payload: rowsRequest(input) }),
 	)
 })
 

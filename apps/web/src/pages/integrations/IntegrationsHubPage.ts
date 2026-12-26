@@ -127,6 +127,7 @@ type Props = typeof IntegrationsHubProps.Type
 export const hubStateOf = (props: Props, queries: Queries): HubState => ({
 	statuses: statusesOf(queries),
 	nowMs: AsyncResult.isSuccess(queries.clock) ? queries.clock.value : 0,
+	timeZone: props.context.timeZone,
 	grants: grantsOf(props.context.requiresSession, queries.grants),
 	hasDataSources: hasDataSourcesOf(props.context.requiresSession, queries.dataSourcesFlag),
 })

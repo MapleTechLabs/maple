@@ -127,32 +127,39 @@ export const MountTooltip = Mount.makeStream(
 			sideOffset: Schema.Finite,
 		},
 	},
-	(
-		element: HTMLElement,
-		{ id, triggerId: anchorId, side, align, sideOffset },
-		changes,
-	): Stream.Stream<TooltipMountEvent> => {
+	(element: HTMLElement, { id }, changes): Stream.Stream<TooltipMountEvent> => {
 		const popup = element.querySelector(`#${CSS.escape(popupId(id))}`)
-		const placement = placementEvents(
-			anchoredPopup(element, {
-				positionerSelector: "[data-slot=tooltip-positioner]",
-				popupSelector: `#${CSS.escape(popupId(id))}`,
-				config: {
-					...positionDefaults,
-					anchor: { _tag: "Element", id: anchorId },
-					side,
-					align,
-					sideOffset,
-					adaptiveOrigin: true,
-				},
-				lift: liftToTopLayer,
-				insideSelectors: [],
-				markOutside: Option.none(),
-				lockScroll: false,
-				focus: Option.none(),
-				afterPlace: fitPositionerToPopup,
-			}),
-		).pipe(Stream.merge(containTriggerEscape(anchorId)))
+		// Lifted once, then placed against each trigger it moves to.
+		const placement = Stream.unwrap(
+			Effect.as(
+				liftToTopLayer(element),
+				changes.pipe(
+					Stream.changesWith((a, b) => a.triggerId === b.triggerId && a.side === b.side),
+					Stream.switchMap(({ triggerId: anchorId, side, align, sideOffset }) =>
+						placementEvents(
+							anchoredPopup(element, {
+								positionerSelector: "[data-slot=tooltip-positioner]",
+								popupSelector: `#${CSS.escape(popupId(id))}`,
+								config: {
+									...positionDefaults,
+									anchor: { _tag: "Element", id: anchorId },
+									side,
+									align,
+									sideOffset,
+									adaptiveOrigin: true,
+								},
+								lift: () => Effect.void,
+								insideSelectors: [],
+								markOutside: Option.none(),
+								lockScroll: false,
+								focus: Option.none(),
+								afterPlace: fitPositionerToPopup,
+							}),
+						).pipe(Stream.merge(containTriggerEscape(anchorId))),
+					),
+				),
+			),
+		)
 		const placed = Stream.merge(
 			Stream.map(placement, (event): TooltipMountEvent => event),
 			Stream.map(documentEscapes(element.ownerDocument), (): TooltipMountEvent => ({

@@ -1,7 +1,7 @@
 /** The users pages on fixture data, for their tests and lab entries: no API, no writes. */
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
-import { Effect, Layer, Stream } from "effect"
+import { Effect, Layer, type Option, Stream } from "effect"
 import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
@@ -20,14 +20,17 @@ import {
 	type UsersRetentionData,
 	GetUserCalendar,
 	GetUserGroupStats,
-	GetUserLogs,
 	GetUserOverview,
 	GetUsersFacets,
-	GetUserTraces,
 	type GroupStats,
 	type GroupStatsArgs,
 	ListUserGroups,
 	type ListUserGroupsArgs,
+	ListUserEvents,
+	ListUserLogs,
+	ListUserSessions,
+	ListUserTimeline,
+	ListUserTraces,
 	ListUsers,
 	type ListUsersArgs,
 	LoadHighlighter,
@@ -35,12 +38,15 @@ import {
 	ResolveUsersWindow,
 	type UserArgs,
 	type UserCalendarData,
-	type UserLogs,
+	type UserEventsPage,
+	type UserLogsPage,
 	type UserOverview,
+	type UserSessionsPage,
+	type UserTimelinePage,
 	type UsersFacetsData,
 	type UsersGroupsPage,
 	type UsersPage,
-	type UserTraces,
+	type UserTracesPage,
 } from "../../queries/users"
 import type { FixtureUserAnswers } from "./fixture-api"
 import { USERS_NOW, USERS_TIME_ZONE } from "./fixture-week"
@@ -50,6 +56,12 @@ import { resolveUsersWindow } from "./window"
 
 /** One read's answer for its args; `Effect.never` is a read still out. */
 type Answer<Args, A> = (args: Args) => Effect.Effect<A, LoadFailure>
+
+/** One page's answer, for the first page (`None`) or the one at a cursor. */
+type PageAnswer<Cursor, Page> = (
+	args: UserArgs,
+	cursor: Option.Option<Cursor>,
+) => Effect.Effect<Page, LoadFailure>
 
 /** Never answers: the page stays loading. */
 export const pending =
@@ -115,8 +127,12 @@ export const usersListFixtureProps = (
 
 export type UserDetailAnswers = Readonly<{
 	overview: Answer<UserArgs, UserOverview>
-	traces: Answer<UserArgs, UserTraces>
-	logs: Answer<UserArgs, UserLogs>
+	/** The tabs' own pages; `sessions`, `events` and `timeline` stay out unless a state pages them. */
+	sessions?: PageAnswer<number, UserSessionsPage> | undefined
+	events?: PageAnswer<number, UserEventsPage> | undefined
+	timeline?: PageAnswer<string, UserTimelinePage> | undefined
+	traces: PageAnswer<number, UserTracesPage>
+	logs: PageAnswer<number, UserLogsPage>
 	calendar: Answer<UserArgs, UserCalendarData>
 	groupStats: Answer<GroupStatsArgs, GroupStats>
 }>
@@ -134,8 +150,11 @@ const detailData = (answers: UserDetailAnswers) =>
 	Layer.mergeAll(
 		fixtureWindow,
 		GetUserOverview.toLayer(answers.overview),
-		GetUserTraces.toLayer(answers.traces),
-		GetUserLogs.toLayer(answers.logs),
+		ListUserSessions.toLayer(answers.sessions ?? (() => Effect.never)),
+		ListUserEvents.toLayer(answers.events ?? (() => Effect.never)),
+		ListUserTimeline.toLayer(answers.timeline ?? (() => Effect.never)),
+		ListUserTraces.toLayer(answers.traces),
+		ListUserLogs.toLayer(answers.logs),
 		GetUserCalendar.toLayer(answers.calendar),
 		GetUserGroupStats.toLayer(answers.groupStats),
 		RefreshUsers.toLayer(() => Effect.void),

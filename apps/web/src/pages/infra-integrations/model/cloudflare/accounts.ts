@@ -11,6 +11,8 @@ export interface AccountHealth {
 	tone: AccountTone
 	/** One line: "synced 2m ago", "2 of 5 zones not syncing", "Workers analytics failing". */
 	message: string
+	/** The sync `message` dates, for its tooltip. */
+	syncedAt?: number
 }
 
 export interface CloudflareAccount {
@@ -47,11 +49,16 @@ export function accountHealth(account: CloudflareConnectedAccountStatus, now: nu
 	)
 	const oldest = synced.length === 0 ? null : Num.ReducerMin.combineAll(synced)
 	if (oldest !== null && Num.subtract(now, oldest) > STALE_SYNC_MS) {
-		return { tone: "warn", message: `Delayed · last sync ${formatRelativeFrom(oldest, now)}` }
+		return {
+			tone: "warn",
+			message: `Delayed · last sync ${formatRelativeFrom(oldest, now)}`,
+			syncedAt: oldest,
+		}
 	}
 	if (account.workers?.lastError) return { tone: "warn", message: "Workers analytics failing" }
 	return {
 		tone: "ok",
+		...(oldest !== null && { syncedAt: oldest }),
 		message: oldest === null ? "waiting for first sync" : `synced ${formatRelativeFrom(oldest, now)}`,
 	}
 }

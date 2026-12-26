@@ -112,6 +112,13 @@ describe("activity links", () => {
 		issueId: null,
 	}
 
+	it("opens the replay an event was sent in, at that moment", () => {
+		const atMs = Date.UTC(2026, 10, 1, 9, 30)
+		expect(
+			activityHref({ ...item, atMs, kind: "event", sessionId: "s1", traceId: "a1b2" }, {}),
+		).toContain("/replays/s1?at=2026-11-01")
+	})
+
 	it("opens the trace of a failed request or a log line", () => {
 		expect(activityHref({ ...item, kind: "request", sessionId: null, traceId: "a1b2" }, {})).toBe(
 			"/traces/a1b2",
@@ -130,7 +137,7 @@ describe("the namespace in effect", () => {
 	})
 })
 
-const OPERATION = { service: "maple-ai", spanName: "POST /mcp" }
+const OPERATION = { service: "maple-ai", spanName: "POST /mcp", method: "POST", host: "", route: "/mcp" }
 const USER_FILTER = { key: "user.id", value: "usr_42", or: [{ key: "enduser.id", value: "usr_42" }] }
 
 describe("operationTracesHref", () => {
@@ -139,6 +146,31 @@ describe("operationTracesHref", () => {
 		expect(parse(href)).toMatchObject({
 			_tag: "Traces",
 			search: { namespaces: ["core"], timePreset: "7d", attributeFilters: [USER_FILTER] },
+		})
+	})
+
+	it("narrows a span named only by its method to the endpoint, by route or by the path up to its id", () => {
+		const outgoing = { service: "web", spanName: "HTTP GET", method: "GET", host: "api.example.com" }
+		const href = operationTracesHref("usr_42", { ...outgoing, route: "/v1/orders/:id" }, {}, window)
+		expect(parse(href)).toMatchObject({
+			search: {
+				spanNames: ["HTTP GET"],
+				attributeFilters: [
+					USER_FILTER,
+					{
+						key: "http.route",
+						value: "/v1/orders/:id",
+						or: expect.arrayContaining([
+							{ key: "url.path", value: "/v1/orders/", matchMode: "contains" },
+							{
+								key: "url.full",
+								value: "api.example.com/v1/orders/",
+								matchMode: "contains",
+							},
+						]),
+					},
+				],
+			},
 		})
 	})
 })

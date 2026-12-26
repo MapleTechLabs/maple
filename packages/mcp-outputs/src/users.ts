@@ -2,7 +2,7 @@
  * Output schemas for the end-user MCP tools: the people an org's own apps identified with
  * `identify()` or a `user.id` attribute.
  */
-import { Schema } from "effect"
+import { Schema, Struct } from "effect"
 import {
 	UserActivityItem,
 	UserEventItem,
@@ -33,6 +33,9 @@ export const ListUsersOutput = Schema.Struct({
 	filters: ListUsersFilters,
 })
 
+/** An event without its property list: `detail` already names the page or the first properties. */
+const InspectUserEvent = Schema.Struct(Struct.omit(UserEventItem.fields, ["properties"]))
+
 export const InspectUserOutput = Schema.Struct({
 	timeRange: OutputTimeRange,
 	userId: Schema.String,
@@ -42,7 +45,7 @@ export const InspectUserOutput = Schema.Struct({
 	/** Browser sessions, newest first, capped. */
 	sessions: Schema.Array(UserSessionItem),
 	/** The user's product events and page views, latest first, capped. */
-	events: Schema.Array(UserEventItem),
+	events: Schema.Array(InspectUserEvent),
 	/** MCP sessions on every MCP server in scope, latest first, capped. */
 	mcpSessions: Schema.Array(UserMcpSessionItem),
 	/** The issues the user hit, most hits first, capped. */

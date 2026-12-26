@@ -1,6 +1,8 @@
 import type { UserCalendarDay, UserChannel, WorkflowState } from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { McpClientKind } from "@maple/domain/mcp-clients"
+import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
+import { getHttpInfo } from "@maple/ui/lib/http"
 import { Number as Num, Array as Arr, Order } from "effect"
 import { USER_DETAIL_TABS, type UserDetailTab } from "../../route/search"
 
@@ -106,6 +108,8 @@ export type ActivityItem = Readonly<{
 	tone: "crit" | "warn" | "neutral"
 	/** The page the row opens (a replay, an MCP session, a trace); `null` when it has none. */
 	href: string | null
+	/** `href` is a replay, whatever the row's kind. */
+	opensReplay?: boolean
 }>
 
 export type UserSession = Readonly<{
@@ -115,12 +119,25 @@ export type UserSession = Readonly<{
 	startedMs: number
 	durationMs: number
 	pages: number
+	clicks: number
 	errors: number
 	entry: string
-	/** The last page, when the session recorded one. */
-	exit: string | null
-	device: string
+	browser: string
+	os: string
+	/** ISO code, `''` when unknown. */
+	country: string
+	/** A replay was recorded, not only the session's events. */
+	isRecorded: boolean
+	/** The recorder's `active` or `ended`. */
+	status: string
+	lastActivityMs: number
+	href: string
 }>
+
+/** Open now: not ended, and heard from within the live window (a killed tab never says it ended). */
+export const isLiveSession = (session: UserSession, nowMs: number): boolean =>
+	session.status === "active" &&
+	Num.subtract(nowMs, session.lastActivityMs) <= Num.multiply(SESSION_LIVE_WINDOW_SECONDS, 1000)
 
 /** One issue the user hit; `issueId`, `status` and `href` are `null` until its fingerprint is promoted. */
 export type UserIssue = Readonly<{
@@ -146,10 +163,14 @@ export type UserTrace = Readonly<{
 	/** `Ok`, `Error` or `Unset`. */
 	status: string
 	isError: boolean
+	/** The OTel span kind: `Client` for a request the browser or an app sent. */
+	spanKind: string
+	/** The HTTP attributes that name the request and carry its status code. */
+	attributes: Readonly<Record<string, string>>
 	href: string
 }>
 
-/** Back-to-back requests to the same operation with the same outcome, newest first. */
+/** Back-to-back requests to the same endpoint with the same outcome, newest first. */
 export type UserTraceRun = Readonly<{
 	newest: UserTrace
 	/** The run's slowest request: the one worth opening. */
@@ -157,26 +178,55 @@ export type UserTraceRun = Readonly<{
 	count: number
 }>
 
-/** Folds consecutive repeats (same service, entry span and outcome), so a polling loop reads as one row. */
-export const foldRepeats = (traces: ReadonlyArray<UserTrace>): ReadonlyArray<UserTraceRun> => {
-	const none: ReadonlyArray<UserTraceRun> = []
-	return Arr.reduce(traces, none, (runs, trace) => {
-		const last = runs[Num.decrement(runs.length)]
-		const repeats =
-			last !== undefined &&
-			last.newest.service === trace.service &&
-			last.newest.rootSpan === trace.rootSpan &&
-			last.newest.isError === trace.isError
-		if (!repeats) return [...runs, { newest: trace, slowest: trace, count: 1 }]
-		return [
-			...runs.slice(0, -1),
-			{
-				newest: last.newest,
-				slowest: trace.durationMs > last.slowest.durationMs ? trace : last.slowest,
-				count: Num.increment(last.count),
-			},
-		]
+const requestName = (trace: UserTrace): string => {
+	const info = getHttpInfo({
+		spanName: trace.rootSpan,
+		spanAttributes: { ...trace.attributes },
+		spanKind: trace.spanKind,
 	})
+	return info === null
+		? trace.rootSpan
+		: `${info.method} ${info.route ?? trace.rootSpan} ${info.statusCode ?? ""}`
+}
+
+/** Folds consecutive repeats (same service, request and outcome), so a polling loop reads as one row. */
+export const foldTraces = (traces: ReadonlyArray<UserTrace>): ReadonlyArray<UserTraceRun> => {
+	const named = Arr.map(traces, (trace) => ({ trace, name: requestName(trace) }))
+	if (!Arr.isReadonlyArrayNonEmpty(named)) return []
+	const runs = Arr.groupWith(
+		named,
+		(a, b) =>
+			a.name === b.name && a.trace.service === b.trace.service && a.trace.isError === b.trace.isError,
+	)
+	return Arr.map(runs, (run) => ({
+		newest: run[0].trace,
+		slowest: Arr.reduce(run, run[0].trace, (slowest, { trace }) =>
+			trace.durationMs > slowest.durationMs ? trace : slowest,
+		),
+		count: run.length,
+	}))
+}
+
+/** Folds consecutive events that say the same thing: name, service, page and properties. */
+export const foldEvents = (
+	events: ReadonlyArray<UserEvent>,
+): ReadonlyArray<Readonly<{ newest: UserEvent; count: number }>> => {
+	if (!Arr.isReadonlyArrayNonEmpty(events)) return []
+	const runs = Arr.groupWith(
+		events,
+		(a, b) =>
+			a.name === b.name &&
+			a.service === b.service &&
+			a.source === b.source &&
+			a.sessionId === b.sessionId &&
+			a.pagePath === b.pagePath &&
+			a.properties.length === b.properties.length &&
+			Arr.every(a.properties, ({ key, value }, index) => {
+				const other = b.properties[index]
+				return other?.key === key && other.value === value
+			}),
+	)
+	return Arr.map(runs, (run) => ({ newest: run[0], count: run.length }))
 }
 
 /** One operation the user called, summed over the window; `href` opens its requests in /traces. */
@@ -184,6 +234,12 @@ export type UserOperation = Readonly<{
 	service: string
 	/** The display span name, e.g. `POST /api/checkout`. */
 	name: string
+	/** `''` for a span that is not HTTP. */
+	method: string
+	/** The host an outgoing request called, else `''`. */
+	host: string
+	/** `/api/orders/:id`, `''` when the span names none. */
+	route: string
 	requests: number
 	errors: number
 	p50Ms: number
@@ -207,7 +263,14 @@ export type UserEvent = Readonly<{
 	service: string
 	/** `browser`, `server`, `mobile` or `trace`. */
 	source: string
-	detail: string
+	/** `''` for an event sent without a page. */
+	pagePath: string
+	host: string
+	properties: ReadonlyArray<Readonly<{ key: string; value: string }>>
+	sessionId: string
+	/** What `href` opens: the replay at this moment, else the event's trace, else nothing. */
+	opens: "replay" | "trace" | null
+	href: string | null
 }>
 
 /** One MCP session of the user on one MCP server, with the link to its session page. */

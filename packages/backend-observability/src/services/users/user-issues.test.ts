@@ -284,6 +284,7 @@ const overviewRows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				durationMs: "812.5",
 				statusCode: "Error",
 				isRoot: "1",
+				attributes: {},
 			},
 		],
 	],

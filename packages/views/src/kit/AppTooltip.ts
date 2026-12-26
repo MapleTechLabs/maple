@@ -23,6 +23,8 @@ import { MountTooltip, type TooltipMountEvent } from "./Tooltip"
 const WARM_WINDOW_MS = 400
 /** How long a grouped trigger's tooltip outlives the pointer leaving it: enough to cross a gap. */
 const GROUP_CLOSE_GRACE_MS = 120
+/** A grouped trigger is scanned, not rested on: it opens once the pointer pauses at all. */
+const GROUP_OPEN_DELAY_MS = 100
 
 export const AppTooltipModel = Schema.Struct({
 	isOpen: Schema.Boolean,
@@ -51,6 +53,9 @@ const wait = (name: string, millis: number, toMessage: (generation: number) => A
 	)
 
 export const WaitOpenDelay = wait("AppTooltipOpenDelay", Duration.toMillis(OPEN_DELAY), (generation) =>
+	AppTooltipMessage.ElapsedOpenDelay({ generation }),
+)
+export const WaitGroupOpenDelay = wait("AppTooltipGroupOpenDelay", GROUP_OPEN_DELAY_MS, (generation) =>
 	AppTooltipMessage.ElapsedOpenDelay({ generation }),
 )
 export const WaitWarmWindow = wait("AppTooltipWarmWindow", WARM_WINDOW_MS, (generation) =>
@@ -169,7 +174,7 @@ export const AppTooltip = AppTooltipDef.make({
 					}
 				const generation = Num.increment(next.hoverGeneration)
 				return $.set({ ...next, hoverGeneration: generation, triggerId }).run(
-					WaitOpenDelay.make({ generation }),
+					(shown.isGrouped === true ? WaitGroupOpenDelay : WaitOpenDelay).make({ generation }),
 				)
 			},
 			FocusedTrigger: ({ triggerId, shown }) => {
@@ -234,12 +239,13 @@ export const AppTooltip = AppTooltipDef.make({
 		const shown = model.shown[model.triggerId]
 		const requestedSide = sideOf(model)
 		const placed = model.placed ?? { side: requestedSide, align: "center" }
+		const isGrouped = shown?.isGrouped === true
 		const placement = { "data-align": placed.align, ...stateAttributes(phase), "data-side": placed.side }
 		return h.div.attrs({ class: "contents", "data-slot": "tooltip-host" }).children(
 			isPopupMounted(phase) &&
-				// Keyed by the trigger, so moving to another trigger re-runs the Mount against it.
+				// A new popup per trigger, but one for a whole group: it moves with the pointer, never re-enters.
 				h.div
-					.key(`${portalId(TOOLTIP_ID)}-${model.triggerId}`)
+					.key(`${portalId(TOOLTIP_ID)}-${isGrouped ? "group" : model.triggerId}`)
 					.attrs({ "data-base-ui-portal": "", id: portalId(TOOLTIP_ID) })
 					.onMount(
 						MountTooltip({
@@ -254,7 +260,8 @@ export const AppTooltip = AppTooltipDef.make({
 					.children(
 						h.div
 							.attrs({
-								class: tooltipPositionerStyles,
+								// Over a group it would cover the neighbours the pointer is heading for.
+								class: cn(tooltipPositionerStyles, isGrouped && "pointer-events-none"),
 								...placement,
 								"data-slot": "tooltip-positioner",
 								role: "presentation",

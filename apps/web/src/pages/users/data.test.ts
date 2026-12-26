@@ -1,0 +1,60 @@
+import { Array as Arr } from "effect"
+import { expect, it } from "vitest"
+import { completeRows } from "../../queries/users"
+import { foldEvents, foldTraces, type UserEvent, type UserTrace } from "./data"
+
+const trace = (atMs: number, path: string, fields: Partial<UserTrace> = {}): UserTrace => ({
+	traceId: `t${atMs}`,
+	atMs,
+	rootSpan: "GET",
+	service: "api",
+	durationMs: 10,
+	status: "Ok",
+	isError: false,
+	spanKind: "Server",
+	attributes: { "http.request.method": "GET", "url.path": path, "http.response.status_code": "200" },
+	href: "",
+	...fields,
+})
+
+const event = (atMs: number, fields: Partial<UserEvent> = {}): UserEvent => ({
+	atMs,
+	name: "$pageview",
+	service: "web",
+	source: "browser",
+	pagePath: "/pricing",
+	host: "",
+	properties: [{ key: "ref", value: "mail" }],
+	sessionId: "s1",
+	opens: null,
+	href: null,
+	...fields,
+})
+
+it("folds a polling loop into one row that opens its slowest request", () => {
+	const runs = foldTraces([trace(4, "/cart"), trace(3, "/cart", { durationMs: 90 }), trace(2, "/orders")])
+	expect(Arr.map(runs, (run) => [run.count, run.newest.atMs, run.slowest.atMs])).toEqual([
+		[2, 4, 3],
+		[1, 2, 2],
+	])
+})
+
+it("keeps a failed repeat apart from the ones that worked", () => {
+	expect(foldTraces([trace(2, "/cart"), trace(1, "/cart", { isError: true })])).toHaveLength(2)
+})
+
+it("folds events only when they say the same thing", () => {
+	const runs = foldEvents([
+		event(4),
+		event(3),
+		event(2, { properties: [{ key: "ref", value: "ad" }] }),
+		event(1, { pagePath: "/docs" }),
+	])
+	expect(Arr.map(runs, (run) => run.count)).toEqual([2, 1, 1])
+})
+
+it("leaves the rows at the timeline's cut to the next stretch", () => {
+	const rows = [{ atMs: Date.UTC(2026, 10, 4, 9, 0, 1) }, { atMs: Date.UTC(2026, 10, 4, 9) }]
+	expect(completeRows(rows, "2026-11-04 09:00:00")).toEqual([rows[0]])
+	expect(completeRows(rows, undefined)).toEqual(rows)
+})

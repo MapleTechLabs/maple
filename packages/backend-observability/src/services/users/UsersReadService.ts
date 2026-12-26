@@ -1,5 +1,6 @@
 import type {
 	UserDetailRequest,
+	UserRowsRequest,
 	UsersAnalyticsIntervalRequest,
 	UsersAnalyticsRequest,
 	UsersFacetsRequest,
@@ -19,10 +20,12 @@ import {
 import {
 	readUserActivity,
 	readUserCalendar,
+	readUserEvents,
 	readUserIssues,
 	readUserLogs,
 	readUserOverview,
 	readUserProfile,
+	readUserSessions,
 	readUserTraces,
 	readUsersFacets,
 	readUsersGroups,
@@ -53,9 +56,11 @@ const make = Effect.gen(function* () {
 			provide(readUserActivity(tenant, request)),
 		issues: (tenant: TenantContext, request: UserDetailRequest) =>
 			provide(readUserIssues(tenant, request)),
-		traces: (tenant: TenantContext, request: UserDetailRequest) =>
-			provide(readUserTraces(tenant, request)),
-		logs: (tenant: TenantContext, request: UserDetailRequest) => provide(readUserLogs(tenant, request)),
+		sessions: (tenant: TenantContext, request: UserRowsRequest) =>
+			provide(readUserSessions(tenant, request)),
+		events: (tenant: TenantContext, request: UserRowsRequest) => provide(readUserEvents(tenant, request)),
+		traces: (tenant: TenantContext, request: UserRowsRequest) => provide(readUserTraces(tenant, request)),
+		logs: (tenant: TenantContext, request: UserRowsRequest) => provide(readUserLogs(tenant, request)),
 		calendar: (tenant: TenantContext, request: UserDetailRequest) =>
 			provide(readUserCalendar(tenant, request)),
 		analyticsActivity: (tenant: TenantContext, request: UsersAnalyticsRequest) =>

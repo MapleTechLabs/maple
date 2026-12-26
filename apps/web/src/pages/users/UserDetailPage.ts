@@ -5,7 +5,7 @@ import { EndUserId, type UserProfileItem } from "@maple/domain/http"
 import { type LoadFailure } from "@maple/views/data/load-failure"
 import { DetailTitleSkeleton } from "../../kit/DetailHeader"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { Number as Num, Option, Schema } from "effect"
+import { Array as Arr, Number as Num, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { UserDetailSearch } from "../../route/search"
 import type { BreadcrumbEntry } from "../../breadcrumb"
@@ -20,11 +20,16 @@ import { rejectedRangeTitle, TimeRangePicker, TimeRangePickerEvents } from "../.
 import {
 	GetUserCalendar,
 	GetUserGroupStats,
-	GetUserLogs,
 	GetUserOverview,
-	GetUserTraces,
+	ListUserEvents,
+	ListUserLogs,
+	ListUserSessions,
+	ListUserTimeline,
+	ListUserTraces,
+	completeRows,
 	type ResolvedWindow,
 	ResolveUsersWindow,
+	type UserOverview,
 } from "../../queries/users"
 import { type UserCalendar, type UserTab, userLabel } from "./data"
 import { CompleteUserReloadSpin, UserDetailMessage } from "./detail-messages"
@@ -46,6 +51,7 @@ import {
 	UserTabs,
 	UserTitle,
 } from "./DetailView"
+import type { Paging } from "./DetailTables"
 import { RefreshUsers } from "./list-messages"
 import { UserDetailLoading, UserRowsLoading } from "./States"
 import { USERS_PRESETS, usersSearch } from "./window"
@@ -71,6 +77,23 @@ const readsOf = (
 			)
 		: undefined
 
+const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | undefined =>
+	AsyncResult.isSuccess(result) ? result.value : undefined
+
+type OverviewReads = Readonly<{
+	window: AsyncResult.AsyncResult<ResolvedWindow>
+	overview: AsyncResult.AsyncResult<UserOverview, LoadFailure>
+}>
+
+/** The Sessions and Events tabs read their own pages only when the overview's first rows are not all. */
+const pastOverview = (props: UserDetailProps, reads: OverviewReads, tab: "sessions" | "events") => {
+	const overview = valueOf(reads.overview)
+	return tabOf(usersSearch(props.search)) === tab &&
+		(overview?.profile?.[tab] ?? 0) > (overview?.activity[tab].length ?? 0)
+		? readsOf(props, reads.window, null)?.overview
+		: undefined
+}
+
 const UserDetailDef = Html.component({
 	name: "UserDetailPage",
 	props: UserDetailProps,
@@ -78,6 +101,8 @@ const UserDetailDef = Html.component({
 		/** Reload's count: the window re-reads up to now on each. */
 		refreshVersion: Schema.Number,
 		isReloading: Schema.Boolean,
+		/** Load more was asked of the timeline: the stretches before the overview's are read. */
+		showsOlder: Schema.Boolean,
 	}),
 	message: UserDetailMessage,
 	queries: {
@@ -98,12 +123,33 @@ const UserDetailDef = Html.component({
 			query: GetUserOverview,
 			args: ({ props, queries }) => readsOf(props, queries.window, null)?.overview,
 		},
+		sessions: {
+			query: ListUserSessions,
+			args: ({ props, queries }) => pastOverview(props, queries, "sessions"),
+		},
+		events: {
+			query: ListUserEvents,
+			args: ({ props, queries }) => pastOverview(props, queries, "events"),
+		},
+		timeline: {
+			query: ListUserTimeline,
+			args: ({ props, model, queries }) => {
+				const args = readsOf(props, queries.window, null)?.overview
+				const olderThan = valueOf(queries.overview)?.activity.olderThan
+				return model.showsOlder &&
+					tabOf(usersSearch(props.search)) === "activity" &&
+					args !== undefined &&
+					olderThan !== undefined
+					? { ...args, endTime: olderThan }
+					: undefined
+			},
+		},
 		traces: {
-			query: GetUserTraces,
+			query: ListUserTraces,
 			args: ({ props, queries }) => readsOf(props, queries.window, null)?.traces,
 		},
 		logs: {
-			query: GetUserLogs,
+			query: ListUserLogs,
 			args: ({ props, queries }) => readsOf(props, queries.window, null)?.logs,
 		},
 		calendar: {
@@ -122,9 +168,6 @@ const UserDetailDef = Html.component({
 })
 
 type Queries = Parameters<Parameters<typeof UserDetailDef.view>[0]>[0]["queries"]
-
-const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | undefined =>
-	AsyncResult.isSuccess(result) ? result.value : undefined
 
 const profileOf = (queries: Queries): UserProfileItem | null => valueOf(queries.overview)?.profile ?? null
 
@@ -189,7 +232,78 @@ export const groupStatsOf = (
 					group === null || group.groupId === groupId ? group : "loading",
 			})
 
-type Model = Readonly<{ refreshVersion: number; isReloading: boolean }>
+type Model = Readonly<{ refreshVersion: number; isReloading: boolean; showsOlder: boolean }>
+
+type PagedRead = AsyncResult.AsyncResult<
+	Readonly<{ more: Readonly<{ _tag: "Available" | "Loading" | "Failed" | "End" }> }>,
+	LoadFailure
+>
+
+/** The infinite read behind a tab; Errors and MCP come whole with the overview. */
+const PAGED = {
+	activity: "timeline",
+	sessions: "sessions",
+	events: "events",
+	traces: "traces",
+	logs: "logs",
+} as const
+const pagedOf = (tab: UserTab) => (tab === "errors" || tab === "mcp" ? undefined : PAGED[tab])
+
+/** How the footer stands for a paged read: its first page or the next loading, failed, or more to ask for. */
+const pagingOf = (read: PagedRead): Paging<UserDetailMessage> =>
+	AsyncResult.isSuccess(read)
+		? {
+				hasMore: read.value.more._tag !== "End",
+				isLoading: read.waiting || read.value.more._tag === "Loading",
+				isFailed: read.value.more._tag === "Failed",
+				onLoadMore: UserDetailMessage.ClickedLoadMore(),
+			}
+		: {
+				hasMore: true,
+				isLoading: !AsyncResult.isFailure(read) || read.waiting,
+				isFailed: AsyncResult.isFailure(read),
+				onLoadMore: UserDetailMessage.ClickedRetry(),
+			}
+
+/** The open tab's footer; none where the overview already holds every row. */
+const tabPaging = (model: Model, queries: Queries, tab: UserTab): Paging<UserDetailMessage> | undefined => {
+	const overview = valueOf(queries.overview)
+	if (tab === "activity") {
+		if (overview?.activity.olderThan === undefined) return undefined
+		return model.showsOlder
+			? pagingOf(queries.timeline)
+			: {
+					hasMore: true,
+					isLoading: false,
+					isFailed: false,
+					onLoadMore: UserDetailMessage.ClickedLoadMore(),
+				}
+	}
+	if (tab === "sessions" || tab === "events")
+		return (overview?.profile?.[tab] ?? 0) > (overview?.activity[tab].length ?? 0)
+			? pagingOf(queries[tab])
+			: undefined
+	const paged = pagedOf(tab)
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(paged), (paged) => pagingOf(queries[paged])),
+	)
+}
+
+/** The overview's lists, each replaced by its tab's own pages once they are in. */
+const activityOf = (queries: Queries) => {
+	const activity = valueOf(queries.overview)?.activity
+	if (activity === undefined) return undefined
+	const older = valueOf(queries.timeline)?.items
+	return {
+		...activity,
+		sessions: valueOf(queries.sessions)?.items ?? activity.sessions,
+		events: valueOf(queries.events)?.items ?? activity.events,
+		activity:
+			older === undefined
+				? activity.activity
+				: Arr.appendAll(completeRows(activity.activity, activity.olderThan), older),
+	}
+}
 
 const Actions = (h: H, props: UserDetailProps, model: Model, queries: Queries) => {
 	const search = usersSearch(props.search)
@@ -232,10 +346,11 @@ const UserPage = (h: H, props: UserDetailProps, model: Model, queries: Queries, 
 	const nowMs = valueOf(queries.window)?.nowMs ?? 0
 	const clock = { nowMs, timeZone: props.context.timeZone }
 	const tab = tabOf(search)
-	const detail = toUserDetail(profile, valueOf(queries.overview)?.activity, search, {
+	const detail = toUserDetail(profile, activityOf(queries), search, {
 		issues: valueOf(queries.overview)?.issues,
-		traces: valueOf(queries.traces),
-		logs: valueOf(queries.logs),
+		traces: valueOf(queries.traces)?.items,
+		operations: valueOf(queries.traces)?.pages[0]?.operations,
+		logs: valueOf(queries.logs)?.items,
 		window: valueOf(queries.window)?.window ?? null,
 	})
 	const options: UserDetailOptions<UserDetailMessage> = {
@@ -246,6 +361,7 @@ const UserPage = (h: H, props: UserDetailProps, model: Model, queries: Queries, 
 		hrefOf: (next) => userDetailHref(props.userId, { ...search, tab: next }),
 		onSelectTab: (next) => UserDetailMessage.ClickedTab({ tab: next }),
 		tabContent: TabState(h, queries, tab),
+		paging: tabPaging(model, queries, tab),
 		calendar: {
 			calendar: calendarOf(queries),
 			onRetry: UserDetailMessage.ClickedRetry(),
@@ -295,7 +411,7 @@ const navigateTo = (userId: string, search: Search) =>
 	Navigate.make({ url: userDetailHref(userId, search), isReplace: false })
 
 export const UserDetailPageNoDeps = UserDetailDef.make({
-	init: () => ({ refreshVersion: 0, isReloading: false }),
+	init: () => ({ refreshVersion: 0, isReloading: false, showsOlder: false }),
 	update: {
 		// The window re-reads up to now; a window that cannot move (a custom range) refetches its reads.
 		ClickedReload: ($) => {
@@ -316,6 +432,14 @@ export const UserDetailPageNoDeps = UserDetailDef.make({
 				}),
 			),
 		ClickedRetry: ($) => $.run(RefreshUsers.make({})),
+		ClickedLoadMore: ($) => {
+			const tab = tabOf(usersSearch($.props.search))
+			if (tab === "activity" && !$.model.showsOlder) return $.evolve({ showsOlder: true })
+			const paged = pagedOf(tab)
+			if (paged === undefined) return $.model
+			const { hasMore, isLoading } = pagingOf($.queries[paged])
+			return hasMore && !isLoading ? $.loadMore(paged) : $.model
+		},
 		ClickedTab: ($, { tab }) =>
 			$.run(navigateTo($.props.userId, { ...usersSearch($.props.search), tab })),
 		// The pin wins while it is on, so a pick waits for it to be cleared.
@@ -386,8 +510,11 @@ export const UserDetailPage = UserDetailPageNoDeps.pipe(
 	Component.provide([
 		ResolveUsersWindow.layer,
 		GetUserOverview.layer,
-		GetUserTraces.layer,
-		GetUserLogs.layer,
+		ListUserSessions.layer,
+		ListUserEvents.layer,
+		ListUserTimeline.layer,
+		ListUserTraces.layer,
+		ListUserLogs.layer,
 		GetUserCalendar.layer,
 		GetUserGroupStats.layer,
 		RefreshUsers.layer,

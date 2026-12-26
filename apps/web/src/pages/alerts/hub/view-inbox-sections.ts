@@ -1,7 +1,8 @@
 /** The Inbox's sections below the open incidents: what fired, the blind spots and each rule's headroom. */
+import { RelativeTime } from "../../../kit/RelativeTime"
 import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
-import { formatRelativeShortFrom, toEpochMs } from "@maple/ui/lib/time-format"
+import { toEpochMs } from "@maple/ui/lib/time-format"
 import { cn } from "@maple/ui/lib/utils"
 import {
 	displaySignalType,
@@ -233,7 +234,12 @@ export const ruleValue = (rule: AlertRuleDocument, value: number): string => {
 	)
 }
 
-export const headroomList = <M>(h: Html.H<M>, rows: ReadonlyArray<RuleHeadroom>, now: number) => {
+export const headroomList = <M>(
+	h: Html.H<M>,
+	rows: ReadonlyArray<RuleHeadroom>,
+	now: number,
+	timeZone: string,
+) => {
 	const shown = rows.slice(0, MAX_HEADROOM_ROWS)
 	const hidden = Num.subtract(rows.length, shown.length)
 	return h.section
@@ -248,7 +254,7 @@ export const headroomList = <M>(h: Html.H<M>, rows: ReadonlyArray<RuleHeadroom>,
 						"No rule has reported a value yet. The first checks land within a minute.",
 					)
 				: DividedList(h, { as: "ul", bordered: false, className: "border-y" }).children(
-						Arr.map(shown, (row) => headroomRow(h, row, now)),
+						Arr.map(shown, (row) => headroomRow(h, row, now, timeZone)),
 					),
 			hidden > 0
 				? [
@@ -261,7 +267,7 @@ export const headroomList = <M>(h: Html.H<M>, rows: ReadonlyArray<RuleHeadroom>,
 		)
 }
 
-export const headroomRow = <M>(h: Html.H<M>, row: RuleHeadroom, now: number) => {
+export const headroomRow = <M>(h: Html.H<M>, row: RuleHeadroom, now: number, timeZone: string) => {
 	const { rule, closeness } = row
 	const tone = headroomTone(row)
 	const valueTone = HEADROOM_TEXT[tone]
@@ -315,6 +321,10 @@ export const headroomRow = <M>(h: Html.H<M>, row: RuleHeadroom, now: number) => 
 				),
 			h.span
 				.class("text-right text-2xs tabular-nums text-muted-foreground")
-				.children(row.checkedAt === null ? "" : formatRelativeShortFrom(row.checkedAt, now)),
+				.children(
+					row.checkedAt === null
+						? ""
+						: RelativeTime(h, { value: row.checkedAt, nowMs: now, timeZone, variant: "short" }),
+				),
 		)
 }

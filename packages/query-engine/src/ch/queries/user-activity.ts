@@ -9,7 +9,7 @@ import * as T from "@maple-dev/effect-orm/clickhouse"
 import { from, param, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "../tables"
-import { utcHourFloor } from "./query-helpers"
+import { buildProjectedMapExpr, ROOT_SPAN_ATTR_KEYS, utcHourFloor } from "./query-helpers"
 import { displaySpanName } from "./service-operations"
 
 /** The page's namespace scope: the org-global pin, else the rail's picks. Empty means all. */
@@ -240,6 +240,7 @@ export interface UserRawReadOpts extends UserScopeOpts {
 	/** The services `userActivitySlicesQuery` returned; `startTime`/`endTime` span its hours. */
 	readonly serviceNames: readonly string[]
 	readonly limit?: number
+	readonly offset?: number
 }
 
 /** `user.id`, else `enduser.id`, as plain map equalities so the attribute-value bloom index applies. */
@@ -268,6 +269,8 @@ export interface UserTraceOutput {
 	readonly durationMs: number
 	readonly statusCode: string
 	readonly isRoot: number
+	/** The HTTP attributes that name the request (`ROOT_SPAN_ATTR_KEYS`), `''` for an absent one. */
+	readonly attributes: Readonly<Record<string, string>>
 }
 
 export interface UserTracesOpts extends UserRawReadOpts {
@@ -289,6 +292,7 @@ export function userTracesQuery(opts: UserTracesOpts) {
 			durationMs: $.Duration.div(1000000),
 			statusCode: $.StatusCode,
 			isRoot: CH.if_($.ParentSpanId.eq(""), CH.lit(1), CH.lit(0)),
+			attributes: buildProjectedMapExpr(ROOT_SPAN_ATTR_KEYS, "SpanAttributes"),
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
@@ -308,14 +312,21 @@ export function userTracesQuery(opts: UserTracesOpts) {
 				),
 			),
 		])
-		.orderBy(["timestamp", "desc"])
+		.orderBy(["timestamp", "desc"], ["spanId", "asc"])
 		.limit(opts.limit ?? 100)
+		.offset(opts.offset ?? 0)
 		.format("JSON")
 }
 
 export interface UserOperationOutput {
 	readonly serviceName: string
 	readonly spanName: string
+	/** `GET`, `''` for a span that is not HTTP. */
+	readonly method: string
+	/** The host an outgoing request called, `''` for one the service served. */
+	readonly host: string
+	/** The endpoint: `http.route`, else `url.template`, else the path with its ids as `:id`. */
+	readonly route: string
 	readonly requestCount: number
 	readonly errorCount: number
 	readonly p50DurationMs: number | null
@@ -323,12 +334,35 @@ export interface UserOperationOutput {
 	readonly lastSeen: DateTime.Utc
 }
 
-/** The user's requests grouped by operation (service and display span name), busiest first. */
+const firstAttribute = (...keys: ReadonlyArray<string>) =>
+	`coalesce(${Arr.join(
+		Arr.map(keys, (key) => `nullIf(SpanAttributes['${key}'], '')`),
+		", ",
+	)}, '')`
+
+const URL_SQL = firstAttribute("url.full", "http.url")
+const METHOD_SQL = `upper(${firstAttribute("http.request.method", "http.method")})`
+const PATH_SQL = `coalesce(nullIf(SpanAttributes['url.path'], ''), nullIf(cutQueryString(SpanAttributes['http.target']), ''), nullIf(path(${URL_SQL}), ''), '')`
+
+/** A path segment that is an id: a number, a uuid, long hex, or a prefixed id (`usr_2f9a...`). */
+const ID_SEGMENT =
+	"^([0-9]+|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[0-9a-fA-F]{16,}|[A-Za-z]+_[0-9A-Za-z]{10,})$"
+
+/** Many SDKs name a span only `GET` or `HTTP GET`; the semantic conventions still carry its route. */
+const ROUTE_SQL = `if(${METHOD_SQL} = '', '', coalesce(nullIf(SpanAttributes['http.route'], ''), nullIf(SpanAttributes['url.template'], ''), arrayStringConcat(arrayMap(s -> if(match(s, '${ID_SEGMENT}'), ':id', s), splitByChar('/', ${PATH_SQL})), '/')))`
+
+/** Named only on an outgoing request, whose path alone does not say which service it called. */
+const HOST_SQL = `if(${METHOD_SQL} = '' OR SpanKind != 'Client', '', coalesce(nullIf(domain(${URL_SQL}), ''), ${firstAttribute("server.address", "net.peer.name")}))`
+
+/** The user's requests grouped by endpoint (service, method, host and route; else span name), busiest first. */
 export function userOperationsQuery(opts: UserRawReadOpts) {
 	return from(Datasources.traces)
 		.select(($) => ({
 			serviceName: $.ServiceName,
 			spanName: displaySpanName($),
+			method: CH.rawExpr<string>(METHOD_SQL, T.string),
+			host: CH.rawExpr<string>(HOST_SQL, T.string),
+			route: CH.rawExpr<string>(ROUTE_SQL, T.string),
 			requestCount: CH.count(),
 			errorCount: CH.countIf($.StatusCode.eq("Error")),
 			p50DurationMs: CH.quantile(0.5)($.Duration).div(1_000_000),
@@ -344,8 +378,8 @@ export function userOperationsQuery(opts: UserRawReadOpts) {
 			$.IsEntryPoint.eq(1),
 			traceUserCondition($, opts.userId),
 		])
-		.groupBy("serviceName", "spanName")
-		.orderBy(["requestCount", "desc"])
+		.groupBy("serviceName", "spanName", "method", "host", "route")
+		.orderBy(["requestCount", "desc"], ["spanName", "asc"], ["route", "asc"])
 		.limit(opts.limit ?? 50)
 		.format("JSON")
 }
@@ -388,8 +422,9 @@ export function userLogsQuery(opts: UserRawReadOpts & { readonly minSeverity?: n
 				),
 			),
 		])
-		.orderBy(["timestamp", "desc"])
+		.orderBy(["timestamp", "desc"], ["spanId", "asc"], ["body", "asc"])
 		.limit(opts.limit ?? 200)
+		.offset(opts.offset ?? 0)
 		.format("JSON")
 }
 
