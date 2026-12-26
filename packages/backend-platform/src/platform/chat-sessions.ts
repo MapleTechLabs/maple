@@ -6,7 +6,7 @@
  * `ChatSessions` port, never off `env`.
  */
 import { chatSessionClient, type ChatSessionRpc } from "@maple/domain/chat-session-stub"
-import { resolveWorkerName, stageDeployment } from "@maple/infra/cloudflare"
+import { AiWorker } from "@maple/infra/cloudflare"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Config, Context, Effect, Layer, Option } from "effect"
@@ -38,22 +38,25 @@ export interface ChatSessionNamespace {
 	readonly jurisdiction: (jurisdiction: "eu") => ChatSessionNamespace
 }
 
-/**
- * maple-ai's script name, which the cross-script binding names at plan time. `resolveWorkerName`
- * rather than the ai Worker's output on purpose: consuming the output would make the binder's
- * deploy wait on ai's, and a reference-only binding needs no such ordering. Unread in the isolate,
- * where the binding is already on the env.
- */
-const aiScriptName = Effect.gen(function* () {
-	if (globalThis.__ALCHEMY_RUNTIME__) return ""
-	const { stage, region } = yield* stageDeployment
-	return resolveWorkerName("ai", stage, region)
-})
+/** What `from` takes: a Worker typed as hosting the class. `AiWorker` cannot name it, infra being below this package. */
+type ChatSessionHost = Exclude<
+	Parameters<typeof ChatSessionObject.from>[0],
+	Effect.Effect<unknown, unknown, unknown>
+>
 
-/** Bind maple-ai's `ChatSession` from a Worker's init. */
-export const bindChatSessions = Effect.flatMap(aiScriptName, (scriptName) =>
-	ChatSessionObject.from(scriptName),
-)
+/**
+ * Bind maple-ai's `ChatSession` from a Worker's init. Bound through the Worker rather than its
+ * script name: Cloudflare refuses a class that is not there yet, and only the Worker tells alchemy
+ * to deploy it first on a new stage. Unread in the isolate, where the binding is already on the env.
+ */
+export const bindChatSessions = Effect.gen(function* () {
+	if (globalThis.__ALCHEMY_RUNTIME__) return yield* ChatSessionObject.from("")
+	// An init cannot require a service in its type, so a stack that forgets it fails its plan here.
+	const host = Effect.serviceOption(AiWorker).pipe(
+		Effect.map((ai) => Option.getOrThrow(ai) as Cloudflare.Worker & ChatSessionHost),
+	)
+	return yield* ChatSessionObject.from(host)
+})
 
 /**
  * The namespace a Worker bound, for a Durable Object activation of its own to yield (an alchemy

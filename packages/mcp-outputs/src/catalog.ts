@@ -183,6 +183,12 @@ import {
 	ServiceDeploymentsOutput,
 } from "./service-activity"
 import { ProfileHotspotsOutput } from "./profiles"
+import {
+	CompareMigrationItemOutput,
+	FinishMigrationCheckOutput,
+	GetMigrationOutput,
+	MigrationReportOutput,
+} from "./migrations"
 import { GetIngestSetupOutput, OnboardingStatusUpdateOutput } from "./onboarding"
 import {
 	FindSlowTracesOutput,
@@ -364,6 +370,14 @@ export const McpToolOutputs = {
 	list_source_repositories: ListSourceRepositoriesOutput,
 	mine_log_patterns: MineLogPatternsOutput,
 	onboarding_status_update: OnboardingStatusUpdateOutput,
+	get_migration: GetMigrationOutput,
+	report_migration_tools: MigrationReportOutput,
+	report_migration_services: MigrationReportOutput,
+	link_migration_items: MigrationReportOutput,
+	report_migration_pull_request: MigrationReportOutput,
+	report_migration_problem: MigrationReportOutput,
+	compare_migration_item: CompareMigrationItemOutput,
+	finish_migration_check: FinishMigrationCheckOutput,
 	pr_changed_files: PrChangedFilesOutput,
 	pr_context: PrContextOutput,
 	pr_file_diff: PrFileDiffOutput,

@@ -24,6 +24,7 @@ import {
 import { rateLimiterAdapter } from "@maple/backend-platform/cloudflare-adapters"
 import { bindDataSourceRateLimits } from "@maple/backend-integrations/data-sources/cloudflare-rate-limits"
 import { type ChatSessionNamespace, layerChatSessions } from "@maple/backend-platform/chat-sessions"
+import { layerPollersClusterWakeFromEnv } from "@maple/backend-platform/cluster-wake"
 import { envPorts } from "@maple/backend-platform/env-ports"
 import { layerMapleDbConnection } from "@maple/backend-platform/pg-connection-source"
 import { queueProducer } from "@maple/backend-platform/queue-producer"
@@ -117,14 +118,16 @@ const limiter = rateLimiterAdapter
 
 /**
  * The ports a graph outside a request still needs: a chat turn or an approval in the Durable
- * Object spends the same data-source call budget as `/mcp`, and queues its audit entries.
+ * Object spends the same data-source call budget as `/mcp`, queues its audit entries and wakes the
+ * pollers when a tool reports a migration's pull request.
  */
-export const aiSessionPorts = (clients: AiBindingClients) =>
+export const aiSessionPorts = (clients: AiBindingClients, env: Record<string, unknown>) =>
 	Layer.mergeAll(
 		Layer.succeed(DataSourceProductionCallLimit, limiter(clients.dataSourceProductionCallLimit)),
 		Layer.succeed(DataSourceDevelopmentCallLimit, limiter(clients.dataSourceDevelopmentCallLimit)),
 		Layer.succeed(DataSourceSqlQueryLimit, limiter(clients.dataSourceSqlQueryLimit)),
 		Layer.succeed(AuditEventsQueueProducer, queueProducer(clients.auditEvents)),
+		layerPollersClusterWakeFromEnv(env),
 	)
 
 export type AiSessionPortsLayer = ReturnType<typeof aiSessionPorts>
@@ -144,7 +147,7 @@ export const aiPorts = (
 	Layer.mergeAll(
 		Layer.succeed(WorkersAiGateway, workersAi),
 		Layer.succeed(McpToolsRateLimit, limiter(clients.mcpToolsRateLimit)),
-		aiSessionPorts(clients),
+		aiSessionPorts(clients, env),
 		layerMapleDbConnection(env),
 		envPorts(env),
 		layerChatSessions(chatSessions, env),

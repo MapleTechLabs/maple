@@ -452,11 +452,19 @@ export default Alchemy.Stack(
 
 		// Yielded before ai and api, which bind it as `SANDBOX`.
 		const sandbox = profile.deploys.sandbox ? yield* MapleSandbox : undefined
+		// Third-party integration pollers, syncs and digests, split out of alerting.
+		// Yielded before ai and api, which bind it to wake its Effect Cluster.
+		const pollers = yield* Pollers
+		yield* serveWorker("pollers", pollers)
+		yield* uploadMaps("pollers", "pollers", pollers)
+
 		// Yielded before api, which binds it. The Live layer registers the chat Durable
 		// Object class in the bundle's exports.
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		const ai = yield* Effect.provide(MapleAi, MapleAiLive).pipe((withLive) =>
-			sandbox === undefined ? withLive : Effect.provideService(withLive, SandboxWorker, sandbox),
+		const ai = yield* Effect.provide(MapleAi, MapleAiLive).pipe(
+			Effect.provideService(PollersWorker, pollers),
+			(withLive) =>
+				sandbox === undefined ? withLive : Effect.provideService(withLive, SandboxWorker, sandbox),
 		)
 		yield* serveWorker("ai", ai)
 		yield* uploadMaps("ai", "maple-ai", ai)
@@ -472,13 +480,8 @@ export default Alchemy.Stack(
 		yield* serveWorker("alerting", alerting)
 		yield* uploadMaps("alerting", "alerting", alerting)
 
-		// Third-party integration pollers, syncs and digests, split out of alerting.
-		const pollers = yield* Pollers
-		yield* serveWorker("pollers", pollers)
-		yield* uploadMaps("pollers", "pollers", pollers)
-
 		// Erases deleted orgs' data via Effect Cluster; never served publicly, it alone holds the warehouse delete token.
-		const orgEraser = yield* OrgEraser
+		const orgEraser = yield* Effect.provideService(OrgEraser, AiWorker, ai)
 		yield* uploadMaps("org-eraser", "org-eraser", orgEraser)
 
 		// The sandbox too where one deploys: api's VCS sync runs the repository scans in it.
@@ -564,7 +567,7 @@ export default Alchemy.Stack(
 
 		// Chat-platform ingress. Its Live layer registers its Durable Object classes.
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		const chatBot = yield* Effect.provide(ChatBot, ChatBotLive)
+		const chatBot = yield* Effect.provide(ChatBot, ChatBotLive).pipe(Effect.provideService(AiWorker, ai))
 		yield* serveWorker("chat-bot", chatBot)
 		yield* uploadMaps("chat-bot", "maple-chat-bot", chatBot)
 

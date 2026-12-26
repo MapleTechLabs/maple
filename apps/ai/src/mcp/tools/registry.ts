@@ -44,6 +44,7 @@ import { registerGetAlertRuleTool } from "./get-alert-rule"
 import { registerGetDashboardTool } from "./get-dashboard"
 import { registerGetIncidentTimelineTool } from "./get-incident-timeline"
 import { registerAuditSetupTool } from "./audit-setup"
+import { registerMigrationTools } from "./migrations"
 import { registerOnboardingTools } from "./onboarding"
 import { registerListIntegrationsTool } from "./list-integrations"
 import { registerListSecurityFindingsTool } from "./list-security-findings"
@@ -255,6 +256,7 @@ const MAPLE_TOOL_REGISTERS: ReadonlyArray<McpToolRegister> = [
 	registerGetInstrumentationRecommendationsTool,
 	registerAuditSetupTool,
 	registerOnboardingTools,
+	registerMigrationTools,
 	registerListIntegrationsTool,
 	registerSearchConsoleQueriesTool,
 	registerSearchConsolePagesTool,

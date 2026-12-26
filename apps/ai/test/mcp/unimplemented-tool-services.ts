@@ -41,6 +41,7 @@ import { VcsCommitService } from "@maple/backend-vcs/VcsCommitService"
 import { VcsSourceService } from "@maple/backend-vcs/VcsSourceService"
 import { SetupAuditService } from "@maple/backend-lifecycle/SetupAuditService"
 import { IngestSetupService } from "@maple/backend-core/onboarding/IngestSetupService"
+import { MigrationService } from "@maple/backend-core/migration/MigrationService"
 import { OnboardingAgentRunService } from "@maple/backend-core/onboarding/OnboardingAgentRunService"
 import { UptimeMonitorsService } from "@maple/backend-alerting/uptime/UptimeMonitorsService"
 import { SlosService } from "@maple/backend-alerting/slos/SlosService"
@@ -103,6 +104,7 @@ export const unimplementedMcpToolServices = Layer.mergeAll(
 	Layer.mock(SetupAuditService)({}),
 	Layer.mock(IngestSetupService)({}),
 	Layer.mock(OnboardingAgentRunService)({}),
+	Layer.mock(MigrationService)({ pageUrl: "https://app.example.com/migration" }),
 	Layer.mock(SlosService)({}),
 	Layer.mock(UptimeMonitorsService)({}),
 	Layer.mock(UsersReadService)({}),

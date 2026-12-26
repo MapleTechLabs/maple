@@ -393,6 +393,11 @@ export const offset = (spec: { readonly max: number }) =>
 
 const TIMESTAMP_FORMAT = "UTC (YYYY-MM-DD HH:mm:ss or ISO 8601)"
 
+export const timestamp = (meaning: string) =>
+	Schema.String.annotate({ description: `${meaning}, ${TIMESTAMP_FORMAT}` }).pipe(
+		Schema.decodeTo(WarehouseTimeInput),
+	)
+
 export const optionalTimestamp = (meaning: string) =>
 	Schema.optional(WarehouseTimeInput).annotate({ description: `${meaning}, ${TIMESTAMP_FORMAT}` })
 

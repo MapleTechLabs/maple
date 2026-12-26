@@ -273,7 +273,10 @@ function simpleSpecToWidget(
 			visualization: viz,
 			dataSource: {
 				...makeQueryBuilderTimeseriesDataSource([queryDraft]),
-				transform: { reduceToValue: { field: spec.title, aggregate: "avg" } },
+				// The number of a count is the total of the period, not the average of its steps.
+				transform: {
+					reduceToValue: { field: spec.title, aggregate: metric === "count" ? "sum" : "avg" },
+				},
 			},
 			display,
 			layout,

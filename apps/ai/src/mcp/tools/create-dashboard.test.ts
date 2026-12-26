@@ -26,6 +26,17 @@ describe("buildSimpleWidgets", () => {
 	}
 	const { where: _where, ...withoutWhere } = cpu
 
+	it("totals the number of a count and averages the rest", () => {
+		const reduced = (metric: string) =>
+			buildSimpleWidgets([{ title: "Orders", visualization: "stat", source: "traces", metric }])
+		expect(reduced("count")).toMatchObject([
+			{ dataSource: { transform: { reduceToValue: { aggregate: "sum" } } } },
+		])
+		expect(reduced("p95_duration")).toMatchObject([
+			{ dataSource: { transform: { reduceToValue: { aggregate: "avg" } } } },
+		])
+	})
+
 	it("accepts an attr.<key> group_by for logs", () => {
 		{
 			const widgets = buildSimpleWidgets([

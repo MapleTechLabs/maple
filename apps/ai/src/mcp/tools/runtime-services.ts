@@ -37,6 +37,7 @@ import { IssueFixVerificationService } from "@maple/backend-errors/IssueFixVerif
 import { RecommendationIssueService } from "@maple/backend-errors/RecommendationIssueService"
 import { SetupAuditService } from "@maple/backend-lifecycle/SetupAuditService"
 import { IngestSetupService } from "@maple/backend-core/onboarding/IngestSetupService"
+import { MigrationService } from "@maple/backend-core/migration/MigrationService"
 import { OnboardingAgentRunService } from "@maple/backend-core/onboarding/OnboardingAgentRunService"
 import { RailwayMetricsService } from "@maple/backend-integrations/RailwayMetricsService"
 import { ScrapeTargetsService } from "@maple/backend-integrations/ScrapeTargetsService"
@@ -102,6 +103,7 @@ export const McpRuntimeServicesLive = Layer.mergeAll(
 	SourcesService.layer,
 	InvestigationService.layer,
 	IssueFixVerificationService.layer,
+	MigrationService.layer,
 	OnboardingAgentRunService.layer,
 	QueryEngineService.layer,
 	PromqlQueryService.layer,
