@@ -1,27 +1,19 @@
 /** What each message does to the migration page. */
-import { Array as Arr } from "effect"
 import { Navigate, toast } from "../../app-requests"
 import {
 	ChangeMigration,
 	CopyMigrationPrompt,
 	PollMigration,
 	RefreshMigration,
+	TurnOnDifferingAlerts,
 	TurnOnMigrationAlerts,
 } from "../../queries/migration"
 import { latestValueOf } from "../../queries/result"
 import { AppRoute, hrefOf } from "../../route"
-import { openPrompt } from "./derive"
+import { isSameDifference, openPrompt } from "./derive"
 import { lookupOf, type MigrationDef, type MigrationModel } from "./def"
 import { afterCopy, afterPrompt } from "./copy-flow"
-import {
-	type ChangeKind,
-	type CopySource,
-	FocusMigrationElement,
-	type ItemFilter,
-	type MigrationConfirm,
-	OpenHelp,
-} from "./messages"
-import { BACK_TO_LIST_ID, itemRowId } from "./name-cell"
+import { type ChangeKind, type CopySource, type MigrationConfirm, OpenHelp } from "./messages"
 
 type Impl = Parameters<typeof MigrationDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ClickedCopy: unknown }>
@@ -31,12 +23,14 @@ const MIGRATION_URL = hrefOf(AppRoute.Migration({ search: {} }))
 
 const FAILED_CHANGE = {
 	history: "Couldn't change the history",
-	pause: "Couldn't pause the import",
+	continue: "Couldn't go on to the history",
+	start: "Couldn't start the import",
 	resume: "Couldn't continue the import",
 	merged: "Couldn't mark the pull request as merged",
 	skip_tool: "Couldn't leave the tool out",
 	skip_service: "Couldn't leave the service out",
-	accept: "Couldn't accept the difference",
+	accept: "Couldn't save your decision",
+	review: "Couldn't finish the check",
 	enable_alerts: "Couldn't change the alerts",
 	finish: "Couldn't finish the migration",
 	stop: "Couldn't stop the migration",
@@ -69,24 +63,21 @@ const withPrompt = (
 		: shown.run(Navigate.make({ url: MIGRATION_URL, isReplace: false }))
 }
 
-const withSheet = ($: Step, sheet: MigrationModel["sheet"]) => $.evolve({ sheet })
+/** The difference whose sheet is open, which is what a click there decides. */
+const openDifference = ({ sheet }: MigrationModel) => (sheet?._tag === "Difference" ? sheet.difference : null)
 
-const withItems = ($: Step, filter: ItemFilter) => {
-	const migration = latestValueOf($.queries.migration)
-	return migration === null
-		? $.model
-		: withSheet($, { _tag: "Items", migrationId: migration.id, filter, cursors: [], openItem: null })
-}
+const withSheet = ($: Step, sheet: MigrationModel["sheet"]) => $.evolve({ sheet })
 
 export const migrationUpdate: Update = {
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 	Ticked: ($, { nowMs }) => {
 		const migration = latestValueOf($.queries.migration)
-		const { sheet } = $.model
+		const { sheet, openTool } = $.model
 		// "Load more" adds a read per page, and those are not all repeated every few seconds.
-		const readsSheet = sheet?._tag === "Days" || (sheet?._tag === "Items" && sheet.cursors.length === 0)
+		const hasMore =
+			(sheet?._tag === "CannotMove" && sheet.cursors.length > 0) || (openTool?.cursors.length ?? 0) > 0
 		const next = $.evolve({ nowMs, prompt: openPrompt($.model, migration) }).run(
-			PollMigration.make({ readsSheet }),
+			PollMigration.make({ readsItems: !hasMore }),
 		)
 		// Else the page would go back to the start once this migration is over.
 		return $.props.search.view === "start" && migration !== null && migration.next_step.turn !== "done"
@@ -94,6 +85,15 @@ export const migrationUpdate: Update = {
 			: next
 	},
 	ClickedRetry: ($) => $.run(RefreshMigration.make({})),
+	PickedStep: ($, { step }) => {
+		const migration = latestValueOf($.queries.migration)
+		return migration === null
+			? $.model
+			: $.evolve({
+					openStep: step === null ? null : { migrationId: migration.id, step },
+					openTool: null,
+				})
+	},
 	ClickedCopy: ($, { source, sentence }) =>
 		$.model.minting !== null
 			? $.model
@@ -120,7 +120,7 @@ export const migrationUpdate: Update = {
 		const migration = latestValueOf($.queries.migration)
 		return migration === null || $.model.pending !== null
 			? $.model
-			: $.evolve({ pending: kind }).run(
+			: $.evolve({ pending: kind, deciding: openDifference($.model) }).run(
 					ChangeMigration.make({
 						orgId: $.props.context.orgId,
 						id: migration.id,
@@ -132,19 +132,25 @@ export const migrationUpdate: Update = {
 	},
 	SettledChange: ($, { kind, migration, failure }) => {
 		if (failure !== null) {
-			return $.evolve({ pending: null }).run(toast("error", FAILED_CHANGE[kind], failure.message))
+			return $.evolve({ pending: null, deciding: null }).run(
+				toast("error", FAILED_CHANGE[kind], failure.message),
+			)
 		}
-		// Some rules failed, so Maple still asks: the sheet stays, with the alerts that were left out.
+		// Some rules failed, so the page asks about those again. Their differences are accepted by then,
+		// so a sheet about them has nothing left to show and closes too.
 		const isPartial = kind === "enable_alerts" && migration?.next_step.code === "turn_on_alerts"
 		// Only what asked for this change closes: another sheet or question may be open by now.
+		const { deciding } = $.model
+		const shown = openDifference($.model)
 		const next = $.evolve({
 			pending: null,
+			deciding: null,
 			confirm:
 				$.model.confirm !== null && CONFIRMED_KIND[$.model.confirm.question._tag] === kind
 					? null
 					: $.model.confirm,
 			sheet:
-				kind === "enable_alerts" && !isPartial && $.model.sheet?._tag === "Alerts"
+				deciding !== null && shown !== null && isSameDifference(deciding, shown)
 					? null
 					: $.model.sheet,
 		})
@@ -165,51 +171,52 @@ export const migrationUpdate: Update = {
 					}),
 				)
 	},
-	ToggledServices: ($) => $.evolve({ areServicesOpen: !$.model.areServicesOpen }),
-	OpenedItems: ($, { filter }) => withItems($, filter),
-	PickedItemFilter: ($, { filter }) => withItems($, filter),
+	ClickedTurnOnDiffering: ($, { items }) => {
+		const migration = latestValueOf($.queries.migration)
+		return migration === null || $.model.pending !== null
+			? $.model
+			: $.evolve({ pending: "enable_alerts", deciding: openDifference($.model) }).run(
+					TurnOnDifferingAlerts.make({
+						orgId: $.props.context.orgId,
+						id: migration.id,
+						lookupId: lookupOf($.props).id,
+						items,
+					}),
+				)
+	},
+	ToggledTool: ($, { tool }) =>
+		$.evolve({
+			openTool: $.model.openTool?.tool === tool ? null : { tool, tab: null, isAll: false, cursors: [] },
+		}),
+	PickedToolTab: ($, { tab }) =>
+		$.model.openTool === null
+			? $.model
+			: $.evolve({ openTool: { tool: $.model.openTool.tool, tab, isAll: false, cursors: [] } }),
+	ClickedShowAll: ($) =>
+		$.model.openTool === null ? $.model : $.evolve({ openTool: { ...$.model.openTool, isAll: true } }),
+	ClickedMoreToolItems: ($, { cursor }) => {
+		const { openTool } = $.model
+		return openTool === null || openTool.cursors.includes(cursor)
+			? $.model
+			: $.evolve({ openTool: { ...openTool, cursors: [...openTool.cursors, cursor] } })
+	},
+	OpenedDifference: ($, { difference }) => {
+		const migration = latestValueOf($.queries.migration)
+		return migration === null
+			? $.model
+			: withSheet($, { _tag: "Difference", migrationId: migration.id, difference })
+	},
+	OpenedCannotMove: ($) => {
+		const migration = latestValueOf($.queries.migration)
+		return migration === null
+			? $.model
+			: withSheet($, { _tag: "CannotMove", migrationId: migration.id, cursors: [] })
+	},
 	ClickedMoreItems: ($, { cursor }) => {
 		const { sheet } = $.model
-		return sheet?._tag !== "Items" || sheet.cursors.includes(cursor)
+		return sheet?._tag !== "CannotMove" || sheet.cursors.includes(cursor)
 			? $.model
 			: withSheet($, { ...sheet, cursors: [...sheet.cursors, cursor] })
-	},
-	OpenedItem: ($, { itemId }) => {
-		const { sheet } = $.model
-		return sheet?._tag === "Items"
-			? withSheet($, { ...sheet, openItem: itemId }).run(
-					FocusMigrationElement.make({ id: BACK_TO_LIST_ID }),
-				)
-			: $.model
-	},
-	ClosedItem: ($) => {
-		const { sheet } = $.model
-		return sheet?._tag === "Items" && sheet.openItem !== null
-			? withSheet($, { ...sheet, openItem: null }).run(
-					FocusMigrationElement.make({ id: itemRowId(sheet.openItem) }),
-				)
-			: $.model
-	},
-	OpenedDays: ($, { tool, signal }) => {
-		const migration = latestValueOf($.queries.migration)
-		return migration === null
-			? $.model
-			: withSheet($, { _tag: "Days", migrationId: migration.id, tool, signal })
-	},
-	OpenedAlerts: ($) => {
-		const migration = latestValueOf($.queries.migration)
-		return migration === null
-			? $.model
-			: withSheet($, { _tag: "Alerts", migrationId: migration.id, off: [] })
-	},
-	ToggledAlert: ($, { itemId }) => {
-		const { sheet } = $.model
-		if (sheet?._tag !== "Alerts") return $.model
-		const isOff = Arr.contains(sheet.off, itemId)
-		return withSheet($, {
-			...sheet,
-			off: isOff ? Arr.filter(sheet.off, (id) => id !== itemId) : [...sheet.off, itemId],
-		})
 	},
 	ClosedSheet: ($) => withSheet($, null),
 	ClickedHelp: ($, { href }) => $.run(OpenHelp.make({ href })),

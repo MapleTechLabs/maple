@@ -8,6 +8,7 @@ import { V2MigrationDay, V2MigrationLookup, type V2Migration } from "@maple/doma
 import { daysOfRange, historyRangeOf } from "@maple/domain/migration/history-range"
 import {
 	MIGRATION_ITEMS_PER_REPORT,
+	MIGRATION_KIND_NAME_MAX,
 	MIGRATION_NAME_MAX,
 	MIGRATION_NOTE_MAX,
 	MigrationAdapterKind,
@@ -62,7 +63,9 @@ const FakeItem = Schema.Struct({
 	kind: MigrationItemKind,
 	source_id: Schema.String,
 	source_url: Schema.optionalKey(Schema.String),
+	kind_name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MIGRATION_KIND_NAME_MAX))),
 	name: Schema.String.check(Schema.isMaxLength(MIGRATION_NAME_MAX)),
+	detail: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MIGRATION_NAME_MAX))),
 	state: MigrationItemState,
 	reason: Schema.optionalKey(Schema.String),
 })
@@ -164,6 +167,8 @@ export const makeFakeMaple = (options: {
 	const imported = new Set<string>()
 	const refusedDays = new Set<string>()
 	let isCodeUsed = false
+	let isStarted = true
+	let scope: V2Migration["scope"] = "both"
 	let id = "7f0c1a52-3c55-4a3f-9c0e-2f6f0f1f2a10"
 
 	const historyOf = (tool: FakeTool, signal: MigrationToolSignal): V2Migration["history"] => {
@@ -206,9 +211,11 @@ export const makeFakeMaple = (options: {
 		id: MigrationId.make(id),
 		created_at: "2026-12-01T00:00:00.000Z",
 		agent_name: null,
+		scope,
 		connected_at: null,
 		agent_last_seen_at: null,
 		live_at: null,
+		import_approved_at: isStarted ? "2026-12-01T00:00:00.000Z" : null,
 		import_started_at: null,
 		import_finished_at: null,
 		import_state: "waiting",
@@ -218,7 +225,7 @@ export const makeFakeMaple = (options: {
 		check_finished_at: null,
 		finished_at: null,
 		stopped_at: null,
-		next_step: { step: "import", turn: "agent", code: "uploading", subject: null, until: null },
+		next_step: { step: "history", turn: "agent", code: "uploading", subject: null, until: null },
 		blocker: null,
 		history_selection: { logs: 7, traces: 7, metrics: 7, events: 7 },
 		tools: Arr.map([...tools.values()], (tool) => ({
@@ -236,6 +243,7 @@ export const makeFakeMaple = (options: {
 			name,
 			runtime: null,
 			setup_path: null,
+			repository: null,
 			tools: [],
 			skipped: false,
 			live_since: isoOf(live.get(name)),
@@ -436,6 +444,11 @@ export const makeFakeMaple = (options: {
 		requests,
 		/** The service's first live data arrives. */
 		goLive: (service: string, at = Date.now()) => live.set(service, at),
+		/** What moves, and whether a person pressed Start import. */
+		decide: (next: { readonly scope?: V2Migration["scope"]; readonly started?: boolean }) => {
+			scope = next.scope ?? scope
+			isStarted = next.started ?? isStarted
+		},
 		/** The key belongs to another migration from now on, as after a new connection. */
 		switchMigration: () => {
 			id = "0b9d6a3e-5d0c-4c57-8a53-1c2f7e9d4b60"

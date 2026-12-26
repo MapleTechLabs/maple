@@ -1,43 +1,44 @@
 /** What happens on the migration page. */
 import { MigrationId } from "@maple/primitives"
 import { V2Migration, V2MigrationUpdateParams } from "@maple/domain/http/v2"
-import {
-	MigrationCheckState,
-	MigrationFileSignal,
-	MigrationItemKind,
-	MigrationItemState,
-} from "@maple/domain/migration/model"
+import { MigrationItemKind } from "@maple/domain/migration/model"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { afterCopyStatusHold } from "@maple/views/kit/copy-button.helpers"
-import { Command, Component, UiSchema } from "effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { Clock, Effect, Schema } from "effect"
 import { ClipboardOutcome } from "../../kit/agent-handoff"
 
 /** The button that asked for a prompt, so its own label says how the copy went. */
-export const CopySource = Schema.Literals(["now", "menu", "repository"])
+export const CopySource = Schema.Literals(["now", "menu", "review"])
 export type CopySource = typeof CopySource.Type
 
 export const ChangeKind = Schema.Literals([
 	"history",
-	"pause",
+	"continue",
+	"start",
 	"resume",
 	"merged",
 	"skip_tool",
 	"skip_service",
 	"accept",
 	"enable_alerts",
+	"review",
 	"finish",
 	"stop",
 ])
 export type ChangeKind = typeof ChangeKind.Type
 
-/** What the items sheet lists. */
-export const ItemFilter = Schema.Struct({
-	kind: Schema.NullOr(MigrationItemKind),
-	state: Schema.NullOr(MigrationItemState),
-	checkState: Schema.NullOr(MigrationCheckState),
+/** The steps of the trail. Removing the old tools is an offer after the last one, not a step. */
+export const TrailStep = Schema.Literals(["connect", "find", "live", "history", "check"])
+export type TrailStep = typeof TrailStep.Type
+
+/** Items that differ for one reason: a person decides about them at once. */
+export const Difference = Schema.Struct({
+	kind: MigrationItemKind,
+	/** The agent's words for it, or null when it gave none. */
+	note: Schema.NullOr(Schema.String),
 })
-export type ItemFilter = typeof ItemFilter.Type
+export type Difference = typeof Difference.Type
 
 /** What asks first, since the page can't take it back. */
 export const MigrationConfirm = Schema.Union([
@@ -69,6 +70,8 @@ export const MigrationMessage = UiSchema.TaggedEnum({
 	ReadClock: { nowMs: Schema.Number },
 	Ticked: { nowMs: Schema.Number },
 	ClickedRetry: {},
+	/** Opens a done step to see what happened in it; null goes back to what happens now. */
+	PickedStep: { step: Schema.NullOr(TrailStep) },
 	ClickedChange: { kind: ChangeKind, change: V2MigrationUpdateParams },
 	SettledChange: {
 		kind: ChangeKind,
@@ -77,16 +80,20 @@ export const MigrationMessage = UiSchema.TaggedEnum({
 	},
 	/** The alerts to turn on; none leaves all of them off. */
 	ClickedTurnOnAlerts: { itemIds: Schema.Array(Schema.String) },
-	ToggledServices: {},
-	OpenedItems: { filter: ItemFilter },
-	PickedItemFilter: { filter: ItemFilter },
+	/** Opens a tool's row, or closes it. */
+	ToggledTool: { tool: Schema.String },
+	PickedToolTab: { tab: Schema.String },
+	/** All entries of the open tab, not only the first few. */
+	ClickedShowAll: {},
+	ClickedMoreToolItems: { cursor: Schema.String },
+	/** Turns on the alerts of the open sheet although they fire differently. */
+	ClickedTurnOnDiffering: {
+		items: Schema.Array(Schema.Struct({ id: Schema.String, checked_at: Schema.String })),
+	},
+	OpenedDifference: { difference: Difference },
+	/** The list of what has no equal in Maple. */
+	OpenedCannotMove: {},
 	ClickedMoreItems: { cursor: Schema.String },
-	OpenedItem: { itemId: Schema.String },
-	ClosedItem: {},
-	OpenedDays: { tool: Schema.String, signal: MigrationFileSignal },
-	/** The list of alerts "Turn on" turns on. */
-	OpenedAlerts: {},
-	ToggledAlert: { itemId: Schema.String },
 	ClosedSheet: {},
 	ClickedHelp: { href: Schema.String },
 	/** Where to change how long Maple keeps data. */
@@ -104,20 +111,6 @@ export const ReadMigrationClock = Command.make("migration/ReadClock", {}, () =>
 /** Sends `ElapsedCopyStatus` once a button has said "Copied" long enough. */
 export const WaitCopyStatus = Command.make("migration/WaitCopyStatus", {}, () =>
 	afterCopyStatusHold(PromptMessage.ElapsedCopyStatus()),
-)
-
-/** Moves focus to an element the update is about to draw. */
-export const FocusMigrationElement = Command.make(
-	"migration/Focus",
-	{ args: { id: Schema.String } },
-	({ id }) =>
-		Effect.callback<typeof Component.noop>((resume) => {
-			const handle = requestAnimationFrame(() => {
-				document.getElementById(id)?.focus()
-				resume(Effect.succeed(Component.noop))
-			})
-			return Effect.sync(() => cancelAnimationFrame(handle))
-		}),
 )
 
 /** A way to reach us, from the page's menu: a menu item has no `<a>` of its own. */

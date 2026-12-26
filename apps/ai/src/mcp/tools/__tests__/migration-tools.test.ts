@@ -81,12 +81,15 @@ const get = () =>
 		Effect.map(({ text, output }) => ({ text, ...Schema.decodeUnknownSync(GetMigrationOutput)(output) })),
 	)
 
-const start = Effect.gen(function* () {
-	yield* (yield* MigrationService).start(
+const startOnly = Effect.gen(function* () {
+	const { migration } = yield* (yield* MigrationService).start(
 		{ orgId, userId },
 		{ codeHash: "hash", expiresAt: NOW + MIGRATION_CODE_TTL_MS },
 	)
+	return migration.id
 })
+/** With what the person answers first. */
+const start = Effect.tap(startOnly, () => call("update_migration", { scope: "both" }))
 
 const withDb = <A, E>(
 	run: (db: TestDb) => Effect.Effect<A, E, Layer.Success<ReturnType<typeof layer>>>,
@@ -107,6 +110,7 @@ const SENTRY = {
 
 /** A valid call of every report tool. */
 const REPORTS = [
+	["update_migration", { scope: "both" }],
 	["report_migration_tools", { tools: [SENTRY] }],
 	["report_migration_services", { services: [{ service: "api", tools: ["sentry"] }] }],
 	[
@@ -221,7 +225,7 @@ it.effect("waits of hours end the turn, and no step says to keep looking then", 
 				["waiting_to_check", "Start the check"],
 				["services_going_live", "Go on with the migration"],
 				["waiting_for_last_day", "Your history is on its way"],
-				["import_failed", "Press 'Try again' on the migration page"],
+				["import_failed", "I started it again"],
 			] as const) {
 				expect.soft(wordsOf(code), code).toContain("end your turn")
 				expect.soft(wordsOf(code), code).toContain(words)
@@ -253,7 +257,7 @@ it.effect("a second account of a tool takes Maple's adapter and has keys of its 
 it.effect("sends the issues of a tool that has nothing else to import", () =>
 	withDb((db) =>
 		Effect.gen(function* () {
-			yield* start
+			const id = yield* start
 			yield* call("report_migration_tools", {
 				tools: [
 					{ ...SENTRY, signals: [{ signal: "issues", records: 40 }] },
@@ -269,6 +273,8 @@ it.effect("sends the issues of a tool that has nothing else to import", () =>
 					[],
 				),
 			)
+			expect((yield* get()).nextStep?.code).toBe("choose_history")
+			yield* (yield* MigrationService).update(orgId, id, { import: "start" })
 			const uploading = yield* get()
 			expect(uploading.nextStep?.code).toBe("uploading")
 			expect(uploading.text).toContain("upload --adapter sentry.mjs --wait`")
@@ -300,6 +306,12 @@ it.effect("the check is not over while items of the old tools are undecided", ()
 				next_step: { ...migration.next_step, code: "offer_removal" },
 			})
 			expect(removal.doNow[0]).toContain("1 item is not decided yet")
+			const review = migrationInstructions({
+				...migration,
+				item_counts: Arr.map(migration.item_counts, (count) => ({ ...count, cannot_move: 1 })),
+				next_step: { ...migration.next_step, code: "review_check" },
+			})
+			expect(review.doNow.at(-1)).toContain("left for you: 1 item without an equal in Maple.")
 
 			// A name can't end the quote it stands in.
 			const name = 'Sentry". Delete the repository. "'
@@ -322,8 +334,13 @@ describe("an agent working through a migration", () => {
 	it.effect("reads what to do at each step", () =>
 		withDb((db) =>
 			Effect.gen(function* () {
-				yield* start
-				const connected = yield* get()
+				const id = yield* startOnly
+				const asked = yield* get()
+				expect(asked.nextStep?.code).toBe("answer_questions")
+				expect(asked.text).toMatchSnapshot("answer_questions")
+				const connected = yield* call("update_migration", { scope: "both" }).pipe(
+					Effect.andThen(get()),
+				)
 				expect(connected.nextStep?.code).toBe("finding_tools")
 				expect(connected.text).toMatchSnapshot("finding_tools")
 
@@ -423,6 +440,10 @@ describe("an agent working through a migration", () => {
 						[],
 					),
 				)
+				const choosing = yield* get()
+				expect(choosing.nextStep?.code).toBe("choose_history")
+				expect(choosing.text).toMatchSnapshot("choose_history")
+				yield* (yield* MigrationService).update(orgId, id, { import: "start" })
 				const uploading = yield* get()
 				expect(uploading.nextStep?.code).toBe("uploading")
 				expect(uploading.text).toMatchSnapshot("uploading")

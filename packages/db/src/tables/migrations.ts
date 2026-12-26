@@ -17,6 +17,7 @@ import {
 	MigrationLiveSince,
 	MigrationPullRequestPurpose,
 	MigrationPullRequestState,
+	MigrationScope,
 	MigrationStep,
 	MigrationToolSignal,
 	MigrationToolState,
@@ -36,9 +37,15 @@ const migrationsColumns = {
 	agentName: PG.column(PG.nullable(PG.text), { name: "agent_name" }),
 	connectedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "connected_at" }),
 	agentLastSeenAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "agent_last_seen_at" }),
+	/** What moves, as the person told the agent. Null until they did. */
+	scope: PG.nullable(PG.brand(PG.text, MigrationScope)),
 	readFinishedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "read_finished_at" }),
 	blocker: PG.nullable(PG.jsonb(MigrationBlocker)),
 	history: PG.jsonb(MigrationHistorySelection),
+	/** A person went on to the history while some services still sent nothing. */
+	liveContinuedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "live_continued_at" }),
+	/** A person saw what the import costs and started it. Nothing is imported before. */
+	importApprovedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "import_approved_at" }),
 	importState: PG.column(PG.brand(PG.text, MigrationImportState), { name: "import_state" }),
 	importStartedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "import_started_at" }),
 	importFinishedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "import_finished_at" }),
@@ -49,6 +56,8 @@ const migrationsColumns = {
 	checkFinishedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "check_finished_at" }),
 	/** A person said which of the alerts that match to turn on: the rest stay off. */
 	alertsDecidedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "alerts_decided_at" }),
+	/** A person is done with what the check left for them. */
+	reviewedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "reviewed_at" }),
 	finishedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "finished_at" }),
 	stoppedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "stopped_at" }),
 	/** The poller's turn on this migration: overlap guard, backoff and failures in a row. */
@@ -135,6 +144,8 @@ export const MigrationServices = PG.table("migration_services", {
 		service: PG.text,
 		runtime: PG.nullable(PG.text),
 		setupPath: PG.column(PG.nullable(PG.text), { name: "setup_path" }),
+		/** `acme/shop`. Null when the agent did not say. */
+		repository: PG.nullable(PG.text),
 		tools: PG.jsonb(Schema.Array(Schema.String)),
 		skipped: PG.column(PG.bool, { default: false }),
 		liveSince: PG.column(PG.jsonb(MigrationLiveSince), { name: "live_since" }),
@@ -159,10 +170,14 @@ export const MigrationItems = PG.table("migration_items", {
 		migrationId,
 		tool: PG.text,
 		kind: PG.brand(PG.text, MigrationItemKind),
+		/** What the tool calls the kind, for one Maple has no word for: "Contact points". */
+		kindName: PG.column(PG.nullable(PG.text), { name: "kind_name" }),
 		/** The item's id in the tool. */
 		sourceId: PG.column(PG.text, { name: "source_id" }),
 		sourceUrl: PG.column(PG.nullable(PG.text), { name: "source_url" }),
 		name: PG.text,
+		/** One line about it: "12 panels, folder Payments". */
+		detail: PG.nullable(PG.text),
 		state: PG.brand(PG.text, MigrationItemState),
 		/** Why it can't move or stays. */
 		reason: PG.nullable(PG.text),

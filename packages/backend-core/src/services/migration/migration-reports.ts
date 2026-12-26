@@ -26,6 +26,7 @@ import {
 	readyMigrationToolOf,
 	type MigrationActor,
 	type MigrationItemKind,
+	type MigrationScope,
 	type MigrationToolState,
 } from "@maple/domain/migration/model"
 import { pullRequestAddressOf, webAddressOf } from "@maple/domain/migration/web-address"
@@ -40,13 +41,41 @@ import { Array as Arr, Effect, Number as Num, Option, Record as Rec } from "effe
 import { cleanLine } from "@maple/backend-core/text/clean-line"
 import { existingIds, internalIdOf, isLinkedKind, LINKED_KINDS, type LinkedKind } from "./maple-objects"
 import { namesOf, writeActivity, type MigrationActivityLine } from "./migration-activity"
-import { finishWhenRemoved } from "./migration-end"
+import { finishWhenDone } from "./migration-end"
 
 const invalid = (message: string) => Effect.fail(new MigrationInvalidError({ message }))
 
 /** The last report of each key: one statement can't write the same row twice. */
 const lastByKey = <Row>(rows: ReadonlyArray<Row>, key: (row: Row) => string): ReadonlyArray<Row> =>
 	Arr.fromIterable(new Map(Arr.map(rows, (row) => [key(row), row])).values())
+
+// Scope
+
+const SCOPE_WORDS = {
+	both: "live data and the history",
+	live: "live data only",
+	history: "the history only",
+} as const satisfies { readonly [Scope in MigrationScope]: string }
+
+/** What the person told the agent to move. They can change it until the import starts. */
+export const writeScope = Effect.fnUntraced(function* (
+	db: MapleDb,
+	migration: MigrationRow,
+	scope: MigrationScope,
+	now: number,
+) {
+	if (migration.scope === scope) return
+	if (migration.importApprovedAt !== null) {
+		return yield* invalid("The import has started, so what moves can't change anymore.")
+	}
+	yield* db.run(
+		PG.update(Migrations)
+			// Without a history there is no import to wait for.
+			.set({ scope, importState: scope === "live" ? "done" : "waiting" })
+			.where(($) => [$.orgId.eq(migration.orgId), $.id.eq(migration.id)]),
+	)
+	yield* writeActivity(db, migration, "agent", now, [{ tone: "info", text: `Moves ${SCOPE_WORDS[scope]}` }])
+})
 
 // Tools
 
@@ -240,6 +269,7 @@ export const writeServices = Effect.fnUntraced(function* (
 					service: service.service,
 					runtime: cleanLine(service.runtime),
 					setupPath: cleanLine(service.setup_path),
+					repository: cleanLine(service.repository),
 					tools: Arr.dedupe(service.tools),
 					liveSince: NOT_LIVE_YET,
 					createdAt: now,
@@ -251,6 +281,7 @@ export const writeServices = Effect.fnUntraced(function* (
 				set: (_, excluded) => ({
 					runtime: excluded.runtime,
 					setupPath: excluded.setupPath,
+					repository: excluded.repository,
 					tools: excluded.tools,
 					updatedAt: excluded.updatedAt,
 				}),
@@ -433,7 +464,9 @@ export const writeItems = Effect.fnUntraced(function* (
 			kind: item.kind,
 			sourceId: item.source_id,
 			sourceUrl: linkFor(item.source_url) ?? known?.sourceUrl ?? null,
+			kindName: item.kind === "other" ? (cleanLine(item.kind_name) ?? known?.kindName ?? null) : null,
 			name: cleanLine(item.name) ?? cleanLine(item.source_id) ?? item.kind,
+			detail: cleanLine(item.detail) ?? known?.detail ?? null,
 			...mergeItem(known, item, link?.id ?? null),
 			createdAt: known?.createdAt ?? now,
 			// Not before its last comparison: without a check, the next one is named after this time.
@@ -467,7 +500,9 @@ export const writeItems = Effect.fnUntraced(function* (
 				target: ["migrationId", "tool", "kind", "sourceId"],
 				set: (_, excluded) => ({
 					sourceUrl: excluded.sourceUrl,
+					kindName: excluded.kindName,
 					name: excluded.name,
+					detail: excluded.detail,
 					state: excluded.state,
 					reason: excluded.reason,
 					mapleId: excluded.mapleId,
@@ -485,7 +520,7 @@ export const writeItems = Effect.fnUntraced(function* (
 	if (isUnchecked && migration.checkFinishedAt !== null) {
 		yield* db.run(
 			PG.update(Migrations)
-				.set({ checkFinishedAt: null, alertsDecidedAt: null })
+				.set({ checkFinishedAt: null, alertsDecidedAt: null, reviewedAt: null })
 				.where(($) => [$.orgId.eq(migration.orgId), $.id.eq(migration.id)]),
 		)
 	}
@@ -572,7 +607,7 @@ export const writePullRequest = Effect.fnUntraced(function* (
 			{ tone: line.tone, text: `${line.text}: ${pullRequestLabel(url)}`, detail: next.title },
 		])
 	}
-	if (isNewState || known?.purpose !== report.purpose) yield* finishWhenRemoved(db, migration, actor, now)
+	if (isNewState || known?.purpose !== report.purpose) yield* finishWhenDone(db, migration, actor, now)
 })
 
 /** A person says it: the agent may be gone by the time a pull request is merged. */

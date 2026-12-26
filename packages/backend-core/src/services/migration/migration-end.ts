@@ -6,6 +6,7 @@ import type { MapleDb } from "@maple/db/client"
 import {
 	MigrationAgents,
 	MigrationFiles,
+	MigrationItems,
 	MigrationPullRequests,
 	Migrations,
 	type MigrationRow,
@@ -16,6 +17,21 @@ import { Array as Arr, Effect, Option } from "effect"
 import { revokeActiveKeys } from "@maple/backend-core/org/api-key-rows"
 import { writeActivity } from "./migration-activity"
 import { loadAlertsReady } from "./migration-view"
+
+const hasLeftToReview = (db: MapleDb, migration: Pick<MigrationRow, "orgId" | "id">) =>
+	Effect.map(
+		db.run(
+			PG.from(MigrationItems)
+				.select("id")
+				.where(($) => [
+					$.orgId.eq(migration.orgId),
+					$.migrationId.eq(migration.id),
+					PG.or($.state.eq("cannot_move"), $.state.eq("created").and($.checkState.eq("differs"))),
+				])
+				.limit(1),
+		),
+		(rows) => rows.length > 0,
+	)
 
 export const endMigration = Effect.fnUntraced(function* (
 	db: MapleDb,
@@ -53,12 +69,12 @@ export const endMigration = Effect.fnUntraced(function* (
 })
 
 /**
- * Finishes a migration once the old tools are out of the code and nothing is left before that: the
- * history is in, the check is done and a person chose which alerts to turn on. Called wherever the
- * last of these may become true. Holds the migration's row, so no report or upload changes one of
+ * Finishes a migration once nothing is left to do: the history is in, the check is done, a person
+ * chose which alerts to turn on and looked at what the check left. If live data moved, the old tools
+ * are out of the code too. Called wherever the last of these may become true. Holds the migration's row, so no report or upload changes one of
  * them meanwhile.
  */
-export const finishWhenRemoved = Effect.fnUntraced(function* (
+export const finishWhenDone = Effect.fnUntraced(function* (
 	db: MapleDb,
 	migration: Pick<MigrationRow, "orgId" | "id">,
 	actor: MigrationActor,
@@ -66,7 +82,7 @@ export const finishWhenRemoved = Effect.fnUntraced(function* (
 ) {
 	const rows = yield* db.run(
 		PG.from(Migrations)
-			.select("importState", "checkFinishedAt", "alertsDecidedAt")
+			.select("scope", "importState", "checkFinishedAt", "alertsDecidedAt", "reviewedAt")
 			.where(($) => [$.orgId.eq(migration.orgId), $.id.eq(migration.id)])
 			.forUpdate(),
 	)
@@ -77,7 +93,8 @@ export const finishWhenRemoved = Effect.fnUntraced(function* (
 			.select("purpose", "state", "stateChangedAt")
 			.where(($) => [$.orgId.eq(migration.orgId), $.migrationId.eq(migration.id)]),
 	)
-	if (!isRemovalMerged(pullRequests)) return
+	const movesLive = facts.scope !== "history"
+	if (movesLive && !isRemovalMerged(pullRequests)) return
 	// A service that went live late can add days to an import that was done, also ones still being sent.
 	const waiting = yield* db.run(
 		PG.from(MigrationFiles)
@@ -91,6 +108,10 @@ export const finishWhenRemoved = Effect.fnUntraced(function* (
 	)
 	if (waiting.length > 0) return
 	const undecided =
-		facts.alertsDecidedAt === null ? yield* loadAlertsReady(db, migration.orgId, [migration.id]) : []
-	if (undecided.length === 0) yield* endMigration(db, migration, "finish", actor, now)
+		movesLive && facts.alertsDecidedAt === null
+			? yield* loadAlertsReady(db, migration.orgId, [migration.id])
+			: []
+	if (undecided.length > 0) return
+	if (facts.reviewedAt === null && (yield* hasLeftToReview(db, migration))) return
+	yield* endMigration(db, migration, "finish", actor, now)
 })

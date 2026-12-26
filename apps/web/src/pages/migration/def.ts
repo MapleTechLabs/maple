@@ -1,19 +1,19 @@
 /** The migration page's props, Model, reads and the state its parts draw from. */
 import type { V2Migration } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { MigrationFileSignal } from "@maple/domain/migration/model"
 import { MigrationNextStepCode } from "@maple/domain/migration/next-step"
 import { Html } from "effect/ui/html"
 import { Array as Arr, Schema } from "effect"
 import type { BreadcrumbEntry } from "../../breadcrumb"
 import { nativePageProps } from "../../context"
-import { GetMigration, ListMigrationDays, ListMigrationItemsPage } from "../../queries/migration"
+import { GetMigration, ListMigrationItemsPage } from "../../queries/migration"
 import { latestValueOf } from "../../queries/result"
 import { ReadSessionGrants } from "../../queries/session-grants"
 import { MigrationSearch } from "../../route/search"
 import { COPY_FIELDS, ENTRY_COPY } from "./copy-flow"
+import { toolTabs } from "./derive"
 import type { Clock } from "./format"
-import { ChangeKind, ItemFilter, MigrationConfirm, MigrationMessage } from "./messages"
+import { ChangeKind, Difference, MigrationConfirm, MigrationMessage, TrailStep } from "./messages"
 
 export const MigrationProps = nativePageProps({ search: MigrationSearch })
 export type MigrationProps = typeof MigrationProps.Type
@@ -21,25 +21,22 @@ export type MigrationProps = typeof MigrationProps.Type
 export const MIGRATION_BREADCRUMBS: ReadonlyArray<BreadcrumbEntry> = [{ label: "Migration" }]
 
 export const MigrationSheet = Schema.Union([
-	/** Items of the migration the list was opened for. */
-	Schema.TaggedStruct("Items", {
-		migrationId: Schema.String,
-		filter: ItemFilter,
-		/** Later pages asked for by "Load more". */
-		cursors: Schema.Array(Schema.String),
-		/** The item whose comparison shows in place of the list. */
-		openItem: Schema.NullOr(Schema.String),
-	}),
-	/** One signal's days, of the migration they were opened for. */
-	Schema.TaggedStruct("Days", {
-		migrationId: Schema.String,
-		tool: Schema.String,
-		signal: MigrationFileSignal,
-	}),
-	/** The alerts of one migration to turn on; `off` are the ones that were unchecked. */
-	Schema.TaggedStruct("Alerts", { migrationId: Schema.String, off: Schema.Array(Schema.String) }),
+	/** The items with one difference, of the migration they were opened for. */
+	Schema.TaggedStruct("Difference", { migrationId: Schema.String, difference: Difference }),
+	/** What has no equal in Maple, with the later pages asked for by "Load more". */
+	Schema.TaggedStruct("CannotMove", { migrationId: Schema.String, cursors: Schema.Array(Schema.String) }),
 ])
 export type MigrationSheet = typeof MigrationSheet.Type
+
+/** The tool whose row is open and what of it shows. */
+export const OpenTool = Schema.Struct({
+	tool: Schema.String,
+	/** A tab's id; null for the first one. */
+	tab: Schema.NullOr(Schema.String),
+	isAll: Schema.Boolean,
+	cursors: Schema.Array(Schema.String),
+})
+export type OpenTool = typeof OpenTool.Type
 
 export const MigrationModel = Schema.Struct({
 	/** The clock, read on entry and on each poll; 0 until then. */
@@ -48,7 +45,11 @@ export const MigrationModel = Schema.Struct({
 	/** The migration `prompt` was made for and what it waited for: past that, its code is used or expired. */
 	promptFor: Schema.NullOr(Schema.Struct({ migrationId: Schema.String, code: MigrationNextStepCode })),
 	pending: Schema.NullOr(ChangeKind),
-	areServicesOpen: Schema.Boolean,
+	/** The difference the pending change decides: its sheet closes with it. */
+	deciding: Schema.NullOr(Difference),
+	/** The done step that is open in place of what happens now, of the migration it was opened for. */
+	openStep: Schema.NullOr(Schema.Struct({ migrationId: Schema.String, step: TrailStep })),
+	openTool: Schema.NullOr(OpenTool),
 	sheet: Schema.NullOr(MigrationSheet),
 	/** The open question, about the migration it was asked for. */
 	confirm: Schema.NullOr(Schema.Struct({ migrationId: Schema.String, question: MigrationConfirm })),
@@ -60,7 +61,9 @@ export const ENTRY_MODEL: MigrationModel = {
 	...ENTRY_COPY,
 	promptFor: null,
 	pending: null,
-	areServicesOpen: false,
+	deciding: null,
+	openStep: null,
+	openTool: null,
 	sheet: null,
 	confirm: null,
 }
@@ -71,11 +74,38 @@ export const lookupOf = (props: MigrationProps) => ({
 	id: props.search.id ?? null,
 })
 
-/** The first page of the sheet's list, then each "Load more" cursor. */
-const itemPages = (orgId: string, migration: V2Migration | null, sheet: MigrationSheet | null) => {
-	if (sheet?._tag !== "Items" || sheet.migrationId !== migration?.id) return []
-	const page = { orgId, id: migration.id, ...sheet.filter }
-	return [{ ...page, cursor: null }, ...Arr.map(sheet.cursors, (cursor) => ({ ...page, cursor }))]
+const EVERY_ITEM = { tool: null, kind: null, kindName: null, state: null, checkState: null } as const
+
+/** The first page, then each "Load more" cursor. */
+const pagesOf = <Page>(page: Page, cursors: ReadonlyArray<string>) => [
+	{ ...page, cursor: null },
+	...Arr.map(cursors, (cursor) => ({ ...page, cursor })),
+]
+
+const cannotMovePages = (orgId: string, migration: V2Migration | null, sheet: MigrationSheet | null) =>
+	sheet?._tag !== "CannotMove" || sheet.migrationId !== migration?.id
+		? []
+		: pagesOf({ orgId, id: migration.id, ...EVERY_ITEM, state: "cannot_move" as const }, sheet.cursors)
+
+/** The entries of the open tool's tab, unless the migration itself has them. */
+const toolPages = (orgId: string, migration: V2Migration | null, open: OpenTool | null) => {
+	if (migration === null || open === null) return []
+	const tabs = toolTabs(migration, open.tool)
+	const tab = Arr.findFirst(tabs, ({ id }) => id === open.tab)
+	const shown = tab._tag === "Some" ? tab.value : tabs[0]
+	return shown?._tag !== "Items"
+		? []
+		: pagesOf(
+				{
+					orgId,
+					id: migration.id,
+					...EVERY_ITEM,
+					tool: open.tool,
+					kind: shown.kind,
+					kindName: shown.kindName,
+				},
+				open.cursors,
+			)
 }
 
 export const MigrationDef = Html.component({
@@ -85,22 +115,29 @@ export const MigrationDef = Html.component({
 	message: MigrationMessage,
 	queries: {
 		migration: { query: GetMigration, args: ({ props }) => lookupOf(props) },
-		items: {
+		cannotMove: {
 			queryMany: ListMigrationItemsPage,
 			args: ({ props, model, queries }) =>
-				itemPages(props.context.orgId, latestValueOf(queries.migration), model.sheet),
+				cannotMovePages(props.context.orgId, latestValueOf(queries.migration), model.sheet),
 		},
-		days: {
-			query: ListMigrationDays,
-			args: ({ props, model, queries }) => {
+		toolItems: {
+			queryMany: ListMigrationItemsPage,
+			args: ({ props, model, queries }) =>
+				toolPages(props.context.orgId, latestValueOf(queries.migration), model.openTool),
+		},
+		/** What the check left. A hundred at a time: the next ones follow once these are decided. */
+		differing: {
+			query: ListMigrationItemsPage,
+			args: ({ props, queries }) => {
 				const migration = latestValueOf(queries.migration)
-				return model.sheet?._tag !== "Days" || model.sheet.migrationId !== migration?.id
+				return migration?.next_step.code !== "review_check"
 					? undefined
 					: {
 							orgId: props.context.orgId,
 							id: migration.id,
-							tool: model.sheet.tool,
-							signal: model.sheet.signal,
+							...EVERY_ITEM,
+							checkState: "differs" as const,
+							cursor: null,
 						}
 			},
 		},

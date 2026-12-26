@@ -1,5 +1,10 @@
 /** What the page says for each next step, and what the person can do there. The one place with these words. */
-import type { V2Migration, V2MigrationPullRequest, V2MigrationTool } from "@maple/domain/http/v2"
+import type {
+	V2Migration,
+	V2MigrationNextStep,
+	V2MigrationPullRequest,
+	V2MigrationTool,
+} from "@maple/domain/http/v2"
 import type { MigrationNextStepCode, MigrationTurn } from "@maple/domain/migration/next-step"
 import { countLabel } from "@maple/ui/lib/format"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
@@ -7,15 +12,16 @@ import type { IconName } from "@maple/views/kit/icon.helpers"
 import type { Tone } from "@maple/ui/lib/tone"
 import { Array as Arr, Option, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../route"
-import { liveServices, plannedServices } from "./derive"
+import { liveServices, plannedServices, usageOf } from "./derive"
 import {
 	activeToolNames,
 	type Clock,
 	listOf,
 	momentLabel,
 	openPullRequestLabel,
-	pullRequestLabel,
+	pullRequestRepository,
 	pullRequestNumber,
+	totalUsageLabel,
 } from "./format"
 import { type PromptTask, promptSentence } from "./prompt"
 
@@ -25,20 +31,23 @@ export type NowAction = Readonly<
 	| { _tag: "SkipTool"; label: string; tool: string; name: string }
 	| { _tag: "SkipService"; label: string; service: string }
 	| { _tag: "MarkMerged"; label: string; url: string }
+	| { _tag: "Continue"; label: string }
+	| { _tag: "Start"; label: string }
 	| { _tag: "Resume"; label: string }
-	| { _tag: "Finish"; label: string }
+	| { _tag: "FinishReview"; label: string }
 	| { _tag: "TurnOnAlerts"; itemIds: ReadonlyArray<string> }
-	| { _tag: "ReviewAlerts"; label: string }
+	| { _tag: "LeaveAlertsOff"; label: string }
 >
 
-/** One of several things to do, under the title. */
+/** One line under the title: one of several things to do, or one of several that are waited for. */
 export type NowRow = Readonly<{
-	icon: IconName
 	title: string
 	detail: string
-	action: NowAction
-	/** What to press once it was done elsewhere. */
+	action?: NowAction | undefined
+	/** What to press once it was done elsewhere, or the way around it. */
 	other?: NowAction | undefined
+	/** Nothing is left to do here. */
+	done?: string | undefined
 }>
 
 export type NowText = Readonly<{
@@ -55,7 +64,7 @@ export type NowText = Readonly<{
 	offersHelp: boolean
 }>
 
-export const TURN = {
+const TURN = {
 	person: { label: "Your turn", tone: "live", icon: "UserIcon" },
 	agent: { label: "Your agent is working", tone: "done", icon: "LoaderIcon" },
 	maple: { label: "Maple is working", tone: "done", icon: "LoaderIcon" },
@@ -67,7 +76,13 @@ export const TURN = {
 }
 
 /** The one ending that is not `done`: a person stopped it. */
-export const STOPPED_TURN = { label: "Stopped", tone: "neutral", icon: "CircleXmarkIcon" } as const
+const STOPPED_TURN = { label: "Stopped", tone: "neutral", icon: "CircleXmarkIcon" } as const
+
+/** Whose turn it is. Once everything is in Maple, removing the old tools is only an offer. */
+export const turnOf = ({ turn, code }: Pick<V2MigrationNextStep, "turn" | "code">) => {
+	if (code === "stopped") return STOPPED_TURN
+	return TURN[code === "offer_removal" ? "done" : turn]
+}
 
 const copy = (label: string, task: PromptTask): NowAction => ({
 	_tag: "Copy",
@@ -115,13 +130,21 @@ const markMerged = ({ url }: V2MigrationPullRequest): NowAction => ({
 	url,
 })
 
-const pullRequestRow = (pullRequest: V2MigrationPullRequest, title: string, detail: string): NowRow => ({
-	icon: "PullRequestIcon",
-	title,
-	detail,
-	action: openPullRequest(pullRequest),
-	other: markMerged(pullRequest),
-})
+/** A closed one was replaced by another, so nobody has to look at it. */
+const notClosed = (pullRequests: ReadonlyArray<V2MigrationPullRequest>) =>
+	Arr.filter(pullRequests, (entry) => entry.state !== "closed")
+const isOnlyOne = (pullRequests: ReadonlyArray<V2MigrationPullRequest>): boolean =>
+	notClosed(pullRequests).length === 1
+
+/** Each one with its repository, so it is clear which are left. */
+const pullRequestRows = (pullRequests: ReadonlyArray<V2MigrationPullRequest>): ReadonlyArray<NowRow> =>
+	Arr.map(notClosed(pullRequests), (entry) => ({
+		title: pullRequestRepository(entry.url),
+		detail: pullRequestNumber(entry.url) ?? entry.title ?? "",
+		...(entry.state === "merged"
+			? { done: "Merged" }
+			: { action: openPullRequest(entry), other: markMerged(entry) }),
+	}))
 
 const leaveOut = ({ id, name }: V2MigrationTool): NowAction => ({
 	_tag: "SkipTool",
@@ -144,7 +167,6 @@ const accessNote = (tool: V2MigrationTool | undefined): string => {
 const accessRow = (tool: V2MigrationTool): NowRow => {
 	const create = createToken(tool)
 	return {
-		icon: "KeyIcon",
 		title: tool.name,
 		detail: tool.note ?? "Your agent has no access yet.",
 		action: create ?? leaveOut(tool),
@@ -152,25 +174,50 @@ const accessRow = (tool: V2MigrationTool): NowRow => {
 	}
 }
 
-const cardRow: NowRow = {
-	icon: "CreditCardIcon",
-	title: "Add a card",
-	detail: "The history is larger than what your plan or trial takes. A shorter history also works.",
-	action: addCard,
-}
-
-/** "1 of 4 services is live". */
+/** "12 of 15 services send live data". */
 export const servicesLiveLabel = (migration: V2Migration): string => {
 	const live = liveServices(migration).length
 	const planned = plannedServices(migration).length
-	return `${live} of ${countLabel(planned, "service")} ${live === 1 || planned === 1 ? "is" : "are"} live`
+	return `${live} of ${countLabel(planned, "service")} ${live === 1 || planned === 1 ? "sends" : "send"} live data`
+}
+
+/** Nothing arrived yet, each with the way to go on without it. The last service can't be left out. */
+const missingRows = (migration: V2Migration): ReadonlyArray<NowRow> => {
+	const planned = plannedServices(migration)
+	return Arr.map(
+		Arr.filter(planned, (service) => service.live_since === null),
+		({ name }) => ({
+			title: name,
+			detail: "Nothing received yet",
+			other:
+				planned.length === 1
+					? undefined
+					: ({ _tag: "SkipService", label: "Leave out", service: name } as const),
+		}),
+	)
+}
+
+/** While it still has a history to go on to. */
+const continueActions = (migration: V2Migration | null): NowAction | null =>
+	migration?.scope === "both" && migration.next_step.step === "live"
+		? { _tag: "Continue", label: "Continue to history" }
+		: null
+
+/** "Import your history for about $108", without a price while a size is unknown. */
+const importTitle = (migration: V2Migration | null): string => {
+	if (migration === null) return "Import your history"
+	const { total, hasUnknown } = usageOf(migration)
+	return hasUnknown ? "Import your history" : `Import your history for ${totalUsageLabel(total)}`
+}
+
+const goToOverview: NowAction = {
+	_tag: "Link",
+	label: "Go to Overview",
+	href: hrefOf(AppRoute.Home({ search: {} })),
+	isExternal: false,
 }
 
 type Text = Partial<NowText> & Pick<NowText, "title">
-
-const KEEP_BOTH: NowAction = { _tag: "Finish", label: "Keep both and finish" }
-
-const NOTHING_TO_DO = "Nothing for you to do. You can close this page."
 
 /** `code` alone when there is no migration yet. */
 const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, clock: Clock): Text => {
@@ -184,20 +231,19 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 	const remove = latestPullRequest(removals)
 	const sendName = pullRequestName(send)
 	const oldTools = tools.length === 0 ? "your old tools" : listOf(tools)
-	const keep = tools.length === 1 ? "keeps" : "keep"
 	const untilLabel =
 		until === null ? null : formatTimestampInTimezone(until, { timeZone: clock.timeZone, style: "range" })
 	switch (code) {
 		case "copy_prompt":
 			return {
 				title: "Paste this prompt into your coding agent",
-				detail: "Any agent that can run commands in your project works: Claude Code, Codex, Cursor and others.",
+				detail: "It does the rest with you.",
 				main: copy("Copy prompt", { _tag: "Move" }),
 			}
 		case "waiting_for_agent":
 			return {
 				title: "Waiting for your agent",
-				detail: "Paste the prompt into its chat. This page continues by itself when it connects. The code works for 1 hour.",
+				detail: "Paste the prompt into its chat. This page continues by itself when it connects.",
 				others: [copy("Copy again", { _tag: "Move" })],
 			}
 		case "code_expired":
@@ -224,10 +270,15 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 				main: copy("Copy prompt to continue", { _tag: "Continue" }),
 				offersHelp: true,
 			}
+		case "answer_questions":
+			return {
+				title: "Answer your agent's questions",
+				detail: "It asks in its chat what to move, and which repositories to look in.",
+			}
 		case "finding_tools":
 			return {
 				title: `Your agent is looking for ${tools.length > 0 ? "more" : "your"} tools`,
-				detail: "It searches your code for the observability tools you use. Nothing is changed.",
+				detail: "Nothing is changed.",
 			}
 		case "needs_access": {
 			const blocked = Arr.filter(migration?.tools ?? [], (tool) => tool.state === "needs_access")
@@ -276,38 +327,14 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 				main: copy("Copy prompt", { _tag: "FixPullRequest" }),
 			}
 		case "merge_pull_request": {
-			const open = Arr.filter(sends, (entry) => entry.state === "open")
-			const needsCard = migration?.needs_card === true
-			if (send === null || (open.length <= 1 && !needsCard))
-				return {
-					title: `Merge ${sendName} to start`,
-					detail: "It sends telemetry to Maple as well. Your current tools keep running.",
-					main: send === null ? null : openPullRequest(send),
-					others: send === null ? [] : [markMerged(send)],
-				}
-			return open.length <= 1
-				? {
-						title: "The plan is ready. Two steps start the import",
-						detail: `${oldTools} ${keep} receiving everything.`,
-						rows: [
-							cardRow,
-							pullRequestRow(send, `Merge ${sendName}`, "Merging accepts this plan."),
-						],
-					}
-				: {
-						title: `Merge ${open.length}${open.length < sends.length ? " more" : ""} pull requests to start`,
-						detail: `They send telemetry to Maple as well. ${oldTools} ${keep} receiving everything.`,
-						rows: [
-							...(needsCard ? [cardRow] : []),
-							...Arr.map(open, (entry) =>
-								pullRequestRow(
-									entry,
-									pullRequestLabel(entry.url),
-									entry.title ?? "Merging accepts this plan.",
-								),
-							),
-						],
-					}
+			const isOne = isOnlyOne(sends)
+			return {
+				title: "Merge to send live data to Maple",
+				detail: "Your current tools keep receiving everything.",
+				main: isOne && send !== null ? openPullRequest(send) : null,
+				others: isOne && send !== null ? [markMerged(send)] : [],
+				rows: isOne ? [] : pullRequestRows(sends),
+			}
 		}
 		case "waiting_for_data":
 			return {
@@ -325,32 +352,41 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 		case "services_going_live":
 			return {
 				title: migration === null ? "Your services go live" : servicesLiveLabel(migration),
-				detail: "Each one is imported up to the moment it goes live. Nothing for you to do.",
+				detail:
+					continueActions(migration) === null
+						? "The others join when they first send something."
+						: "You can go on with the history. The others join when they first send something.",
+				main: continueActions(migration),
+				rows: migration === null ? [] : missingRows(migration),
+			}
+		case "choose_history":
+			return {
+				title: importTitle(migration),
+				detail: "Same rates as live data. The price includes the first month of storage.",
+				main: { _tag: "Start", label: "Start import" },
 			}
 		case "add_card":
 			return {
-				title: "New data arrives, the import needs a card",
-				detail: "The history is larger than what your plan or trial takes. A shorter history below also works. Imported data is billed at Maple's normal rates, same as live data.",
+				title: "The import needs a card",
+				detail: "It is larger than your plan or trial covers. Fewer days also work.",
 				main: addCard,
 			}
 		case "uploading":
+		case "importing":
 			return {
-				title: "Your agent is sending your history",
-				detail: "Newest days first. Keep its chat open until it is done.",
+				title: "Importing your history",
+				detail: "You can close this page, but keep your agent running. We email you when it is done.",
 			}
 		case "waiting_for_last_day":
 			return {
 				title: "Waiting for the last day of history",
-				detail: "Your agent sends it once it is complete in your old tools. Keep its chat open.",
+				detail: "Your agent sends it once it is over. Keep it running.",
 				note: untilLabel === null ? null : `until ${untilLabel}`,
 			}
-		case "importing":
-			return { title: "Importing your history, newest days first", detail: NOTHING_TO_DO }
 		case "import_paused":
 			return {
 				title: "The import is paused",
-				detail: "New data keeps arriving.",
-				main: { _tag: "Resume", label: "Continue import" },
+				detail: "Tell your agent when it should go on.",
 			}
 		case "import_failed":
 			return {
@@ -368,65 +404,69 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 						? null
 						: `${countLabel(live.length, "other service")} ${live.length === 1 ? "is" : "are"} live.`,
 				main: copy("Copy prompt to fix it", { _tag: "FixService", service: name }),
-				others:
-					subject === null
+				others: [
+					...Arr.fromNullishOr(continueActions(migration)),
+					...(subject === null
 						? []
-						: [{ _tag: "SkipService", label: "Go on without it", service: subject }],
+						: [{ _tag: "SkipService", label: "Leave it out", service: subject } as const]),
+				],
 				offersHelp: true,
 			}
 		}
 		case "waiting_to_check":
 			return {
-				title: "Your history is in Maple",
-				detail: "Checking needs a full day of data in both tools.",
+				title: "Checking starts after a full day",
+				detail: "Both tools need the same 24 hours before they can be compared. We email you when it is time.",
 				note: untilLabel === null ? null : `until ${untilLabel}`,
 			}
 		case "start_check":
 			return {
-				title: "Tell your agent to finish",
-				detail: "Both tools now hold the same 24 hours, so everything can be compared.",
+				title: "Ask your agent to check everything",
+				detail: "It compares your dashboards and alerts in Maple with your old tools.",
 				main: copy("Copy prompt", { _tag: "Check" }),
 			}
 		case "checking":
 			return {
 				title: "Comparing Maple with your old tools",
-				detail: "Your agent repairs what differs. What it can't repair is left for you to decide.",
+				detail: "Your agent repairs what differs, and asks you only about the rest.",
 			}
 		case "turn_on_alerts": {
 			const ready = migration?.alerts_to_turn_on ?? []
-			const alerts = ready.length
 			return {
-				title: `${countLabel(alerts, "alert")} ${alerts === 1 ? "is ready. Turn it" : "are ready. Turn them"} on`,
-				detail: "Each one matches your old alert, or you accepted the difference. The old alerts keep running too.",
+				title: `Turn on ${countLabel(ready.length, "alert")} in Maple`,
+				detail: "They fire when your old ones do, so you may get both. You can also turn them on later under Alerts.",
 				main: { _tag: "TurnOnAlerts", itemIds: Arr.map(ready, ({ id }) => id) },
-				others: [{ _tag: "ReviewAlerts", label: "Review the list" }],
+				others: [{ _tag: "LeaveAlertsOff", label: "Not now" }],
 			}
 		}
+		case "review_check":
+			return {
+				title: "A few things need a look",
+				detail: "None of them stop you from using Maple. Skip what you don't need.",
+				main: { _tag: "FinishReview", label: "Finish" },
+			}
 		case "offer_removal":
 			return {
-				title: `Remove ${oldTools} from your code`,
-				detail: "Optional. Your agent opens a second pull request. Everything runs in both places until you merge it.",
-				main: copy("Copy prompt", { _tag: "Remove" }),
-				others: [KEEP_BOTH],
+				title: "You run on Maple",
+				detail: `${oldTools} still ${tools.length === 1 ? "receives" : "receive"} everything, until you remove ${tools.length === 1 ? "it" : "them"}.`,
+				main: goToOverview,
+				rows: [
+					{
+						title: `Remove your old ${tools.length === 1 ? "tool" : "tools"}`,
+						detail: "Optional. Your agent opens the pull requests.",
+						action: copy("Copy prompt", { _tag: "Remove" }),
+					},
+				],
 			}
 		case "merge_removal": {
-			const open = Arr.filter(removals, (entry) => entry.state === "open")
-			const isOne = open.length <= 1
+			const isOne = isOnlyOne(removals)
 			return {
-				title: `Remove ${oldTools} with ${isOne ? pullRequestName(remove) : `${open.length} pull requests`}`,
-				detail: "Take your time. Everything runs in both places until you merge.",
+				title: `Merge to remove your old ${tools.length === 1 ? "tool" : "tools"}`,
+				detail: "Mute the alerts there first. They can fire when the data stops.",
 				note: "Optional",
-				main: remove === null || !isOne ? null : openPullRequest(remove),
-				others: remove === null || !isOne ? [KEEP_BOTH] : [KEEP_BOTH, markMerged(remove)],
-				rows: isOne
-					? []
-					: Arr.map(open, (entry) =>
-							pullRequestRow(
-								entry,
-								pullRequestLabel(entry.url),
-								entry.title ?? `Removes ${oldTools}.`,
-							),
-						),
+				main: isOne && remove !== null ? openPullRequest(remove) : null,
+				others: isOne && remove !== null ? [markMerged(remove)] : [],
+				rows: isOne ? [] : pullRequestRows(removals),
 			}
 		}
 		case "finished": {
@@ -434,16 +474,11 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 				Arr.some(removals, (entry) => entry.state === "merged") &&
 				!Arr.some(removals, (entry) => entry.state === "open")
 			return {
-				title: "You run on Maple",
+				title: migration?.scope === "history" ? "Your history is in Maple" : "You run on Maple",
 				detail: isRemoved
 					? `${oldTools} ${tools.length === 1 ? "is" : "are"} out of your code.`
-					: `${oldTools} still ${tools.length === 1 ? "runs" : "run"} next to Maple.`,
-				main: {
-					_tag: "Link",
-					label: "Go to Overview",
-					href: hrefOf(AppRoute.Home({ search: {} })),
-					isExternal: false,
-				},
+					: `${oldTools} still ${tools.length === 1 ? "receives" : "receive"} everything.`,
+				main: goToOverview,
 			}
 		}
 		case "stopped":

@@ -24,7 +24,7 @@ import { Array as Arr, DateTime, Effect, Number as Num, Option, Record as Rec } 
 import { cleanLine } from "@maple/backend-core/text/clean-line"
 import { LINKED_KINDS, type LinkedKind } from "./maple-objects"
 import { namesOf, writeActivity } from "./migration-activity"
-import { finishWhenRemoved } from "./migration-end"
+import { finishWhenDone } from "./migration-end"
 import { counted } from "./migration-reports"
 import { isWaiting } from "./migration-view"
 
@@ -56,12 +56,22 @@ export interface MigrationComparison {
 	readonly note?: string | null | undefined
 }
 
-/** Both tools need a day of the same live data of every service before their numbers can be equal. */
+/**
+ * Both tools need a day of the same live data of every service before their numbers can be equal.
+ * Without live data the imported history is what they share.
+ */
 export const requireCheckMayStart = Effect.fnUntraced(function* (
 	db: MapleDb,
-	owner: { readonly orgId: OrgId; readonly id: MigrationId },
+	owner: Pick<MigrationRow, "orgId" | "id" | "scope" | "importState">,
 	now: number,
 ) {
+	if (owner.scope === "history") {
+		if (owner.importState === "done") return
+		return yield* new MigrationConflictError({
+			message: "The history is not all in Maple yet. Compare it once the import is done.",
+			migrationId: owner.id,
+		})
+	}
 	const rows = yield* db.run(
 		PG.from(MigrationServices)
 			.select("service", "skipped", "liveSince")
@@ -251,7 +261,7 @@ export const writeCheckFinished = Effect.fnUntraced(function* (
 			detail: cleanLine(summary),
 		},
 	])
-	yield* finishWhenRemoved(db, migration, "agent", now)
+	yield* finishWhenDone(db, migration, "agent", now)
 })
 
 // Alerts
@@ -342,5 +352,5 @@ export const writeAlertsTurnedOn = Effect.fnUntraced(function* (
 					detail: namesOf(names),
 				},
 	])
-	yield* finishWhenRemoved(db, migration, "person", now)
+	yield* finishWhenDone(db, migration, "person", now)
 })

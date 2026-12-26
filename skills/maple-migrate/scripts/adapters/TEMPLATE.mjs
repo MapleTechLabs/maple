@@ -54,7 +54,7 @@ export default {
 		}
 	},
 
-	// 3. What the tool holds, counted by the tool, and every dashboard, alert, SLO and monitor.
+	// 3. What the tool holds, counted by the tool, and every dashboard, alert, SLO, monitor and whatever else it holds.
 	async inventory(ctx) {
 		const { total, oldest } = await get(ctx, "logs/stats")
 		const dashboards = await get(ctx, "dashboards")
@@ -66,10 +66,12 @@ export default {
 				{ signal: "traces", unavailable: "Tool Name has no export for traces." },
 			],
 			items: dashboards.map((dashboard) => ({
-				kind: "dashboard", // or alert, slo, monitor, other
+				kind: "dashboard", // or alert, slo, monitor
+				// Anything else is "other", with what the tool calls it: kind_name: "Contact points".
 				source_id: dashboard.id,
 				source_url: dashboard.url,
 				name: dashboard.title,
+				detail: `${dashboard.panels.length} panels`, // One line that tells it apart. Optional.
 				// Saved as a file next to the script, for building it again in Maple.
 				definition: dashboard,
 				// When it is already clear that it can't move:

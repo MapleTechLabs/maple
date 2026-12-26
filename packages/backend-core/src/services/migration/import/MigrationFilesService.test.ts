@@ -284,7 +284,7 @@ describe("MigrationFilesService", () => {
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW)
 			const blocker = {
-				step: "import",
+				step: "history",
 				title: "Sentry is slow",
 				detail: null,
 				reportedAt: NOW,
@@ -333,7 +333,20 @@ describe("MigrationFilesService", () => {
 			const otherDay = fileOf([{ ...log("a"), time: `${nextDay}T10:00:00Z` }], { day: nextDay })
 			const busy = yield* Effect.flip(upload(otherDay))
 			assert.strictEqual(busy._tag, "@maple/http/errors/MigrationImportBusyError")
-			assert.include(busy.message, "begins once the first service sends live data")
+			assert.include(busy.message, "waits in Maple to be imported")
+			const setApproved = (importApprovedAt: number | null) =>
+				Database.use((database) =>
+					database.execute((db) =>
+						db.run(
+							PG.update(Migrations)
+								.set({ importApprovedAt })
+								.where(($) => [$.orgId.eq(ORG)]),
+						),
+					),
+				)
+			yield* setApproved(null)
+			assert.include((yield* Effect.flip(upload(otherDay))).message, "once the person starts it")
+			yield* setApproved(NOW)
 			assert.isTrue((yield* upload(fileOf([log("a")], { checkOnly: true }))).accepted)
 			// The day that was begun may be finished.
 			assert.isTrue((yield* upload(fileOf([log("a")], { part: 27 }))).accepted)
@@ -346,7 +359,7 @@ describe("MigrationFilesService", () => {
 					),
 				),
 			)
-			assert.include((yield* Effect.flip(upload(otherDay))).message, "still importing")
+			assert.include((yield* Effect.flip(upload(otherDay))).message, "waits in Maple to be imported")
 			yield* setState("imported")
 			assert.isTrue((yield* upload(otherDay)).accepted)
 		}).pipe(Effect.provide(world.layer))

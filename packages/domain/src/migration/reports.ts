@@ -3,6 +3,7 @@
 
 import { Schema } from "effect"
 import {
+	MIGRATION_KIND_NAME_MAX,
 	MIGRATION_NAME_MAX,
 	MIGRATION_NOTE_MAX,
 	MIGRATION_PROBLEM_MAX,
@@ -88,6 +89,12 @@ export const MigrationServiceReport = Schema.Struct({
 	).annotate({ description: "The service.name it sends to Maple under." }),
 	runtime: optional(text(MIGRATION_NAME_MAX, "What it runs on: Node.js, Next.js, Go.")),
 	setup_path: optional(text(MIGRATION_NOTE_MAX, "The file in the repository that starts its telemetry.")),
+	repository: optional(
+		text(
+			MIGRATION_NAME_MAX,
+			"The repository its code is in: acme/shop. The person sees it next to the service.",
+		),
+	),
 	tools: Schema.Array(MigrationToolSlug).annotate({
 		description: "The tools it sends to today, by short name.",
 	}),
@@ -96,10 +103,22 @@ export type MigrationServiceReport = typeof MigrationServiceReport.Type
 
 export const MigrationItemReport = Schema.Struct({
 	tool: MigrationToolSlug,
-	kind: MigrationItemKind,
+	kind: MigrationItemKind.annotate({
+		description:
+			"other: anything the tool holds that is none of these, such as contact points or saved searches. Name it with kind_name.",
+	}),
+	kind_name: optional(
+		text(
+			MIGRATION_KIND_NAME_MAX,
+			'With kind other: what the tool calls them, in the plural and always the same: "Contact points".',
+		),
+	),
 	source_id: requiredText(MIGRATION_NAME_MAX, "The item's id in the tool. Reporting it again updates it."),
 	source_url: optional(url("The item's page in the tool.")),
 	name: requiredText(MIGRATION_NAME_MAX, "The item's name in the tool."),
+	detail: optional(
+		text(MIGRATION_NAME_MAX, "One short line that tells it apart: 12 panels, folder Payments."),
+	),
 	state: MigrationItemState.annotate({
 		description:
 			"found: it exists in the tool. created: you made its equal in Maple; needs maple_id. cannot_move: Maple has no equal; needs a reason. stays: it belongs to a product Maple does not have, so it stays in the tool; needs a reason. skipped: left out on purpose.",
@@ -158,7 +177,10 @@ export const MigrationExpectedValue = Schema.Struct({
 export type MigrationExpectedValue = typeof MigrationExpectedValue.Type
 
 export const MigrationComparisonNote = optional(
-	text(MIGRATION_NOTE_MAX, "Why the numbers differ, in one line for the person."),
+	text(
+		MIGRATION_NOTE_MAX,
+		"Why the numbers differ, in one line for the person. Use the very same words for every item with the same cause: the person then decides about them at once.",
+	),
 )
 export const MigrationCheckSummary = optional(
 	text(MIGRATION_NOTE_MAX, "One line for the person on what still differs and why."),

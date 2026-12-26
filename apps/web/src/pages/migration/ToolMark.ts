@@ -1,24 +1,50 @@
 import type { Html } from "effect/ui/html"
-import { Icon } from "@maple/views/kit/Icon"
-import { Record as Rec } from "effect"
+import { HStack } from "@maple/views/kit/Stack"
+import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
+import { TOOL_MARKS } from "./tool-marks"
 
-// A tool's own mark in the text colour, for the tools Maple ships an adapter for; a plug for any other.
+// A tool's own mark in the text colour, or a tile with its first letter where we have none. Whether
+// Maple ships a script for the tool is said in words beside it.
 
-const MARKS = {
-	sentry: "M13.91 2.505c-.873-1.448-2.972-1.448-3.844 0L6.904 7.92a15.478 15.478 0 0 1 8.53 12.811h-2.221A13.301 13.301 0 0 0 5.784 9.814l-2.926 5.06a7.65 7.65 0 0 1 4.435 5.848H2.194a.365.365 0 0 1-.298-.534l1.413-2.402a5.16 5.16 0 0 0-1.614-.913L.296 19.275a2.182 2.182 0 0 0 .812 2.999 2.24 2.24 0 0 0 1.086.288h6.983a9.322 9.322 0 0 0-3.845-8.318l1.11-1.922a11.47 11.47 0 0 1 4.95 10.24h5.915a17.242 17.242 0 0 0-7.885-15.28l2.244-3.845a.37.37 0 0 1 .504-.13c.255.14 9.75 16.708 9.928 16.9a.365.365 0 0 1-.327.543h-2.287c.029.612.029 1.223 0 1.831h2.297a2.206 2.206 0 0 0 1.922-3.31z",
-	posthog:
-		"M9.854 14.5 5 9.647.854 5.5A.5.5 0 0 0 0 5.854V8.44a.5.5 0 0 0 .146.353L5 13.647l.147.146L9.854 18.5l.146.147v-.049c.065.03.134.049.207.049h2.586a.5.5 0 0 0 .353-.854L9.854 14.5zm0-5-4-4a.487.487 0 0 0-.409-.144.515.515 0 0 0-.356.21.493.493 0 0 0-.089.288V8.44a.5.5 0 0 0 .147.353l9 9a.5.5 0 0 0 .853-.354v-2.585a.5.5 0 0 0-.146-.354l-5-5zm1-4a.5.5 0 0 0-.854.354V8.44a.5.5 0 0 0 .147.353l4 4a.5.5 0 0 0 .853-.354V9.854a.5.5 0 0 0-.146-.354l-4-4zm12.647 11.515a3.863 3.863 0 0 1-2.232-1.1l-4.708-4.707a.5.5 0 0 0-.854.354v6.585a.5.5 0 0 0 .5.5H23.5a.5.5 0 0 0 .5-.5v-.6c0-.276-.225-.497-.499-.532zm-5.394.032a.8.8 0 1 1 0-1.6.8.8 0 0 1 0 1.6zM.854 15.5a.5.5 0 0 0-.854.354v2.293a.5.5 0 0 0 .5.5h2.293c.222 0 .39-.135.462-.309a.493.493 0 0 0-.109-.545L.854 15.501zM5 14.647.854 10.5a.5.5 0 0 0-.854.353v2.586a.5.5 0 0 0 .146.353L4.854 18.5l.146.147h2.793a.5.5 0 0 0 .353-.854L5 14.647z",
-	datadog:
-		"M19.57 17.04l-1.99-1.31-1.66 2.78-1.93-.56-1.70 2.60.08.82 9.27-1.71-.53-5.79zm-8.64-2.49l1.48-.20c.24.10.40.15.69.22.45.11.97.23 1.74-.16.18-.08.55-.43.70-.62l6.09-1.10.62 7.52-10.44 1.88zm11.32-2.71l-.60.11L20.48 0 .78 2.28l2.42 19.69 2.30-.33c-.18-.26-.47-.58-.96-.98-.68-.56-.44-1.52-.03-2.12.53-1.02 3.26-2.32 3.10-3.95-.05-.59-.15-1.36-.70-1.89-.02.22.01.43.01.43s-.22-.28-.34-.68c-.11-.15-.2-.19-.31-.4-.08.23-.07.50-.07.50s-.18-.43-.21-.80c-.11.16-.13.48-.13.48s-.24-.69-.18-1.06c-.11-.32-.43-.96-.34-2.42.6.42 1.92.32 2.44-.43.17-.25.28-.93-.08-2.29-.24-.86-.83-2.16-1.06-2.65l-.02.02c.12.39.37 1.22.47 1.62.29 1.21.37 1.64.23 2.20-.11.48-.39.80-1.10 1.16-.71.35-1.65-.51-1.71-.56-.69-.55-1.22-1.44-1.28-1.88-.06-.47.27-.76.44-1.15-.24.07-.51.19-.51.19s.32-.33.72-.62c.16-.10.26-.17.43-.32a9.76 9.76 0 0 0-.45.00s.42-.22.85-.39c-.31-.01-.62-.00-.62-.00s.93-.41 1.67-.72c.50-.20 1.00-.14 1.28.25.36.53.75.81 1.56.99.50-.22.65-.33 1.28-.50.55-.61.99-.68.99-.68s-.21.19-.27.51c.31-.24.66-.45.66-.45s-.13.16-.25.42l.03.04c.36-.22.79-.39.79-.39s-.12.15-.26.35c.27-.00.83.01 1.05.03 1.28.02 1.55-1.37 2.04-1.55.61-.22.89-.35 1.94.68.90.88 1.60 2.47 1.25 2.83-.29.29-.87-.11-1.51-.91a3.46 3.46 0 0 1-.71-1.56 1.53 1.53 0 0 0-.49-.85s.23.51.23.96c0 .24.03 1.16.42 1.68-.03.07-.05.37-.1.43-.45-.55-1.44-.95-1.60-1.06.54.44 1.79 1.46 2.27 2.44.45.92.18 1.77.41 1.99.06.06.97 1.19 1.15 1.76.30.99.01 2.03-.38 2.68l-1.11.17c-.16-.04-.27-.06-.42-.15.08-.14.24-.5.24-.57l-.06-.11c-.34.49-.93.97-1.41 1.24-.63.35-1.36.30-1.83.15-1.34-.41-2.62-1.32-2.93-1.56 0 0-.01.19.04.23.34.38 1.11 1.07 1.87 1.56l-1.60.17.75 5.90c-.33.04-.39.07-.75.12-.32-1.14-.94-1.89-1.62-2.33-.59-.38-1.42-.47-2.21-.31l-.05.05a2.85 2.85 0 0 1 1.86.44c.65.41 1.18 1.48 1.37 2.12.24.82.42 1.7-.24 2.63-.47.66-1.86 1.02-2.98.23.3.48.70.87 1.25.95.80.11 1.57-.03 2.10-.57.45-.46.69-1.43.62-2.45l.71-.10.25 1.83 11.82-1.42z",
-} as const
+/** Short names an agent may choose for a product of these. */
+const ALIASES: ReadonlyArray<readonly [string, keyof typeof TOOL_MARKS]> = [
+	["loki", "grafana"],
+	["tempo", "grafana"],
+	["mimir", "grafana"],
+	["kibana", "elastic"],
+	["aws", "cloudwatch"],
+	["amazon", "cloudwatch"],
+	["gcp", "googlecloud"],
+	["stackdriver", "googlecloud"],
+	["microsoftazure", "azure"],
+	["applicationinsights", "azure"],
+	["appinsights", "azure"],
+	["logtail", "betterstack"],
+	["signalfx", "splunk"],
+	["ga4", "googleanalytics"],
+]
 
-const hasMark = (tool: string): tool is keyof typeof MARKS => Rec.has<string, string>(MARKS, tool)
+/** The longest first, so a longer name is never taken for a shorter one it starts with. */
+const NAMES: ReadonlyArray<readonly [string, keyof typeof TOOL_MARKS]> = Arr.sort(
+	[...Arr.map(Rec.keys(TOOL_MARKS), (id) => [id, id] as const), ...ALIASES],
+	Order.flip(Order.mapInput(Order.Number, ([name]: readonly [string, unknown]) => name.length)),
+)
+
+/** `grafana-loki` and `sentry-eu` have the marks of Grafana and Sentry. */
+export const markOf = (tool: string): keyof typeof TOOL_MARKS | null => {
+	const plain = Str.replaceAll("-", "")(tool)
+	return Option.match(
+		Arr.findFirst(NAMES, ([name]) => Str.startsWith(name)(plain)),
+		{ onNone: () => null, onSome: ([, id]) => id },
+	)
+}
 
 /** Decorative: the tool's name or signal stands beside it. */
-export const ToolMark = <M>(h: Html.H<M>, tool: string) => {
-	const svg = h.svg.attrs({ class: "size-4 shrink-0", viewBox: "0 0 24 24", "aria-hidden": "true" })
-	if (tool === "signoz")
-		return svg.children(
+export const ToolMark = <M>(h: Html.H<M>, tool: string, name: string) => {
+	const svg = (box: string) =>
+		h.svg.attrs({ class: "size-4 shrink-0", viewBox: box, "aria-hidden": "true" })
+	if (Str.startsWith("signoz")(tool))
+		return svg("0 0 24 24").children(
 			h.path.attrs({
 				d: "M1.5 12C4.5 6.6 8 4.4 12 4.4S19.5 6.6 22.5 12C19.5 17.4 16 19.6 12 19.6S4.5 17.4 1.5 12Z",
 				stroke: "currentColor",
@@ -27,7 +53,15 @@ export const ToolMark = <M>(h: Html.H<M>, tool: string) => {
 			}),
 			h.circle.attrs({ cx: "12", cy: "12", r: "3.6", fill: "currentColor" }),
 		)
-	return hasMark(tool)
-		? svg.children(h.path.attrs({ d: MARKS[tool], fill: "currentColor" }))
-		: Icon(h, "PlugIcon", { size: 16, className: "shrink-0" })
+	const mark = markOf(tool)
+	return mark === null
+		? HStack(h, {
+				as: "span",
+				justify: "center",
+				className:
+					"size-4 shrink-0 rounded-xs bg-surface-strong text-3xs font-semibold text-foreground",
+			})
+				.attr("aria-hidden", "true")
+				.children(Str.toUpperCase(Str.takeLeft(1)(name)))
+		: svg(TOOL_MARKS[mark].box).children(h.path.attrs({ d: TOOL_MARKS[mark].path, fill: "currentColor" }))
 }

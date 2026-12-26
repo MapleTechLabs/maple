@@ -1,171 +1,149 @@
-/** Whether Maple shows what the old tools show, and what is left for a person to decide. */
-import type { V2Migration } from "@maple/domain/http/v2"
+/** The check: how far the comparison is, and what it left for a person to decide. */
+import type { V2Migration, V2MigrationItem } from "@maple/domain/http/v2"
 import type { MigrationItemKind } from "@maple/domain/migration/model"
 import { countLabel } from "@maple/ui/lib/format"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
-import { SegmentedBar } from "@maple/views/kit/Meter"
-import { Panel, PanelHeader } from "@maple/views/kit/Panel"
-import {
-	NumericTableCell,
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@maple/views/kit/Table"
-import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Number as Num, Predicate } from "effect"
-import { itemTotals, notMoved, plannedServices, presentKinds, setupKinds } from "./derive"
-import { activeToolNames, kindCount, listOf } from "./format"
-import { FIRST_CELL, LAST_CELL, NameCell, WIDE_CELL } from "./name-cell"
-import { ExplainedRow, type H, KIND_ICON, KindIcon, openItems, RowList } from "./view-parts"
+import { ErrorState } from "@maple/views/kit/ErrorState"
+import { SkeletonList } from "@maple/views/kit/Skeleton"
+import { Array as Arr, Number as Num } from "effect"
+import { failureOf, latestValueOf } from "../../queries/result"
+import type { MigrationQueries } from "./def"
+import { cannotMoveTotal, countOf, isSameDifference, setupKinds } from "./derive"
+import { KIND_LABEL, kindCount } from "./format"
+import { type Difference, MigrationMessage } from "./messages"
+import { type H, KindIcon, LineRow, type Part, RowList } from "./view-parts"
 
-const Figure = (h: H, value: number, tone: "foreground" | "primary", className?: string) =>
-	NumericTableCell(h, className).children(
-		Typography(h, { size: "ui", tone: value === 0 ? "subtle" : tone }).children(
-			value.toLocaleString("en-US"),
-		),
-	)
-
-const ResultRow = (h: H, migration: V2Migration, kind: MigrationItemKind) => {
-	const totals = itemTotals(migration, kind)
-	const open = Num.sumAll([totals.created, -totals.settled, -totals.differs])
-	const missing = notMoved(totals)
-	return TableRow(h)
-		.key(kind)
-		.children(
-			NameCell(h, {
-				mark: KindIcon(h, kind),
-				name: kindCount(totals.found, kind),
-				detail:
-					Arr.join(
-						Arr.filter(
-							[
-								totals.accepted > 0 && `${totals.accepted.toLocaleString("en-US")} accepted`,
-								missing > 0 && `${missing.toLocaleString("en-US")} not created`,
-							],
-							Predicate.isString,
-						),
-						", ",
-					) || null,
-				onOpen: openItems({ kind }),
-			}),
-			TableCell(h, `w-1/2 ${WIDE_CELL}`).children(
-				SegmentedBar(h, {
-					className: "min-w-40",
-					label: `${totals.matches} match, ${totals.accepted} accepted, ${totals.differs} differ, ${open} not compared yet`,
-					total: totals.found,
-					segments: [
-						{ key: "match", value: totals.settled, className: "bg-severity-info" },
-						{ key: "differ", value: totals.differs, className: "bg-primary" },
-						{ key: "open", value: open, className: "bg-severity-debug-a3" },
-					],
-				}),
-			),
-			Figure(h, totals.matches, "foreground"),
-			Figure(h, totals.differs, "primary"),
-			Figure(h, totals.cannot_move, "foreground", LAST_CELL),
-		)
-}
-
-export const ResultPanel = (h: H, migration: V2Migration) => {
-	const kinds = setupKinds(migration)
+/** How many of each kind are compared. */
+export const CompareProgress = (h: H, migration: V2Migration) => {
+	const kinds = Arr.filter(setupKinds(migration), (kind) => countOf(migration, kind, "created") > 0)
 	if (kinds.length === 0) return null
-	return Panel(h).children(
-		PanelHeader(h, {
-			title: "Result",
-			description: "Each one is compared with its original over the same time",
+	const comparedOf = (kind: MigrationItemKind) =>
+		Num.sumAll([
+			countOf(migration, kind, "matches"),
+			countOf(migration, kind, "differs"),
+			countOf(migration, kind, "accepted"),
+		])
+	return RowList(
+		h,
+		Arr.map(kinds, (kind) => {
+			const created = countOf(migration, kind, "created")
+			const compared = comparedOf(kind)
+			return LineRow(h, {
+				mark: KindIcon(h, kind),
+				title: KIND_LABEL[kind],
+				detail: `${compared.toLocaleString("en-US")} of ${created.toLocaleString("en-US")} compared`,
+				trailing:
+					compared === created
+						? Badge(h, { variant: "ok" }).children("Done")
+						: compared === 0
+							? Badge(h, { variant: "muted" }).children("Up next")
+							: Badge(h, { variant: "done" }).children("Comparing"),
+			})
 		}),
-		Table(h, { ariaLabel: "Result" }).children(
-			TableHeader(h).children(
-				TableRow(h).children(
-					TableHead(h, ["What"], FIRST_CELL),
-					TableHead(h, [], WIDE_CELL),
-					TableHead(h, ["Match"], "text-right"),
-					TableHead(h, ["Differ"], "text-right"),
-					TableHead(h, ["Can't move"], `text-right ${LAST_CELL}`),
+	)
+}
+
+const differenceOf = (item: V2MigrationItem): Difference => ({
+	kind: item.kind,
+	note: item.check?.note ?? null,
+})
+
+/** The items that differ for this reason. */
+export const itemsWith = (
+	items: ReadonlyArray<V2MigrationItem>,
+	difference: Difference,
+): ReadonlyArray<V2MigrationItem> =>
+	Arr.filter(items, (item) => isSameDifference(differenceOf(item), difference))
+
+const RowButton = (h: H, label: string, name: string, message: MigrationMessage) =>
+	Button(h, { variant: "outline", size: "sm" }, [label])
+		.attr("aria-label", `${label}: ${name}`)
+		.on("click", message)
+
+/** What has no equal in Maple, as one line; none without any. */
+const cannotMoveRows = (h: H, migration: V2Migration): ReadonlyArray<Part> => {
+	const total = cannotMoveTotal(migration)
+	if (total === 0) return []
+	const title = countLabel(total, "item")
+	return [
+		LineRow(h, {
+			mark: KindIcon(h, "other"),
+			title,
+			detail: total === 1 ? "Has no equal in Maple" : "Have no equal in Maple",
+			trailing: RowButton(h, "See list", title, MigrationMessage.OpenedCannotMove()),
+		}),
+	]
+}
+
+/** What the comparison came to, for each kind. */
+export const CheckResult = (h: H, migration: V2Migration) => {
+	const kinds = Arr.filter(setupKinds(migration), (kind) => countOf(migration, kind, "created") > 0)
+	return RowList(h, [
+		...Arr.map(kinds, (kind) => {
+			const matches = countOf(migration, kind, "matches")
+			const accepted = countOf(migration, kind, "accepted")
+			const differs = countOf(migration, kind, "differs")
+			const compared = Num.sumAll([matches, accepted, differs])
+			const parts = [
+				[matches, "the same"],
+				[accepted, "different, accepted"],
+				[differs, "different"],
+				[Num.subtract(countOf(migration, kind, "created"), compared), "not compared"],
+			] as const
+			return LineRow(h, {
+				mark: KindIcon(h, kind),
+				title: KIND_LABEL[kind],
+				detail: Arr.join(
+					Arr.flatMap(parts, ([count, words]) =>
+						count > 0 ? [`${count.toLocaleString("en-US")} ${words}`] : [],
+					),
+					"; ",
 				),
-			),
-			TableBody(h).children(Arr.map(kinds, (kind) => ResultRow(h, migration, kind))),
-		),
-	)
+			})
+		}),
+		...cannotMoveRows(h, migration),
+	])
 }
 
-const DIFFERS_DETAIL = "Compare each one, then accept it or let your agent repair it."
-
-/** What the agent could not repair, one row per kind. Nothing to show while everything matches. */
-export const LeftPanel = (h: H, migration: V2Migration) => {
-	const rows = Arr.filter(presentKinds(migration), (kind) => itemTotals(migration, kind).differs > 0)
-	if (rows.length === 0) return null
-	return Panel(h).children(
-		PanelHeader(h, { title: "Left for you", description: "None of it blocks using Maple" }),
-		RowList(
-			h,
-			Arr.map(rows, (kind) => {
-				const { differs } = itemTotals(migration, kind)
-				return ExplainedRow(h, {
-					icon: KIND_ICON[kind],
-					title: `${kindCount(differs, kind)} ${differs === 1 ? "differs" : "differ"}`,
-					detail: DIFFERS_DETAIL,
-					trailing: Button(h, { variant: "outline", size: "sm" }, ["Compare"])
-						.attr("aria-label", `Compare ${kindCount(differs, kind)}`)
-						.on("click", openItems({ kind, checkState: "differs" })),
+/** One line per reason, so one decision never covers unrelated items. */
+export const ReviewRows = (h: H, migration: V2Migration, read: MigrationQueries["differing"]) => {
+	const differing = Num.sumAll(Arr.map(migration.item_counts, (count) => count.differs))
+	const page = latestValueOf(read)
+	const items = page?.data ?? null
+	const failure = failureOf(read)
+	if (differing > 0 && items === null)
+		return failure === null
+			? SkeletonList(h, { rows: 2, label: "Loading what is left" })
+			: ErrorState(h, {
+					failure,
+					title: "Couldn't load what is left",
+					variant: "row",
+					onRetry: MigrationMessage.ClickedRetry(),
 				})
-			}),
-		),
-	)
+	const shown = items ?? []
+	const later = page == null || page.nextCursor === null ? 0 : Num.subtract(differing, shown.length)
+	return RowList(h, [
+		...Arr.map(Arr.dedupeWith(Arr.map(shown, differenceOf), isSameDifference), (difference) => {
+			const title = kindCount(itemsWith(shown, difference).length, difference.kind)
+			return LineRow(h, {
+				mark: KindIcon(h, difference.kind),
+				title,
+				detail:
+					difference.note ??
+					(difference.kind === "alert" ? "Would fire at other times" : "Show other numbers"),
+				trailing: RowButton(h, "Review", title, MigrationMessage.OpenedDifference({ difference })),
+			})
+		}),
+		...(later > 0
+			? [
+					LineRow(h, {
+						mark: KindIcon(h, "other"),
+						title: `${later.toLocaleString("en-US")} more`,
+						detail: "Listed once these are decided",
+					}),
+				]
+			: []),
+		...cannotMoveRows(h, migration),
+	])
 }
-
-/** What to know before the old tools leave the code. */
-export const BeforeRemovalPanel = (h: H, migration: V2Migration) => {
-	const alerts = itemTotals(migration, "alert")
-	const missing = Num.subtract(alerts.found, alerts.settled)
-	const services = plannedServices(migration).length
-	return Panel(h).children(
-		PanelHeader(h, { title: "Before you merge" }),
-		RowList(h, [
-			ExplainedRow(h, {
-				icon: "CircleCheckIcon",
-				iconClass: "text-severity-info",
-				title: "A full day of data is compared",
-				detail: `${countLabel(services, "service")} ${services === 1 ? "sends" : "send"} to Maple.`,
-				trailing: Badge(h, { variant: "ok" }).children("Done"),
-			}),
-			...(alerts.found === 0
-				? []
-				: [
-						ExplainedRow(h, {
-							icon: "AlertWarningIcon",
-							iconClass: "text-severity-warn",
-							title: "Mute the old alerts",
-							detail: `They can notify you when data stops arriving in ${listOf(activeToolNames(migration))}.`,
-						}),
-					]),
-			...(missing <= 0
-				? []
-				: [
-						ExplainedRow(h, {
-							icon: "AlertWarningIcon",
-							iconClass: "text-severity-warn",
-							title: `${countLabel(missing, "alert")} ${missing === 1 ? "is not in Maple or does" : "are not in Maple or do"} not match`,
-							detail: "After the merge the old ones no longer see new data.",
-							trailing: Button(h, { variant: "outline", size: "sm" }, ["See the alerts"]).on(
-								"click",
-								openItems({ kind: "alert" }),
-							),
-						}),
-					]),
-		]),
-	)
-}
-
-export const cannotMoveKinds = (migration: V2Migration) =>
-	Arr.filter(
-		Arr.map(presentKinds(migration), (kind) => ({
-			kind,
-			count: itemTotals(migration, kind).cannot_move,
-		})),
-		({ count }) => count > 0,
-	)

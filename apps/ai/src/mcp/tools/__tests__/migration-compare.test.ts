@@ -416,7 +416,10 @@ const withItems = <A, E>(
 				tools: [{ tool: "sentry", name: "Sentry", state: "read", signals: [] }],
 				finished: true,
 			})
-			yield* sql(db, "update migrations set import_state = 'done', connected_at = now()")
+			yield* sql(
+				db,
+				"update migrations set scope = 'both', import_approved_at = now(), import_state = 'done', connected_at = now()",
+			)
 			yield* migrations.reportServices(orgId, [{ service: "checkout", tools: ["sentry"] }])
 			yield* sql(db, "update migration_services set live_since = $1::jsonb", [
 				JSON.stringify({ traces: liveSince, logs: null, metrics: null }),

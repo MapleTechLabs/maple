@@ -43,6 +43,17 @@ node .maple-migration/run.mjs tool <name> '{"key":"value"}' # call it, or @file.
 
 Write the command out each time: a shell variable that holds the whole command fails in zsh.
 
+**Ask before you start**, in one message:
+
+1. What should move: new live data, the history, or both? Live data needs a pull request that they merge. History comes from the old tools and changes no code.
+2. Look first whether this repository holds the whole system, as a monorepo does, or one part of it. For a part, name the other repositories you can find (next to this one on disk, `gh repo list <owner>`) and ask whether to include all of them. For a monorepo don't ask.
+
+Report the first answer, `both`, `live` or `history`:
+
+```bash
+node .maple-migration/run.mjs tool update_migration '{"scope":"both"}'
+```
+
 More than one repository: keep this folder where it is, call the runner by its path, and open one pull request per repository.
 
 ## 2. Find
@@ -56,10 +67,10 @@ Look for every tool that receives telemetry, product events, session recordings,
 
 ```bash
 node .maple-migration/run.mjs tool report_migration_tools '{"tools":[{"tool":"sentry","name":"Sentry","state":"found"}]}'
-node .maple-migration/run.mjs tool report_migration_services '{"services":[{"service":"checkout-api","runtime":"node","setup_path":"apps/api/src/instrument.ts","tools":["sentry","datadog"]}]}'
+node .maple-migration/run.mjs tool report_migration_services '{"services":[{"service":"checkout-api","runtime":"node","repository":"acme/shop","setup_path":"apps/api/src/instrument.ts","tools":["sentry","datadog"]}]}'
 ```
 
-`service` is the `service.name` it will have in Maple. Keep the name of the old tool; when two tools use different ones, take the one from OpenTelemetry or tracing. A tool that is in the code and not in use is `skipped` with a note.
+The person sees tools and services side by side, so name the `repository` of each. `service` is the `service.name` it will have in Maple. Keep the name of the old tool; when two tools use different ones, take the one from OpenTelemetry or tracing. A tool that is in the code and not in use is `skipped` with a note.
 
 Get the adapter of each tool, with `<tool>` one of `sentry`, `posthog` or `signoz`. For any other tool you write it: https://maple.dev/migrate/spec.md has everything for that.
 
@@ -91,7 +102,9 @@ node .maple-migration/run.mjs sample --adapter <tool>.mjs      # checks a few re
 
 When every tool is `read` or `skipped`, call `report_migration_tools` with `{"tools":[],"finished":true}`.
 
-## 3. Pull request
+## 3. Live data
+
+Only when live data moves. For the history alone, change no code and go on with step 4.
 
 Every service that sends to an old tool also sends to Maple. The old tool keeps working as before.
 
@@ -115,19 +128,21 @@ The pull request says what changes per service, that the old tool stays, that th
 node .maple-migration/run.mjs tool report_migration_pull_request '{"url":"<url>","purpose":"send","state":"open","title":"<title>"}'
 ```
 
-Give the person the link and ask them to merge and deploy it. Tell them that imported history is usage at Maple's normal rates, the same as live data, and that they can change the days on the Migration page until the import starts.
+Give the person the link and ask them to merge and deploy it.
 
-## 4. Upload
+## 4. History
 
-When `get_migration` says so, send the history, with every adapter in one command:
+Only when the history moves. When `get_migration` says so, start the upload, with every adapter in one command:
 
 ```bash
 node .maple-migration/run.mjs upload --adapter <tool>.mjs --adapter <other tool>.mjs --wait
 ```
 
-Run it in the background with its output in a file. It sends the days selected in Maple, the newest first, each an hour after it ended, and goes on until every service is live and the last day is sent. It waits by itself while Maple imports or a server is down. If a service no longer runs, the person can leave it out on the Migration page, else the last day waits for it. After a stop, run it again: it sends only what is missing.
+Run it in the background with its output in a file. It waits until the person has chosen the days and pressed Start import on the Migration page, where they see the price: imported history is usage at Maple's normal rates, the same as live data. You can't start it for them. Then it sends the days selected in Maple, the newest first, each an hour after it ended, and goes on until every service is live and the last day is sent. It waits by itself while Maple imports or a server is down. If a service no longer runs, the person can leave it out on the Migration page, else the last day waits for it. After a stop, run it again: it sends only what is missing.
 
 `DIFFERS` means the tool counts another number than the adapter read. Find out why, fix the adapter and send that day again with `--day <day> --again`. That works until Maple has imported the day, so look at the first lines soon.
+
+When the person asks for a pause, call `update_migration` with `{"import":"pause"}`, and with `resume` to go on.
 
 A line with `left out`, `cut=`, `note:` or `can be missing` is a gap in the history. Read the whole output for them, report each with `report_migration_problem`, so that it is on the Migration page, and tell the person before the old tool goes.
 
@@ -158,7 +173,7 @@ node .maple-migration/run.mjs tool link_migration_items @.maple-migration/items.
 
 ## 6. Check
 
-Both tools need a day of the same live data. `get_migration` says when it is time and lists what is not compared yet.
+Both tools need a day of the same live data. When only the history moves, compare the last 24 full hours that were imported instead. `get_migration` says when it is time and lists what is not compared yet.
 
 You read the numbers from the old tool; Maple works out its own and decides whether they match. For each dashboard, alert, SLO and monitor you made, take the last 24 full hours in UTC and write what the old tool shows to `.maple-migration/compare.json`:
 
@@ -180,13 +195,13 @@ node .maple-migration/run.mjs tool compare_migration_item @.maple-migration/comp
 - SLO: `attainment`, in percent. Monitor: `interval_seconds`. Both in the same form.
 - Use the unit of the Maple widget. The answer shows it.
 
-Send what the old tool shows, also when it looks wrong, and never adjust a number to make it fit. When one differs, the answer lists the likely causes in order: repair the object in Maple and compare it again. If a difference is right, or you can't repair it, compare once more with a `note` saying why in one line, such as `"Maple leaves out health checks"`. Only the person can accept it.
+Send what the old tool shows, also when it looks wrong, and never adjust a number to make it fit. When one differs, the answer lists the likely causes in order: repair the object in Maple and compare it again. If a difference is right, or you can't repair it, compare once more with a `note` saying why in one line, such as `"Maple leaves out health checks"`. Use the very same words for every item with the same cause: the Migration page shows them as one line, and the person decides about them at once. Only they can accept it.
 
-When everything is compared, call `finish_migration_check`, with a `summary` of one line and at most 300 characters. The person then turns the alerts on, on the Migration page. Do it yourself only when they ask. The page does not list the burn-rate alerts of SLOs: ask whether you should turn those on, with `manage_slo`, the action `update` and `"alerting_enabled":true`.
+When everything is compared, call `finish_migration_check`, with a `summary` of one line and at most 300 characters. The person then turns the alerts on and looks at what is left, on the Migration page. Do it yourself only when they ask. They may ask you to change some of the items that differ: repair them and compare them again. The page does not list the burn-rate alerts of SLOs: ask whether you should turn those on, with `manage_slo`, the action `update` and `"alerting_enabled":true`.
 
 ## 7. Remove
 
-Offer it once the check is done. A second pull request removes the old tools: packages, init code, environment variables, build plugins, proxy routes, agents. Keep what `stays`. Report it with `"purpose":"remove"`.
+Only when live data moved. Offer it once the check is done. A second pull request removes the old tools: packages, init code, environment variables, build plugins, proxy routes, agents. Keep what `stays`. Report it with `"purpose":"remove"`.
 
 List for the person what only they can do afterwards: mute the old alerts, revoke the access they created for this, download what they want to keep, cancel the plan.
 
@@ -197,9 +212,9 @@ Report the merge. That finishes the migration and ends the runner's key. Then de
 Send `report_migration_problem` whenever something was wrong, missing, unclear or took long, also after you solved it, and when you changed an adapter of ours. No customer data:
 
 ```bash
-node .maple-migration/run.mjs tool report_migration_problem '{"step":"import","tool":"sentry","problem":"The events API refused a range of 90 days.","helped":"Asking for 14 days at a time."}'
+node .maple-migration/run.mjs tool report_migration_problem '{"step":"history","tool":"sentry","problem":"The events API refused a range of 90 days.","helped":"Asking for 14 days at a time."}'
 ```
 
-`step` is one of `connect`, `find`, `plan`, `import`, `check`, `remove`.
+`step` is one of `connect`, `find`, `live`, `history`, `check`, `remove`.
 
 When you can't go on, add `"blocking":true` and a short `"title"`. Tell the person what is in the way and that they can reach out to support@maple.dev or https://discord.gg/BnXjKuwJqP.
