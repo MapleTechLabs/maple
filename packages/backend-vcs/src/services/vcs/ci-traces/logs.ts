@@ -11,45 +11,20 @@ import type { WorkflowJobJob } from "@maple/domain/http"
 import { Number as Num, Order, Stream, Array as Arr, String as Str } from "effect"
 import { timestampMs } from "@maple/backend-platform/time"
 import {
-	type OtlpKeyValue,
-	SCOPE_NAME,
 	attrs,
-	ciStepName,
-	ciTraceId,
-	jobSpanId,
-	resourceOf,
-	stepSpanId,
-} from "./otlp"
-
-export interface OtlpLogRecord {
-	readonly timeUnixNano: string
-	readonly severityNumber: number
-	readonly severityText: string
-	readonly body: { readonly stringValue: string }
-	readonly attributes: ReadonlyArray<OtlpKeyValue>
-	readonly traceId: string
-	readonly spanId: string
-}
-
-export interface OtlpLogsPayload {
-	readonly resourceLogs: ReadonlyArray<{
-		readonly resource: { readonly attributes: ReadonlyArray<OtlpKeyValue> }
-		readonly scopeLogs: ReadonlyArray<{
-			readonly scope: { readonly name: string }
-			readonly logRecords: ReadonlyArray<OtlpLogRecord>
-		}>
-	}>
-}
+	clipLogLine,
+	type OtlpLogRecord,
+	type OtlpLogsPayload,
+	plainLogLine,
+	SEVERITY_DEBUG,
+	SEVERITY_ERROR,
+	SEVERITY_INFO,
+	SEVERITY_WARN,
+} from "@maple/backend-core/ingest/otlp"
+import { SCOPE_NAME, ciStepName, ciTraceId, jobSpanId, resourceOf, stepSpanId } from "./otlp"
 
 /** Log text kept per job. A longer log stops here, with a record that says so. */
 export const MAX_JOB_LOG_CHARS = 5_000_000
-const MAX_LINE_CHARS = 8_000
-
-const SEVERITY_DEBUG = { severityNumber: 5, severityText: "DEBUG" }
-const SEVERITY_INFO = { severityNumber: 9, severityText: "INFO" }
-const SEVERITY_WARN = { severityNumber: 13, severityText: "WARN" }
-const SEVERITY_ERROR = { severityNumber: 17, severityText: "ERROR" }
-
 /** `2024-05-01T12:00:00.1234567Z text`: the runner's stamp, to 100ns, then the line. */
 const STAMPED_LINE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z ?(.*)$/s
 /**
@@ -57,8 +32,6 @@ const STAMPED_LINE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z ?(
  * log in this form too.
  */
 const MARKER = /^##\[(error|warning|notice|debug|group|command)\]/
-// oxlint-disable-next-line no-control-regex -- ANSI color codes are control characters by definition.
-const ANSI_ESCAPE = /\u001b\[[0-9;?]*[A-Za-z]/g
 /** The runner's first line of a step. Composite actions repeat some of these inside one step. */
 const RUN_STEP_HEADER =
 	/^(?:##\[group\]Run |##\[group\]Checking docker version|Prepare all required actions|Waiting for background step|Print service container logs|Evaluate and set job outputs)/
@@ -199,13 +172,13 @@ export const jobLogRecords = <E, R>(
 	const read = (state: ReaderState, raw: string): readonly [ReaderState, ReadonlyArray<Entry>] => {
 		const stamped = STAMPED_LINE.exec(Str.replace(/^﻿/, "")(raw))
 		const stamp = (stamped === null ? undefined : stampOf(stamped[1] ?? "", stamped[2])) ?? state.stamp
-		const text = Str.trimEnd(Str.replace(ANSI_ESCAPE, "")(stamped === null ? raw : (stamped[3] ?? "")))
+		const text = plainLogLine(stamped === null ? raw : (stamped[3] ?? ""))
 		if (text === "" || text === "##[endgroup]") return [{ ...state, stamp }, []]
 		const step = stepOf(state, stamp, text)
 		const stepLines = step === state.step ? Num.increment(state.stepLines) : 1
 		const marker = MARKER.exec(text)
 		const body = marker === null ? text : Str.slice(marker[0].length)(text)
-		const clipped = body.length > MAX_LINE_CHARS ? `${Str.slice(0, MAX_LINE_CHARS)(body)}...` : body
+		const clipped = clipLogLine(body)
 		const chars = Num.sum(state.chars, clipped.length)
 		if (chars > MAX_JOB_LOG_CHARS) {
 			const notice = recordAt(

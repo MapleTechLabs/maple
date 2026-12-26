@@ -40,6 +40,15 @@ it("the role Maple assumes in a customer account", () => {
 		)
 		.toEqual([])
 
+	// reads no log but CodeBuild's own
+	const logReads = Arr.filter(
+		Arr.flatMap(plan.modules, (module) => module.policy.Statement),
+		(statement) => actionsOf(statement).includes("logs:GetLogEvents"),
+	)
+	expect
+		.soft(Arr.map(logReads, (statement) => statement.Resource))
+		.toEqual(["arn:aws:logs:*:*:log-group:/aws/codebuild/*"])
+
 	// trusts only web identity tokens for this one connection
 	expect.soft(plan.trustPolicy.Statement).toHaveLength(1)
 	for (const statement of plan.trustPolicy.Statement) {

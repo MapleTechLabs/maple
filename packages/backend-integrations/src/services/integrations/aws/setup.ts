@@ -1,4 +1,5 @@
 import {
+	AWS_MODULE_SPECS,
 	AWS_ROLE_NAME_PREFIX,
 	AWS_TEMPLATE_VERSION,
 	type AwsMetricStream,
@@ -41,6 +42,7 @@ export interface AwsEventsTarget {
 /** The rule of each module that reads events: its CloudFormation logical id and what it forwards. */
 const EVENT_RULES = {
 	security: { logicalId: "FindingsRule", carries: "security findings" },
+	deploys: { logicalId: "DeploysRule", carries: "builds, pipeline runs and ECS deployments" },
 } as const satisfies Record<AwsEventModule, { readonly logicalId: string; readonly carries: string }>
 
 /** One rule per event module, all with the same target: a pattern has a 2048 character limit. */
@@ -197,11 +199,13 @@ export const renderAwsCloudFormation = (
 	plan: AwsSetupPlan,
 	events: Pick<AwsEventsTarget, "endpoint"> | null = null,
 ) => {
+	const modules = Arr.filter(plan.modules, (module) => events !== null || !module.needsEvents)
 	const policies = Rec.fromEntries(
-		Arr.map(plan.modules, (module) => [
+		Arr.map(modules, (module) => [
 			policyLogicalId(module.module),
 			{
 				Type: "AWS::IAM::ManagedPolicy",
+				...(module.needsEvents && { Condition: "DeliverEvents" }),
 				Properties: {
 					ManagedPolicyName: module.policyName,
 					Description: `Maple ${module.module} access`,
@@ -256,8 +260,13 @@ export const renderAwsCloudFormation = (
 					}),
 					MaxSessionDuration: 3600,
 					ManagedPolicyArns: [
-						...new Set(Arr.flatMap(plan.modules, (module) => module.managedPolicies)),
-						...Arr.map(plan.modules, (module) => ({ Ref: policyLogicalId(module.module) })),
+						...new Set(Arr.flatMap(modules, (module) => module.managedPolicies)),
+						...Arr.map(modules, (module) => {
+							const policy = { Ref: policyLogicalId(module.module) }
+							return module.needsEvents
+								? { "Fn::If": ["DeliverEvents", policy, { Ref: "AWS::NoValue" }] }
+								: policy
+						}),
 					],
 					Policies: [{ PolicyName: "maple-self-read", PolicyDocument: plan.selfReadPolicy }],
 					Tags: plan.tags,
@@ -674,9 +683,19 @@ const hcl = (value: unknown) => encodeJson(value)
 
 /** The same setup as a self-contained Terraform file for the `aws` provider. */
 export const renderAwsTerraform = (connectionId: AwsConnectionId, plan: AwsSetupPlan) => {
+	// This file sends no events, so a module made of them would be granted and never get any.
+	const modules = Arr.filter(plan.modules, (module) => !module.needsEvents)
+	const left = Arr.join(
+		Arr.map(
+			Arr.filter(plan.modules, (module) => module.needsEvents),
+			(module) =>
+				`#\n# Not in this file: ${AWS_MODULE_SPECS[module.module].title}. Only the CloudShell script sets it up.\n`,
+		),
+		"",
+	)
 	const modulePolicies = Arr.join(
 		Arr.map(
-			plan.modules,
+			modules,
 			(module) => `
 resource "aws_iam_policy" "maple_${module.module}" {
   name   = ${hcl(module.policyName)}
@@ -693,7 +712,7 @@ resource "aws_iam_role_policy_attachment" "maple_${module.module}" {
 	)
 	const managed = Arr.join(
 		Arr.map(
-			[...new Set(Arr.flatMap(plan.modules, (module) => module.managedPolicies))],
+			[...new Set(Arr.flatMap(modules, (module) => module.managedPolicies))],
 			(arn, index) => `
 resource "aws_iam_role_policy_attachment" "maple_managed_${index}" {
   role       = aws_iam_role.maple.name
@@ -710,7 +729,7 @@ resource "aws_iam_role_policy_attachment" "maple_managed_${index}" {
 	return `# Maple integration ${connectionId} (setup v${AWS_TEMPLATE_VERSION}): a read-only role Maple assumes.
 # Apply it with credentials for the account in the role ARN below.
 # Details: ${DOCS_URL}
-
+${left}
 # Maple's identity provider. An account has one per issuer, shared by every Maple connection, so
 # this file only looks it up: a destroy here must not take it from the others. Register it once:
 #   aws iam create-open-id-connect-provider --url ${plan.oidcProvider.url} --client-id-list ${plan.oidcProvider.audience}

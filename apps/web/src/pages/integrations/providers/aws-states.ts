@@ -1,4 +1,5 @@
 /** AWS's card states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
+import { AWS_MODULE_SPECS } from "@maple/domain/aws"
 import type * as Policy from "@maple/domain/policy"
 import { V2AwsConnection, V2AwsIngest, V2AwsIntegration, V2AwsSetup } from "@maple/domain/http/v2"
 import { AWS_METRIC_NAMESPACES, AwsConnectionId, type AwsMetricNamespace } from "@maple/primitives"
@@ -129,15 +130,38 @@ export const MODULES = connection(2, "210987654321", {
 	metrics_last_received_at: iso(Num.multiply(2, MINUTE)),
 })
 
+/** Builds and deploys on and granted. */
+export const DEPLOYS = connection(2, "210987654321", {
+	modules: ["deploys"],
+	granted_modules: ["deploys"],
+	metric_stream: STREAM,
+	metrics_last_received_at: iso(Num.multiply(2, MINUTE)),
+})
+
+/** The same switched on, on a role whose stack is from before it. */
+export const DEPLOYS_UPDATE = connection(2, "210987654321", {
+	modules: ["deploys"],
+	granted_modules: [],
+	setup_outdated: true,
+	metric_stream: STREAM,
+	metrics_last_received_at: iso(Num.multiply(2, MINUTE)),
+})
+
 /** Not deployed yet, with cost asked for: waiting for the stack. */
 export const MODULES_PENDING = connection(1, "123456789012", {
 	verified_at: null,
 	granted_modules: null,
 	template_version: null,
-	modules: ["cost"],
+	modules: ["deploys", "cost"],
 })
 
 export const MODULES_INFO = [
+	{
+		module: "deploys",
+		title: AWS_MODULE_SPECS.deploys.title,
+		summary: AWS_MODULE_SPECS.deploys.summary,
+		available: true,
+	},
 	{
 		module: "cost",
 		title: "Cost",
@@ -267,6 +291,11 @@ export const AWS_STATES: ReadonlyArray<readonly [string, AwsCase]> = [
 		{ status: ok(awsStatus([MODULES], WITH_MODULES)), ingest: okIngest([MODULES]), grants: MEMBER },
 	],
 	["modules", { status: ok(awsStatus([MODULES], WITH_MODULES)), ingest: okIngest([MODULES]) }],
+	["deploys", { status: ok(awsStatus([DEPLOYS], WITH_MODULES)), ingest: okIngest([DEPLOYS]) }],
+	[
+		"deploys-update",
+		{ status: ok(awsStatus([DEPLOYS_UPDATE], WITH_MODULES)), ingest: okIngest([DEPLOYS_UPDATE]) },
+	],
 	["modules-pending", { status: ok(awsStatus([MODULES_PENDING], WITH_MODULES)) }],
 	[
 		"modules-saving",
