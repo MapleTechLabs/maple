@@ -26,6 +26,29 @@ const ROWS = {
 const BOOM = toLoadFailure(new globalThis.Error("boom"))
 
 describe("alerts hub", () => {
+	it("keeps the timeline for an org whose only history is a resolved anomaly", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const page = yield* given({
+						...LOADED,
+						rules: [],
+						states: [],
+						incidents: [
+							incidentRow({
+								rule_name: "Anomalies",
+								signal_type: "anomaly",
+								status: "resolved",
+								resolved_at: incidentRow().last_triggered_at,
+							}),
+						],
+					})
+					page.expect(text("Last 24 hours")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	it("groups shared AI routes and counts a disabled destination only once", async () => {
 		await expect(
 			run(

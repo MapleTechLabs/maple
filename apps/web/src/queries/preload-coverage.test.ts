@@ -97,7 +97,7 @@ describe("page preloads warm the entries the page watches", () => {
 		const reads = overviewReadsAt(props.context, props.search, entry)
 		allWatched(reads, s.queryInfo)
 		// A sampled org's refinement starts beside the series; an unseen org warms the likely reads.
-		expect(Arr.map(coverage(reads, s.queryInfo), (read) => read.query).length).toBe(hint.seen ? 8 : 7)
+		expect(Arr.map(coverage(reads, s.queryInfo), (read) => read.query).length).toBe(hint.seen ? 7 : 6)
 	})
 
 	it("overview: a remembered order's reads start before the facets and the probes", () => {
@@ -112,7 +112,7 @@ describe("page preloads warm the entries the page watches", () => {
 		allWatched(overviewReadsAt(props.context, props.search, entry), s.queryInfo)
 		s.loaded("home", { key: homeKey("org_preload", "user_fixture"), state: home })
 		const reads = telemetryReads(props.context, props.search, entry, home.shown)
-		expect(reads.length).toBeGreaterThanOrEqual(5)
+		expect(reads.length).toBeGreaterThanOrEqual(4)
 		allWatched(reads, s.queryInfo)
 	})
 

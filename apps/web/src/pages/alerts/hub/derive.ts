@@ -130,7 +130,8 @@ export const resolveSignal = (signal: string | undefined): InboxSignal =>
 
 /**
  * The first-run empty state fills the section: no rules yet, and on the Inbox nothing else to list
- * (an org with only monitors, SLOs, or Maple AI Alerts already has active alerting).
+ * (an org with only monitors, SLOs, or Maple AI Alerts already has active alerting, and a past
+ * anomaly stays in the timeline though its rule is hidden).
  */
 export const isFirstRun = (
 	signal: string | undefined,
@@ -143,7 +144,8 @@ export const isFirstRun = (
 	if (hasSmartAlerts) return false
 	return (
 		resolveSignal(signal) === null &&
-		!Arr.some(data.openIncidents, (incident) => isManagedSignalType(incident.signalType))
+		!Arr.some(data.openIncidents, (incident) => isManagedSignalType(incident.signalType)) &&
+		!Arr.some(data.incidents, (incident) => incident.signalType === "anomaly")
 	)
 }
 

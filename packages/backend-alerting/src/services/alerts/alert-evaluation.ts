@@ -1,5 +1,5 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertIncidents } from "@maple/db/tables"
+import { AlertIncidents, AlertRuleStates } from "@maple/db/tables"
 import { makePersistenceError } from "@maple/backend-notifications/alert-persistence"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { Array as Arr, Context, Effect, Option, Result } from "effect"
@@ -65,21 +65,35 @@ const make = Effect.gen(function* () {
 		const evaluator = makeAlertRuleEvaluator({
 			runtime,
 			uptimeAlerts,
+			// Open incidents, and flow episodes that have not opened one yet.
 			openGroupKeys: (orgId, ruleId) =>
 				makeDbExecute(
 					database,
 					"AlertEvaluation",
 					makePersistenceError,
 				)((db) =>
-					db.run(
-						PG.from(AlertIncidents)
-							.select("groupKey")
-							.where(($) => [$.orgId.eq(orgId), $.ruleId.eq(ruleId), $.status.eq("open")]),
-					),
+					Effect.all([
+						db.run(
+							PG.from(AlertIncidents)
+								.select("groupKey")
+								.where(($) => [$.orgId.eq(orgId), $.ruleId.eq(ruleId), $.status.eq("open")]),
+						),
+						db.run(
+							PG.from(AlertRuleStates)
+								.select("groupKey")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.ruleId.eq(ruleId),
+									$.signalSince.isNotNull(),
+								]),
+						),
+					]),
 				).pipe(
-					Effect.map((rows) =>
-						Arr.filterMap(rows, ({ groupKey }) =>
-							groupKey === null ? Result.failVoid : Result.succeed(groupKey),
+					Effect.map(([incidents, episodes]) =>
+						Arr.dedupe(
+							Arr.filterMap([...incidents, ...episodes], ({ groupKey }) =>
+								groupKey === null ? Result.failVoid : Result.succeed(groupKey),
+							),
 						),
 					),
 				),

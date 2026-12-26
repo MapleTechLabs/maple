@@ -513,7 +513,8 @@ export class AlertDestinationsService extends Context.Service<
 							// decodeStoredAlertRuleDestinationIds, not fail the row codec.
 							destinationIdsJson: PG.undecoded($.destinationIdsJson),
 						}))
-						.where(($) => [$.orgId.eq(orgId)]),
+						// A retired anomaly rule cannot be edited, so it must not hold a destination in place.
+						.where(($) => [$.orgId.eq(orgId), $.signalType.neq("anomaly")]),
 				),
 			)
 			const decodedRules = yield* Effect.forEach(dependentRules, (row) =>
@@ -547,6 +548,7 @@ export class AlertDestinationsService extends Context.Service<
 								.select("id", "name")
 								.where(($) => [
 									$.orgId.eq(orgId),
+									$.signalType.neq("anomaly"),
 									PG.sql
 										.cond`${$.destinationIdsJson} @> ${encodeJson([destinationId])}::jsonb`,
 								]),
