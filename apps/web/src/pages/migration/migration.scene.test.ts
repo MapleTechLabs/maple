@@ -221,7 +221,9 @@ const EVERY_ITEM = {
 	cursor: null,
 } as const
 
-const itemsRequest = (narrowed: Readonly<{ tool?: string; kind?: "dashboard"; state?: "cannot_move" }>) => ({
+const itemsRequest = (
+	narrowed: Readonly<{ tool?: string; kind?: "dashboard" | "slo"; state?: "cannot_move" }>,
+) => ({
 	orgId: ORG,
 	id: MIGRATION_ID,
 	...EVERY_ITEM,
@@ -467,6 +469,9 @@ it("ends the loading of a list that turns out to have no entries", async () => {
 				s.expect(Locator.text("No dashboards listed")).toHaveCount(0)
 				s.loaded("toolItems", itemsRequest({ tool: "datadog", kind: "dashboard" }), none)
 				s.expect(Locator.text("No dashboards listed")).toExist()
+				s.click(button(/^SLOs/u))
+				s.loaded("toolItems", itemsRequest({ tool: "datadog", kind: "slo" }), none)
+				s.expect(Locator.text("No SLOs listed")).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()

@@ -49,9 +49,12 @@ const SHOWN = 5
 
 const NONE = "–"
 
+/** A name inside a sentence; one that starts with an abbreviation ("SLOs") stays as it is. */
+const inSentence = (name: string): string => (/^\p{Lu}{2}/u.test(name) ? name : Str.toLowerCase(name))
+
 /** Tools name their own groups in the plural, such as "Log pipelines". */
 const groupNoun = (count: number, name: string): string => {
-	const plural = Str.toLowerCase(name)
+	const plural = inSentence(name)
 	return count === 1 ? Str.replace(/s$/u, "")(Str.replace(/ies$/u, "ys")(plural)) : plural
 }
 
@@ -123,7 +126,7 @@ const EntryTable = (h: H, label: string, columns: ReadonlyArray<Column>, entries
 								Typography(h, {
 									size: "xs",
 									tone: "muted",
-									className: "wrap-anywhere @2xl/page:hidden",
+									className: "block wrap-anywhere @2xl/page:hidden",
 								}).children(entry.phoneDetail),
 						),
 						...Arr.map(entry.cells, (cell, index) =>
@@ -255,7 +258,7 @@ const TabBody = (
 				failure !== null &&
 				ErrorState(h, {
 					failure,
-					title: `Couldn't load ${Str.toLowerCase(tab.label)}`,
+					title: `Couldn't load ${inSentence(tab.label)}`,
 					variant: "row",
 					onRetry: MigrationMessage.ClickedRetry(),
 				})
@@ -265,7 +268,7 @@ const TabBody = (
 						? failed
 						: isLoading
 							? SkeletonList(h, { rows: SHOWN, label: "Loading" })
-							: EmptyMessage(h).children(`No ${Str.toLowerCase(tab.label)} listed`),
+							: EmptyMessage(h).children(`No ${inSentence(tab.label)} listed`),
 				)
 			return VStack(h, { gap: "2" }).children(
 				box(itemsTable(h, tab, tool, Arr.take(items, limit)), failed, showAll),
