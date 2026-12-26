@@ -1,0 +1,343 @@
+// Whose turn it is in a migration, worked out from its facts. The only place that decides it: the
+// dashboard words the code for the person, the MCP status tool words it for the agent.
+
+import { Array as Arr, Number as Num, Option, Schema } from "effect"
+import {
+	MIGRATION_AGENT_QUIET_MS,
+	MIGRATION_CHECK_AFTER_MS,
+	MIGRATION_NOTHING_ARRIVED_MS,
+	MIGRATION_SERVICE_SILENT_MS,
+	type MigrationAdapterKind,
+	type MigrationImportState,
+	type MigrationLiveSince,
+	type MigrationPullRequestPurpose,
+	type MigrationPullRequestState,
+	type MigrationStep,
+	type MigrationToolState,
+} from "./model"
+
+/** `person` acts, `agent` or `maple` works, `wait` needs only time, `problem` is stuck, `done` is over. */
+export const MigrationTurn = Schema.Literals(["person", "agent", "maple", "wait", "problem", "done"])
+export type MigrationTurn = typeof MigrationTurn.Type
+
+export const MIGRATION_NEXT_STEP_CODES = [
+	"copy_prompt",
+	"waiting_for_agent",
+	"code_expired",
+	"agent_quiet",
+	"agent_stuck",
+	"finding_tools",
+	"needs_access",
+	"reading_tools",
+	"writing_adapter",
+	"no_tool_found",
+	"preparing_pull_request",
+	"pull_request_closed",
+	"merge_pull_request",
+	"waiting_for_data",
+	"nothing_arrived",
+	"services_going_live",
+	"add_card",
+	"uploading",
+	"waiting_for_last_day",
+	"importing",
+	"import_paused",
+	"import_failed",
+	"service_silent",
+	"waiting_to_check",
+	"start_check",
+	"checking",
+	"turn_on_alerts",
+	"offer_removal",
+	"merge_removal",
+	"finished",
+	"stopped",
+] as const
+export const MigrationNextStepCode = Schema.Literals(MIGRATION_NEXT_STEP_CODES)
+export type MigrationNextStepCode = typeof MigrationNextStepCode.Type
+
+export interface MigrationFacts {
+	/** When the newest unused code runs out, or null when none was made. */
+	readonly codeExpiresAt: number | null
+	readonly connectedAt: number | null
+	readonly agentLastSeenAt: number | null
+	readonly isStuck: boolean
+	readonly tools: ReadonlyArray<{
+		readonly name: string
+		readonly state: MigrationToolState
+		readonly adapter: MigrationAdapterKind
+	}>
+	/** The agent said it has looked at every tool. */
+	readonly readFinishedAt: number | null
+	/** Oldest first. */
+	readonly pullRequests: ReadonlyArray<{
+		readonly purpose: MigrationPullRequestPurpose
+		readonly state: MigrationPullRequestState
+		readonly stateChangedAt: number
+	}>
+	/** Services that are part of the move, without the ones left out. */
+	readonly services: ReadonlyArray<{ readonly service: string; readonly liveSince: number | null }>
+	readonly importState: MigrationImportState
+	/** Days the agent can send now and has not sent completely. */
+	readonly daysToUpload: number
+	/** When the next of the days that are not over yet can be sent, or null when none is left. */
+	readonly nextDayAt: number | null
+	/** Files ready to import and not imported yet. A file of a day still being sent does not count. */
+	readonly filesToImport: number
+	/** The history is larger than the plan or trial takes. */
+	readonly needsCard: boolean
+	readonly checkStartedAt: number | null
+	readonly checkFinishedAt: number | null
+	/** Alerts that match their original and are still off. */
+	readonly alertsReadyToTurnOn: number
+	/** When a person chose which of them to turn on. */
+	readonly alertsDecidedAt: number | null
+	readonly finishedAt: number | null
+	readonly stoppedAt: number | null
+}
+
+export interface MigrationNextStep {
+	readonly step: MigrationStep
+	readonly turn: MigrationTurn
+	readonly code: MigrationNextStepCode
+	/** The tool or service the code is about. */
+	readonly subject: string | null
+	/** When the wait ends, for the codes that only need time. */
+	readonly until: number | null
+}
+
+const next = (
+	step: MigrationStep,
+	turn: MigrationTurn,
+	code: MigrationNextStepCode,
+	about: { readonly subject?: string; readonly until?: number } = {},
+): MigrationNextStep => ({
+	step,
+	turn,
+	code,
+	subject: about.subject ?? null,
+	until: about.until ?? null,
+})
+
+/** The first of a service's signals to arrive. */
+export const serviceLiveSince = (live: MigrationLiveSince): number | null => {
+	const known = Arr.getSomes(Arr.map([live.traces, live.logs, live.metrics], Option.fromNullOr))
+	return Arr.isReadonlyArrayNonEmpty(known) ? Arr.min(known, Num.Order) : null
+}
+
+/** The services that are part of the move: all but the ones left out. */
+export const movingServices = (
+	services: ReadonlyArray<{
+		readonly service: string
+		readonly skipped: boolean
+		readonly liveSince: MigrationLiveSince
+	}>,
+): MigrationFacts["services"] =>
+	Arr.map(
+		Arr.filter(services, (service) => !service.skipped),
+		(service) => ({ service: service.service, liveSince: serviceLiveSince(service.liveSince) }),
+	)
+
+const liveTimes = (services: MigrationFacts["services"]) =>
+	Arr.getSomes(Arr.map(services, (service) => Option.fromNullOr(service.liveSince)))
+
+/** The first live data of any service: from here on both tools hold the same data. */
+export const firstLiveAt = (services: MigrationFacts["services"]): number | null => {
+	const live = liveTimes(services)
+	return Arr.isReadonlyArrayNonEmpty(live) ? Arr.min(live, Num.Order) : null
+}
+
+/** When the check can start: a day after the last service that went live. Null while none is. */
+export const checkReadyAt = (services: MigrationFacts["services"]): number | null => {
+	const live = liveTimes(services)
+	return Arr.isReadonlyArrayNonEmpty(live)
+		? Num.sum(Arr.max(live, Num.Order), MIGRATION_CHECK_AFTER_MS)
+		: null
+}
+
+const connectStep = (facts: MigrationFacts, now: number): MigrationNextStep => {
+	if (facts.codeExpiresAt === null) return next("connect", "person", "copy_prompt")
+	return facts.codeExpiresAt > now
+		? next("connect", "wait", "waiting_for_agent", { until: facts.codeExpiresAt })
+		: next("connect", "problem", "code_expired")
+}
+
+/** `code` while the agent works, unless it has gone quiet. */
+const agentWorks = (
+	facts: MigrationFacts,
+	now: number,
+	step: MigrationStep,
+	code: MigrationNextStepCode,
+	subject?: string,
+): MigrationNextStep => {
+	const seen = facts.agentLastSeenAt ?? facts.connectedAt ?? now
+	return Num.subtract(now, seen) > MIGRATION_AGENT_QUIET_MS
+		? next(step, "problem", "agent_quiet")
+		: next(step, "agent", code, subject === undefined ? {} : { subject })
+}
+
+const findStep = (facts: MigrationFacts, now: number): MigrationNextStep => {
+	const blocked = Arr.findFirst(facts.tools, (tool) => tool.state === "needs_access")
+	if (Option.isSome(blocked)) {
+		return next("find", "person", "needs_access", { subject: blocked.value.name })
+	}
+	const reading = Arr.findFirst(facts.tools, (tool) => tool.state === "reading")
+	if (Option.isNone(reading)) return agentWorks(facts, now, "find", "finding_tools")
+	return agentWorks(
+		facts,
+		now,
+		"find",
+		reading.value.adapter === "written" ? "writing_adapter" : "reading_tools",
+		reading.value.name,
+	)
+}
+
+const pullRequestsOf = (
+	facts: Pick<MigrationFacts, "pullRequests">,
+	purpose: MigrationPullRequestPurpose,
+	state: MigrationPullRequestState,
+) =>
+	Arr.filter(
+		facts.pullRequests,
+		(pullRequest) => pullRequest.purpose === purpose && pullRequest.state === state,
+	)
+
+/** The person merges what is open. The subject says how many are left when there are several. */
+const mergeStep = (facts: MigrationFacts, step: MigrationStep): MigrationNextStep | null => {
+	const open = pullRequestsOf(facts, "send", "open").length
+	return open === 0
+		? null
+		: next(step, "person", "merge_pull_request", open === 1 ? {} : { subject: `${open}` })
+}
+
+/** Before any live data: the pull requests decide. */
+const planStep = (facts: MigrationFacts, now: number): MigrationNextStep => {
+	const merge = mergeStep(facts, "plan")
+	if (merge !== null) return merge
+	const merged = Arr.map(
+		pullRequestsOf(facts, "send", "merged"),
+		(pullRequest) => pullRequest.stateChangedAt,
+	)
+	if (Arr.isReadonlyArrayNonEmpty(merged)) {
+		return Num.subtract(now, Arr.max(merged, Num.Order)) > MIGRATION_NOTHING_ARRIVED_MS
+			? next("plan", "problem", "nothing_arrived")
+			: next("plan", "maple", "waiting_for_data")
+	}
+	return Arr.isReadonlyArrayNonEmpty(pullRequestsOf(facts, "send", "closed"))
+		? next("plan", "problem", "pull_request_closed")
+		: agentWorks(facts, now, "plan", "preparing_pull_request")
+}
+
+/** The first service that still sends nothing two hours after the first one did, with no pull request left to merge. */
+export const silentServiceOf = (
+	facts: Pick<MigrationFacts, "services" | "pullRequests">,
+	now: number,
+): string | null => {
+	const liveAt = firstLiveAt(facts.services)
+	const missing = Arr.findFirst(facts.services, (service) => service.liveSince === null)
+	return liveAt !== null &&
+		Option.isSome(missing) &&
+		Num.subtract(now, liveAt) > MIGRATION_SERVICE_SILENT_MS &&
+		pullRequestsOf(facts, "send", "open").length === 0
+		? missing.value.service
+		: null
+}
+
+/** From the first live data until the history is in. Null once there is nothing left to do here. */
+const importStep = (facts: MigrationFacts, now: number): MigrationNextStep | null => {
+	const missing = Arr.findFirst(facts.services, (service) => service.liveSince === null)
+	const merge = Option.isSome(missing) ? mergeStep(facts, "import") : null
+	const silentService = silentServiceOf(facts, now)
+	const silent =
+		silentService === null
+			? null
+			: next("import", "problem", "service_silent", { subject: silentService })
+	// A service that went live late adds days to a finished import. Not once the check has begun.
+	const hasMore =
+		facts.importState === "done" &&
+		facts.checkStartedAt === null &&
+		(facts.filesToImport > 0 || facts.daysToUpload > 0 || facts.nextDayAt !== null)
+	const state = hasMore ? "running" : facts.importState
+	if (state !== "done" && facts.needsCard) return next("import", "problem", "add_card")
+	switch (state) {
+		case "failed":
+			return next("import", "problem", "import_failed")
+		case "paused":
+			return next("import", "wait", "import_paused")
+		case "waiting":
+		case "running":
+			if (facts.filesToImport > 0) return next("import", "maple", "importing")
+			if (facts.daysToUpload > 0) return agentWorks(facts, now, "import", "uploading")
+			if (merge !== null || silent !== null) return merge ?? silent
+			if (Option.isSome(missing)) return next("import", "maple", "services_going_live")
+			return facts.nextDayAt === null
+				? next("import", "maple", "importing")
+				: next("import", "wait", "waiting_for_last_day", { until: facts.nextDayAt })
+		case "done":
+			return merge ?? silent
+	}
+}
+
+const checkStep = (facts: MigrationFacts, now: number): MigrationNextStep | null => {
+	if (facts.checkStartedAt === null) {
+		const readyAt = checkReadyAt(facts.services)
+		return readyAt !== null && now < readyAt
+			? next("check", "wait", "waiting_to_check", { until: readyAt })
+			: next("check", "person", "start_check")
+	}
+	if (facts.checkFinishedAt === null) return agentWorks(facts, now, "check", "checking")
+	return facts.alertsReadyToTurnOn > 0 && facts.alertsDecidedAt === null
+		? next("check", "person", "turn_on_alerts")
+		: null
+}
+
+/** The old tools are out of the code: a removal is merged and none is left open. */
+export const isRemovalMerged = (pullRequests: MigrationFacts["pullRequests"]): boolean => {
+	const removals = Arr.filter(pullRequests, (pullRequest) => pullRequest.purpose === "remove")
+	return (
+		Arr.some(removals, (pullRequest) => pullRequest.state === "merged") &&
+		!Arr.some(removals, (pullRequest) => pullRequest.state === "open")
+	)
+}
+
+const removeStep = (facts: MigrationFacts): MigrationNextStep => {
+	if (Arr.isReadonlyArrayNonEmpty(pullRequestsOf(facts, "remove", "open"))) {
+		return next("remove", "person", "merge_removal")
+	}
+	return isRemovalMerged(facts.pullRequests)
+		? next("remove", "done", "finished")
+		: next("remove", "person", "offer_removal")
+}
+
+const isUnread = (tool: MigrationFacts["tools"][number]) => tool.state !== "read" && tool.state !== "skipped"
+
+const openStep = (facts: MigrationFacts, now: number): MigrationNextStep => {
+	if (facts.connectedAt === null) return connectStep(facts, now)
+	// A tool still being read comes first, also while the import of another one runs.
+	if (facts.readFinishedAt === null || Arr.some(facts.tools, isUnread)) return findStep(facts, now)
+	if (firstLiveAt(facts.services) !== null) {
+		return importStep(facts, now) ?? checkStep(facts, now) ?? removeStep(facts)
+	}
+	return Arr.every(facts.tools, (tool) => tool.state === "skipped")
+		? next("find", "problem", "no_tool_found")
+		: planStep(facts, now)
+}
+
+/**
+ * What the person has to do anyway stays, such as a merge. A step without them would say that nothing
+ * is needed while their agent asks for help. They paused the import themselves, and can go on there.
+ */
+const givesWayToBlocker = ({ turn, code }: MigrationNextStep): boolean =>
+	turn === "agent" ||
+	turn === "maple" ||
+	(turn === "wait" && code !== "import_paused") ||
+	code === "agent_quiet"
+
+export const nextStepOf = (facts: MigrationFacts, now: number): MigrationNextStep => {
+	if (facts.finishedAt !== null) return next("remove", "done", "finished")
+	const current = openStep(facts, now)
+	if (facts.stoppedAt !== null) return next(current.step, "done", "stopped")
+	return facts.isStuck && givesWayToBlocker(current)
+		? next(current.step, "problem", "agent_stuck")
+		: current
+}

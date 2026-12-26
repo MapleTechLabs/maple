@@ -132,6 +132,7 @@ describe("a satellite build's auth pages", { timeout: 30_000 }, () => {
 			maybeUser: Option.none(),
 			customer: initCustomer(),
 			maybePendingTask: Option.none(),
+			hasMigrations: false,
 		}
 		expect(onboardingKeyOf(AppRoute.SignIn({ search: {} }), inputs)).toEqual(Option.none())
 		expect(onboardingKeyOf(AppRoute.SignUp({ search: {} }), inputs)).toEqual(Option.none())

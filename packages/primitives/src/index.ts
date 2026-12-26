@@ -356,6 +356,9 @@ export type ScrapeTargetType = typeof ScrapeTargetType.Type
 export const UptimeMonitorId = MapleUuidId("@maple/UptimeMonitorId", "Uptime Monitor ID")
 export type UptimeMonitorId = typeof UptimeMonitorId.Type
 
+export const MigrationId = MapleUuidId("@maple/MigrationId", "Migration ID")
+export type MigrationId = typeof MigrationId.Type
+
 export const UptimeMonitorKind = Schema.Literals(["http", "tcp", "dns", "multistep", "heartbeat"]).annotate({
 	identifier: "@maple/UptimeMonitorKind",
 	title: "Uptime Monitor Kind",

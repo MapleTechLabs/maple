@@ -164,6 +164,8 @@ export const AuditResources = {
 	ingest_key: { verbs: ["rolled", "private_read"] },
 	/** An MCP client's OAuth grant; the client and the member who approved it are in `metadata`. */
 	mcp_connection: { prefix: PublicIdPrefixes.mcpConnection, verbs: ["granted", "revoked"] },
+	/** A move from other tools; what changed is in `metadata`. */
+	migration: { prefix: PublicIdPrefixes.migration, verbs: ["started", "updated", "finished", "stopped"] },
 	/** A `maple auth login` approved in the dashboard; the device name is in `metadata`. */
 	cli_session: { verbs: ["approved"] },
 	/** A session someone else signed in to as this member; the impersonator and session are in `metadata`. */
@@ -347,6 +349,7 @@ export const AuditResourceLabels = {
 	aws_connection: "AWS connection",
 	ingest_key: "Ingest key",
 	mcp_connection: "MCP connection",
+	migration: "Migration",
 	cli_session: "CLI session",
 	auth: "Sign-in",
 	mcp_tool: "Tool",
@@ -520,6 +523,10 @@ export const AuditActionLabels = {
 	"source.deleted": "Deleted source",
 	"mcp_connection.granted": "Granted MCP connection",
 	"mcp_connection.revoked": "Revoked MCP connection",
+	"migration.started": "Started migration",
+	"migration.updated": "Changed migration",
+	"migration.finished": "Finished migration",
+	"migration.stopped": "Stopped migration",
 	"cli_session.approved": "Approved CLI login",
 	"auth.impersonation": "Signed in as this member",
 	"mcp_tool.called": "Called tool",
