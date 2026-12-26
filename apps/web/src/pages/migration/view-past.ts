@@ -3,7 +3,6 @@ import type { V2Migration, V2MigrationPullRequest, V2MigrationService } from "@m
 import type { MigrationPullRequestState, MigrationScope } from "@maple/domain/migration/model"
 import { countLabel } from "@maple/ui/lib/format"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
-import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { Panel } from "@maple/views/kit/Panel"
@@ -11,7 +10,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Array as Arr } from "effect"
 import type { MigrationQueries, PageState } from "./def"
-import { hasImport, stepPosition, usageOf } from "./derive"
+import { hasImport, usageOf } from "./derive"
 import {
 	activeToolNames,
 	type Clock,
@@ -20,7 +19,7 @@ import {
 	pullRequestRepository,
 	totalUsageLabel,
 } from "./format"
-import { MigrationMessage, type TrailStep } from "./messages"
+import type { TrailStep } from "./messages"
 import { CheckResult } from "./view-check"
 import { ImportedHistory } from "./view-history"
 import { BoxHead } from "./view-now"
@@ -149,15 +148,10 @@ export const PastStep = (
 					label: "Done",
 					tone: "info",
 					icon: "CircleCheckIcon",
-					note: stepPosition(migration, step),
+					note: null,
 					title,
 					detail,
-					actions: [
-						Button(h, { variant: "outline" }, ["Back to now"]).on(
-							"click",
-							MigrationMessage.PickedStep({ step: null }),
-						),
-					],
+					actions: [],
 				}),
 				body,
 			),

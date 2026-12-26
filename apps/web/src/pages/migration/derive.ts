@@ -1,4 +1,4 @@
-/** What the page works out from a migration: its trail, its progress, its totals and how often to look again. */
+/** What the page works out from a migration: its steps, its progress, its totals and how often to look again. */
 import type {
 	V2Migration,
 	V2MigrationHistory,
@@ -8,8 +8,6 @@ import type {
 	V2MigrationUpdateParams,
 } from "@maple/domain/http/v2"
 import { MIGRATION_SIDEBAR_AFTER_MS, type MigrationItemKind } from "@maple/domain/migration/model"
-import { countLabel } from "@maple/ui/lib/format"
-import type { AnswerTrailStep } from "@maple/views/kit/AnswerTrail"
 import { Array as Arr, DateTime, Duration, Number as Num, Option } from "effect"
 import type { MigrationModel } from "./def"
 import type { NavStatus } from "../../root/shell/nav"
@@ -189,26 +187,6 @@ const stepsOf = ({ scope }: V2Migration): ReadonlyArray<TrailStep> =>
 		(step) => (step !== "live" || scope !== "history") && (step !== "history" || scope !== "live"),
 	)
 
-const answerOf = (migration: V2Migration, step: TrailStep): string => {
-	switch (step) {
-		case "connect":
-			return migration.agent_name ?? "Agent connected"
-		case "find":
-			return countLabel(Arr.filter(migration.tools, (tool) => tool.state !== "skipped").length, "tool")
-		case "live": {
-			const live = liveServices(migration).length
-			const planned = plannedServices(migration).length
-			return live === planned
-				? `${countLabel(live, "service")} live`
-				: `${live} of ${countLabel(planned, "service")} live`
-		}
-		case "history":
-			return hasImport(migration) ? "History imported" : "No history"
-		case "check":
-			return "Checked"
-	}
-}
-
 /** Where the current step is among them; past the last one once nothing is left but the removal. */
 const positionOf = (migration: V2Migration, steps: ReadonlyArray<TrailStep>): number =>
 	isPastTrail(migration)
@@ -228,39 +206,31 @@ export const openStepOf = (
 	return Arr.contains(Arr.take(steps, positionOf(migration, steps)), openStep.step) ? openStep.step : null
 }
 
-/** The done steps beside the one that shows; `next` is null where what happens now follows. */
-export const stepsBeside = (migration: V2Migration, open: TrailStep | null) => {
-	const steps = stepsOf(migration)
-	const done = Arr.take(steps, positionOf(migration, steps))
-	const index = open === null ? done.length : done.indexOf(open)
-	return {
-		previous: done[Num.decrement(index)] ?? null,
-		next: done[Num.increment(index)] ?? null,
-	}
-}
+/** The tab for what happens now once every step is done: the summary, and what is left to remove. */
+export const FINISH_TAB = "finish"
 
-/** "Step 4 of 5: History", of the open step or the current one; null past the last one. */
-export const stepPosition = (migration: V2Migration, open: TrailStep | null = null): string | null => {
-	const steps = stepsOf(migration)
-	const position = open === null ? positionOf(migration, steps) : steps.indexOf(open)
-	const step = steps[position]
-	return step === undefined
-		? null
-		: `Step ${Num.increment(position)} of ${steps.length}: ${STEP_LABEL[step]}`
-}
+export type StepTab = Readonly<{
+	value: TrailStep | typeof FINISH_TAB
+	label: string
+	state: "done" | "current" | "blocked" | "next"
+}>
 
-/** The steps with what each done one ended in. */
-export const trailSteps = (
-	migration: V2Migration,
-): ReadonlyArray<AnswerTrailStep<never> & Readonly<{ step: TrailStep }>> => {
+/** A tab per step, and one for the end once every step is done. */
+export const stepTabs = (migration: V2Migration): ReadonlyArray<StepTab> => {
 	const steps = stepsOf(migration)
 	const current = positionOf(migration, steps)
-	return Arr.map(steps, (step, index) => {
-		const label = STEP_LABEL[step]
-		if (index < current) return { step, label, state: "done", answer: answerOf(migration, step) }
-		if (index > current) return { step, label, state: "next" }
-		return { step, label, state: migration.next_step.turn === "problem" ? "blocked" : "current" }
-	})
+	const isBlocked = migration.next_step.turn === "problem"
+	return [
+		...Arr.map(steps, (step, index): StepTab => ({
+			value: step,
+			label: STEP_LABEL[step],
+			state: index < current ? "done" : index > current ? "next" : isBlocked ? "blocked" : "current",
+		})),
+		// Everything is in Maple by then.
+		...(current === steps.length
+			? [{ value: FINISH_TAB, label: "Finish", state: isBlocked ? "blocked" : "done" } as const]
+			: []),
+	]
 }
 
 /** How often to read again: seconds while something runs, slower while it waits for a person, never when over. */

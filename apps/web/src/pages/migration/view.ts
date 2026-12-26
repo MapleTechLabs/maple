@@ -1,24 +1,25 @@
 /** The migration page: its header, the box for what happens now, and the parts each step shows. */
 import type { V2Migration } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { AnswerTrail } from "@maple/views/kit/AnswerTrail"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
-import { IconButton } from "@maple/views/kit/IconButton"
 import type { MenuEntry } from "@maple/views/kit/MenuView"
 import { Panel } from "@maple/views/kit/Panel"
 import { PageTitle } from "@maple/views/kit/PageLayout"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { SkeletonBlock } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
+import { StatusDot } from "@maple/views/kit/StatusDot"
+import { TabsView } from "@maple/views/kit/Tabs"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, Schema } from "effect"
 import { DashboardPage } from "../../kit/DashboardPage"
+import { TabStripLoading } from "../../kit/InfraIntegrationParts"
 import type { MigrationQueries, PageState } from "./def"
-import { isOpen, openPrompt, openStepOf, stepPosition, stepsBeside, trailSteps } from "./derive"
-import { HELP_LINKS } from "./help"
-import { type MigrationConfirm, MigrationMessage, type TrailStep } from "./messages"
+import { FINISH_TAB, isOpen, openPrompt, openStepOf, type StepTab, stepTabs } from "./derive"
+import { HELP_ENTRIES } from "./help"
+import { type MigrationConfirm, MigrationMessage, TrailStep } from "./messages"
 import { CODE_NOTE, MIGRATION_GUIDE_URL, promptSentence } from "./prompt"
 import { CompareProgress, ReviewRows } from "./view-check"
 import { HistoryChoice, ImportProgress } from "./view-history"
@@ -50,7 +51,7 @@ const bodyOf = (
 	}
 }
 
-const HELP_PREFIX = "help:"
+const isTrailStep = Schema.is(TrailStep)
 
 const moreEntries = (canChange: boolean, canFinish: boolean): ReadonlyArray<MenuEntry<MigrationMessage>> => [
 	...(canChange
@@ -58,22 +59,18 @@ const moreEntries = (canChange: boolean, canFinish: boolean): ReadonlyArray<Menu
 				{
 					_tag: "Item",
 					value: "prompt",
-					label: "Copy a prompt for another agent",
+					label: "Copy agent prompt",
 					icon: "CopyIcon",
 				} as const,
 				{ _tag: "Separator" } as const,
 			]
 		: []),
-	{
-		_tag: "Group",
-		label: "Reach out to us",
-		entries: Arr.map(HELP_LINKS, (link) => ({
-			_tag: "Item" as const,
-			value: `${HELP_PREFIX}${link.href}`,
-			label: link.label,
-			icon: link.icon,
-		})),
-	},
+	...Arr.map(HELP_ENTRIES, ({ href, label, icon }) => ({
+		_tag: "Item" as const,
+		value: href,
+		label,
+		icon,
+	})),
 	...(canChange
 		? [
 				{ _tag: "Separator" } as const,
@@ -87,8 +84,8 @@ const moreEntries = (canChange: boolean, canFinish: boolean): ReadonlyArray<Menu
 					: ({
 							_tag: "Item",
 							value: "stop",
-							label: "Stop the migration",
-							icon: "XmarkIcon",
+							label: "Stop migration",
+							icon: "CircleXmarkIcon",
 							variant: "destructive",
 						} as const),
 			]
@@ -109,7 +106,7 @@ const pickedMore = (value: string): MigrationMessage | undefined => {
 		default:
 			return Option.getOrUndefined(
 				Option.map(
-					Arr.findFirst(HELP_LINKS, (link) => value === `${HELP_PREFIX}${link.href}`),
+					Arr.findFirst(HELP_ENTRIES, ({ href }) => value === href),
 					({ href }) => MigrationMessage.ClickedHelp({ href }),
 				),
 			)
@@ -120,8 +117,8 @@ const Actions = (h: H, state: PageState, migration: V2Migration) =>
 	RowActionsMenu(h, {
 		key: "migration-more",
 		id: "migration-more",
-		label: "More",
-		contentClassName: "min-w-56",
+		label: "More migration actions",
+		contentClassName: "min-w-52",
 		entries: moreEntries(
 			isOpen(migration) && Policy.can(state.grants, "integrations:manage"),
 			migration.next_step.step === "remove",
@@ -129,48 +126,52 @@ const Actions = (h: H, state: PageState, migration: V2Migration) =>
 		onEmit: (event) => (event._tag === "SelectedItem" ? pickedMore(event.value) : undefined),
 	})
 
-/** The trail on a phone: the step that shows, with the ones beside it. */
-const StepPager = (h: H, migration: V2Migration, open: TrailStep | null) => {
-	const { previous, next } = stepsBeside(migration, open)
-	const arrow = (label: string, icon: IconName, isDisabled: boolean, step: TrailStep | null) => {
-		const button = IconButton(h, { label, variant: "ghost", size: "icon-sm", isDisabled }, [
-			Icon(h, icon),
-		])
-		return isDisabled ? button : button.on("click", MigrationMessage.PickedStep({ step }))
+/** Where a step stands, before its name. */
+const StepMark = (h: H, migration: V2Migration, state: StepTab["state"]) => {
+	switch (state) {
+		case "done":
+			return Icon(h, "CheckIcon", { size: 14, className: "text-severity-info" })
+		case "blocked":
+			return Icon(h, "AlertWarningIcon", { size: 14, className: "text-severity-warn" })
+		case "current":
+			return StatusDot(h, { tone: isOpen(migration) ? "live" : "neutral" })
+		case "next":
+			return null
 	}
-	return HStack(h, { gap: "1", className: "-ms-1.5 @2xl/page:hidden" }).children(
-		arrow("Previous step", "ChevronLeftIcon", previous === null, previous),
-		Typography(h, { size: "xs", tone: "muted" }).children(
-			stepPosition(migration, open) ?? "All steps done",
-		),
-		arrow("Next step", "ChevronRightIcon", open === null, next),
-	)
 }
 
-/** The title over the trail, with the actions beside it on every width. */
-const Header = (h: H, state: PageState, migration: V2Migration) => {
-	const open = openStepOf(state.model, migration)
-	return HStack(h, { gap: "3", align: "start", justify: "between", wrap: true }).children(
-		VStack(h, { gap: "2", shrink: true }).children(
-			PageTitle(h, { leading: "row" }).children("Migration to Maple"),
-			AnswerTrail(h, {
-				steps: Arr.map(trailSteps(migration), (entry) => ({
-					...entry,
-					isOpen: entry.step === open,
-					onClick:
-						entry.state === "done"
-							? MigrationMessage.PickedStep({ step: entry.step === open ? null : entry.step })
-							: entry.state !== "next" && open !== null
-								? MigrationMessage.PickedStep({ step: null })
-								: null,
-				})),
-				label: "Migration steps",
-				className: "hidden @2xl/page:flex",
+/** The steps as the page's tabs: a done one opens what happened in it. */
+const StepTabs = (h: H, { model }: PageState, migration: V2Migration) => {
+	const steps = stepTabs(migration)
+	const now = Arr.findFirst(steps, ({ state }) => state === "current" || state === "blocked")
+	const stateOf = (value: string) =>
+		Option.getOrUndefined(Arr.findFirst(steps, (step) => step.value === value))?.state ?? "next"
+	return TabsView(h, {
+		key: "migration-steps",
+		idBase: 0,
+		values: Arr.map(steps, ({ value }) => value),
+		labels: Arr.map(steps, ({ label }) => label),
+		selected:
+			openStepOf(model, migration) ??
+			Option.match(now, { onNone: () => FINISH_TAB, onSome: ({ value }) => value }),
+		variant: "underline",
+		wrapList: (list) => h.div.class("border-b").children(list),
+		ariaLabel: "Migration steps",
+		tabContent: (value, label) => {
+			const state = stateOf(value)
+			return [
+				...Arr.fromNullishOr(StepMark(h, migration, state)),
+				label,
+				...(state === "done" ? [h.span.class("sr-only").children(" (done)")] : []),
+			]
+		},
+		lockedReason: (value) => (stateOf(value) === "next" ? "Not started yet" : undefined),
+		panel: () => undefined,
+		onSelect: (value) =>
+			MigrationMessage.PickedStep({
+				step: stateOf(value) === "done" && isTrailStep(value) ? value : null,
 			}),
-			StepPager(h, migration, open),
-		),
-		Actions(h, state, migration),
-	)
+	})
 }
 
 const CONFIRM_ID = "migration-confirm"
@@ -284,24 +285,35 @@ export const StartPage = (h: H, state: PageState) => {
 
 export const FollowPage = (h: H, state: PageState, migration: V2Migration, queries: MigrationQueries) => {
 	const open = openStepOf(state.model, migration)
-	return DashboardPage(h, { titleContent: Header(h, state, migration) }, [
-		VStack(h, { gap: "6", className: "min-w-0" }).children(
-			...(open === null
-				? [
-						NowBox(h, state, migration, bodyOf(h, state, migration, queries)),
-						migration.next_step.step === "find" &&
-							migration.tools.length > 0 &&
-							ToolsPanel(h, state, migration, queries.toolItems),
-					]
-				: [PastStep(h, state, migration, open, queries)]),
-		),
-		OpenSheet(h, state, migration, queries),
-		Question(h, state, migration),
-	])
+	return DashboardPage(
+		h,
+		{
+			// The actions stay beside the title on a phone too.
+			titleContent: HStack(h, { gap: "3", justify: "between" }).children(
+				PageTitle(h, { leading: "row" }).children("Migration to Maple"),
+				Actions(h, state, migration),
+			),
+			tabs: StepTabs(h, state, migration),
+		},
+		[
+			VStack(h, { gap: "6", className: "min-w-0" }).children(
+				...(open === null
+					? [
+							NowBox(h, state, migration, bodyOf(h, state, migration, queries)),
+							migration.next_step.step === "find" &&
+								migration.tools.length > 0 &&
+								ToolsPanel(h, state, migration, queries.toolItems),
+						]
+					: [PastStep(h, state, migration, open, queries)]),
+			),
+			OpenSheet(h, state, migration, queries),
+			Question(h, state, migration),
+		],
+	)
 }
 
 export const LoadingPage = (h: H) =>
-	DashboardPage(h, { title: "Migration to Maple" }, [
+	DashboardPage(h, { title: "Migration to Maple", tabs: TabStripLoading(h) }, [
 		h.div
 			.attrs({ "aria-busy": "true", "aria-label": "Loading the migration" })
 			.children(

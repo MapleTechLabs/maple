@@ -1,3 +1,4 @@
+import type { V2Migration } from "@maple/domain/http/v2"
 import { MIGRATION_NEXT_STEP_CODES } from "@maple/domain/migration/next-step"
 import { MIGRATION_SIDEBAR_AFTER_MS } from "@maple/domain/migration/model"
 import { isoTimestamp } from "@maple/domain/http/v2"
@@ -9,12 +10,10 @@ import {
 	importProgress,
 	openPrompt,
 	openStepOf,
+	stepTabs,
 	pollEvery,
 	sidebarBadge,
-	stepPosition,
-	stepsBeside,
 	toolTabs,
-	trailSteps,
 	usageOf,
 	withPeriods,
 } from "./derive"
@@ -342,22 +341,27 @@ describe("what follows from a migration", () => {
 	})
 
 	it("marks the step it is stuck on", () => {
-		const states = Arr.map(trailSteps(MIGRATION_AT.import_failed), (step) => step.state)
+		const states = Arr.map(stepTabs(MIGRATION_AT.import_failed), (step) => step.state)
 		expect(states).toEqual(["done", "done", "done", "blocked", "next"])
-		expect(stepPosition(MIGRATION_AT.import_failed)).toBe("Step 4 of 5: History")
 	})
 
-	it("has only the steps of what moves, and none for the removal", () => {
+	it("has only the steps of what moves, and one for the end once they are done", () => {
 		const choice = MIGRATION_AT.choose_history
 		const labels = (scope: "live" | "history") =>
-			Arr.map(trailSteps({ ...choice, scope }), (step) => step.label)
+			Arr.map(stepTabs({ ...choice, scope }), (step) => step.label)
 		expect(labels("history")).toEqual(["Connect", "Find tools", "History", "Check"])
 		expect(labels("live")).toEqual(["Connect", "Find tools", "Live data", "Check"])
 		const { offer_removal, stopped } = MIGRATION_AT
-		expect(stepPosition(offer_removal)).toBeNull()
+		const last = (migration: V2Migration) => Arr.last(stepTabs(migration))
+		const now = (migration: V2Migration) =>
+			Arr.map(
+				Arr.filter(stepTabs(migration), ({ state }) => state === "current"),
+				({ label }) => label,
+			)
+		expect(Option.getOrNull(last(offer_removal))).toMatchObject({ label: "Finish", state: "done" })
 		const next_step = { ...stopped.next_step, step: "remove" as const }
-		expect(stepPosition({ ...stopped, next_step })).toBeNull()
-		expect(stepPosition(stopped)).toBe("Step 4 of 5: History")
+		expect(Option.getOrNull(last({ ...stopped, next_step }))?.label).toBe("Finish")
+		expect(now(stopped)).toEqual(["History"])
 	})
 
 	it("shows a done step only while it is done, and only of its own migration", () => {
@@ -367,13 +371,6 @@ describe("what follows from a migration", () => {
 		expect(openStepOf({ openStep }, needs_access)).toBeNull()
 		expect(openStepOf({ openStep }, { ...migration, scope: "history" })).toBeNull()
 		expect(openStepOf({ openStep: { ...openStep, migrationId: "another" } }, migration)).toBeNull()
-		expect(stepsBeside(migration, null)).toEqual({ previous: "live", next: null })
-		expect(stepsBeside(migration, "connect")).toEqual({ previous: null, next: "find" })
-	})
-
-	it("says so when there was no history to import", () => {
-		const migration = { ...MIGRATION_AT.start_check, import_approved_at: null }
-		expect(trailSteps(migration)[3]).toMatchObject({ state: "done", answer: "No history" })
 	})
 
 	it("has a tab for each kind the agent reported about a tool", () => {

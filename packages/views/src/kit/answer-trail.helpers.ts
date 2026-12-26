@@ -9,10 +9,8 @@ export type AnswerTrailStep<M> = Readonly<{
 	state: "done" | "current" | "next" | "blocked"
 	/** What a done step was answered with ("us-east-1"); the label when absent. */
 	answer?: string | null
-	/** Reopens a done step, or goes back to the current one. */
+	/** Reopens a done step. */
 	onClick?: M | null
-	/** The done step that is open in place of the current one. */
-	isOpen?: boolean
 }>
 
 export type AnswerTrailOptions<M> = Readonly<{
