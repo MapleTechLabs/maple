@@ -434,7 +434,10 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 			const ready = migration?.alerts_to_turn_on ?? []
 			return {
 				title: `Turn on ${countLabel(ready.length, "alert")} in Maple`,
-				detail: "They fire when your old ones do, so you may get both. You can also turn them on later under Alerts.",
+				detail:
+					ready.length === 1
+						? "It fires when your old one does, so you may get both. You can also turn it on later under Alerts."
+						: "They fire when your old ones do, so you may get both. You can also turn them on later under Alerts.",
 				main: { _tag: "TurnOnAlerts", itemIds: Arr.map(ready, ({ id }) => id) },
 				others: [{ _tag: "LeaveAlertsOff", label: "Not now" }],
 			}

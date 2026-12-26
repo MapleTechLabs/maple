@@ -159,10 +159,12 @@ const StepTabs = (h: H, { model }: PageState, migration: V2Migration) => {
 		ariaLabel: "Migration steps",
 		tabContent: (value, label) => {
 			const state = stateOf(value)
+			// What the mark says, for a screen reader.
+			const word = state === "done" ? " (done)" : state === "blocked" ? " (needs a fix)" : null
 			return [
 				...Arr.fromNullishOr(StepMark(h, migration, state)),
 				label,
-				...(state === "done" ? [h.span.class("sr-only").children(" (done)")] : []),
+				...(word === null ? [] : [h.span.class("sr-only").children(word)]),
 			]
 		},
 		lockedReason: (value) => (stateOf(value) === "next" ? "Not started yet" : undefined),

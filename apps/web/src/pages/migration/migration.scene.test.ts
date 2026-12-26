@@ -552,6 +552,17 @@ it("says how far each part of the import is, and what holds it up", async () => 
 	).resolves.toBeUndefined()
 })
 
+it("says in words that a step needs a fix", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.import_failed)
+				s.expect(tab("History (needs a fix)")).toHaveAttribute("aria-selected", "true")
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("opens a done step to what happened in it, and goes back to now", async () => {
 	await expect(
 		run(
