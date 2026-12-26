@@ -15,6 +15,8 @@ export const hourStartMs = (ms: number) =>
 	DateTime.toEpochMillis(DateTime.startOf(DateTime.makeUnsafe(ms), "hour"))
 export const BASELINE_WINDOW_MS = Duration.toMillis(Duration.days(7))
 export const SPIKE_WINDOW_MS = Duration.toMillis(Duration.minutes(30))
+/** A series unseen this long has no data: its open incident resolves and its breach run starts over. */
+export const NO_DATA_RESOLVE_MS = HOUR_MS
 export const TICK_CADENCE_MS = Duration.toMillis(Duration.minutes(5))
 export const makePersistenceError = makePersistenceErrorMapper(
 	AnomalyPersistenceError,

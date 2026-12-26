@@ -198,10 +198,23 @@ export class AnomalyAlertSource extends Context.Service<AnomalyAlertSource, Anom
 				)
 				// With detection off, nothing fires and every open alert incident below resolves.
 				const detectionOn = detectionEnabled(settings)
+				const isPagedHere = (incident: { readonly id: string }) =>
+					Option.contains(HashMap.get(pagingRule, incident.id), ruleId)
+				const matched = Arr.filter(detectionOn ? anomalies : [], (incident) =>
+					Option.exists(
+						assignAnomalyRule(
+							candidates,
+							incident,
+							Option.getOrNull(HashMap.get(pagingRule, incident.id)),
+						),
+						(rule) => rule.id === ruleId,
+					),
+				)
 				// Maple AI Alerts stands in for the default rule, which then only keeps what it already pages.
-				const defaultRule = Arr.findFirst(candidates, isDefaultAnomalyScope)
+				// Any scoped rule outranks the default, so only the default rule has to check.
 				const isDefaultReplaced =
-					detectionOn && anomalies.length > 0 && Option.isSome(defaultRule)
+					Arr.some(candidates, (rule) => rule.id === ruleId && isDefaultAnomalyScope(rule)) &&
+					!Arr.every(matched, isPagedHere)
 						? yield* Clock.currentTimeMillis.pipe(
 								Effect.flatMap((nowMs) =>
 									dbExecute((db) => listActiveSmartAlertOrgs(db, nowMs, orgId)),
@@ -209,19 +222,7 @@ export class AnomalyAlertSource extends Context.Service<AnomalyAlertSource, Anom
 								Effect.map((orgs) => HashSet.has(orgs, orgId)),
 							)
 						: false
-				const customCandidates = Arr.filter(candidates, (rule) => !isDefaultAnomalyScope(rule))
-				const assigned = Arr.filter(detectionOn ? anomalies : [], (incident) => {
-					const currentRuleId = Option.getOrNull(HashMap.get(pagingRule, incident.id))
-					const isOnDefault = Option.exists(defaultRule, (rule) => rule.id === currentRuleId)
-					return Option.exists(
-						assignAnomalyRule(
-							isDefaultReplaced && !isOnDefault ? customCandidates : candidates,
-							incident,
-							currentRuleId,
-						),
-						(rule) => rule.id === ruleId,
-					)
-				})
+				const assigned = isDefaultReplaced ? Arr.filter(matched, isPagedHere) : matched
 				const firing = Arr.map(assigned, (incident): AnomalyAlertObservation => ({
 					groupKey: incident.id,
 					value: anomalySeverityCode(incident.severity),

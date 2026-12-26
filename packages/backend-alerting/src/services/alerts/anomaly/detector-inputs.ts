@@ -53,6 +53,7 @@ import {
 	makePersistenceError,
 	hourStartMs,
 	HOUR_MS,
+	NO_DATA_RESOLVE_MS,
 	BASELINE_WINDOW_MS,
 	SPIKE_WINDOW_MS,
 	parseRowFingerprints,
@@ -800,9 +801,12 @@ export const makeDetectorInputs = (
 
 		const decisions: PendingDecision[] = yield* Effect.forEach(active, (evaluation) => {
 			const state = stateByKey.get(evaluation.detectorKey)
+			// Breaches either side of a gap (no traffic, or no rule covering the series) are not consecutive.
+			const isAfterGap =
+				state !== undefined && Num.subtract(nowMs, state.lastEvaluatedAt ?? 0) > NO_DATA_RESOLVE_MS
 			return foldObservation(
 				{
-					consecutiveBreaches: state?.consecutiveBreaches ?? 0,
+					consecutiveBreaches: isAfterGap ? 0 : (state?.consecutiveBreaches ?? 0),
 					consecutiveHealthy: state?.consecutiveHealthy ?? 0,
 					incidentOpen: (state?.openIncidentId ?? null) !== null,
 					lastResolvedAtMs: state?.lastResolvedAt ?? null,

@@ -161,6 +161,45 @@ describe("AnomalyDetectionService maintenance baseline exclusion", () => {
 	)
 })
 
+/** Incidents open after one breaching tick, for a series whose first breach was `gapMs` ago. */
+const openedAfterEarlierBreach = (gapMs: number) =>
+	Effect.gen(function* () {
+		const testDb = createTestDb(createdDbs)
+		const nowMs = yield* Clock.currentTimeMillis
+		const currentHourStartMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
+		yield* Effect.promise(() => seedSettings(testDb))
+		yield* Effect.promise(() =>
+			seedOccurrence(testDb, currentHourStartMs, { matchers: { services: ["payments"] } }),
+		)
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`INSERT INTO anomaly_detector_states
+				   (org_id, detector_key, signal_type, service_name, deployment_env, consecutive_breaches,
+				    consecutive_healthy, last_status, last_evaluated_at, updated_at)
+				 VALUES ($1, 'error_rate:production:payments', 'error_rate', 'payments', 'production', 1,
+				         0, 'breached', to_timestamp($2 / 1000.0), to_timestamp($2 / 1000.0))`,
+				[ORG, nowMs - gapMs],
+			),
+		)
+		yield* AnomalyDetectionService.use((service) => service.runTick).pipe(
+			Effect.provide(makeLayer(testDb, currentHourStartMs)),
+		)
+		const opened = yield* Effect.promise(() =>
+			testDb.pglite.query(`SELECT id FROM anomaly_incidents WHERE org_id = $1`, [ORG]),
+		)
+		return opened.rows.length
+	})
+
+describe("AnomalyDetectionService breach streaks", () => {
+	it.live("starts the streak over when the series went unevaluated in between", () =>
+		Effect.gen(function* () {
+			expect(yield* openedAfterEarlierBreach(5 * 60_000)).toBe(1)
+			expect(yield* openedAfterEarlierBreach(DAY_MS)).toBe(0)
+		}),
+	)
+})
+
 /** A live Maple AI Alerts scorer (past its 120m warmup, just reported) and an enabled routed destination. */
 const seedLiveSmartAlerts = (testDb: TestDb, nowMs: number) =>
 	Effect.gen(function* () {

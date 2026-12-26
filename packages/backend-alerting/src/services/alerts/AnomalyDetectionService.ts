@@ -55,7 +55,7 @@ import { OrgClickHouseRuntimeConfig } from "@maple/backend-core/org/OrgClickHous
 import { issueSeverityFromAlert } from "@maple/backend-errors/severity-map"
 import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import { systemTenant } from "@maple/backend-core/auth/system-tenant"
-import { makePersistenceError, HOUR_MS, TICK_CADENCE_MS } from "./anomaly/incident-model"
+import { makePersistenceError, HOUR_MS, NO_DATA_RESOLVE_MS, TICK_CADENCE_MS } from "./anomaly/incident-model"
 import {
 	anomalyScopeCovers,
 	isDefaultAnomalyScope,
@@ -75,7 +75,6 @@ const SYSTEM_USER_ID = decodeUserIdSync("system-anomaly")
 
 /** Org-level claim lock TTL — slightly under the 5-minute tick cadence. */
 const ORG_LOCK_TTL_MS = Num.multiply(Num.multiply(4, 60), 1000)
-const NO_DATA_RESOLVE_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 /**
  * Warehouse queries and baseline cache I/O in flight at once across the whole tick.

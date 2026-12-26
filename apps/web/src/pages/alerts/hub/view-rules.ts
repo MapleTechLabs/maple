@@ -151,9 +151,9 @@ export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 			? [
 					MapleAiHeroCard(h, s),
 					HStack(h, { gap: "2", align: "center", justify: "between", className: "pt-2" }).children(
-						Eyebrow(h, { as: "h2" }, ["Custom threshold rules"]),
+						Eyebrow(h, { as: "h2" }, ["Custom rules"]),
 						Typography(h, { size: "xs", tone: "muted" }).children(
-							"Optional overrides for specific SLAs, queries, or metrics",
+							"Your own rules for specific services, SLAs, queries, or metrics",
 						),
 					),
 				]
