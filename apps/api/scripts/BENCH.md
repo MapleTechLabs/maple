@@ -18,6 +18,11 @@ bun bench:fetch    [--context name] [--profile name] [--since 24h]
 bun bench:run      <file> [--runs 5] [--warmup 1] [--out path]
                    # replay each query N times and report aggregated stats
 
+bun bench:run      <suite> --target tinybird [--runs 5] [--warmup 1]
+                   [--threads N] [--timeout 30] [--dataset rev] [--match text]
+                   [--verify-results] [--out path]
+                   # the same, read-only on the managed warehouse's data
+
 bun bench:inspect  <file>
                    # run EXPLAIN and EXPLAIN PIPELINE for each query
 
@@ -51,19 +56,27 @@ The tool resolves env vars with Effect's `Config` (not `Env.layer`), so it
 works in a checkout that doesn't have the full API config (Clerk keys, ingest
 secrets, etc.) set up. You only need warehouse credentials.
 
-| Var                     | Required by        | Purpose                                        |
-| ----------------------- | ------------------ | ---------------------------------------------- |
-| `TINYBIRD_HOST`         | `fetch`            | Source — where prod self-instrumentation lives |
-| `TINYBIRD_TOKEN`        | `fetch`            | Bearer token for the Tinybird workspace        |
-| `CLICKHOUSE_URL`        | `run`, `inspect`   | Target — where we replay queries               |
-| `CLICKHOUSE_USER`       | `run`, `inspect`   | Default `default`                              |
-| `CLICKHOUSE_PASSWORD`   | `run`, `inspect`   | Empty when CH allows anonymous local conns     |
-| `CLICKHOUSE_DATABASE`   | `run`, `inspect`   | Default `default`                              |
-| `MAPLE_INTERNAL_ORG_ID` | `fetch` (optional) | Default `internal` — matches the gateway       |
+| Var                     | Required by                      | Purpose                                    |
+| ----------------------- | -------------------------------- | ------------------------------------------ |
+| `TINYBIRD_HOST`         | `fetch`, `run --target tinybird` | Prod traces to mine, or data to measure on |
+| `TINYBIRD_TOKEN`        | `fetch`, `run --target tinybird` | Bearer token for the Tinybird workspace    |
+| `CLICKHOUSE_URL`        | `run`, `inspect`                 | Target — where we replay queries           |
+| `CLICKHOUSE_USER`       | `run`, `inspect`                 | Default `default`                          |
+| `CLICKHOUSE_PASSWORD`   | `run`, `inspect`                 | Empty when CH allows anonymous local conns |
+| `CLICKHOUSE_DATABASE`   | `run`, `inspect`                 | Default `default`                          |
+| `MAPLE_INTERNAL_ORG_ID` | `fetch` (optional)               | Default `internal` — matches the gateway   |
 
-`run` and `inspect` deliberately do **not** support a Tinybird-SDK fallback.
-They need `query_id` and `system.query_log` for memory + ProfileEvents, which
-only the raw ClickHouse HTTP interface exposes.
+`run --target tinybird` reads `TINYBIRD_HOST` and `TINYBIRD_TOKEN` instead of
+`CLICKHOUSE_*`. It reports wall and server time, rows and bytes read; Tinybird
+exposes no `system.query_log`, so memory and ProfileEvents stay empty, and
+`inspect` still needs ClickHouse. It reads a shared production cluster, one query
+at a time: keep `--runs` low, and end the window on a closed hour so that both
+sides of a `compare` read the same rows.
+
+```
+infisical run --env prod -- bun bench:run scripts/.bench/my-suite.ts \
+  --target tinybird --dataset closed-hour-2026-01-31T12 --out .bench/before.json
+```
 
 ## Worked example — optimizing `errorsByType`
 
