@@ -106,6 +106,33 @@ describe("Agent feedback tab", () => {
 			}),
 		))
 
+	it("keeps what is typed while its own search reaches the URL, and follows a search it did not send", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* story()
+				s.send(Msg.ChangedSearchDraft({ value: "run" }))
+				s.resolve(DebounceFeedbackSearch, Msg.ElapsedSearchDebounce({ generation: 1 }))
+				s.resolve(Navigate, Component.noop)
+				s.send(Msg.ChangedSearchDraft({ value: "run_sql" })).keepPending(DebounceFeedbackSearch)
+				s.send(Msg.ReadUrlSearch({ q: "run" }))
+				expect(s.model.searchDraft).toBe("run_sql")
+				s.send(Msg.ReadUrlSearch({ q: "" }))
+				expect(s.model.searchDraft).toBe("")
+				s.resolve(DebounceFeedbackSearch, Msg.ElapsedSearchDebounce({ generation: 2 }))
+			}),
+		))
+
+	it("does not search once another tab is open", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* story({ tab: "billing" })
+				s.send(Msg.ChangedSearchDraft({ value: "run" }))
+				s.resolve(DebounceFeedbackSearch, Msg.ElapsedSearchDebounce({ generation: 1 }))
+				expect(s.pending).toHaveLength(0)
+				expect(s.model.searchDraft).toBe("")
+			}),
+		))
+
 	it("marks a report done once however often it is clicked, and says so when it failed", () =>
 		run(
 			Effect.gen(function* () {
@@ -115,7 +142,9 @@ describe("Agent feedback tab", () => {
 				s.keepPending(SetAgentFeedbackStatus)
 				s.send(Msg.ClickedStatus({ id, status: "done" }))
 				expect(s.pending).toHaveLength(1)
-				s.resolve(SetAgentFeedbackStatus, Msg.FailedStatus({ id })).expectExact(ShowToast)
+				s.resolve(SetAgentFeedbackStatus, Msg.FailedStatus({ id }))
+				expect(s.model.saving).toEqual([id])
+				s.loaded("reports", [FEEDBACK_PAGE]).expectExact(ShowToast)
 				expect(argsOf(s)).toMatchObject({ type: "error", title: "Couldn't update the report" })
 				s.resolve(ShowToast, Component.noop)
 				expect(s.model.saving).toEqual([])

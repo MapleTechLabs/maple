@@ -95,12 +95,15 @@ const navigate = ($: Step, patch: Partial<typeof SettingsSearch.Type>) =>
 		isReplace: true,
 	})
 
+/** The button spins until the list shows the change, but not forever. */
+const REFETCH_BUDGET = "10 seconds"
+
 const orAll = (value: string) => (value === ALL ? undefined : value)
 
 const toggled = (values: ReadonlyArray<string>, value: string) =>
 	values.includes(value) ? Arr.filter(values, (entry) => entry !== value) : [...values, value]
 
-const savedStatus = ($: Step, id: AgentFeedbackId) =>
+const doneSaving = ($: Step, id: AgentFeedbackId) =>
 	$.evolve({ saving: Arr.filter($.model.saving, (saving) => saving !== id) })
 
 const update: Update = {
@@ -122,24 +125,29 @@ const update: Update = {
 	},
 	ElapsedSearchDebounce: ($, { generation }) => {
 		const text = searchTextOf($.model.searchDraft)
-		return generation !== $.model.searchGeneration || text === ($.props.search.q ?? "")
-			? $.model
-			: $.run(navigate($, { q: text === "" ? undefined : text }))
+		if (generation !== $.model.searchGeneration || text === $.model.sentSearch) return $.model
+		// The tab stays mounted behind the others, and the URL is theirs then.
+		if ($.props.search.tab !== "agent-feedback") return $.evolve({ searchDraft: $.model.sentSearch })
+		return $.evolve({ sentSearch: text }).run(navigate($, { q: text === "" ? undefined : text }))
 	},
 	ReadUrlSearch: ($, { q }) =>
-		searchTextOf($.model.searchDraft) === q ? $.model : $.evolve({ searchDraft: q }),
+		q === $.model.sentSearch ? $.model : $.evolve({ searchDraft: q, sentSearch: q }),
 	RemovedOrganization: ($) => $.run(navigate($, { organization: undefined })),
 	ClickedClearFilters: ($) =>
-		$.evolve({ searchDraft: "", searchGeneration: Num.increment($.model.searchGeneration) }).run(
-			navigate($, { kind: undefined, impact: undefined, q: undefined, organization: undefined }),
-		),
+		$.evolve({
+			searchDraft: "",
+			sentSearch: "",
+			searchGeneration: Num.increment($.model.searchGeneration),
+		}).run(navigate($, { kind: undefined, impact: undefined, q: undefined, organization: undefined })),
 	ClickedStatus: ($, { id, status }) =>
 		$.model.saving.includes(id)
 			? $.model
-			: $.evolve({ saving: [...$.model.saving, id] }).run(SetAgentFeedbackStatus.make({ id, status })),
-	SucceededStatus: ($, { id }) => savedStatus($, id),
+			: $.evolve({ saving: [...$.model.saving, id] }).run(
+					SetAgentFeedbackStatus.make({ id, status }).pipe(Command.afterRefetch(REFETCH_BUDGET)),
+				),
+	SucceededStatus: ($, { id }) => doneSaving($, id),
 	FailedStatus: ($, { id }) =>
-		savedStatus($, id).run(toast("error", "Couldn't update the report", "It is unchanged. Try again.")),
+		doneSaving($, id).run(toast("error", "Couldn't update the report", "Try again.")),
 	PickedAction: ($, { id, action }) => {
 		const report = reportOf($.queries.reports, id)
 		if (report === undefined) return $.model

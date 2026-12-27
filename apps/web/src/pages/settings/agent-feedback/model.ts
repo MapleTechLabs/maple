@@ -41,6 +41,8 @@ export const AgentFeedbackTabModel = Schema.Struct({
 	/** The search box's input and its debounce generation. */
 	searchDraft: Schema.String,
 	searchGeneration: Schema.Number,
+	/** The search last put in the URL, so its own echo never overwrites what is typed since. */
+	sentSearch: Schema.String,
 })
 export type AgentFeedbackTabModel = typeof AgentFeedbackTabModel.Type
 
@@ -49,6 +51,7 @@ export const AGENT_FEEDBACK_TAB_ENTRY: AgentFeedbackTabModel = {
 	saving: [],
 	searchDraft: "",
 	searchGeneration: 0,
+	sentSearch: "",
 }
 
 const picked = { value: Schema.String }
@@ -71,7 +74,7 @@ export const AgentFeedbackTabMessage = UiSchema.TaggedEnum({
 	PickedImpact: picked,
 	ChangedSearchDraft: picked,
 	ElapsedSearchDebounce: { generation: Schema.Number },
-	/** The URL's search changed: the box follows unless it sent the change itself. */
+	/** The URL's search changed: the box follows a change it did not send. */
 	ReadUrlSearch: { q: Schema.String },
 	RemovedOrganization: {},
 	ClickedClearFilters: {},

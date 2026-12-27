@@ -5,7 +5,6 @@ import {
 	AgentFeedbackImpact,
 	AgentFeedbackKind,
 	AgentFeedbackPersistenceError,
-	AgentFeedbackSource,
 	AgentFeedbackTriageForbiddenError,
 	AgentType,
 } from "./agent-feedback"
@@ -40,7 +39,6 @@ export const AgentFeedbackReport = Schema.Struct({
 		model: Schema.NullOr(Schema.String),
 		version: Schema.NullOr(Schema.String),
 	}),
-	source: AgentFeedbackSource,
 	/** Epoch ms. */
 	createdAt: Schema.Finite,
 	/** Null while the report is open. */
@@ -64,7 +62,7 @@ export const AgentFeedbackListQuery = Schema.Struct({
 	status: Schema.optional(AgentFeedbackStatus),
 	kind: Schema.optional(AgentFeedbackKind),
 	impact: Schema.optional(AgentFeedbackImpact),
-	/** Part of the summary, or of the tool, endpoint or page. */
+	/** Part of anything the agent wrote: summary, tool, endpoint or page, reason or details. */
 	search: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
 	organizationId: Schema.optional(OrgId),
 	cursor: Schema.optional(AgentFeedbackCursor),
@@ -86,6 +84,11 @@ export type AgentFeedbackListResponse = typeof AgentFeedbackListResponse.Type
 
 export const AgentFeedbackUpdateRequest = Schema.Struct({ status: AgentFeedbackStatus })
 export type AgentFeedbackUpdateRequest = typeof AgentFeedbackUpdateRequest.Type
+
+export const AgentFeedbackUpdateResponse = Schema.Struct({
+	id: AgentFeedbackId,
+	status: AgentFeedbackStatus,
+})
 
 export class AgentFeedbackNotFoundError extends HttpTaggedError<AgentFeedbackNotFoundError>()(
 	"@maple/http/errors/AgentFeedbackNotFoundError",
@@ -114,7 +117,7 @@ export class AgentFeedbackTriageApiGroup extends HttpApiGroup.make("agentFeedbac
 		HttpApiEndpoint.patch("update", "/:id", {
 			params: { id: AgentFeedbackId },
 			payload: AgentFeedbackUpdateRequest,
-			success: AgentFeedbackReport,
+			success: AgentFeedbackUpdateResponse,
 			error: [
 				AgentFeedbackPersistenceError,
 				AgentFeedbackTriageForbiddenError,

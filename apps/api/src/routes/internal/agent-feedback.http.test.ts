@@ -2,7 +2,6 @@ import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "vitest"
 import {
 	AgentFeedbackListResponse,
-	AgentFeedbackReport,
 	AgentFeedbackTriageApiGroup,
 	AlertMemberDirectoryUnavailableError,
 	ApiSchemaErrors,
@@ -21,7 +20,7 @@ import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/A
 import { OrganizationService } from "@maple/backend-core/org/OrganizationService"
 import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
 import { AgentFeedbackService } from "@maple/backend-observability/feedback/AgentFeedbackService"
-import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { TestEdgeCacheLive, useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { testEnv } from "@maple/backend-vcs/__tests__/harness"
 import { HttpAgentFeedbackTriageLive } from "./agent-feedback.http"
 
@@ -34,7 +33,6 @@ const asOrg = Schema.decodeSync(OrgId)
 const asUser = Schema.decodeSync(UserId)
 const asRole = Schema.decodeSync(RoleName)
 const asPage = Schema.decodeUnknownSync(AgentFeedbackListResponse)
-const asReport = Schema.decodeUnknownSync(AgentFeedbackReport)
 
 const MAPLE_ORG = asOrg("org_maple_internal")
 const CUSTOMER_ORG = asOrg("org_customer")
@@ -42,10 +40,10 @@ const ADMIN = asUser("user_admin")
 
 const freshDb = useFreshTestDb()
 
-/** The route over an embedded database, called as `role` of `orgId`, with both directories up or down. */
+/** The route over an embedded database, called as `role` of `orgId`, with both directories as `directories` says. */
 const makeHarness = (
 	caller: { readonly orgId?: OrgId; readonly role?: string } = {},
-	directoriesDown = false,
+	directories: "up" | "down" | "hanging" = "up",
 ) => {
 	const auditLog = makeMemoryAuditLog()
 	const testDb = freshDb()
@@ -53,33 +51,35 @@ const makeHarness = (
 		Layer.provide(Layer.mergeAll(testDb.layer, testEnv({ MAPLE_INTERNAL_ORG_ID: MAPLE_ORG }))),
 	)
 	const role = asRole(caller.role ?? "org:admin")
+	const answer = <E, A>(down: E, up: A): Effect.Effect<A, E> =>
+		directories === "hanging"
+			? Effect.never
+			: directories === "down"
+				? Effect.fail(down)
+				: Effect.succeed(up)
 	const services = Layer.mergeAll(
 		feedback,
+		TestEdgeCacheLive,
 		Layer.succeed(AuditLogService, auditLog),
 		Layer.mock(OrganizationService)({
 			retrieve: (orgId) =>
-				directoriesDown
-					? Effect.fail(new OrganizationProviderError({ message: "clerk down" }))
-					: Effect.succeed({
-							id: orgId,
-							name: `Name of ${orgId}`,
-							slug: null,
-							imageUrl: null,
-							createdAtMs: null,
-						}),
+				answer(new OrganizationProviderError({ message: "clerk down" }), {
+					id: orgId,
+					name: `Name of ${orgId}`,
+					slug: null,
+					imageUrl: null,
+					createdAtMs: null,
+				}),
 		}),
 		Layer.mock(OrgMembersService)({
 			listMembers: () =>
-				directoriesDown
-					? Effect.fail(
-							new AlertMemberDirectoryUnavailableError({
-								message: "clerk down",
-								cause: new Error("down"),
-							}),
-						)
-					: Effect.succeed([
-							{ userId: ADMIN, email: "ada@maple.test", name: "Ada", imageUrl: null },
-						]),
+				answer(
+					new AlertMemberDirectoryUnavailableError({
+						message: "clerk down",
+						cause: new Error("down"),
+					}),
+					[{ userId: ADMIN, email: "ada@maple.test", name: "Ada", imageUrl: null }],
+				),
 		}),
 		Layer.succeed(
 			CurrentTenant.SessionAuthorization,
@@ -194,10 +194,12 @@ describe("/internal/agent-feedback", () => {
 		const harness = makeHarness()
 		try {
 			const id = await harness.submit("run_sql rejects a valid query")
-			const done = asReport((await harness.send("PATCH", `/${id}`, { status: "done" })).body)
-			expect(done.done?.by).toEqual({ id: ADMIN, name: "Ada" })
+			const doneBy = async () => asPage((await harness.send("GET", "")).body).reports[0]?.done?.by
 			await harness.send("PATCH", `/${id}`, { status: "done" })
-			expect(asReport((await harness.send("PATCH", `/${id}`, { status: "open" })).body).done).toBeNull()
+			expect(await doneBy()).toEqual({ id: ADMIN, name: "Ada" })
+			await harness.send("PATCH", `/${id}`, { status: "done" })
+			await harness.send("PATCH", `/${id}`, { status: "open" })
+			expect(await doneBy()).toBeUndefined()
 
 			const metadata = { organizationId: CUSTOMER_ORG }
 			const audited = await harness.audited()
@@ -213,19 +215,22 @@ describe("/internal/agent-feedback", () => {
 		}
 	})
 
-	it("still lists reports, with ids, while the directories are down", async () => {
-		const harness = makeHarness({}, true)
-		try {
-			const id = await harness.submit("run_sql rejects a valid query")
-			await harness.send("PATCH", `/${id}`, { status: "done" })
-			const response = await harness.send("GET", "")
-			expect(response.status).toBe(200)
-			expect(asPage(response.body).reports[0]).toMatchObject({
-				organization: { id: CUSTOMER_ORG, name: null },
-				done: { by: { id: ADMIN, name: null } },
-			})
-		} finally {
-			await harness.dispose()
-		}
-	})
+	it.each(["down", "hanging"] as const)(
+		"still lists reports, with ids, while the directories are %s",
+		async (directories) => {
+			const harness = makeHarness({}, directories)
+			try {
+				const id = await harness.submit("run_sql rejects a valid query")
+				await harness.send("PATCH", `/${id}`, { status: "done" })
+				const response = await harness.send("GET", "")
+				expect(response.status).toBe(200)
+				expect(asPage(response.body).reports[0]).toMatchObject({
+					organization: { id: CUSTOMER_ORG, name: null },
+					done: { by: { id: ADMIN, name: null } },
+				})
+			} finally {
+				await harness.dispose()
+			}
+		},
+	)
 })

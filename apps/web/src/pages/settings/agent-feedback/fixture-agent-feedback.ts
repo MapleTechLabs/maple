@@ -20,7 +20,6 @@ const base = {
 	details: null,
 	relatedTo: null,
 	agent: claudeCode,
-	source: "mcp",
 	done: null,
 }
 

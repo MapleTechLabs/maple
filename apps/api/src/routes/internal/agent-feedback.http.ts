@@ -1,6 +1,6 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { type AgentFeedbackReport, CurrentTenant, MapleInternalApi } from "@maple/domain/http"
-import { AgentFeedbackId, type OrgId } from "@maple/primitives"
+import type { OrgId } from "@maple/primitives"
 import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import type { OrgMember } from "@maple/backend-core/org/OrgMembersService"
 import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
@@ -9,20 +9,20 @@ import {
 	type AgentFeedback,
 	AgentFeedbackService,
 } from "@maple/backend-observability/feedback/AgentFeedbackService"
+import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
 import { Array as Arr, Effect, Number as Num, Option, Schema, String as Str } from "effect"
 import { orgMemberDirectory } from "@/routes/org-member-directory"
 
 const DEFAULT_PAGE_LIMIT = 50
 
-/** Parallel organization lookups, one per distinct organization on a page. */
-const ORGANIZATION_LOOKUPS = 8
+/** Names are decoration: whatever the directories have not answered by then shows as its id. */
+const NAME_DEADLINE = "2 seconds"
+const NAME_TTL_SECONDS = 3600
 
-const decodeId = Schema.decodeUnknownSync(AgentFeedbackId)
-
-/** `<createdAt ms>:<report id>`; the query schema has already checked the shape. */
+/** `<createdAt ms>:<report id>`; the query schema has already checked the pattern. */
 const parseCursor = (cursor: string) => {
 	const [createdAtMs, id] = Str.split(":")(cursor)
-	return { createdAtMs: Number(createdAtMs), id: decodeId(id) }
+	return { createdAtMs: Number(createdAtMs), id: id ?? "" }
 }
 
 export const HttpAgentFeedbackTriageLive = HttpApiBuilder.group(
@@ -33,52 +33,71 @@ export const HttpAgentFeedbackTriageLive = HttpApiBuilder.group(
 			const feedback = yield* AgentFeedbackService
 			const organizations = yield* OrganizationService
 			const members = yield* OrgMembersService
+			const edgeCache = yield* Effect.map(EdgeCacheService, sharedAcrossPartitions)
 
-			/** Names are decoration: a directory that does not answer leaves the id. */
 			const organizationName = (orgId: OrgId) =>
-				organizations.retrieve(orgId).pipe(
-					Effect.map((organization) => organization.name),
-					Effect.catchTag("@maple/http/errors/OrganizationProviderError", (error) =>
-						Effect.logWarning("Organization name unavailable").pipe(
-							Effect.annotateLogs({ orgId, error: error.message }),
-							Effect.as(null),
+				edgeCache
+					.getOrCompute(
+						{
+							bucket: "org-names",
+							key: orgId,
+							ttlSeconds: NAME_TTL_SECONDS,
+							schema: Schema.String,
+						},
+						Effect.map(organizations.retrieve(orgId), (organization) => organization.name),
+					)
+					.pipe(
+						Effect.map(({ value }) => value),
+						Effect.timeoutOrElse({ duration: NAME_DEADLINE, orElse: () => Effect.succeed(null) }),
+						Effect.catchTag("@maple/http/errors/OrganizationProviderError", (error) =>
+							Effect.logWarning("Organization name unavailable").pipe(
+								Effect.annotateLogs({ orgId, error: error.message }),
+								Effect.as(null),
+							),
 						),
-					),
-				)
+					)
 
-			/** What turns each of `rows` into its wire form, with the names those rows need looked up once. */
-			const reportOf = Effect.fn("HttpAgentFeedbackTriage.reportOf")(function* (
+			/** The rows in wire form, with the names they need looked up once. */
+			const toReports = Effect.fn("HttpAgentFeedbackTriage.toReports")(function* (
 				mapleOrgId: OrgId,
 				rows: ReadonlyArray<AgentFeedback>,
 			) {
-				const orgIds = Arr.dedupe(Arr.map(rows, (row) => row.orgId))
+				const noMembers: ReadonlyMap<string, OrgMember> = new Map()
 				const [names, directory] = yield* Effect.all(
 					[
 						Effect.forEach(
-							orgIds,
+							Arr.dedupe(Arr.map(rows, (row) => row.orgId)),
 							(orgId) =>
 								organizationName(orgId).pipe(Effect.map((name) => [orgId, name] as const)),
-							{ concurrency: ORGANIZATION_LOOKUPS },
+							{ concurrency: "unbounded" },
 						).pipe(Effect.map((entries) => new Map(entries))),
 						// Only Maple's own admins mark reports done, so its directory names them all.
 						Arr.some(rows, (row) => row.done !== null)
-							? orgMemberDirectory(members, mapleOrgId)
-							: Effect.succeed<ReadonlyMap<string, OrgMember>>(new Map()),
+							? orgMemberDirectory(members, mapleOrgId).pipe(
+									Effect.timeoutOrElse({
+										duration: NAME_DEADLINE,
+										orElse: () => Effect.succeed(noMembers),
+									}),
+								)
+							: Effect.succeed(noMembers),
 					],
 					{ concurrency: "unbounded" },
 				)
-				return ({ orgId, createdAtMs, done, ...row }: AgentFeedback): AgentFeedbackReport => ({
-					...row,
-					organization: { id: orgId, name: names.get(orgId) ?? null },
-					createdAt: createdAtMs,
-					done:
-						done === null
-							? null
-							: {
-									at: done.atMs,
-									by: { id: done.by, name: directory.get(done.by)?.name ?? null },
-								},
-				})
+				return Arr.map(
+					rows,
+					({ orgId, createdAtMs, done, source: _, ...row }): AgentFeedbackReport => ({
+						...row,
+						organization: { id: orgId, name: names.get(orgId) ?? null },
+						createdAt: createdAtMs,
+						done:
+							done === null
+								? null
+								: {
+										at: done.atMs,
+										by: { id: done.by, name: directory.get(done.by)?.name ?? null },
+									},
+					}),
+				)
 			})
 
 			return handlers
@@ -98,9 +117,8 @@ export const HttpAgentFeedbackTriageLive = HttpApiBuilder.group(
 							limit: Num.increment(limit),
 						})
 						const page = Arr.take(rows, limit)
-						const toReport = yield* reportOf(tenant.orgId, page)
 						return {
-							reports: Arr.map(page, toReport),
+							reports: yield* toReports(tenant.orgId, page),
 							nextCursor:
 								rows.length > limit
 									? Option.getOrNull(
@@ -129,7 +147,7 @@ export const HttpAgentFeedbackTriageLive = HttpApiBuilder.group(
 								{ resourceId: row.id, metadata: { organizationId: row.orgId } },
 							)
 						}
-						return (yield* reportOf(tenant.orgId, [row]))(row)
+						return { id: row.id, status: payload.status }
 					}),
 				)
 		}),

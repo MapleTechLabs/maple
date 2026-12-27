@@ -68,7 +68,7 @@ export interface AgentFeedbackTriageFilter {
 	readonly search?: string | undefined
 	readonly orgId?: OrgId | undefined
 	/** The last report of the previous page: only older ones answer. */
-	readonly before?: { readonly createdAtMs: number; readonly id: AgentFeedbackId } | undefined
+	readonly before?: { readonly createdAtMs: number; readonly id: string } | undefined
 	readonly limit: number
 }
 

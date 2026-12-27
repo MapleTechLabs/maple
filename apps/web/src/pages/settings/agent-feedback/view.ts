@@ -2,7 +2,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { AgentFeedbackImpact, AgentFeedbackKind, type AgentFeedbackReport } from "@maple/domain/http"
-import { EMPTY_VALUE, pluralize } from "@maple/ui/lib/format"
+import { countLabel, EMPTY_VALUE } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
@@ -51,7 +51,7 @@ type H = Html.H<Msg>
 type Content = View.Content<Msg, unknown>
 
 export const AGENT_FEEDBACK_DESCRIPTION =
-	"What agents reported about Maple, from every organization. Only Maple admins see this page."
+	"What agents reported about Maple, from every organization in this region. Only Maple admins see this page."
 
 const KIND = {
 	bug: { label: "Bug", icon: "CircleWarningIcon" },
@@ -123,9 +123,6 @@ const FilterSelect = (
 			),
 	})
 
-const countLabel = (count: number, hasMore: boolean) =>
-	`${count}${hasMore ? "+" : ""} ${pluralize(count, "report")}`
-
 const Toolbar = (h: H, { model, props, reports }: FeedbackCtx) => {
 	const filters = filtersOf(props.search)
 	const list = listOf(reports)
@@ -169,7 +166,13 @@ const Toolbar = (h: H, { model, props, reports }: FeedbackCtx) => {
 			}),
 			...(list === null
 				? []
-				: [ToolbarCount(h).children(countLabel(list.items.length, list.more._tag !== "End"))]),
+				: [
+						ToolbarCount(h).children(
+							list.more._tag === "End"
+								? countLabel(list.items.length, "report")
+								: `${list.items.length}+ reports`,
+						),
+					]),
 		],
 	})
 }
