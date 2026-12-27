@@ -243,7 +243,8 @@ describe.skipIf(!clickhouseE2eEnabled)("one user's events", () => {
 		await clickhouseExec(
 			`INSERT INTO session_replays (OrgId, SessionId, UserId, ServiceName, StartTime, LastActivityAt, ResourceAttributes, Version) VALUES
 (${org}, 'r1', 'ada', 'web', ${quote(at(1))}, ${quote(at(3))}, map('maple.session.recorded', 'true'), 1),
-(${org}, 'r2', 'ada', 'web', ${quote(at(1))}, ${quote(at(3))}, map('maple.session.recorded', 'false'), 1)`,
+(${org}, 'r2', 'ada', 'web', ${quote(at(1))}, ${quote(at(3))}, map('maple.session.recorded', 'false'), 1),
+(${org}, 'late', 'ada', 'web', ${quote(at(-2))}, ${quote(at(-1))}, map('maple.session.recorded', 'false'), 1)`,
 			database,
 		)
 		await clickhouseExec(
@@ -251,7 +252,9 @@ describe.skipIf(!clickhouseE2eEnabled)("one user's events", () => {
 (${org}, ${quote(at(2))}, 'browser', 'ada', 'r1', 'custom', 'recorded', ''),
 (${org}, ${quote(at(2))}, 'browser', 'ada', 'r2', 'custom', 'unrecorded', ''),
 (${org}, ${quote(at(2))}, 'mobile', 'ada', 'r2', 'custom', 'own_service', 'ios'),
-(${org}, ${quote(at(2))}, 'server', 'ada', '', 'custom', 'sessionless', 'api')`,
+(${org}, ${quote(at(2))}, 'server', 'ada', '', 'custom', 'sessionless', 'api'),
+(${org}, ${quote(at(2))}, 'browser', 'ada', 'late', 'custom', 'before_heartbeat', ''),
+(${org}, ${quote(at(2))}, 'browser', 'ada', 'gone', 'custom', 'no_replay', '')`,
 			database,
 		)
 		const rows = await runJson(
@@ -265,7 +268,10 @@ describe.skipIf(!clickhouseE2eEnabled)("one user's events", () => {
 			["recorded", "web", "true"],
 			["unrecorded", "web", "false"],
 			["own_service", "ios", "false"],
-			["sessionless", "api", ""],
+			["sessionless", "api", "false"],
+			// Its session last reported before the window began.
+			["before_heartbeat", "web", "false"],
+			["no_replay", "", "false"],
 		])
 	})
 })
