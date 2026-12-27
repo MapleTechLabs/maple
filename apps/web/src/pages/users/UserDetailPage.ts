@@ -360,6 +360,7 @@ const UserPage = (h: H, props: UserDetailProps, model: Model, queries: Queries, 
 		issues: valueOf(queries.overview)?.issues,
 		traces: valueOf(queries.traces)?.items,
 		operations: valueOf(queries.traces)?.pages[0]?.operations,
+		operationsSinceMs: valueOf(queries.traces)?.pages[0]?.operationsSinceMs,
 		logs: valueOf(queries.logs)?.items,
 		window: valueOf(queries.window)?.window ?? null,
 	})

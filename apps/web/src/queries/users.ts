@@ -359,6 +359,7 @@ const UserTracesPage = Schema.Struct({
 	traces: Schema.Array(UserTraceItem),
 	/** The endpoint summary over the whole window; only the first page carries it. */
 	operations: Schema.Array(UserOperationItem),
+	operationsSinceMs: Schema.optionalKey(Schema.Number),
 	hasMore: Schema.Boolean,
 })
 export type UserTracesPage = typeof UserTracesPage.Type
@@ -377,10 +378,9 @@ export class ListUserTraces extends Query.InfiniteService<ListUserTraces>()("map
 }) {
 	static readonly layer = this.toLayer((args: UserArgs, offset: Option.Option<number>) =>
 		warehouseRead(
-			Effect.map(
-				getUserTraces({ data: rowsData(args, offset) }),
-				({ traces, operations, hasMore }): UserTracesPage => ({ traces, operations, hasMore }),
-			),
+			Effect.map(getUserTraces({ data: rowsData(args, offset) }), (response): UserTracesPage => ({
+				...response,
+			})),
 		),
 	)
 }

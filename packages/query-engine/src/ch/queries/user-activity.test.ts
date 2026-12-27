@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest"
+import { Array as Arr } from "effect"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
 import {
 	issueAffectedUserCountQuery,
 	issueAffectedUsersQuery,
-	userActivityServicesQuery,
 	userIssuesQuery,
 	userActivitySlicesQuery,
 	userActivitySummaryQuery,
@@ -54,12 +54,6 @@ it("user activity rollup reads", () => {
 		expect.soft(sql).not.toContain("GROUP BY")
 	}
 	{
-		// breaks a user's activity down by service and namespace
-		const { sql } = compileUnsafe(userActivityServicesQuery(scope), params)
-		expect.soft(sql).toContain("GROUP BY serviceName, serviceNamespace")
-		expect.soft(sql).toContain("UserId = 'u_42'")
-	}
-	{
 		// totals a page of users in one read, and none for an empty page
 		const page = compileUnsafe(userActivityTotalsQuery({ userIds: ["a", "b"] }), params).sql
 		expect.soft(page).toMatch(/UserId IN \('a', 'b'\)/)
@@ -72,6 +66,26 @@ it("user activity rollup reads", () => {
 
 describe("user raw reads", () => {
 	const raw = { ...scope, serviceNames: ["checkout", "cart"] }
+
+	it("reads only the stretches it is given, as ranges on the sort key's time", () => {
+		const stretches = [
+			["2024-01-01 02:00:00", "2024-01-01 03:00:00"],
+			["2024-01-01 09:00:00", "2024-01-01 11:00:00"],
+		] as const
+		Arr.forEach(
+			[
+				compileUnsafe(userTracesQuery({ ...raw, stretches }), params).sql,
+				compileUnsafe(userOperationsQuery({ ...raw, stretches }), params).sql,
+				compileUnsafe(userLogsQuery({ ...raw, stretches }), params).sql,
+			],
+			(sql) => {
+				expect
+					.soft(sql)
+					.toMatch(/Timestamp >= '2024-01-01 02:00:00' AND \w+\.Timestamp < '2024-01-01 03:00:00'/)
+				expect.soft(sql).toMatch(/ OR .*Timestamp >= '2024-01-01 09:00:00'/)
+			},
+		)
+	})
 
 	it("prunes traces by the slices' services and window before the user predicate", () => {
 		{

@@ -289,6 +289,7 @@ export type TabReads = Readonly<{
 	issues?: IssuesData | undefined
 	traces?: ReadonlyArray<UserTraceItem> | undefined
 	operations?: ReadonlyArray<UserOperationItem> | undefined
+	operationsSinceMs?: number | undefined
 	logs?: ReadonlyArray<UserLogItem> | undefined
 	/** The window the page resolved, which links to other pages carry; `null` before it has one. */
 	window?: TimeWindow | null
@@ -371,6 +372,7 @@ export const toUserDetail = (
 			attributes: trace.attributes,
 			href: traceHref(trace.traceId),
 		})),
+		operationsSinceMs: tabs.operationsSinceMs ?? null,
 		operations: Arr.map(tabs.operations ?? [], (operation): UserOperation => ({
 			service: operation.service,
 			name: operation.spanName,
