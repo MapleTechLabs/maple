@@ -184,6 +184,7 @@ export const ZoneBody = (h: Html.H<Msg>, { props, model, queries }: ZoneBodyInpu
 			zoneRow,
 			dns: dnsSummaryOf(dns.value),
 			firewallEvents: firewallEventsOf(security.value),
+			isFirewallFailed: security.failure !== null,
 			onTab: (tab) => Msg.ClickedTab({ tab }),
 		}),
 	}
