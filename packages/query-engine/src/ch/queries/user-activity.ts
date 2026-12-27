@@ -354,12 +354,19 @@ const ROUTE_SQL = `if(${METHOD_SQL} = '', '', coalesce(nullIf(SpanAttributes['ht
 /** Named only on an outgoing request, whose path alone does not say which service it called. */
 const HOST_SQL = `if(${METHOD_SQL} = '' OR SpanKind != 'Client', '', coalesce(nullIf(domain(${URL_SQL}), ''), ${firstAttribute("server.address", "net.peer.name")}))`
 
+/** One name per endpoint: a span name can carry the concrete path, which would split its ids into rows. */
+const ENDPOINT_NAME_SQL = `concat(${METHOD_SQL}, ' ', ${ROUTE_SQL})`
+
 /** The user's requests grouped by endpoint (service, method, host and route; else span name), busiest first. */
 export function userOperationsQuery(opts: UserRawReadOpts) {
 	return from(Datasources.traces)
 		.select(($) => ({
 			serviceName: $.ServiceName,
-			spanName: displaySpanName($),
+			spanName: CH.if_(
+				CH.rawExpr<string>(ROUTE_SQL, T.string).eq(""),
+				displaySpanName($),
+				CH.rawExpr<string>(ENDPOINT_NAME_SQL, T.string),
+			),
 			method: CH.rawExpr<string>(METHOD_SQL, T.string),
 			host: CH.rawExpr<string>(HOST_SQL, T.string),
 			route: CH.rawExpr<string>(ROUTE_SQL, T.string),

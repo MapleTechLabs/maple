@@ -2089,6 +2089,10 @@ describe("v2 users wire mapping over HTTP", () => {
 				source: "server",
 				service: "billing",
 				pagePath: "/upgrade",
+				host: "",
+				sessionId: "",
+				traceId: "",
+				seq: 0,
 				propertyKeys: [],
 				propertyValues: [],
 			},
@@ -2117,6 +2121,7 @@ describe("v2 users wire mapping over HTTP", () => {
 				durationMs: 912,
 				statusCode: "Error",
 				isRoot: 1,
+				attributes: {},
 			},
 		],
 		userMcpSessionList: [

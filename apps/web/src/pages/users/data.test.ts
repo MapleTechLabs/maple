@@ -51,6 +51,9 @@ it("folds events only when they say the same thing", () => {
 		event(1, { pagePath: "/docs" }),
 	])
 	expect(Arr.map(runs, (run) => run.count)).toEqual([2, 1, 1])
+	const traced = (traceId: string) =>
+		event(1, { sessionId: "", opens: "trace", href: `/traces/${traceId}` })
+	expect(foldEvents([traced("a"), traced("a"), traced("b")])).toHaveLength(2)
 })
 
 it("keeps identical lines apart, so a page never loses one", () => {

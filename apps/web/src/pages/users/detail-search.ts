@@ -7,7 +7,7 @@ import type {
 	UserTraceItem,
 } from "@maple/domain/http"
 import { ErrorIssueId } from "@maple/domain/http"
-import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, HashSet, Schema, String as Str } from "effect"
 import type { TimeWindow } from "../../data/time-range"
 import type { PresetValue } from "../../kit/time-controls"
 import { shownTimeSearch } from "../../kit/view-tabs"
@@ -117,23 +117,27 @@ export const traceHref = (traceId: string, spanId = ""): string =>
 type Endpoint = Pick<UserOperationItem, "service" | "spanName" | "method" | "host" | "route">
 
 /**
- * Narrows an endpoint whose span name does not say its route (`HTTP GET`) by the attribute that does:
- * the route itself, else the path or URL up to the first id, which the summary drew as `:id`.
+ * Narrows to an HTTP endpoint by the attributes the summary read: the method, then the route itself,
+ * else every part of the path between the ids, which the summary drew as `:id`.
  */
-const routeFilters = ({ spanName, host, route }: Endpoint) => {
-	if (route === "" || Str.includes(route)(spanName)) return []
-	const path = Arr.headNonEmpty(Str.split(route, ":id"))
+const routeFilters = ({ method, host, route }: Endpoint) => {
 	const contains = (key: string, value: string) => ({ key, value, matchMode: "contains" as const })
 	return [
-		{
-			key: "http.route",
-			value: route,
-			or: [
-				{ key: "url.template", value: route },
-				...Arr.map(["url.path", "http.target"], (key) => contains(key, path)),
-				...Arr.map(["url.full", "http.url"], (key) => contains(key, `${host}${path}`)),
-			],
-		},
+		{ key: "http.request.method", value: method, or: [{ key: "http.method", value: method }] },
+		...Arr.map(
+			Arr.filter(Str.split(route, ":id"), (part) => part !== ""),
+			(part, index) => ({
+				key: "http.route",
+				value: route,
+				or: [
+					{ key: "url.template", value: route },
+					...Arr.map(["url.path", "http.target"], (key) => contains(key, part)),
+					...Arr.map(["url.full", "http.url"], (key) =>
+						contains(key, index === 0 ? `${host}${part}` : part),
+					),
+				],
+			}),
+		),
 	]
 }
 
@@ -155,13 +159,14 @@ export const operationTracesHref = (
 					? windowSearch(search)
 					: { startTime: window.startTime, endTime: window.endTime }),
 				services: [operation.service],
-				spanNames: [operation.spanName],
+				// An HTTP endpoint is matched by its attributes: its spans may each be named differently.
+				...(operation.route === "" && { spanNames: [operation.spanName] }),
 				...(search.namespace !== undefined &&
 					search.namespace !== "" && { namespaces: [search.namespace] }),
 				rootOnly: false,
 				attributeFilters: [
 					{ key: "user.id", value: userId, or: [{ key: "enduser.id", value: userId }] },
-					...routeFilters(operation),
+					...(operation.route === "" ? [] : routeFilters(operation)),
 				],
 			},
 		}),
@@ -241,10 +246,26 @@ export const toProfile = (profile: UserProfileItem): UserProfile => ({
 	traces: profile.traces,
 })
 
+/** Sessions known to have no recording: their events open the trace instead, when they have one. */
+type Unrecorded = HashSet.HashSet<string>
+
+const eventOpens = (sessionId: string, traceId: string, unrecorded: Unrecorded): UserEvent["opens"] => {
+	if (traceId !== "" && (sessionId === "" || HashSet.has(unrecorded, sessionId))) return "trace"
+	return sessionId === "" ? null : "replay"
+}
+
+const opensOf = (item: UserActivityItem, unrecorded: Unrecorded) =>
+	item.kind === "event" ? eventOpens(item.sessionId ?? "", item.traceId ?? "", unrecorded) : null
+
 /** The page a timeline row opens: an issue, a replay, an MCP session on its server, a trace, else none. */
-export const activityHref = (item: UserActivityItem, search: Search): string | null => {
+export const activityHref = (
+	item: UserActivityItem,
+	search: Search,
+	unrecorded: Unrecorded = HashSet.empty(),
+): string | null => {
 	if (item.issueId !== null) return issueHref(item.issueId, search)
-	if (item.kind === "event" && item.sessionId !== null) return replayHref(item.sessionId, item.atMs)
+	if (item.sessionId !== null && opensOf(item, unrecorded) === "replay")
+		return replayHref(item.sessionId, item.atMs)
 	if (item.traceId !== null) return traceHref(item.traceId)
 	if (item.sessionId === null) return null
 	switch (item.kind) {
@@ -279,8 +300,8 @@ export const toUserIssue = (issue: IssuesData["issues"][number], search: Search)
 })
 
 /** An event opens the session it was sent in, at that moment, else its trace. */
-const toUserEvent = (event: UserEventItem): UserEvent => {
-	const opens = event.sessionId !== "" ? "replay" : event.traceId !== "" ? "trace" : null
+const toUserEvent = (event: UserEventItem, unrecorded: Unrecorded): UserEvent => {
+	const opens = eventOpens(event.sessionId, event.traceId, unrecorded)
 	return {
 		...event,
 		opens,
@@ -301,6 +322,12 @@ export const toUserDetail = (
 	tabs: TabReads = {},
 ): UserDetail => {
 	const data = activity ?? EMPTY_ACTIVITY
+	const unrecorded = HashSet.fromIterable(
+		Arr.map(
+			Arr.filter(data.sessions, (session) => !session.isRecorded),
+			(session) => session.sessionId,
+		),
+	)
 	return {
 		...(activity === undefined && { activityPending: true }),
 		profile: toProfile(profile),
@@ -311,8 +338,8 @@ export const toUserDetail = (
 			title: item.title,
 			detail: item.detail,
 			tone: item.tone,
-			href: activityHref(item, search),
-			opensReplay: item.kind === "event" && item.sessionId !== null,
+			href: activityHref(item, search, unrecorded),
+			opensReplay: opensOf(item, unrecorded) === "replay",
 		})),
 		sessions: Arr.map(data.sessions, (session) => ({
 			sessionId: session.sessionId,
@@ -364,7 +391,7 @@ export const toUserDetail = (
 			body: log.body,
 			href: log.traceId === "" ? null : traceHref(log.traceId, log.spanId),
 		})),
-		events: Arr.map(data.events, toUserEvent),
+		events: Arr.map(data.events, (event) => toUserEvent(event, unrecorded)),
 		mcpSessions: Arr.map(data.mcpSessions, (session): UserMcpSession => ({
 			service: session.service,
 			sessionId: session.sessionId,

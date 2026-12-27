@@ -207,7 +207,7 @@ export const foldTraces = (traces: ReadonlyArray<UserTrace>): ReadonlyArray<User
 	}))
 }
 
-/** Folds consecutive events that say the same thing: name, service, page and properties. */
+/** Folds consecutive events that say the same thing: name, service, page and properties; each trace stays reachable. */
 export const foldEvents = (
 	events: ReadonlyArray<UserEvent>,
 ): ReadonlyArray<Readonly<{ newest: UserEvent; count: number }>> => {
@@ -220,6 +220,8 @@ export const foldEvents = (
 			a.source === b.source &&
 			a.sessionId === b.sessionId &&
 			a.pagePath === b.pagePath &&
+			a.opens === b.opens &&
+			(a.opens !== "trace" || a.href === b.href) &&
 			a.properties.length === b.properties.length &&
 			Arr.every(a.properties, ({ key, value }, index) => {
 				const other = b.properties[index]
