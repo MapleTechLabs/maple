@@ -83,10 +83,10 @@ export const findManaged = <W extends { readonly id: string }, E extends { reado
 		return found
 	})
 
-/** An adopted object cannot be replaced: the replacement would adopt it again and then delete it. */
+/** An adopted object cannot be replaced: the replacement would adopt it again and then delete it. Also hit when the new value was unknown while planning. */
 export const refuseReplacingAdopted = (resourceId: string, prop: string) =>
 	new MapleResourceIdentityError({
-		message: `\`${prop}\` cannot be changed on an existing Maple object; declare a separate resource, or remove its ID from the props to replace and delete it.`,
+		message: `\`${prop}\` cannot be changed in place. If the props name the object's ID, declare a separate resource; otherwise deploy again to replace it.`,
 		resourceId,
 		requestedId: resourceId,
 	})

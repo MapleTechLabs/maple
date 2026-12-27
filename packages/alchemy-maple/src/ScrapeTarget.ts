@@ -25,7 +25,7 @@ export interface ScrapeTargetProps {
 	/** Labels added to every series, as a JSON object string. */
 	labels_json?: string | null
 	auth_type?: "none" | "bearer" | "basic" | "token" | "planetscale_oauth"
-	/** Write-only: sent again whenever a prop changes. */
+	/** Write-only: sent again whenever a prop changes. To remove it, set `auth_type` to `none`. */
 	auth_credentials?: string | Redacted.Redacted | null
 	/** `service.name` given to the scraped series. */
 	service_name?: string | null
@@ -89,7 +89,6 @@ export const ScrapeTargetProvider = () =>
 					scrape_interval_seconds: 15,
 					labels_json: null,
 					auth_type: "none",
-					auth_credentials: null,
 					service_name: null,
 					enabled: true,
 				},

@@ -76,7 +76,7 @@ Set `MAPLE_API_KEY` to a Maple API key (create one in the Maple dashboard, or wi
 - **Dashboards** need the `dashboards:write` scope.
 - **Alert rules, destinations, escalation chains, on-call schedules & maintenance windows** need `alerts:write` **and** an engineer's or admin's key.
 - **Uptime monitors** need `uptime_monitors:write`, **SLOs** `slos:write`.
-- **Sources** need `sources:write`, **ingest rules** `ingest_rules:write`, **attribute mappings** `attribute_mappings:write`, **scrape targets** `scrape_targets:write`.
+- **Sources** need `sources:write`, **ingest rules** `ingest_rules:write`, **attribute mappings** `attribute_mappings:write`, **scrape targets** `scrape_targets:write`. These and SLOs also need an engineer's or admin's key.
 - **Status pages** need `status_pages:write`.
 - **Ingest keys** need `ingest_keys:read` **and** an engineer's or admin's key.
 - **API keys** need `api_keys:write` **and** an org admin's key. An engineer's key can create restricted keys, and roll or revoke the ones they created. The key you deploy with must cover every scope it gives a new key. If it expires, set `expires_in_seconds` so the new key expires no later. A key can't roll one that has more access or a later expiry than its own, or revoke one with a scope it lacks, so deleting a key from your stack needs a deploy key that covers its scopes. Rolling or deleting a key without scopes needs a deploy key without scopes.

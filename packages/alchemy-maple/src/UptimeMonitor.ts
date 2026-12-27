@@ -17,7 +17,7 @@ export type UptimeMonitorKind = "http" | "tcp" | "dns" | "multistep" | "heartbea
 export interface UptimeMonitorProps {
 	/**
 	 * Adopt this existing `upm_…` monitor instead of creating one. Optional props left out are reset
-	 * to their defaults, `destination_ids` included. It cannot change after the first deploy.
+	 * to their defaults, `destination_ids` included; `interval_seconds` and `failures_to_down` are kept. It cannot change after the first deploy.
 	 */
 	monitorId?: string
 	name: string
