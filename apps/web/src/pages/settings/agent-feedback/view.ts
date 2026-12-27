@@ -153,14 +153,14 @@ const Toolbar = (h: H, { model, props, reports }: FeedbackCtx) => {
 			}),
 			FilterSelect(h, {
 				id: "agent-feedback-kind",
-				name: `Kind: ${filters.kind === undefined ? "All" : KIND[filters.kind].label}`,
+				name: `Kind: ${filters.kind === undefined ? "All kinds" : KIND[filters.kind].label}`,
 				value: filters.kind,
 				entries: KIND_ENTRIES,
 				onPick: (value) => Msg.PickedKind({ value }),
 			}),
 			FilterSelect(h, {
 				id: "agent-feedback-impact",
-				name: `Impact: ${filters.impact === undefined ? "All" : IMPACT[filters.impact].label}`,
+				name: `Impact: ${filters.impact === undefined ? "All impacts" : IMPACT[filters.impact].label}`,
 				value: filters.impact,
 				entries: IMPACT_ENTRIES,
 				onPick: (value) => Msg.PickedImpact({ value }),
