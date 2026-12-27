@@ -551,15 +551,23 @@ const ensureInitialCheckpoint = (
 			: Option.none<number>()
 	})
 
+/** The child prints progress and hints around its `error:` line; without one, its last line. */
+export const childFailureReason = (output: string): string => {
+	const lines = Str.split("\n")(Str.trim(output))
+	const reason = Option.orElse(Arr.findFirst(lines, Str.startsWith("error: ")), () => Arr.last(lines))
+	return Str.replace(/^error: /, "")(Option.getOrElse(reason, () => output))
+}
+
 /** A refresh can fail on a store the first checkpoint also failed for, and then nothing stands. */
 export const checkpointFailedNote = (
 	reason: "initial" | "refresh",
 	hasRestorePoint: boolean,
 	retryCommand: string,
+	why: string,
 ): string =>
 	reason === "refresh" && hasRestorePoint
-		? "could not refresh the checkpoint; the previous one still stands"
-		: `could not take ${reason === "initial" ? "an initial checkpoint" : "a checkpoint, and this store has no restore point yet"}; run ${bold(retryCommand)} to retry`
+		? `could not refresh the checkpoint (${why}); the previous one still stands`
+		: `could not take ${reason === "initial" ? "an initial checkpoint" : "a checkpoint, and this store has no restore point yet"} (${why}); run ${bold(retryCommand)} to retry`
 
 interface CheckpointTarget {
 	readonly dataDir: string
@@ -652,7 +660,7 @@ const takeCheckpointQuietly = (
 					debugLog(`checkpoint (${reason}) failed`, error.message)
 					process.stderr.write(
 						dim(
-							`◌ ${checkpointFailedNote(reason, availability.available, mapleCommand("checkpoint", target.scope))}\n`,
+							`◌ ${checkpointFailedNote(reason, availability.available, mapleCommand("checkpoint", target.scope), childFailureReason(error.message))}\n`,
 						),
 					)
 					return false
