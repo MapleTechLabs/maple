@@ -11,6 +11,11 @@ import { ApiKey, ApiKeyProvider } from "../src/ApiKey"
 import { Dashboard, DashboardProvider } from "../src/Dashboard"
 import { AlertRule, AlertRuleProvider, type AlertRuleProps } from "../src/AlertRule"
 import { AlertDestination, AlertDestinationProvider } from "../src/AlertDestination"
+import { AttributeMapping, AttributeMappingProvider } from "../src/AttributeMapping"
+import { EscalationChain, EscalationChainProvider } from "../src/EscalationChain"
+import { IngestRule, IngestRuleProvider } from "../src/IngestRule"
+import { MaintenanceWindow, MaintenanceWindowProvider } from "../src/MaintenanceWindow"
+import { OnCallSchedule, OnCallScheduleProvider } from "../src/OnCallSchedule"
 import { ScrapeTarget, ScrapeTargetProvider } from "../src/ScrapeTarget"
 import { Slo, SloProvider } from "../src/Slo"
 import { Source, SourceProvider } from "../src/Source"
@@ -24,6 +29,11 @@ type Document = Record<string, unknown> & { id: string; name: string }
 const decodeBody = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))
 
 const otherNotFound = new Map<string, MapleHttpErrorTag>([
+	["/v2/alerts/escalation_chains", MapleErrorTags.escalationChainNotFound],
+	["/v2/alerts/maintenance_windows", MapleErrorTags.maintenanceWindowNotFound],
+	["/v2/alerts/oncall_schedules", MapleErrorTags.onCallScheduleNotFound],
+	["/v2/attribute_mappings", MapleErrorTags.attributeMappingNotFound],
+	["/v2/ingest_rules", MapleErrorTags.ingestRuleNotFound],
 	["/v2/slos", MapleErrorTags.sloNotFound],
 	["/v2/sources", MapleErrorTags.sourceNotFound],
 	["/v2/scrape_targets", MapleErrorTags.scrapeTargetNotFound],
@@ -142,6 +152,11 @@ const makeHarness = () => {
 			Dashboard,
 			AlertRule,
 			AlertDestination,
+			AttributeMapping,
+			EscalationChain,
+			IngestRule,
+			MaintenanceWindow,
+			OnCallSchedule,
 			ScrapeTarget,
 			Slo,
 			Source,
@@ -154,6 +169,11 @@ const makeHarness = () => {
 				DashboardProvider(),
 				AlertRuleProvider(),
 				AlertDestinationProvider(),
+				AttributeMappingProvider(),
+				EscalationChainProvider(),
+				IngestRuleProvider(),
+				MaintenanceWindowProvider(),
+				OnCallScheduleProvider(),
 				ScrapeTargetProvider(),
 				SloProvider(),
 				SourceProvider(),
@@ -528,7 +548,15 @@ describe("Alchemy engine lifecycle", () => {
 				expect(writes(h)).toEqual([])
 				const updated = yield* stack.deploy(Source("checkout", { ...props, name: "Renamed" }))
 				expect(updated).toMatchObject({ sourceId: created.sourceId, secret: created.secret })
-				expect(writes(h)[0]?.body).not.toHaveProperty("platform")
+				expect(updated.name).toBe("Renamed")
+				expect(Arr.map(writes(h), (call) => call.body)).toEqual([
+					{ name: "Renamed", expires_at: props.expires_at },
+				])
+				// A token rolled in Maple makes the stored one useless.
+				const rolled = h.documents.get(`/v2/sources/${created.sourceId}`)
+				if (rolled) rolled.key_prefix = "maple_src_rolled"
+				const after = yield* stack.deploy(Source("checkout", { ...props, name: "Again" }))
+				expect(after.secret).toBeNull()
 				const replaced = yield* stack.deploy(Source("checkout", { ...props, platform: "go" }))
 				expect(replaced.sourceId).not.toBe(created.sourceId)
 				expect(h.documents.size).toBe(1)
@@ -550,6 +578,126 @@ describe("Alchemy engine lifecycle", () => {
 				expect(writes(h)).toEqual([])
 				yield* stack.deploy(ScrapeTarget("node", { ...props, name: "node-exporter" }))
 				expect(writes(h)[0]?.body).toMatchObject({ auth_credentials: "t0ken" })
+			}),
+		)
+	})
+
+	it.live("creates, clears a removed prop and deletes the paging and ingest resources", () => {
+		const h = makeHarness()
+		const stack = h.stack("documents")
+		const program = (full: boolean) =>
+			Effect.all([
+				AttributeMapping("tenant", {
+					name: "Tenant",
+					source_context: "span",
+					source_key: "tenant",
+					target_key: "tenant.id",
+					operation: "move",
+					...(full ? { enabled: false } : undefined),
+				}),
+				EscalationChain("chain", {
+					name: "Chain",
+					steps: [{ targets: [{ type: "user", user_id: "user_1" }], wait_minutes: 10 }],
+					...(full ? { repeat_count: 2 } : undefined),
+				}),
+				IngestRule("health", {
+					name: "Health checks",
+					signals: ["traces"],
+					action: { type: "drop", keep_percent: 0 },
+					...(full ? { enabled: false } : undefined),
+				}),
+				MaintenanceWindow("database", {
+					name: "Database",
+					matchers: { services: ["postgres"] },
+					schedule: {
+						type: "once",
+						starts_at: "2027-06-01T00:00:00Z",
+						ends_at: "2027-06-01T02:00:00Z",
+					},
+					...(full ? { reason: "Upgrade" } : undefined),
+				}),
+				OnCallSchedule("primary", {
+					name: "Primary",
+					time_zone: "Europe/Berlin",
+					layers: [
+						{
+							name: "Primary",
+							participants: ["user_1"],
+							rotation: { kind: "weekly", handoff_weekday: "mon", handoff_time: "09:00" },
+							starts_at: "2027-01-04T08:00:00Z",
+						},
+					],
+					...(full ? { description: "Weekdays" } : undefined),
+				}),
+			])
+		return h.run(
+			Effect.gen(function* () {
+				yield* stack.deploy(program(true))
+				expect(h.documents.size).toBe(5)
+				h.calls.length = 0
+				yield* stack.deploy(program(true))
+				expect(writes(h)).toEqual([])
+				yield* stack.deploy(program(false))
+				expect(Arr.map(writes(h), (call) => call.method)).toEqual(Arr.replicate("PATCH", 5))
+				const stored = (path: string) =>
+					Arr.findFirst([...h.documents], ([key]) => Str.startsWith(path)(key)).pipe(
+						Option.map(([, document]) => document),
+						Option.getOrThrow,
+					)
+				expect(stored("/v2/attribute_mappings").enabled).toBe(true)
+				expect(stored("/v2/alerts/escalation_chains").repeat_count).toBe(0)
+				expect(stored("/v2/ingest_rules").enabled).toBe(true)
+				expect(stored("/v2/alerts/maintenance_windows").reason).toBeNull()
+				expect(stored("/v2/alerts/oncall_schedules").description).toBeNull()
+				yield* stack.destroy()
+				expect(h.documents.size).toBe(0)
+			}),
+		)
+	})
+
+	it.live("keeps what an adopted object has and the props leave out", () => {
+		const h = makeHarness()
+		const stack = h.stack("undeclared")
+		const slo = h.insert("/v2/slos", { name: "Checkout" })
+		const target = h.insert("/v2/scrape_targets", { name: "Node", target_type: "prometheus" })
+		const chat = h.insert("/v2/alerts/destinations", {
+			name: "Chat",
+			type: "chat",
+			chat_workspace_id: "chatw_1",
+		})
+		const sloProps = {
+			name: "Checkout",
+			service_name: "checkout",
+			sli: { type: "availability" as const },
+			target_percent: 99,
+			alerting: { enabled: true },
+		}
+		return h.run(
+			Effect.gen(function* () {
+				yield* stack.deploy(
+					Effect.all([
+						Slo("slo", { ...sloProps, sloId: slo.id }),
+						ScrapeTarget("node", { name: "Nodes", scrapeTargetId: target.id }),
+					]),
+				)
+				expect(h.documents.get(`/v2/slos/${slo.id}`)?.alerting).toEqual({ enabled: true })
+				// Without the ID it stays the same managed target.
+				const { node } = yield* stack.deploy(
+					Effect.all({ slo: Slo("slo", sloProps), node: ScrapeTarget("node", { name: "Nodes" }) }),
+				)
+				expect(node.scrapeTargetId).toBe(target.id)
+				const moved = yield* Effect.exit(
+					h.stack("chat").deploy(
+						AlertDestination("chat", {
+							destinationId: chat.id,
+							type: "chat",
+							name: "Chat",
+							workspace_id: "chatw_2",
+							channel_id: "C1",
+						}),
+					),
+				)
+				expect(Exit.isFailure(moved)).toBe(true)
 			}),
 		)
 	})

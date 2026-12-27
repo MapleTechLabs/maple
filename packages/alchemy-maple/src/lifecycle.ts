@@ -1,4 +1,4 @@
-import { DateTime, Equal, Option, Schema, Array as Arr, Record as Rec } from "effect"
+import { DateTime, Equal, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import * as Effect from "effect/Effect"
 import { deepEqual, isResolved, type Diff } from "alchemy/Diff"
 import type { Input } from "alchemy/Input"
@@ -8,12 +8,16 @@ import { MapleResourceIdentityError, type MapleHttpErrorTag } from "./errors"
 type Fields = Record<string, unknown>
 type Cleared<Props> = { readonly [Key in keyof Props & string]?: unknown }
 
-const instant = (value: unknown) =>
-	typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value) ? DateTime.make(value) : Option.none()
+const instant = (value: unknown) => (typeof value === "string" ? DateTime.make(value) : Option.none())
+
+const sameInstant = (want: unknown, got: unknown) => {
+	const wanted = instant(want)
+	return Option.isSome(wanted) && Equal.equals(wanted, instant(got))
+}
 
 /**
  * Whether every value written in `want` is present and equal in `got`: the API adds defaults, and
- * returns times in UTC with milliseconds.
+ * returns times (the `*_at` fields) in UTC with milliseconds.
  */
 export const covers = (want: unknown, got: unknown): boolean => {
 	if (Arr.isArray(want)) {
@@ -26,11 +30,13 @@ export const covers = (want: unknown, got: unknown): boolean => {
 	if (typeof want === "object" && want !== null) {
 		if (typeof got !== "object" || got === null) return false
 		const seen = got as Fields
-		return Arr.every(Rec.toEntries(want as Fields), ([key, value]) => covers(value, seen[key]))
+		return Arr.every(
+			Rec.toEntries(want as Fields),
+			([key, value]) =>
+				covers(value, seen[key]) || (Str.endsWith("_at")(key) && sameInstant(value, seen[key])),
+		)
 	}
-	if (deepEqual(want, got, { stripNullish: true })) return true
-	const wanted = instant(want)
-	return Option.isSome(wanted) && Equal.equals(wanted, instant(got))
+	return deepEqual(want, got, { stripNullish: true })
 }
 
 /** The value to send for each prop that was declared before and no longer is: PATCH keeps what it is not sent. */
@@ -80,7 +86,7 @@ export const findManaged = <W extends { readonly id: string }, E extends { reado
 /** An adopted object cannot be replaced: the replacement would adopt it again and then delete it. */
 export const refuseReplacingAdopted = (resourceId: string, prop: string) =>
 	new MapleResourceIdentityError({
-		message: `\`${prop}\` cannot be changed on an existing Maple object; remove its ID from the props to create a new one.`,
+		message: `\`${prop}\` cannot be changed on an existing Maple object; declare a separate resource, or remove its ID from the props to replace and delete it.`,
 		resourceId,
 		requestedId: resourceId,
 	})
@@ -97,8 +103,8 @@ interface LifecycleSpec<Props, Attributes> {
 	readonly notFound: MapleHttpErrorTag
 	/** The prop that adopts an existing object, and the attribute that holds its ID. */
 	readonly idKey: keyof Props & keyof Attributes & string
-	/** The create body, without the ID prop. */
-	readonly body: (props: Props) => Fields
+	/** The create body, without the ID prop. On update, `olds` is what was deployed before. */
+	readonly body: (props: Props, olds?: Props) => Fields
 	/** What clears each optional prop once it is removed. */
 	readonly cleared: Cleared<Props>
 	/** Only accepted on create; changing it replaces the object. */
@@ -137,8 +143,10 @@ export const lifecycle = <Props extends object, Attributes extends object>(
 			if (!isResolved<Props>(news)) return undefined
 			if (olds === undefined || deepEqual(olds, news, { stripNullish: true })) return undefined
 			const key = spec.createOnly
+			// An adopted object may leave it undeclared; `reconcile` then checks the real value.
 			if (
 				key !== undefined &&
+				spec.body(olds)[key] !== undefined &&
 				requestedId(news) === undefined &&
 				!deepEqual(spec.body(olds)[key], spec.body(news)[key], { stripNullish: true })
 			) {
@@ -156,7 +164,7 @@ export const lifecycle = <Props extends object, Attributes extends object>(
 			olds: Props | undefined
 			output: Attributes | undefined
 		}) {
-			const body = spec.body(news)
+			const body = spec.body(news, olds)
 			const current = yield* find(news, output)
 			if (current === undefined) {
 				const created = yield* api.post(spec.collection, body).pipe(Effect.flatMap(decodeWire))

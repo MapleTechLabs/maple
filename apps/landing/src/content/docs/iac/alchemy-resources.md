@@ -453,17 +453,17 @@ Effect.gen(function* () {
 })
 ```
 
-| Prop                                                   | Type                 | Notes                                                                                |
-| ------------------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------ |
-| `name`                                                 | `string`             | Required                                                                             |
-| `url`                                                  | `string \| null`     | Required for `prometheus` targets                                                    |
-| `target_type`                                          | `string`             | `prometheus` (default), `planetscale` or `supabase`. Changing it replaces the target |
-| `scrape_interval_seconds`                              | `number`             | 5 to 300                                                                             |
-| `auth_type`, `auth_credentials`                        | `string`             | `none` (default), `bearer`, `basic` or `token`. Credentials are write-only           |
-| `labels_json`                                          | `string \| null`     | Extra labels, as a JSON object string                                                |
-| `service_name`                                         | `string \| null`     | `service.name` for the scraped series                                                |
-| `organization`, `include_branches`, `exclude_branches` | `string`, `string[]` | `planetscale` targets                                                                |
-| `enabled`                                              | `boolean`            | Defaults to `true`                                                                   |
+| Prop                                                   | Type                 | Notes                                                                      |
+| ------------------------------------------------------ | -------------------- | -------------------------------------------------------------------------- |
+| `name`                                                 | `string`             | Required                                                                   |
+| `url`                                                  | `string \| null`     | Required for `prometheus` targets                                          |
+| `target_type`                                          | `string`             | `prometheus` (default) or `planetscale`. Changing it replaces the target   |
+| `scrape_interval_seconds`                              | `number`             | 5 to 300                                                                   |
+| `auth_type`, `auth_credentials`                        | `string`             | `none` (default), `bearer`, `basic` or `token`. Credentials are write-only |
+| `labels_json`                                          | `string \| null`     | Extra labels, as a JSON object string                                      |
+| `service_name`                                         | `string \| null`     | `service.name` for the scraped series                                      |
+| `organization`, `include_branches`, `exclude_branches` | `string`, `string[]` | `planetscale` targets                                                      |
+| `enabled`                                              | `boolean`            | Defaults to `true`                                                         |
 
 Outputs: `scrapeTargetId` (`scrp_…`), `name`. See [Prometheus](/docs/integrations/prometheus).
 

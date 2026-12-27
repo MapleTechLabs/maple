@@ -53,7 +53,7 @@ export type Source = Resource<
 		name: string
 		/** The visible start of the token. */
 		keyPrefix: string | null
-		/** The `maple_src_…` ingest token, or `null` for an adopted source: the API returns it only once. */
+		/** The `maple_src_…` ingest token, or `null` for an adopted source or a token rolled in Maple: the API returns it only once. */
 		secret: Redacted.Redacted | null
 		/** Observed declared fields, used by Alchemy sync to detect drift. */
 		configuration: Record<string, unknown>
@@ -104,7 +104,9 @@ export const SourceProvider = () =>
 					secret:
 						typeof wire.secret === "string"
 							? Redacted.make(wire.secret)
-							: (output?.secret ?? null),
+							: output !== undefined && output.keyPrefix === wire.key_prefix
+								? output.secret
+								: null,
 					configuration,
 				}),
 			}),

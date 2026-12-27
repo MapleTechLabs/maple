@@ -94,6 +94,7 @@ const WireDestination = Schema.Struct({
 	enabled: Schema.Boolean,
 	channel_label: Schema.NullOr(Schema.String),
 	linear_team_id: Schema.optionalKey(Schema.String),
+	chat_workspace_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 const decodeWireDestination = Schema.decodeUnknownEffect(WireDestination)
 
@@ -195,7 +196,10 @@ export const AlertDestinationProvider = () =>
 				stables: ["destinationId" as const],
 				diff: Effect.fn(function* ({ news, olds, output }) {
 					if (isOutput(news) || Effect.isEffect(news) || Config.isConfig(news))
-						return { action: "replace" } as const
+						// Replacing an adopted destination would delete it; `reconcile` checks it instead.
+						return olds?.destinationId === undefined
+							? ({ action: "replace" } as const)
+							: undefined
 					// `type` is immutable server-side — changing it replaces the destination.
 					if (
 						news.destinationId === undefined &&
@@ -226,8 +230,11 @@ export const AlertDestinationProvider = () =>
 					if (
 						observed !== undefined &&
 						news.type === "chat" &&
-						olds?.type === "chat" &&
-						news.workspace_id !== olds.workspace_id
+						(olds?.type === "chat"
+							? news.workspace_id !== olds.workspace_id
+							: // A raw UUID cannot be compared with the public ID the API returns.
+								Str.startsWith("chatw_")(news.workspace_id) &&
+								news.workspace_id !== observed.chat_workspace_id)
 					) {
 						return yield* refuseReplacingAdopted(observed.id, "workspace_id")
 					}

@@ -1,8 +1,8 @@
-import { Option } from "effect"
+import { Record as Rec } from "effect"
 import * as Effect from "effect/Effect"
 import * as Provider from "alchemy/Provider"
 import { Resource } from "alchemy/Resource"
-import { declared, lifecycle } from "./lifecycle"
+import { clearDropped, declared, lifecycle } from "./lifecycle"
 import { MapleApi } from "./MapleApi"
 import { MapleErrorTags } from "./errors"
 import type { Providers } from "./Providers"
@@ -27,7 +27,7 @@ export interface SloProps {
 	target_percent: number
 	/** Rolling window. Defaults to 30. */
 	window_days?: 7 | 28 | 30
-	/** Burn rate alerts. Leaving `enabled` out keeps the value set in Maple (`true` when created). */
+	/** Burn rate alerts. What you leave out keeps the value set in Maple; `enabled` starts as `true`. */
 	alerting?: {
 		readonly enabled?: boolean
 		/** `dest_…` IDs paged on a fast burn. */
@@ -69,16 +69,20 @@ export type Slo = Resource<
  */
 export const Slo = Resource<Slo>("Maple.Slo")
 
-const body = (props: SloProps): Record<string, unknown> => ({
-	...declared(props, "sloId"),
-	// The API keeps a destination list that is left out, so a removed one is sent empty.
-	...Option.match(Option.fromUndefinedOr(props.alerting), {
-		onNone: () => undefined,
-		onSome: (alerting) => ({
-			alerting: { critical_destination_ids: [], warning_destination_ids: [], ...alerting },
+// The API keeps a destination list that is left out, so one that was removed is sent empty.
+const body = (props: SloProps, olds?: SloProps): Record<string, unknown> => {
+	const alerting = {
+		...clearDropped(olds?.alerting, props.alerting ?? {}, {
+			critical_destination_ids: [],
+			warning_destination_ids: [],
 		}),
-	}),
-})
+		...props.alerting,
+	}
+	return {
+		...declared(props, "sloId"),
+		...(Rec.keys<string, unknown>(alerting).length === 0 ? undefined : { alerting }),
+	}
+}
 
 export const SloProvider = () =>
 	Provider.effect(
@@ -93,7 +97,6 @@ export const SloProvider = () =>
 					description: null,
 					environments: [],
 					window_days: 30,
-					alerting: { critical_destination_ids: [], warning_destination_ids: [] },
 				},
 				attributes: (wire, configuration) => ({
 					sloId: wire.id,

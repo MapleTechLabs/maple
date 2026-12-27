@@ -12,10 +12,10 @@ export interface ScrapeTargetProps {
 	/** Adopt this existing target instead of creating one. It cannot change after the first deploy. */
 	scrapeTargetId?: string
 	name: string
-	/** The metrics endpoint. */
-	url?: string | null
+	/** The metrics endpoint. Leave it out for `planetscale`. */
+	url?: string
 	/** Defaults to `prometheus`. Changing it replaces the target. */
-	target_type?: "prometheus" | "planetscale" | "supabase"
+	target_type?: "prometheus" | "planetscale"
 	/** `planetscale`: the PlanetScale organization. */
 	organization?: string | null
 	include_branches?: ReadonlyArray<string>
@@ -24,7 +24,7 @@ export interface ScrapeTargetProps {
 	scrape_interval_seconds?: number
 	/** Labels added to every series, as a JSON object string. */
 	labels_json?: string | null
-	auth_type?: "none" | "bearer" | "basic" | "token" | "planetscale_oauth" | "supabase_oauth"
+	auth_type?: "none" | "bearer" | "basic" | "token" | "planetscale_oauth"
 	/** Write-only: sent again whenever a prop changes. */
 	auth_credentials?: string | Redacted.Redacted | null
 	/** `service.name` given to the scraped series. */
@@ -86,6 +86,7 @@ export const ScrapeTargetProvider = () =>
 					organization: null,
 					include_branches: [],
 					exclude_branches: [],
+					scrape_interval_seconds: 15,
 					labels_json: null,
 					auth_type: "none",
 					auth_credentials: null,
