@@ -127,7 +127,7 @@ describe("Agent feedback tab", () => {
 	it("does not search once another tab is open", () =>
 		run(
 			Effect.gen(function* () {
-				const s = yield* story({ tab: "billing" })
+				const s = yield* Story.make(AgentFeedbackTab, props({ tab: "billing" }))
 				s.send(Msg.ChangedSearchDraft({ value: "run" }))
 				s.resolve(DebounceFeedbackSearch, Msg.ElapsedSearchDebounce({ generation: 1 }))
 				expect(s.pending).toHaveLength(0)

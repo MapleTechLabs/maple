@@ -77,7 +77,11 @@ export const AgentFeedbackTabDef = Html.component({
 	queries: {
 		reports: {
 			query: ListAgentFeedback,
-			args: ({ props }) => ({ orgId: props.orgId, filters: filtersOf(props.search) }),
+			// The tab stays mounted behind the others: reading there would also audit a read nobody made.
+			args: ({ props }) =>
+				props.search.tab === "agent-feedback"
+					? { orgId: props.orgId, filters: filtersOf(props.search) }
+					: undefined,
 		},
 	},
 })

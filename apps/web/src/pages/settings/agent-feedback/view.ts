@@ -153,14 +153,14 @@ const Toolbar = (h: H, { model, props, reports }: FeedbackCtx) => {
 			}),
 			FilterSelect(h, {
 				id: "agent-feedback-kind",
-				name: "Kind",
+				name: `Kind: ${filters.kind === undefined ? "All" : KIND[filters.kind].label}`,
 				value: filters.kind,
 				entries: KIND_ENTRIES,
 				onPick: (value) => Msg.PickedKind({ value }),
 			}),
 			FilterSelect(h, {
 				id: "agent-feedback-impact",
-				name: "Impact",
+				name: `Impact: ${filters.impact === undefined ? "All" : IMPACT[filters.impact].label}`,
 				value: filters.impact,
 				entries: IMPACT_ENTRIES,
 				onPick: (value) => Msg.PickedImpact({ value }),
@@ -231,7 +231,7 @@ const ReportMenu = (h: H, { props }: FeedbackCtx, report: AgentFeedbackReport) =
 	RowActionsMenu(h, {
 		key: report.id,
 		id: `agent-feedback-${report.id}`,
-		label: "More report actions",
+		label: `More actions for: ${report.summary}`,
 		contentClassName: "w-auto max-w-72",
 		entries: [
 			...(filtersOf(props.search).organizationId === undefined
