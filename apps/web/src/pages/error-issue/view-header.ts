@@ -89,6 +89,8 @@ const WindowControls = (h: H, view: IssueView) =>
 						view.search.timePreset ??
 						(view.search.startTime === undefined ? DEFAULT_PRESET : undefined),
 					presets: PRESET_VALUES,
+					startTime: view.search.startTime,
+					endTime: view.search.endTime,
 				},
 				onEmit: (event) =>
 					TimeRangePickerEvents.match(event, {

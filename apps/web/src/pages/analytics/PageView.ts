@@ -201,6 +201,8 @@ export const PageView = (
 										search.timePreset ??
 										(search.startTime === undefined ? DEFAULT_PRESET : undefined),
 									presets: PRESET_VALUES,
+									startTime: search.startTime,
+									endTime: search.endTime,
 								},
 								onEmit: (event) =>
 									TimeRangePickerEvents.match(event, {

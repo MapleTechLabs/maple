@@ -711,6 +711,8 @@ export const UsersListPageNoDeps = UsersListDef.make({
 									search.timePreset ??
 									(search.startTime === undefined ? defaultPreset : undefined),
 								presets: analytics ? DAY_RANGE_PRESET_VALUES : USERS_PRESETS,
+								startTime: search.startTime,
+								endTime: search.endTime,
 								maxRangeSeconds: analytics ? ANALYTICS_MAX_RANGE_SECONDS : undefined,
 							},
 							onEmit: (event) =>

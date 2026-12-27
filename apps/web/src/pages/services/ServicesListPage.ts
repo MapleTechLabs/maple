@@ -785,6 +785,8 @@ export const ServicesListPageNoDeps = ServicesListDef.make({
 										search.timePreset ??
 										(search.startTime === undefined ? DEFAULT_PRESET : undefined),
 									presets: LONG_RANGE_PRESET_VALUES,
+									startTime: search.startTime,
+									endTime: search.endTime,
 								},
 								onEmit: (event) =>
 									TimeRangePickerEvents.match(event, {

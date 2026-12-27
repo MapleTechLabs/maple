@@ -95,6 +95,8 @@ export const FrameControls = <M>(h: Html.H<M>, options: FrameControlsOptions<M>)
 						options.search.timePreset ??
 						(options.search.startTime === undefined ? options.defaultPreset : undefined),
 					presets: PRESET_VALUES,
+					startTime: options.search.startTime,
+					endTime: options.search.endTime,
 				},
 				onEmit: (event) =>
 					event._tag === "PickedRange" ? onPick(event.patch) : onReject(event.maxRangeSeconds),

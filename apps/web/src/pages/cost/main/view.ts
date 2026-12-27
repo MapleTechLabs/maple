@@ -245,6 +245,8 @@ const TimeActions = (h: H, v: CostView, sources: Read<unknown>) => {
 							search.timePreset ??
 							(search.startTime === undefined ? DEFAULT_PRESET : undefined),
 						presets: DAY_RANGE_PRESET_VALUES,
+						startTime: search.startTime,
+						endTime: search.endTime,
 						// Cost is per whole day, and the page reads a year at most.
 						maxRangeSeconds: LONG_RANGE_MAX_SECONDS,
 						minRangeSeconds: DAY_SECONDS,

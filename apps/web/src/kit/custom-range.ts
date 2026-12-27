@@ -16,7 +16,7 @@ export type CalendarDate = Calendar.CalendarDate
 
 export const Model = Schema.Struct({
 	timeZone: Schema.String,
-	/** The first of the two months shown (starts on today's month). */
+	/** The first of the two months shown (starts on the window's first month, else today's). */
 	viewYear: Schema.Number,
 	viewMonth: Schema.Number,
 	/** The browser's day, which carries the today dot. */
@@ -56,10 +56,11 @@ export interface Seed {
 export const init = (seed: Seed): Model => {
 	const start = Option.map(validEnd(seed.startTime), (value) => wallClock(value, seed.timeZone))
 	const end = Option.map(validEnd(seed.endTime), (value) => wallClock(value, seed.timeZone))
+	const shown = Option.match(start, { onNone: () => seed.today, onSome: (part) => part.day })
 	return {
 		timeZone: seed.timeZone,
-		viewYear: seed.today.year,
-		viewMonth: seed.today.month,
+		viewYear: shown.year,
+		viewMonth: shown.month,
 		today: seed.today,
 		lastDay: seed.lastDay,
 		maybeFrom: Option.map(start, (part) => part.day),
