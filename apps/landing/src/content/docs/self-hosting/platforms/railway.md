@@ -39,7 +39,7 @@ Keep the service at one replica. A second replica would not share the `/data` vo
 ## Resources, upgrades, and day-two operations
 
 - **Memory:** Give the service at least **2 GB RAM** (embedded ClickHouse can run out of memory on 512 MB plans under bursty ingest).
-- **Upgrading:** Redeploy the service in Railway to pull the latest image, or pin a release tag such as `ghcr.io/mapletechlabs/maple:v0.3.0` in the service's image settings.
+- **Upgrading:** Redeploy the service in Railway to pull the latest image, or pin a [release](https://github.com/MapleTechLabs/maple/releases) tag (`ghcr.io/mapletechlabs/maple:vX.Y.Z`) in the service's image settings. If the new version asks for a store migration, see [Upgrades](/docs/self-hosting/operations#upgrades).
 - **Rotating secrets:** Generate a new value for `MAPLE_LOCAL_INGEST_KEY` or `MAPLE_LOCAL_ACCESS_TOKEN` under the service's **Variables** tab and redeploy. Rotating the access token signs out existing browser sessions.
 - **Custom domains & backups:** Attach a custom domain under Railway's **Settings → Networking** (Maple automatically detects the hostname and HTTPS). For backup and recovery workflows on the `/data` volume, see [Operations](/docs/self-hosting/operations).
 

@@ -41,7 +41,7 @@ openssl rand -hex 32
 
 - **Single replica only:** Keep the service at one instance—the embedded store lives on the attached `/data` disk and cannot be shared across replicas.
 - **Disk & memory:** The blueprint provisions `1c-2g` (2 GB RAM) and a 10 GB disk. Resize the disk in Render's **Disks** tab if your raw telemetry outgrows 10 GB; avoid downgrading below 2 GB RAM.
-- **Upgrading:** Trigger a manual deploy from Render to pull the latest image, or pin a specific release tag (for example `ghcr.io/mapletechlabs/maple:v0.3.0`) in the service settings.
+- **Upgrading:** Trigger a manual deploy from Render to pull the latest image, or pin a specific [release](https://github.com/MapleTechLabs/maple/releases) tag (`ghcr.io/mapletechlabs/maple:vX.Y.Z`) in the service settings. If the new version asks for a store migration, see [Upgrades](/docs/self-hosting/operations#upgrades).
 - **Rotating secrets:** Update `MAPLE_LOCAL_INGEST_KEY` or `MAPLE_LOCAL_ACCESS_TOKEN` under **Environment** and redeploy. Rotating the access token signs out existing browser sessions.
 
 ## Next steps

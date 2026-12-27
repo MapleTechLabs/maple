@@ -70,7 +70,13 @@ Read-only commands such as `maple services` can run as any user with `MAPLE_LOCA
 
 ## Upgrades
 
-The flake follows Maple releases. Run `nix flake update maple` and rebuild. `maple update` is disabled in a Nix install. Roll back with your previous generation like any other NixOS change. A store opened by a newer version may refuse to start on an older one.
+The flake follows Maple releases. Run `nix flake update maple` and rebuild. `maple update` is disabled in a Nix install. Roll back with your previous generation like any other NixOS change. A store opened by a newer version may refuse to start on an older one. When a new version asks for a store migration, run it as the service's user:
+
+```bash
+sudo systemctl stop maple
+sudo -u maple HOME=/var/lib/maple maple schema migrate --yes
+sudo systemctl start maple
+```
 
 ## Without NixOS
 

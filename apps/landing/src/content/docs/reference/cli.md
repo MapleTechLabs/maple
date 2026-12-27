@@ -226,7 +226,7 @@ Export settings are fixed: one writer thread, 10,000-row row groups, and files o
 
 ### `maple schema`
 
-Inspect and migrate the local store's schema. Needed only when a release note says a store needs migrating; a normal upgrade opens the store as is.
+Inspect and migrate the local store's schema. Needed when `maple start` says the store has a different schema after an upgrade: run `maple stop`, `maple schema migrate --yes`, then `maple start`. Most upgrades open the store as is.
 
 | Subcommand                                  | What it does                                                                                                                                                                                   |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -886,7 +886,7 @@ When `MAPLE_LOCAL_URL` is https on another host and `MAPLE_LOCAL_HEADERS` carrie
 
 **`maple is already running (PID …)`.** Another server owns this data directory. Stop it with `maple stop`, or start a second instance on its own port and store: `maple start --port 4400 --data-dir ~/.maple/data-2`.
 
-**Incompatible store after an upgrade.** A new binary that refuses an older store (`the local store … is incompatible`) needs the live data cleared: `maple reset --yes`, or `maple start --reset` in one step. Both keep checkpoints. If the release notes call for a migration instead, use [`maple schema`](#maple-schema).
+**Refused store after an upgrade.** `was built from a different schema identity` means the store can be migrated with its data: run `maple schema migrate --yes`, see [`maple schema`](#maple-schema). `is incompatible with this build's chDB` means it cannot be opened: reinstall the version that wrote it, or clear the live data with `maple reset --yes` (or `maple start --reset` in one step). Both keep checkpoints.
 
 **Store was not cleanly closed.** The default `--on-dirty-store fail` stops rather than guess. Restart with `--on-dirty-store restore-checkpoint` to roll back to the last good checkpoint, or `wipe` to discard live data. Neither touches checkpoints.
 
