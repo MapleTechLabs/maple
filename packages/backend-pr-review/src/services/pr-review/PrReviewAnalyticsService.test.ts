@@ -84,4 +84,18 @@ describe("PrReviewAnalyticsService.analytics", () => {
 			)
 		}),
 	)
+
+	it.effect("measures the time to merge from a first review before the window", () =>
+		Effect.gen(function* () {
+			const mergedAt = START + 2 * DAY
+			const analytics = yield* analyticsOf([
+				review(1, 1, "completed", START - 3 * DAY, { mergedAt }),
+				review(2, 1, "completed", START + DAY, { mergedAt }),
+				// Merged, but not reviewed in the window.
+				review(3, 2, "completed", START - 3 * DAY, { mergedAt }),
+			])
+			assert.strictEqual(analytics.current.mergedPullRequests, 1)
+			assert.strictEqual(analytics.current.avgMergeSeconds, (5 * DAY) / 1000)
+		}),
+	)
 })

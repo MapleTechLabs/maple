@@ -158,6 +158,8 @@ const ranPullRequestCountOf = ($: Reviews) =>
  */
 const ranCondition = ($: Reviews) =>
 	PG.or($.costMicrousd.isNotNull(), $.startedAt.isNotNull(), $.status.in_("running", "completed"))
+/** How far back a pull request's first review is looked for, as the team page does. */
+const FIRST_REVIEW_LOOKBACK_MS = Num.multiply(180, 86_400_000)
 const criticalCountOf = ($: Reviews) =>
 	PG.sql(
 		PG.int4,
@@ -359,7 +361,7 @@ export class PrReviewAnalyticsService extends Context.Service<
 								.where(($) => findingFilter(orgId, window, query)($, $.r.authorLogin)),
 						),
 					),
-					// Per pull request: its first review in the window to its merge.
+					// Per pull request reviewed in the window: its first review ever to its merge.
 					dbExecute((db) =>
 						db.run(
 							PG.fromQuery(
@@ -370,8 +372,23 @@ export class PrReviewAnalyticsService extends Context.Service<
 										firstAt: PG.min($.createdAt),
 										mergedAt: PG.max($.mergedAt),
 									}))
-									.where(where)
-									.groupBy("repositoryId", "number"),
+									.where(
+										reviewFilter(
+											orgId,
+											{
+												start: Num.subtract(window.start, FIRST_REVIEW_LOOKBACK_MS),
+												end: window.end,
+											},
+											query,
+										),
+									)
+									.groupBy("repositoryId", "number")
+									// In epoch ms: an aggregate loses the column's timestamp codec.
+									.having(($) => [
+										PG.sql(PG.float8)`extract(epoch from max(${$.createdAt})) * 1000`.gte(
+											window.start,
+										),
+									]),
 								"pr",
 							)
 								.select(($) => ({
