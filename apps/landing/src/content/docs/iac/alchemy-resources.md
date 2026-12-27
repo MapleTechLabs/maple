@@ -448,22 +448,22 @@ Effect.gen(function* () {
 		url: "https://metrics.example.com/metrics",
 		scrape_interval_seconds: 30,
 		auth_type: "bearer",
-		auth_credentials: Redacted.make(process.env.METRICS_TOKEN!),
+		auth_credentials: Redacted.make(JSON.stringify({ token: process.env.METRICS_TOKEN! })),
 	})
 })
 ```
 
-| Prop                                                   | Type                 | Notes                                                                      |
-| ------------------------------------------------------ | -------------------- | -------------------------------------------------------------------------- |
-| `name`                                                 | `string`             | Required                                                                   |
-| `url`                                                  | `string \| null`     | Required for `prometheus` targets                                          |
-| `target_type`                                          | `string`             | `prometheus` (default) or `planetscale`. Changing it replaces the target   |
-| `scrape_interval_seconds`                              | `number`             | 5 to 300                                                                   |
-| `auth_type`, `auth_credentials`                        | `string`             | `none` (default), `bearer`, `basic` or `token`. Credentials are write-only |
-| `labels_json`                                          | `string \| null`     | Extra labels, as a JSON object string                                      |
-| `service_name`                                         | `string \| null`     | `service.name` for the scraped series                                      |
-| `organization`, `include_branches`, `exclude_branches` | `string`, `string[]` | `planetscale` targets                                                      |
-| `enabled`                                              | `boolean`            | Defaults to `true`                                                         |
+| Prop                                                   | Type                 | Notes                                                                                                                                                                                     |
+| ------------------------------------------------------ | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                                                 | `string`             | Required                                                                                                                                                                                  |
+| `url`                                                  | `string`             | Required for `prometheus`, left out for `planetscale`                                                                                                                                     |
+| `target_type`                                          | `string`             | `prometheus` (default) or `planetscale`. Changing it replaces the target                                                                                                                  |
+| `scrape_interval_seconds`                              | `number`             | 5 to 300                                                                                                                                                                                  |
+| `auth_type`, `auth_credentials`                        | `string`             | `none` (default), `bearer` (`{ token }`), `basic` (`{ username, password }`) or `token` (`{ tokenId, tokenSecret }`, the `planetscale` default). Credentials are a write-only JSON string |
+| `labels_json`                                          | `string \| null`     | Extra labels, as a JSON object string                                                                                                                                                     |
+| `service_name`                                         | `string \| null`     | `service.name` for the scraped series                                                                                                                                                     |
+| `organization`, `include_branches`, `exclude_branches` | `string`, `string[]` | `planetscale` targets; `organization` is required                                                                                                                                         |
+| `enabled`                                              | `boolean`            | Defaults to `true`                                                                                                                                                                        |
 
 Outputs: `scrapeTargetId` (`scrp_…`), `name`. See [Prometheus](/docs/integrations/prometheus).
 
@@ -572,7 +572,7 @@ The prop has the same name as the ID output in the table at the top. API keys ca
 - The deploy updates the object to the props you declare, so copy its current settings from the API first. An uptime monitor or status page resets the props you leave out.
 - The object must exist, and the ID cannot change after the first deploy.
 - The stack owns the object from then on: removing the resource deletes it. Remove the ID prop later if you like; the stack remembers it.
-- A change that would replace the resource, such as another `platform`, fails instead of deleting your object.
+- A change that would replace the resource, such as another `platform`, fails while the ID is in the props. Once you remove the ID, it replaces the object and deletes the old one.
 
 ## Drift and sync
 

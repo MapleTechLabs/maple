@@ -24,8 +24,12 @@ export interface ScrapeTargetProps {
 	scrape_interval_seconds?: number
 	/** Labels added to every series, as a JSON object string. */
 	labels_json?: string | null
+	/** Defaults to `none`, or `token` for `planetscale`. */
 	auth_type?: "none" | "bearer" | "basic" | "token" | "planetscale_oauth"
-	/** Write-only: sent again whenever a prop changes. To remove it, set `auth_type` to `none`. */
+	/**
+	 * A JSON string: `{ token }` for `bearer`, `{ username, password }` for `basic`, `{ tokenId, tokenSecret }`
+	 * for `token`. Write-only: sent again whenever a prop changes. To remove it, set `auth_type` to `none`.
+	 */
 	auth_credentials?: string | Redacted.Redacted | null
 	/** `service.name` given to the scraped series. */
 	service_name?: string | null
@@ -56,15 +60,19 @@ export type ScrapeTarget = Resource<
  *   name: "node-exporter",
  *   url: "https://metrics.example.com/metrics",
  *   auth_type: "bearer",
- *   auth_credentials: Redacted.make(process.env.METRICS_TOKEN!),
+ *   auth_credentials: Redacted.make(JSON.stringify({ token: process.env.METRICS_TOKEN! })),
  * })
  * ```
  */
 export const ScrapeTarget = Resource<ScrapeTarget>("Maple.ScrapeTarget")
 
-const body = (props: ScrapeTargetProps): Record<string, unknown> => ({
+const body = (props: ScrapeTargetProps, olds?: ScrapeTargetProps): Record<string, unknown> => ({
 	// The API's default, so writing it out later is not a replacement. An adopted target has its own.
 	...(props.scrapeTargetId === undefined ? { target_type: "prometheus" } : undefined),
+	// Like the other removed props, but the default depends on the target.
+	...(olds?.auth_type === undefined
+		? undefined
+		: { auth_type: props.target_type === "planetscale" ? "token" : "none" }),
 	...declared(props, "scrapeTargetId"),
 	...(Redacted.isRedacted(props.auth_credentials)
 		? { auth_credentials: Redacted.value(props.auth_credentials) }
@@ -88,7 +96,6 @@ export const ScrapeTargetProvider = () =>
 					exclude_branches: [],
 					scrape_interval_seconds: 15,
 					labels_json: null,
-					auth_type: "none",
 					service_name: null,
 					enabled: true,
 				},

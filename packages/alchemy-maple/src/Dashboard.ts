@@ -187,8 +187,9 @@ export const DashboardProvider = () =>
 						.pipe(Effect.catchTag(MapleErrorTags.dashboardNotFound, () => Effect.void))
 				}),
 				read: Effect.fn(function* ({ output, olds }) {
-					const dashboardId = olds.dashboardId ?? output?.dashboardId
-					if (dashboardId === undefined) return undefined
+					// Without an output nothing is owned yet: a failed adoption must not make a destroy delete the object.
+					if (output === undefined) return undefined
+					const dashboardId = olds.dashboardId ?? output.dashboardId
 					const fetched = yield* api
 						.get(`/v2/dashboards/${encodeURIComponent(dashboardId)}`)
 						.pipe(

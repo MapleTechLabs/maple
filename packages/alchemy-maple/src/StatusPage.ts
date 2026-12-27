@@ -356,7 +356,9 @@ export const StatusPageProvider = () =>
 						.pipe(Effect.catchTag(MapleErrorTags.statusPageNotFound, () => Effect.void))
 				}),
 				read: Effect.fn(function* ({ output, olds }) {
-					const page = yield* find(olds, output?.statusPageId)
+					// Without an output nothing is owned yet: a failed adoption must not make a destroy delete the object.
+					if (output === undefined) return undefined
+					const page = yield* find(olds, output.statusPageId)
 					return page === undefined ? undefined : yield* observe(page)
 				}),
 				list: Effect.fn(function* () {

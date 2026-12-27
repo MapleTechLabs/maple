@@ -698,8 +698,9 @@ describe("Alchemy engine lifecycle", () => {
 				expect(adopted).toMatchObject({ destinationId: chat.id, name: "Ops" })
 				// The API answers with the public ID, so a raw UUID cannot be matched to it.
 				for (const workspace of ["chatw_2", "4f9d1a7e-0c1b-4a57-9a43-2f1f9ad0c111"]) {
+					const refused = h.stack(`chat-${workspace}`)
 					const moved = yield* Effect.exit(
-						h.stack(`chat-${workspace}`).deploy(
+						refused.deploy(
 							AlertDestination("chat", {
 								destinationId: chat.id,
 								type: "chat",
@@ -710,6 +711,9 @@ describe("Alchemy engine lifecycle", () => {
 						),
 					)
 					expect(Exit.isFailure(moved)).toBe(true)
+					// Destroying the stack that failed to adopt it leaves it alone.
+					yield* refused.destroy()
+					expect(h.documents.has(`/v2/alerts/destinations/${chat.id}`)).toBe(true)
 				}
 			}),
 		)

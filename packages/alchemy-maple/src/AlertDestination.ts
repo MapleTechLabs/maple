@@ -195,11 +195,8 @@ export const AlertDestinationProvider = () =>
 			return {
 				stables: ["destinationId" as const],
 				diff: Effect.fn(function* ({ news, olds, output }) {
-					if (isOutput(news) || Effect.isEffect(news) || Config.isConfig(news))
-						// Replacing an adopted destination would delete it; `reconcile` checks it instead.
-						return olds?.destinationId === undefined
-							? ({ action: "replace" } as const)
-							: undefined
+					// A replacement could adopt the same destination and then delete it; `reconcile` refuses another type.
+					if (isOutput(news) || Effect.isEffect(news) || Config.isConfig(news)) return undefined
 					// `type` is immutable server-side — changing it replaces the destination.
 					if (
 						news.destinationId === undefined &&
@@ -261,7 +258,9 @@ export const AlertDestinationProvider = () =>
 						.pipe(Effect.catchTag(MapleErrorTags.alertDestinationNotFound, () => Effect.void))
 				}),
 				read: Effect.fn(function* ({ output, olds }) {
-					const observed = yield* find(olds, output?.destinationId)
+					// Without an output nothing is owned yet: a failed adoption must not make a destroy delete the object.
+					if (output === undefined) return undefined
+					const observed = yield* find(olds, output.destinationId)
 					return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(observed), toAttributes))
 				}),
 				list: Effect.fn(function* () {

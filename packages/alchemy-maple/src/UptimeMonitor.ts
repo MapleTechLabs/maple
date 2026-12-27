@@ -178,7 +178,9 @@ export const UptimeMonitorProvider = () =>
 						.pipe(Effect.catchTag(MapleErrorTags.uptimeMonitorNotFound, () => Effect.void))
 				}),
 				read: Effect.fn(function* ({ output, olds }) {
-					const observed = yield* find(olds, output?.monitorId)
+					// Without an output nothing is owned yet: a failed adoption must not make a destroy delete the object.
+					if (output === undefined) return undefined
+					const observed = yield* find(olds, output.monitorId)
 					return Option.getOrUndefined(
 						Option.map(Option.fromUndefinedOr(observed), (observed) =>
 							toAttributes(observed, olds),

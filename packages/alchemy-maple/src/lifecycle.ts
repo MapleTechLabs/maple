@@ -209,6 +209,8 @@ export const lifecycle = <Props extends object, Attributes extends object>(
 			olds: Props | undefined
 			output: Attributes | undefined
 		}) {
+			// Without an output nothing is owned yet: a failed adoption must not make a destroy delete the object.
+			if (output === undefined) return undefined
 			const found = yield* find(olds, output)
 			return Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(found), (found) => toAttributes(found, olds, output)),
@@ -224,7 +226,7 @@ export const lifecycle = <Props extends object, Attributes extends object>(
 }
 
 /** The declared props as a request body, without the ID prop. */
-export const declared = <Props extends object>(props: Props, idKey: keyof Props): Fields =>
+export const declared = <Props extends object>(props: Props, idKey?: keyof Props): Fields =>
 	Rec.fromEntries(
 		// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.toEntries would need a cast
 		Arr.filter(Object.entries(props), ([key, value]) => value !== undefined && key !== idKey),

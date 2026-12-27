@@ -323,22 +323,22 @@ resource "maple_scrape_target" "node_exporter" {
   url                     = "https://metrics.example.com/metrics"
   scrape_interval_seconds = 30
   auth_type               = "bearer"
-  auth_credentials        = var.metrics_token
+  auth_credentials        = jsonencode({ token = var.metrics_token })
 }
 ```
 
-| Argument                                               | Type                 | Notes                                                                                      |
-| ------------------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------ |
-| `name`                                                 | string               | Required                                                                                   |
-| `url`                                                  | string               | **default**. The metrics endpoint                                                          |
-| `target_type`                                          | string               | **default** `prometheus`. Also `planetscale`, `supabase`                                   |
-| `scrape_interval_seconds`                              | number               | **default**. 5 to 300                                                                      |
-| `auth_type`                                            | string               | **default** `none`. Also `bearer`, `basic`, `token`, `planetscale_oauth`, `supabase_oauth` |
-| `auth_credentials`                                     | string               | Write-only                                                                                 |
-| `labels_json`                                          | string               | Extra labels, as a JSON object string                                                      |
-| `service_name`                                         | string               | `service.name` for the scraped series                                                      |
-| `organization`, `include_branches`, `exclude_branches` | string, list(string) | `planetscale` targets                                                                      |
-| `enabled`                                              | bool                 | **default** `true`                                                                         |
+| Argument                                               | Type                 | Notes                                                                                                                   |
+| ------------------------------------------------------ | -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `name`                                                 | string               | Required                                                                                                                |
+| `url`                                                  | string               | **default**. The metrics endpoint                                                                                       |
+| `target_type`                                          | string               | **default** `prometheus`. Also `planetscale`, `supabase`                                                                |
+| `scrape_interval_seconds`                              | number               | **default**. 5 to 300                                                                                                   |
+| `auth_type`                                            | string               | **default** `none`. Also `bearer`, `basic`, `token`, `planetscale_oauth`, `supabase_oauth`                              |
+| `auth_credentials`                                     | string               | Write-only JSON: `{ token }` for `bearer`, `{ username, password }` for `basic`, `{ tokenId, tokenSecret }` for `token` |
+| `labels_json`                                          | string               | Extra labels, as a JSON object string                                                                                   |
+| `service_name`                                         | string               | `service.name` for the scraped series                                                                                   |
+| `organization`, `include_branches`, `exclude_branches` | string, list(string) | `planetscale` targets                                                                                                   |
+| `enabled`                                              | bool                 | **default** `true`                                                                                                      |
 
 See [Prometheus](/docs/integrations/prometheus).
 

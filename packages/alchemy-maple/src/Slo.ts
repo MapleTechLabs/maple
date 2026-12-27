@@ -76,7 +76,7 @@ const body = (props: SloProps, olds?: SloProps): Record<string, unknown> => {
 			critical_destination_ids: [],
 			warning_destination_ids: [],
 		}),
-		...props.alerting,
+		...declared(props.alerting ?? {}),
 	}
 	return {
 		...declared(props, "sloId"),
