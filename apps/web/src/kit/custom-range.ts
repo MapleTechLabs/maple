@@ -4,7 +4,7 @@ import {
 	zonedDateParts,
 	zonedPartsToEpochMs,
 } from "@maple/query-client/datetime"
-import { Effect, Option, Schema, String as Str } from "effect"
+import { Effect, Option, Record as Rec, Schema, String as Str } from "effect"
 import * as Calendar from "@maple/views/data/calendar-date"
 
 // The custom range picker: a two-month range calendar and two time inputs in the selected zone's
@@ -25,6 +25,8 @@ export const Model = Schema.Struct({
 	lastDay: CalendarDate,
 	maybeFrom: Schema.Option(CalendarDate),
 	maybeTo: Schema.Option(CalendarDate),
+	/** The day the arrow keys last moved to. */
+	maybeFocused: Schema.Option(CalendarDate),
 	startInput: Schema.String,
 	endInput: Schema.String,
 })
@@ -65,6 +67,7 @@ export const init = (seed: Seed): Model => {
 		lastDay: seed.lastDay,
 		maybeFrom: Option.map(start, (part) => part.day),
 		maybeTo: Option.map(end, (part) => part.day),
+		maybeFocused: Option.none(),
 		startInput: Option.match(start, { onNone: () => "00:00", onSome: (part) => part.clock }),
 		endInput: Option.match(end, { onNone: () => "23:59", onSome: (part) => part.clock }),
 	}
@@ -154,4 +157,31 @@ export const appliedRange = (model: Model): Option.Option<{ startTime: string; e
 export const shownMonth = (model: Model, delta: number): Model => {
 	const month = Calendar.addMonths(Calendar.make(model.viewYear, model.viewMonth, 1), delta)
 	return { ...model, viewYear: month.year, viewMonth: month.month }
+}
+
+const DAY_MOVES: Rec.ReadonlyRecord<string, (day: CalendarDate) => CalendarDate> = {
+	ArrowLeft: Calendar.addDays(-1),
+	ArrowRight: Calendar.addDays(1),
+	ArrowUp: Calendar.addDays(-7),
+	ArrowDown: Calendar.addDays(7),
+	PageUp: Calendar.addMonths(-1),
+	PageDown: Calendar.addMonths(1),
+	Home: (day) => Calendar.startOfWeek(day, "Sunday"),
+	End: (day) => Calendar.endOfWeek(day, "Sunday"),
+}
+
+/** The day a calendar key moves to from `day`, never past the last enabled one. */
+export const dayAfterKey = (model: Model, day: CalendarDate, key: string): Option.Option<CalendarDate> =>
+	Option.map(Rec.get(DAY_MOVES, key), (move) => {
+		const next = move(day)
+		return Calendar.isAfter(next, model.lastDay) ? model.lastDay : next
+	})
+
+/** Focus on `day`, the months moved only as far as it takes to show it. */
+export const focusedDay = (model: Model, day: CalendarDate): Model => {
+	const first = Calendar.make(model.viewYear, model.viewMonth, 1)
+	const focused = { ...model, maybeFocused: Option.some(day) }
+	if (Calendar.isBefore(day, first)) return { ...focused, viewYear: day.year, viewMonth: day.month }
+	if (Calendar.isBefore(day, Calendar.addMonths(first, 2))) return focused
+	return shownMonth({ ...focused, viewYear: day.year, viewMonth: day.month }, -1)
 }

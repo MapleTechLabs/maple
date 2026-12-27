@@ -1,4 +1,4 @@
-import { UiSchema } from "effect/ui"
+import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
@@ -6,12 +6,14 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Input } from "@maple/views/kit/Input"
 import { calendarChevronStyles, calendarClassNames, calendarStyles } from "@maple/views/kit/calendar.styles"
 import { fieldLabelStyles, fieldStyles } from "@maple/views/kit/field.styles"
-import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import * as Calendar from "@maple/views/data/calendar-date"
 import {
 	addToRange,
 	appliedRange,
 	CalendarDate,
+	dayAfterKey,
+	focusedDay,
 	init as initRange,
 	isEndBeforeStart,
 	Model as RangeModel,
@@ -40,6 +42,7 @@ const CustomRangeMessage = UiSchema.TaggedEnum({
 	ClickedPreviousMonth: {},
 	ClickedNextMonth: {},
 	ClickedDay: { date: CalendarDate },
+	MovedToDay: { date: CalendarDate },
 	ChangedStartTime: { value: Schema.String },
 	ChangedEndTime: { value: Schema.String },
 	ClickedApply: {},
@@ -116,15 +119,16 @@ const flagsOf = (
 		(to === null
 			? Calendar.isEqual(date, from)
 			: Calendar.isAfterOrEqual(date, from) && Calendar.isBeforeOrEqual(date, to))
+	const isOutside = date.month !== month.month || date.year !== month.year
 	return {
 		isDisabled: Calendar.isAfter(date, model.lastDay),
-		isOutside: date.month !== month.month || date.year !== month.year,
+		isOutside,
 		isToday: Calendar.isEqual(date, model.today),
 		isSelected,
 		isRangeStart: isComplete && Calendar.isEqual(date, from),
 		isRangeEnd: isComplete && Calendar.isEqual(date, to),
 		isRangeMiddle: isComplete && Calendar.isAfter(date, from) && Calendar.isBefore(date, to),
-		isTabbable: Calendar.isEqual(date, tabbable),
+		isTabbable: !isOutside && Calendar.isEqual(date, tabbable),
 	}
 }
 
@@ -147,9 +151,24 @@ const dayCellClass = (flags: DayFlags): string =>
 const isoOf = (date: CalendarDate): string =>
 	`${date.year}-${Str.padStart(2, "0")(String(date.month))}-${Str.padStart(2, "0")(String(date.day))}`
 
+/** Focus follows the arrow keys once the calendar shows the day. */
+export const FocusCalendarDay = Command.make(
+	"customRange/FocusDay",
+	{ args: { day: Schema.String }, mode: "switch" },
+	({ day }) =>
+		Effect.sync(() => {
+			document
+				.querySelector<HTMLElement>(
+					`[data-slot="calendar"] [data-day="${day}"]:not([data-outside]) button`,
+				)
+				?.focus()
+			return Component.noop
+		}),
+)
+
 type H = Html.H<CustomRangeMessage>
 
-const DayCell = (h: H, date: CalendarDate, flags: DayFlags) => {
+const DayCell = (h: H, model: RangeModel, date: CalendarDate, flags: DayFlags) => {
 	const dayButton = h.button
 		.attrs({
 			"aria-label": dayLabel(date, flags.isToday, flags.isSelected),
@@ -172,7 +191,22 @@ const DayCell = (h: H, date: CalendarDate, flags: DayFlags) => {
 			"data-today": flags.isToday ? "true" : undefined,
 		})
 		.children(
-			flags.isDisabled ? dayButton : dayButton.on("click", CustomRangeMessage.ClickedDay({ date })),
+			flags.isDisabled
+				? dayButton
+				: dayButton
+						.on("click", CustomRangeMessage.ClickedDay({ date }))
+						.on(
+							"keydown",
+							({ key, alt, ctrl, meta }) =>
+								alt || ctrl || meta
+									? undefined
+									: Option.getOrUndefined(
+											Option.map(dayAfterKey(model, date, key), (moved) =>
+												CustomRangeMessage.MovedToDay({ date: moved }),
+											),
+										),
+							{ preventDefault: true },
+						),
 		)
 }
 
@@ -237,7 +271,7 @@ const MonthGrid = (h: H, model: RangeModel, first: CalendarDate, tabbable: Calen
 								.class("rdp-week")
 								.children(
 									Arr.map(week, (date) =>
-										DayCell(h, date, flagsOf(model, first, date, tabbable)),
+										DayCell(h, model, date, flagsOf(model, first, date, tabbable)),
 									),
 								),
 						),
@@ -246,7 +280,7 @@ const MonthGrid = (h: H, model: RangeModel, first: CalendarDate, tabbable: Calen
 	)
 }
 
-/** The focus target: the start day when shown and enabled, else today, else the 1st. */
+/** The focus target: the day last moved to, the start day, then today, whichever is shown; else the 1st. */
 const tabbableOf = (model: RangeModel, first: CalendarDate): CalendarDate => {
 	const last = Calendar.lastOfMonth(Calendar.addMonths(first, 1))
 	const isShown = (date: CalendarDate) =>
@@ -254,9 +288,11 @@ const tabbableOf = (model: RangeModel, first: CalendarDate): CalendarDate => {
 		Calendar.isBeforeOrEqual(date, last) &&
 		!Calendar.isAfter(date, model.lastDay)
 	return Option.getOrElse(
-		Option.orElse(Option.filter(model.maybeFrom, isShown), () =>
+		Option.firstSomeOf([
+			Option.filter(model.maybeFocused, isShown),
+			Option.filter(model.maybeFrom, isShown),
 			Option.filter(Option.some(model.today), isShown),
-		),
+		]),
 		() => first,
 	)
 }
@@ -307,7 +343,10 @@ export const CustomRange = CustomRangeDef.make({
 	update: {
 		ClickedPreviousMonth: ($) => shownMonth($.model, -1),
 		ClickedNextMonth: ($) => shownMonth($.model, 1),
-		ClickedDay: ($, { date }) => $.evolve(addToRange($.model, date)),
+		ClickedDay: ($, { date }) =>
+			$.evolve({ ...addToRange($.model, date), maybeFocused: Option.some(date) }),
+		MovedToDay: ($, { date }) =>
+			$.evolve(focusedDay($.model, date)).run(FocusCalendarDay.make({ day: isoOf(date) })),
 		ChangedStartTime: ($, { value }) => $.evolve({ startInput: value }),
 		ChangedEndTime: ($, { value }) => $.evolve({ endInput: value }),
 		ClickedApply: ($) =>
