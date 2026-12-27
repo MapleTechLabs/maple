@@ -165,6 +165,16 @@ const timeActions = (h: H, model: Model, timeZone: string) =>
 		onRejected: Message.RejectedTimeRange(),
 	})
 
+/** The calls a failure rate is out of. Failing only leaves nothing but failures: no rate then. */
+const rateCallsOf = (model: Model, totals: TotalsResult): number =>
+	model.search.failing === true ? 0 : totals.current.calls
+
+const isFilteredOf = ({ search }: Model): boolean =>
+	search.failing === true ||
+	search.service !== undefined ||
+	search.model !== undefined ||
+	search.env !== undefined
+
 const loadedView = (h: H, model: Model, totals: TotalsResult, timeZone: string, isRoute: boolean) => {
 	const { window, themeColors } = model
 	if (window === null || themeColors === null) return null
@@ -206,7 +216,8 @@ const loadedView = (h: H, model: Model, totals: TotalsResult, timeZone: string, 
 		ErrorsTable(h, {
 			rows: AsyncData.getOrElse(model.errors.data, () => ({ data: [] })).data,
 			tool: model.toolName,
-			toolCalls: totals.current.calls,
+			toolCalls: rateCallsOf(model, totals),
+			isFiltered: isFilteredOf(model),
 			range,
 			selected: model.search.error,
 			sort: model.errorsSort,
@@ -258,7 +269,7 @@ const errorModalView = (
 				group,
 				position: { index, total: prepared.length },
 				toolFailures: Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.calls)),
-				toolCalls: totals.current.calls,
+				toolCalls: rateCallsOf(model, totals),
 				range,
 				session: model.search.session,
 				variant: model.search.variant,
