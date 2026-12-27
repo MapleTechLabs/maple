@@ -25,7 +25,7 @@ Respond with any `2xx` within **15 seconds**. The response body is ignored.
 
 | Event      | Sent when                                                                                  |
 | ---------- | ------------------------------------------------------------------------------------------ |
-| `trigger`  | An incident opens, after the rule's required number of consecutive breaching checks        |
+| `trigger`  | An incident opens, after the rule's required number of consecutive breaching checks, and each time an [escalation chain](/docs/alerting/escalation-chains) step pages this destination |
 | `renotify` | An incident is still breaching after the rule's re-notify interval (30 minutes by default) |
 | `resolve`  | An incident closes, after the rule's required number of consecutive healthy checks         |
 | `test`     | You press **Send test** on the destination, or under **Notify** in the rule editor         |
@@ -91,6 +91,7 @@ Respond with any `2xx` within **15 seconds**. The response body is ignored.
 | `linkUrl`              | The incident in the Maple dashboard                                                                                                                                                                                                                                                                                   |
 | `chatUrl`              | Opens the alert rule in Maple (`/alerts/<rule.id>`), or the alerts list for a test                                                                                                                                                                                                                                    |
 | `sentAt`               | ISO-8601 time the event was first generated. Retries keep the original value.                                                                                                                                                                                                                                         |
+| `escalation`           | Only on a `trigger` from an escalation chain step: `chainId`, `chainName`, `step` of `stepCount` and `pass` of `passCount`, counted from 1 |
 | `event`                | The same event as a [CloudEvents 1.0](https://cloudevents.io) envelope, for routers that speak CloudEvents                                                                                                                                                                                                            |
 
 The body is identical for every destination's webhook, regardless of the rule's notification template. Treat unknown fields as additive: new fields can appear without notice.
