@@ -23,8 +23,9 @@ import {
 	getCostTimeseries,
 	getCostTotals,
 } from "@maple/web-data/warehouse/cost"
-import { Clock, Effect, Schema, Option } from "effect"
-import { resolveWindow, TimeWindow } from "../data/time-range"
+import { parseWarehouseDateTime, zonedDateParts } from "@maple/query-client/datetime"
+import { Array as Arr, Clock, Effect, Schema, Option, String as Str } from "effect"
+import { resolveWindow, TimeWindow, type WindowRequest } from "../data/time-range"
 import { readRecentServiceNames } from "../pages/alerts/model/shared/services"
 import { MapleInternalApiClient } from "../platform/api-clients"
 import { COST_GROUP_BYS } from "../route/search"
@@ -35,6 +36,29 @@ import { warehouseRead } from "./warehouse"
 export const CostDataTag = Query.Tag("cost/data")
 export const CostSourcesTag = Query.Tag("cost/sources")
 export const CostLinksTag = Query.Tag("cost/links")
+
+/**
+ * The UTC days a range names, as cost is kept by UTC day. A preset counts UTC days, and a picked
+ * range keeps the calendar dates it was picked as, whatever the zone they were picked in.
+ */
+export const costWindow = (
+	request: WindowRequest & { readonly timeZone: string },
+	nowMs: number,
+): TimeWindow => {
+	const window = resolveWindow({ ...request, timeZone: "UTC" }, nowMs)
+	if (request.startTime === undefined || request.endTime === undefined) return window
+	const dateOf = (value: string) => {
+		const { year, month, day } = zonedDateParts(parseWarehouseDateTime(value), request.timeZone)
+		return Arr.join(
+			Arr.map([year, month, day], (part) => Str.padStart(2, "0")(String(part))),
+			"-",
+		)
+	}
+	return {
+		startTime: `${dateOf(window.startTime)} 00:00:00`,
+		endTime: `${dateOf(window.endTime)} 23:59:59`,
+	}
+}
 
 /** The window the URL's range names, and the clock it was read at. Reload reads up to now. */
 export class ResolveCostWindow extends Query.Service<ResolveCostWindow>()("maple/ResolveCostWindow", {
@@ -50,10 +74,7 @@ export class ResolveCostWindow extends Query.Service<ResolveCostWindow>()("maple
 }) {
 	static readonly layer = this.toLayer(({ startTime, endTime, preset, timeZone, refreshVersion }) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => ({
-			window: resolveWindow(
-				{ startTime, endTime, preset, snap: refreshVersion === 0, timeZone },
-				nowMs,
-			),
+			window: costWindow({ startTime, endTime, preset, snap: refreshVersion === 0, timeZone }, nowMs),
 			nowMs,
 		})),
 	)
