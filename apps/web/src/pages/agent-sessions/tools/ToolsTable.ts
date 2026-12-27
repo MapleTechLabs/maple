@@ -190,8 +190,18 @@ const Body = <M>(h: Html.H<M>, options: ToolsTableOptions<M>): ReadonlyArray<Vie
 		]
 	if (options.isLoading)
 		return [SkeletonList(h, { rows: 3, rowClassName: "h-[38px]", className: "gap-1.5 px-3 py-3" })]
-	if (options.rows.length === 0)
-		return [EmptyMessage(h, { mono: true, className: "py-12" }).children("No tool calls in this window")]
+	if (options.rows.length === 0) {
+		const { service, model, env, tool, q, failing } = options.search
+		const isFiltered =
+			failing === true || Arr.some([service, model, env, tool, q], (value) => value !== undefined)
+		return [
+			EmptyMessage(h, { mono: true, className: "py-12" }).children(
+				isFiltered
+					? "No tool calls in this window match the filters"
+					: "No tool calls in this window",
+			),
+		]
+	}
 	const prepared: ReadonlyArray<Prepared> = Arr.map(options.rows, (row) => ({
 		...row,
 		errorRate: errorRate(row),
