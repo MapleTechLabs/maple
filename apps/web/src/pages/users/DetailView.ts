@@ -811,7 +811,7 @@ const activityBody = <M>(
 				),
 			)
 		}),
-		paging === undefined ? [] : ListFooter(h, paging),
+		ListFooter(h, { shown: items.length, noun: "entries", singular: "entry", ...paging }),
 	)
 }
 

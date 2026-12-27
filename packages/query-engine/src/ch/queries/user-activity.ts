@@ -346,7 +346,8 @@ const firstAttribute = (...keys: ReadonlyArray<string>) =>
 	)}, '')`
 
 const URL_SQL = firstAttribute("url.full", "http.url")
-const METHOD_SQL = `upper(${firstAttribute("http.request.method", "http.method")})`
+/** Legacy first, as `httpRequestMethodExpr` and the span filters read it, so a row and its link agree. */
+const METHOD_SQL = `upper(${firstAttribute("http.method", "http.request.method")})`
 const PATH_SQL = `coalesce(nullIf(SpanAttributes['url.path'], ''), nullIf(cutQueryString(SpanAttributes['http.target']), ''), nullIf(path(${URL_SQL}), ''), '')`
 
 /** A path segment that is an id: a number, a uuid, long hex, or a prefixed id (`usr_2f9a...`). */
@@ -440,6 +441,8 @@ export function userLogsQuery(opts: UserRawReadOpts & { readonly minSeverity?: n
 			["body", "asc"],
 			["traceId", "asc"],
 			["serviceName", "asc"],
+			["severityNumber", "asc"],
+			["severityText", "asc"],
 		)
 		.limit(opts.limit ?? 200)
 		.offset(opts.offset ?? 0)

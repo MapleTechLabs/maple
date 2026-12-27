@@ -574,9 +574,10 @@ const eventDetails = <M>(h: Html.H<M>, event: UserEvent) => {
 				}).children(event.pagePath),
 			Arr.map(Arr.take(properties, SHOWN_PROPERTIES), (property) => propertyChip(h, property)),
 			hidden > 0 &&
-				Typography(h, { size: "2xs", tone: "subtle", as: "span", className: "shrink-0" }).children(
-					`+${hidden}`,
-				),
+				// Focusable, so the keyboard opens the list too.
+				Typography(h, { size: "2xs", tone: "subtle", as: "span", className: "shrink-0" })
+					.attrs({ tabindex: "0", role: "note", "aria-label": listed })
+					.children(`+${hidden}`),
 			listed === "" && Typography(h, { size: "xs", tone: "subtle", as: "span" }).children(EMPTY_VALUE),
 		)
 }

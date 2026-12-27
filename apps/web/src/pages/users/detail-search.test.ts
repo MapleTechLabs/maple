@@ -169,20 +169,42 @@ describe("operationTracesHref", () => {
 		const href = operationTracesHref("usr_42", { ...outgoing, route: "/orders/:id/items" }, {}, window)
 		const { search } = Schema.decodeUnknownSync(Schema.Struct({ search: Schema.Any }))(parse(href))
 		expect(search.spanNames).toBeUndefined()
-		const part = (path: string, url: string) => ({
+		const part = (path: string) => ({
 			key: "http.route",
 			value: "/orders/:id/items",
 			or: expect.arrayContaining([
 				{ key: "url.path", value: path, matchMode: "contains" },
-				{ key: "url.full", value: url, matchMode: "contains" },
+				{ key: "url.full", value: path, matchMode: "contains" },
 			]),
 		})
 		expect(search.attributeFilters).toEqual([
 			USER_FILTER,
 			{ key: "http.request.method", value: "GET", or: [{ key: "http.method", value: "GET" }] },
-			part("/orders/", "api.example.com/orders/"),
+			{
+				key: "server.address",
+				value: "api.example.com",
+				or: expect.arrayContaining([
+					{ key: "url.full", value: "//api.example.com", matchMode: "contains" },
+				]),
+			},
+			part("/orders/"),
 			// Tells /orders/42/items from /orders/42/refunds.
-			part("/items", "/items"),
+			part("/items"),
 		])
+	})
+
+	it("matches a path without ids whole, so /cart leaves out /cart/items", () => {
+		const href = operationTracesHref(
+			"usr_42",
+			{ ...OPERATION, spanName: "GET /cart", method: "GET", route: "/cart" },
+			{},
+			window,
+		)
+		const { search } = Schema.decodeUnknownSync(Schema.Struct({ search: Schema.Any }))(parse(href))
+		expect(search.attributeFilters[2]).toMatchObject({
+			key: "http.route",
+			value: "/cart",
+			or: expect.arrayContaining([{ key: "url.path", value: "/cart" }]),
+		})
 	})
 })

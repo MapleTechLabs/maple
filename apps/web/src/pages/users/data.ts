@@ -178,6 +178,15 @@ export type UserTraceRun = Readonly<{
 	count: number
 }>
 
+/** The host an outgoing request called; `''` for one the service served. */
+const calledHost = ({ spanKind, attributes }: UserTrace): string =>
+	spanKind === "Client"
+		? (URL.parse(attributes["url.full"] ?? attributes["http.url"] ?? "")?.host ??
+			attributes["server.address"] ??
+			attributes["net.peer.name"] ??
+			"")
+		: ""
+
 const requestName = (trace: UserTrace): string => {
 	const info = getHttpInfo({
 		spanName: trace.rootSpan,
@@ -186,10 +195,10 @@ const requestName = (trace: UserTrace): string => {
 	})
 	return info === null
 		? trace.rootSpan
-		: `${info.method} ${info.route ?? trace.rootSpan} ${info.statusCode ?? ""}`
+		: `${info.method} ${info.route ?? trace.rootSpan} ${info.statusCode ?? ""} ${calledHost(trace)}`
 }
 
-/** Folds consecutive repeats (same service, request and outcome), so a polling loop reads as one row. */
+/** Folds consecutive repeats (same service, request, host and outcome), so a polling loop reads as one row. */
 export const foldTraces = (traces: ReadonlyArray<UserTrace>): ReadonlyArray<UserTraceRun> => {
 	const named = Arr.map(traces, (trace) => ({ trace, name: requestName(trace) }))
 	if (!Arr.isReadonlyArrayNonEmpty(named)) return []
@@ -220,6 +229,7 @@ export const foldEvents = (
 			a.source === b.source &&
 			a.sessionId === b.sessionId &&
 			a.pagePath === b.pagePath &&
+			a.host === b.host &&
 			a.opens === b.opens &&
 			(a.opens !== "trace" || a.href === b.href) &&
 			a.properties.length === b.properties.length &&

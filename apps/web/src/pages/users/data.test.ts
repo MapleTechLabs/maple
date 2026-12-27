@@ -71,3 +71,21 @@ it("leaves the rows at the timeline's cut to the next stretch", () => {
 	expect(completeRows(rows, "2026-11-04 09:00:00")).toEqual([rows[0]])
 	expect(completeRows(rows, undefined)).toEqual(rows)
 })
+
+it("keeps back-to-back requests to one route on two hosts apart", () => {
+	const called = (atMs: number, host: string) =>
+		trace(atMs, "/checkout", {
+			spanKind: "Client",
+			attributes: {
+				"http.request.method": "GET",
+				"http.route": "/checkout",
+				"url.full": `https://${host}/checkout`,
+			},
+		})
+	expect(foldTraces([called(2, "a.example"), called(1, "b.example")])).toHaveLength(2)
+	expect(foldTraces([called(2, "a.example"), called(1, "a.example")])).toHaveLength(1)
+})
+
+it("keeps events on two hosts apart", () => {
+	expect(foldEvents([event(2, { host: "a.example" }), event(1, { host: "b.example" })])).toHaveLength(2)
+})

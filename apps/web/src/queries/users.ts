@@ -469,10 +469,22 @@ export class ListUserEvents extends Query.InfiniteService<ListUserEvents>()("map
 	)
 }
 
+const activityKey = (row: UserActivityItem): string =>
+	rowKey(
+		row.kind,
+		row.atMs,
+		row.service,
+		row.title,
+		row.detail,
+		row.sessionId ?? "",
+		row.traceId ?? "",
+		row.issueId ?? "",
+	)
+
 const UserTimelinePage = Schema.Struct({
 	/** The end this stretch was read to. */
 	before: Schema.String,
-	activity: Schema.Array(UserActivityItem),
+	activity: Schema.Array(Schema.Struct({ ...UserActivityItem.fields, ...RepeatField })),
 	olderThan: Schema.optionalKey(Schema.String),
 })
 export type UserTimelinePage = typeof UserTimelinePage.Type
@@ -492,7 +504,7 @@ export class ListUserTimeline extends Query.InfiniteService<ListUserTimeline>()(
 	args: UserTimelineArgs,
 	page: UserTimelinePage,
 	items: (page: UserTimelinePage) => page.activity,
-	key: (row) => rowKey(row.kind, row.atMs, row.service, row.title, row.sessionId ?? "", row.traceId ?? ""),
+	key: (row) => rowKey(activityKey(row), row.repeat ?? 0),
 	cursor: Schema.String,
 	next: nextTimelineEnd,
 	error: LoadFailure,
@@ -508,7 +520,7 @@ export class ListUserTimeline extends Query.InfiniteService<ListUserTimeline>()(
 					({ activity, olderThan }): UserTimelinePage => ({
 						before,
 						// The stretch's last rows may miss older neighbours; the next one reads them whole.
-						activity: completeRows(activity, olderThan),
+						activity: numberRepeats(completeRows(activity, olderThan), activityKey),
 						...Option.match(Option.fromUndefinedOr(olderThan), {
 							onNone: () => undefined,
 							onSome: (olderThan) => ({ olderThan }),

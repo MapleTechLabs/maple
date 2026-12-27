@@ -118,26 +118,42 @@ type Endpoint = Pick<UserOperationItem, "service" | "spanName" | "method" | "hos
 
 /**
  * Narrows to an HTTP endpoint by the attributes the summary read: the method, then the route itself,
- * else every part of the path between the ids, which the summary drew as `:id`.
+ * else its path, or every part of it between the ids, which the summary drew as `:id`.
  */
 const routeFilters = ({ method, host, route }: Endpoint) => {
 	const contains = (key: string, value: string) => ({ key, value, matchMode: "contains" as const })
+	const parts = Arr.filter(Str.split(route, ":id"), (part) => part !== "")
+	const hasIds = Str.includes(":id")(route)
 	return [
 		{ key: "http.request.method", value: method, or: [{ key: "http.method", value: method }] },
-		...Arr.map(
-			Arr.filter(Str.split(route, ":id"), (part) => part !== ""),
-			(part, index) => ({
-				key: "http.route",
-				value: route,
-				or: [
-					{ key: "url.template", value: route },
-					...Arr.map(["url.path", "http.target"], (key) => contains(key, part)),
-					...Arr.map(["url.full", "http.url"], (key) =>
-						contains(key, index === 0 ? `${host}${part}` : part),
-					),
-				],
-			}),
-		),
+		...(host === ""
+			? []
+			: [
+					{
+						key: "server.address",
+						value: host,
+						or: [
+							{ key: "net.peer.name", value: host },
+							...Arr.map(["url.full", "http.url"], (key) => contains(key, `//${host}`)),
+						],
+					},
+				]),
+		...Arr.map(parts, (part) => ({
+			key: "http.route",
+			value: route,
+			or: [
+				{ key: "url.template", value: route },
+				// A path without ids is matched whole, so /cart leaves out /cart/items.
+				...(hasIds
+					? [contains("url.path", part), contains("http.target", part)]
+					: [
+							{ key: "url.path", value: part },
+							{ key: "http.target", value: part },
+							contains("http.target", `${part}?`),
+						]),
+				...Arr.map(["url.full", "http.url"], (key) => contains(key, part)),
+			],
+		})),
 	]
 }
 

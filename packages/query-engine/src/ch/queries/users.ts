@@ -1214,6 +1214,11 @@ export function userEventsQuery(scope: UsersScope, limit = 200, offset = 0) {
 				["name", "asc"],
 				["traceId", "asc"],
 				["propertyValues", "asc"],
+				["propertyKeys", "asc"],
+				["pagePath", "asc"],
+				["host", "asc"],
+				["service", "asc"],
+				["source", "asc"],
 			)
 			.limit(limit)
 			.offset(offset)
