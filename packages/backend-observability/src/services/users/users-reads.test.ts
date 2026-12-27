@@ -237,19 +237,20 @@ it("nextStretch reads the floor's second again, and steps past one that fills a 
 })
 
 describe("mergeServices", () => {
-	it("sums each service's signals over the sources, per namespace, busiest first", () => {
+	it("sums each service's signals per namespace, busiest first, keeping one with only child spans", () => {
 		expect(
 			mergeServices([
 				{ service: "web", namespace: "storefront", signals: 4 },
 				{ service: "api", namespace: "platform", signals: 9 },
 				{ service: "web", namespace: "storefront", signals: 6 },
 				{ service: "web", namespace: "checkout", signals: 1 },
-				{ service: "idle", namespace: "platform", signals: 0 },
+				{ service: "worker", namespace: "fulfillment", signals: 0 },
 			]),
 		).toEqual([
 			{ service: "web", namespace: "storefront", signals: 10 },
 			{ service: "api", namespace: "platform", signals: 9 },
 			{ service: "web", namespace: "checkout", signals: 1 },
+			{ service: "worker", namespace: "fulfillment", signals: 0 },
 		])
 	})
 })

@@ -260,20 +260,31 @@ describe("the hours a raw read opens", () => {
 				hourFailedRequests: [0],
 				hourWarnLogs: [0],
 			}
-			const ran: Ran = []
-			yield* readUserActivity(tenant, request).pipe(
-				Effect.provide(
-					warehouse(
-						new Map<string, ReadonlyArray<Record<string, unknown>>>([
-							[
-								"usersServiceNamespaces",
-								[{ service: "docs-mcp", namespace: "storefront", spans: "5" }],
-							],
-							["mcpServices", [{ service: "docs-mcp", serverSpans: "4" }]],
-							["userActivitySlices", [calm]],
-						]),
-						ran,
+			const read = (coverage: ReadonlyArray<Record<string, unknown>>, ran: Ran) =>
+				readUserActivity(tenant, request).pipe(
+					Effect.provide(
+						warehouse(
+							new Map<string, ReadonlyArray<Record<string, unknown>>>([
+								["userActivityCoverage", coverage],
+								[
+									"usersServiceNamespaces",
+									[{ service: "docs-mcp", namespace: "storefront", spans: "5" }],
+								],
+								["mcpServices", [{ service: "docs-mcp", serverSpans: "4" }]],
+								["userActivitySlices", [calm]],
+							]),
+							ran,
+						),
 					),
+				)
+			const ran: Ran = []
+			yield* read([{ hour: "2026-10-31 09:00:00" }], ran)
+			const uncovered: Ran = []
+			yield* read([], uncovered)
+			// The rollup began inside the window: a server it lacks may hold older sessions.
+			assert.isNotEmpty(
+				Arr.flatMap(["userMcpActivity", "userMcpSessionList"], (context) =>
+					contexts(uncovered, context),
 				),
 			)
 			assert.deepStrictEqual(
@@ -333,6 +344,38 @@ describe("readUserEvents", () => {
 })
 
 describe("readUserActivity", () => {
+	it.effect("stops at the scan bound and says where, unless the caller cannot continue", () =>
+		Effect.gen(function* () {
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
+				...scopeRows,
+				[
+					"userActivitySlices",
+					[
+						{ ...slice("2026-11-01 14:00:00", "checkout", 200_000, 0), hourFailedRequests: [1] },
+						{ ...slice("2026-11-01 09:00:00", "worker", 5, 0), hourFailedRequests: [1] },
+					],
+				],
+			])
+			const bounded: Ran = []
+			const page = yield* readUserActivity(tenant, request).pipe(
+				Effect.provide(warehouse(rows, bounded)),
+			)
+			const whole: Ran = []
+			const all = yield* readUserActivity(tenant, request, { readsEveryRequest: true }).pipe(
+				Effect.provide(warehouse(rows, whole)),
+			)
+			const reads = (ran: Ran) =>
+				Arr.some(
+					ran,
+					({ context, sql }) => context === "userNotableTraces" && Str.includes("worker")(sql),
+				)
+			assert.deepStrictEqual([page.activity.length, page.olderThan], [0, "2026-11-01 14:00:00"])
+			assert.isFalse(reads(bounded))
+			assert.isUndefined(all.olderThan)
+			assert.isTrue(reads(whole))
+		}),
+	)
+
 	it.effect("puts the user's failed requests and error logs on the timeline", () =>
 		Effect.gen(function* () {
 			const notable = new Map<string, ReadonlyArray<Record<string, unknown>>>([

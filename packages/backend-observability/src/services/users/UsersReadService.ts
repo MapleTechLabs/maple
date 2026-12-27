@@ -19,6 +19,7 @@ import {
 	readUsersScopes,
 } from "./user-analytics"
 import {
+	type ActivityOptions,
 	readUserActivity,
 	readUserCalendar,
 	readUserEvents,
@@ -55,8 +56,8 @@ const make = Effect.gen(function* () {
 			provide(readUserOverview(tenant, request)),
 		profile: (tenant: TenantContext, request: UserDetailRequest) =>
 			provide(readUserProfile(tenant, request)),
-		activity: (tenant: TenantContext, request: UserActivityRequest) =>
-			provide(readUserActivity(tenant, request)),
+		activity: (tenant: TenantContext, request: UserActivityRequest, options?: ActivityOptions) =>
+			provide(readUserActivity(tenant, request, options)),
 		issues: (tenant: TenantContext, request: UserDetailRequest) =>
 			provide(readUserIssues(tenant, request)),
 		sessions: (tenant: TenantContext, request: UserRowsRequest) =>

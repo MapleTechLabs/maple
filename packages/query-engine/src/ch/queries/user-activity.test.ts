@@ -3,6 +3,7 @@ import { Array as Arr } from "effect"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
 import {
+	userActivityCoverageQuery,
 	issueAffectedUserCountQuery,
 	issueAffectedUsersQuery,
 	userIssuesQuery,
@@ -41,6 +42,15 @@ it("user activity rollup reads", () => {
 		// leaves every namespace in when the scope is empty
 		const { sql } = compileUnsafe(userActivitySlicesQuery({ userId: "u_42", namespaces: [] }), params)
 		expect.soft(sql).not.toContain("ServiceNamespace IN")
+	}
+	{
+		// looks for the org's spans on the day before the window only
+		const { sql } = compileUnsafe(userActivityCoverageQuery(), params)
+		expect
+			.soft(sql)
+			.toContain("Hour >= subtractDays(toStartOfHour(toDateTime('2024-01-01 00:10:00')), 1)")
+		expect.soft(sql).toContain("Hour < toStartOfHour(toDateTime('2024-01-01 00:10:00'))")
+		expect.soft(sql).toContain("LIMIT 1")
 	}
 	{
 		// merges the summary's states and guards the empty latency digest

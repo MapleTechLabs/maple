@@ -377,6 +377,9 @@ const userActivityFixtures: ReadonlyArray<BuilderFixture> = [
 	userActivityFixture("userActivitySlicesQuery", () =>
 		CH.compileUnsafe(CH.userActivitySlicesQuery(USER_SCOPE), window),
 	),
+	userActivityFixture("userActivityCoverageQuery", () =>
+		CH.compileUnsafe(CH.userActivityCoverageQuery(), window),
+	),
 	userActivityFixture("userActivitySummaryQuery", () =>
 		CH.compileUnsafe(CH.userActivitySummaryQuery(USER_SCOPE), window),
 	),

@@ -790,7 +790,14 @@ const activityBody = <M>(
 	clock: Clock,
 	paging: Paging<M> | undefined,
 ) => {
-	if (Arr.isReadonlyArrayEmpty(items)) return noRows(h, "No activity from this user in this window")
+	if (Arr.isReadonlyArrayEmpty(items))
+		// A read that stopped early can find nothing yet and still have older hours to look in.
+		return paging?.hasMore === true
+			? VStack(h, { gap: "4" }).children(
+					noRows(h, "Nothing notable in the latest hours. Load more to look further back."),
+					ListFooter(h, paging),
+				)
+			: noRows(h, "No activity from this user in this window")
 	const sorted = Arr.sort(
 		items,
 		Order.flip(Order.mapInput(Order.Number, (item: ActivityItem) => item.atMs)),

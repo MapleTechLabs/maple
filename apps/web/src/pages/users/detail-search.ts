@@ -321,6 +321,12 @@ const toUserEvent = (event: UserEventItem): UserEvent => {
 	}
 }
 
+/** The part of the window the endpoints were totalled over, so a link counts the same requests. */
+const totalledWindow = (window: TimeWindow | null, sinceMs: number | undefined): TimeWindow | null =>
+	window === null || sinceMs === undefined
+		? window
+		: { ...window, startTime: formatWarehouseDateTime(sinceMs) }
+
 /** Everything the kit body draws; the activity read may still be out (no rows yet). */
 export const toUserDetail = (
 	profile: UserProfileItem,
@@ -384,7 +390,12 @@ export const toUserDetail = (
 			p50Ms: operation.p50Ms,
 			p95Ms: operation.p95Ms,
 			lastSeenMs: operation.lastSeenMs,
-			href: operationTracesHref(profile.userId, operation, search, tabs.window ?? null),
+			href: operationTracesHref(
+				profile.userId,
+				operation,
+				search,
+				totalledWindow(tabs.window ?? null, tabs.operationsSinceMs),
+			),
 		})),
 		logs: Arr.map(tabs.logs ?? [], (log): UserLog => ({
 			atMs: log.atMs,

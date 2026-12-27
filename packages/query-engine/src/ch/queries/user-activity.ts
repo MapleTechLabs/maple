@@ -114,6 +114,21 @@ export function userActivitySlicesQuery(opts: UserActivitySlicesOpts) {
 		.format("JSON")
 }
 
+/** A row when the rollup already held the org's spans on the day before the window, so it covers it. */
+export function userActivityCoverageQuery() {
+	const start = utcHourFloor("startTime")
+	return from(Datasources.userActivityHourly)
+		.select(($) => ({ hour: $.Hour }))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Hour.gte(CH.compileTypedFnCall("subtractDays", CH.schemaOf(start), start, CH.lit(1))),
+			$.Hour.lt(start),
+			$.SpanCount.gt(0),
+		])
+		.limit(1)
+		.format("JSON")
+}
+
 export interface UserActivitySummaryOutput {
 	readonly spanCount: number
 	readonly errorSpanCount: number

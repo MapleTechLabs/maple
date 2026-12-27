@@ -2115,20 +2115,6 @@ describe("v2 users wire mapping over HTTP", () => {
 			},
 		],
 		userActivitySlices: [
-			// An MCP server the user's spans reached, so its MCP reads run.
-			{
-				serviceName: "maple-mcp",
-				serviceNamespace: "storefront",
-				spanCount: 1,
-				requestCount: 0,
-				logCount: 0,
-				hours: [],
-				hourRequests: [],
-				hourFailedRequests: [],
-				hourSlowestMs: [],
-				hourLogs: [],
-				hourWarnLogs: [],
-			},
 			{
 				serviceName: "orders-api",
 				serviceNamespace: "storefront",

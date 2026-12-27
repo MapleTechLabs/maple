@@ -1,5 +1,5 @@
 import { BrowserHost, Html } from "effect/ui/html"
-import { Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
+import { Array as Arr, Effect, Fiber, Layer, Schema, String as Str } from "effect"
 import { afterEach, expect, test, vi } from "vitest"
 import { AppTooltip } from "./AppTooltip"
 import { RowLink } from "./Table"
@@ -46,9 +46,22 @@ const Fixture = Html.component({
 })
 
 let last: Element | null = null
+/** Listeners the fixture has put on `document`, by event type. */
+const listening: Array<string> = []
 const launched: Array<Fiber.Fiber<unknown, unknown>> = []
 
 const start = () => {
+	const add = document.addEventListener.bind(document)
+	vi.spyOn(document, "addEventListener").mockImplementation(
+		(
+			type: string,
+			listener: EventListenerOrEventListenerObject,
+			options?: boolean | AddEventListenerOptions,
+		) => {
+			listening.push(type)
+			add(type, listener, options)
+		},
+	)
 	const style = document.createElement("style")
 	style.textContent = `.after\\:absolute::after{content:"";position:absolute;inset:0}`
 	document.head.append(style)
@@ -59,6 +72,8 @@ const start = () => {
 
 afterEach(async () => {
 	last = null
+	vi.restoreAllMocks()
+	listening.length = 0
 	await Effect.runPromise(Effect.forEach(launched.splice(0), Fiber.interrupt, { discard: true }))
 	document.body.replaceChildren()
 	document.head.querySelectorAll("style").forEach((style) => style.remove())
@@ -83,11 +98,18 @@ const moveTo = (selector: string) => {
 	target?.dispatchEvent(new PointerEvent("pointermove", base))
 }
 
-/** Drawn, and its document listeners attached: they start with the first frame. */
-const ready = async () => {
-	await vi.waitFor(() => expect(document.querySelector("#Monday")).not.toBeNull())
-	await Effect.runPromise(Effect.sleep("100 millis"))
-}
+/** Drawn, and hearing the pointer: a hover sent before its listeners attach is lost. */
+const ready = () =>
+	vi.waitFor(
+		() => {
+			expect(document.querySelector("#Monday")).not.toBeNull()
+			// Two hover streams (a trigger's own, and one under a row link); only the latter needs moves.
+			const hover = Arr.filter(listening, Str.startsWith("pointero"))
+			expect(hover.sort()).toEqual(["pointerout", "pointerout", "pointerover", "pointerover"])
+			expect(listening).toContain("pointermove")
+		},
+		{ timeout: 5000 },
+	)
 
 test("moving along a packed group keeps one popup and swaps its text", async () => {
 	start()
