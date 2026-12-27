@@ -15,8 +15,8 @@ backend, ClickHouse/Tinybird as the warehouse, PlanetScale Postgres for relation
 ## Commands
 
 ```bash
-bun run alchemy:build-deps     # once per fresh worktree, after `bun install`: tests and typechecks run
-                               # inside a package need these libraries' dist ("Cannot find package @maple-dev/...")
+bun run alchemy:build-deps     # in a fresh worktree, and after changing effect-sdk, alchemy-maple or browser:
+                               # tests and typechecks run inside a package read their dist
 bun dev                        # full alchemy dev stack at https://[<worktree>.]<app>.localhost
 bun dev api web                # subset
 bun --filter=@maple/web dev   # single app, raw port
