@@ -31,7 +31,7 @@ import {
 	type SignalResult,
 } from "./results"
 import { ToolMark } from "./ToolMark"
-import { ComparisonTable, differenceLabel, itemComparison, toolHeadOf } from "./view-comparison"
+import { ComparisonTable, differenceLabel, itemComparison, NONE, toolHeadOf } from "./view-comparison"
 import { type H, KindIcon, OpenRow, type Part, RowBox, RowList } from "./view-parts"
 
 /** Entries of an open row before "Show all". */
@@ -127,11 +127,12 @@ const KindRow = (h: H, state: PageState, migration: V2Migration, kind: Migration
 								),
 								detailHead: kind === "dashboard" ? "Number furthest apart" : undefined,
 							})
-						: failure === null && SkeletonList(h, { rows: 3, label: "Loading the numbers" }),
+						: isReading(reads) && SkeletonList(h, { rows: 3, label: "Loading the numbers" }),
 					failed,
-					open?.isAll !== true && compared > SHOWN && items.length > 0 && ShowAll(h, compared),
+					open?.isAll !== true && items.length > SHOWN && ShowAll(h, compared),
 				),
-				open?.isAll === true &&
+				// A page is filled by name, so the first ones may hold little that is compared yet.
+				(open?.isAll === true || items.length <= SHOWN) &&
 					cursor !== null &&
 					ListFooter(h, {
 						shown: items.length,
@@ -154,16 +155,23 @@ const historyStatus = ({ differs, open }: HistoryResult): Status => {
 	return open > 0 ? { label: "Counting", variant: "done" } : { label: "Same", variant: "ok" }
 }
 
-/** "28 of 30 the same, not Dec 5 and 9 more". */
-const daysLabel = ({ days, same, differing }: SignalResult): string => {
+/** "28 of 30 the same, not Dec 5 and Dec 9", "10 of 30 the same, 20 not counted yet". */
+const daysLabel = ({ days, same, open, differing }: SignalResult): string => {
 	const named = Arr.map(Arr.take(differing, DAYS_NAMED), (day) =>
 		// A day of the import is a UTC day.
 		formatDateInTimezone(`${day}T00:00:00Z`, { timeZone: "UTC", withYear: false }),
 	)
 	const rest = Num.subtract(differing.length, named.length)
-	return named.length === 0
-		? `${ratio(same, days)} the same`
-		: `${ratio(same, days)} the same, not ${Arr.join(named, ", ")}${rest > 0 ? ` and ${rest} more` : ""}`
+	return Arr.join(
+		[
+			`${ratio(same, days)} the same`,
+			...(named.length > 0
+				? [`not ${Arr.join(named, ", ")}${rest > 0 ? ` and ${rest} more` : ""}`]
+				: []),
+			...(open > 0 ? [`${open.toLocaleString("en-US")} not counted yet`] : []),
+		],
+		", ",
+	)
 }
 
 const HistoryRow = (
@@ -206,11 +214,15 @@ const HistoryRow = (
 								name: SIGNAL_LABEL[signal.signal],
 								href: null,
 								detail: daysLabel(signal),
-								expected: formatNumber(signal.expected),
-								actual: formatNumber(signal.actual),
-								difference: differenceLabel(signal.expected, signal.actual),
+								...(signal.open === signal.days
+									? { expected: NONE, actual: NONE, difference: "Counting" }
+									: {
+											expected: formatNumber(signal.expected),
+											actual: formatNumber(signal.actual),
+											difference: differenceLabel(signal.expected, signal.actual),
+										}),
 								matches: signal.differing.length === 0,
-								isCompared: true,
+								isCompared: signal.open < signal.days,
 							})),
 							{
 								label: "Imported history",

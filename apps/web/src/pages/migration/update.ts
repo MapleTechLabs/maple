@@ -14,7 +14,7 @@ import { isSameDifference, openPrompt } from "./derive"
 import { lookupOf, type MigrationDef, type MigrationModel } from "./def"
 import { afterCopy, afterPrompt } from "./copy-flow"
 import { type ChangeKind, type CopySource, type MigrationConfirm, OpenHelp } from "./messages"
-import { historyResult } from "./results"
+import { isStillCounted } from "./results"
 
 type Impl = Parameters<typeof MigrationDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ClickedCopy: unknown }>
@@ -83,7 +83,7 @@ export const migrationUpdate: Update = {
 		const next = $.evolve({ nowMs, prompt: openPrompt($.model, migration) }).run(
 			PollMigration.make({
 				readsItems: !hasMore,
-				readsDays: days !== null && (historyResult(days)?.open ?? 0) > 0,
+				readsDays: days !== null && isStillCounted(days),
 			}),
 		)
 		// Else the page would go back to the start once this migration is over.
@@ -220,7 +220,9 @@ export const migrationUpdate: Update = {
 		const { openResult } = $.model
 		return openResult === null || openResult.cursors.includes(cursor)
 			? $.model
-			: $.evolve({ openResult: { ...openResult, cursors: [...openResult.cursors, cursor] } })
+			: $.evolve({
+					openResult: { ...openResult, isAll: true, cursors: [...openResult.cursors, cursor] },
+				})
 	},
 	OpenedDifference: ($, { difference }) => {
 		const migration = latestValueOf($.queries.migration)

@@ -31,7 +31,7 @@ export const differenceLabel = (expected: number, actual: number): string => {
 	return `${text} ${percent < 0 ? "lower" : "higher"}`
 }
 
-const NONE = "–"
+export const NONE = "–"
 
 const valueLabel = (value: number | null, unit: string | null): string => {
 	if (value === null) return NONE

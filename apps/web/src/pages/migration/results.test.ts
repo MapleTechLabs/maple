@@ -8,7 +8,15 @@ import {
 	MIGRATION_DAYS,
 	MIGRATION_ITEMS,
 } from "./fixture-migration"
-import { apartLabel, historyResult, resultTitle, signalResults, sortedResults, worstPart } from "./results"
+import {
+	apartLabel,
+	historyResult,
+	isStillCounted,
+	resultTitle,
+	signalResults,
+	sortedResults,
+	worstPart,
+} from "./results"
 
 describe("what the check found", () => {
 	it("claims that everything matches only when the history is known to", () => {
@@ -45,6 +53,21 @@ describe("what the check found", () => {
 		expect(
 			historyResult(Arr.map(ALL_THE_SAME_DAYS, (day) => ({ ...day, maple_records: null })))?.open,
 		).toBe(30)
+	})
+
+	it("gives the days of history while nothing else is compared", () => {
+		const historyOnly = { ...ALL_THE_SAME, item_counts: [] }
+		const same = historyResult(ALL_THE_SAME_DAYS)
+		expect(resultTitle(historyOnly, same)).toBe("30 of 30 days of history match Datadog")
+		expect(resultTitle(historyOnly, "unknown")).toBe("Nothing is compared yet")
+	})
+
+	it("reads the days again while one is not counted, or has less than was imported", () => {
+		const withCount = (maple_records: number | null) =>
+			Arr.map(Arr.take(ALL_THE_SAME_DAYS, 1), (day) => ({ ...day, maple_records }))
+		expect(isStillCounted(ALL_THE_SAME_DAYS)).toBe(false)
+		expect(isStillCounted(withCount(null))).toBe(true)
+		expect(isStillCounted(withCount(1))).toBe(true)
 	})
 
 	it("does not count errors by day", () => {

@@ -95,6 +95,8 @@ export type SignalResult = Readonly<{
 	signal: MigrationHistorySignal
 	days: number
 	same: number
+	/** Days Maple has not counted yet. */
+	open: number
 	/** The days that differ, oldest first. */
 	differing: ReadonlyArray<string>
 	/** Records of the days Maple has counted: what the old tool has, and what Maple has. */
@@ -118,6 +120,7 @@ export const signalResults = (days: ReadonlyArray<V2MigrationDay>): ReadonlyArra
 				signal: own[0].signal,
 				days: own.length,
 				same: Arr.filter(own, (day) => dayCheckOf(day) === "matches").length,
+				open: Num.subtract(own.length, counted.length),
 				differing: Arr.sort(
 					Arr.flatMap(own, (day) => (dayCheckOf(day) === "differs" ? [day.day] : [])),
 					Order.String,
@@ -129,6 +132,13 @@ export const signalResults = (days: ReadonlyArray<V2MigrationDay>): ReadonlyArra
 				),
 			}
 		},
+	)
+
+/** Maple may still find more: a day it has not counted, or of which it has less than was imported. */
+export const isStillCounted = (days: ReadonlyArray<V2MigrationDay>): boolean =>
+	Arr.some(
+		sentDays(days),
+		({ imported_records, maple_records }) => maple_records === null || maple_records < imported_records,
 	)
 
 export type HistoryResult = Readonly<{ days: number; same: number; differs: number; open: number }>
@@ -158,7 +168,11 @@ export const resultTitle = (migration: V2Migration, history: HistoryResult | "un
 	const matches = Num.sumAll(Arr.map(results, (result) => result.matches))
 	const isFinished = migration.check_finished_at !== null
 	const isHistorySame = history === null || (history !== "unknown" && history.same === history.days)
-	if (compared === 0) return "Nothing is compared yet"
+	if (compared === 0) {
+		if (history === null || history === "unknown" || history.open === history.days)
+			return "Nothing is compared yet"
+		return `${history.same.toLocaleString("en-US")} of ${countLabel(history.days, "day")} of history match ${old}${isFinished ? "" : " so far"}`
+	}
 	if (matches === compared && isHistorySame)
 		return isFinished ? `Everything in Maple matches ${old}` : `Everything matches ${old} so far`
 	const kinds = Arr.filter(results, (result) => result.compared > 0)

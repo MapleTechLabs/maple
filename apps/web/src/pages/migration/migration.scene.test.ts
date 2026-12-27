@@ -725,3 +725,36 @@ it("counts the days again only while Maple still counts one", () => {
 		)
 	}
 })
+
+it("reaches compared items that are not on the first page, and has no numbers for uncounted days", async () => {
+	const uncounted = Arr.map(ALL_THE_SAME_DAYS, (day) => ({ ...day, maple_records: null }))
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* Effect.map(
+					HtmlScene.make(seededMigrationPage({}), migrationFixtureProps(ORG)),
+					(scene) => {
+						scene.loaded("migration", ALL_THE_SAME)
+						for (const kind of comparedKinds(ALL_THE_SAME))
+							scene.loaded("compared", itemsRequest({ kind, state: "created" }), {
+								data: [],
+								nextCursor: kind === "dashboard" ? "next" : null,
+							})
+						scene.loaded("days", uncounted)
+						return scene
+					},
+				)
+				s.click(button(/^Imported history/u))
+				s.expect(Locator.text("0 of 30 the same, 30 not counted yet")).toExist()
+				s.click(button(/^Dashboards/u))
+				s.click(button(/more/u))
+				s.loaded(
+					"compared",
+					{ ...itemsRequest({ kind: "dashboard", state: "created" }), cursor: "next" },
+					pageOf(ALL_THE_SAME_ITEMS, "dashboard"),
+				)
+				s.expect(HtmlLocator.role("table")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
