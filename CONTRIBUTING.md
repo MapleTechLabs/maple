@@ -34,6 +34,13 @@ cp .env.example .env.local
 npx portless trust   # only needed if you use `bun dev` / portless HTTPS URLs
 ```
 
+Before running a test or typecheck inside a single package, run `bun run alchemy:build-deps`. It builds
+the libraries other workspaces import from `dist`; without it they fail with "Cannot find package
+'@maple-dev/...'". Run it again after changing or pulling
+changes to those libraries or the packages they bundle (such as `packages/browser-session`), or you test
+against the old build. It is cached, so an extra run costs nothing. The root `bun run test` and
+`bun typecheck` build them for you.
+
 ## Architecture (local dev)
 
 ```text

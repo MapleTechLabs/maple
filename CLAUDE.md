@@ -15,6 +15,8 @@ backend, ClickHouse/Tinybird as the warehouse, PlanetScale Postgres for relation
 ## Commands
 
 ```bash
+bun run alchemy:build-deps     # before tests or typechecks inside one package, which read the SDKs' dist:
+                               # in a fresh worktree and after SDK changes (cached, so rerun freely)
 bun dev                        # full alchemy dev stack at https://[<worktree>.]<app>.localhost
 bun dev api web                # subset
 bun --filter=@maple/web dev   # single app, raw port
