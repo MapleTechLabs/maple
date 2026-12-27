@@ -48,7 +48,11 @@ const stateOf = (name: string): BannerState =>
 	Option.getOrThrow(Arr.findFirst(BANNER_STATES, (state) => state.name === name))
 
 /** Runs a scene on the named fixture; its `expect` steps throw on a failed check. */
-const run = (name: string, steps: (s: HtmlScene.Steps<typeof Host>) => void): Promise<void> =>
+const run = (
+	name: string,
+	steps: (s: HtmlScene.Steps<typeof Host>) => void,
+	canManageBilling?: boolean,
+): Promise<void> =>
 	Effect.runPromise(
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -57,7 +61,7 @@ const run = (name: string, steps: (s: HtmlScene.Steps<typeof Host>) => void): Pr
 					customer: state.customer,
 					isQuotaApproachingDismissed: state.isQuotaApproachingDismissed,
 					isTrialOfferDismissed: state.isTrialOfferDismissed ?? false,
-					canManageBilling: state.canManageBilling ?? true,
+					canManageBilling: canManageBilling ?? state.canManageBilling ?? true,
 				})
 				steps(s)
 			}),
@@ -107,6 +111,28 @@ it("billing banners", async () => {
 
 	// nothing is drawn before the customer is known
 	await expectScene("unknown", (s) => s.expect(HtmlLocator.role("alert")).toBeAbsent())
+})
+
+it("locks the banners' actions for a member who cannot manage billing", async () => {
+	const locked: ReadonlyArray<readonly [state: string, action: string]> = [
+		["lapsed", "Choose a plan"],
+		["past-due", "Update payment method"],
+		["quota-over", "Upgrade plan"],
+		["trial-capped", "Add card"],
+	]
+	for (const [state, action] of locked)
+		await expect(
+			run(
+				state,
+				(s) =>
+					s
+						.expect(HtmlLocator.role("button", { name: action }))
+						.toBeDisabled()
+						.expect(HtmlLocator.role("link", { name: action }))
+						.toBeAbsent(),
+				false,
+			),
+		).resolves.toBeUndefined()
 })
 
 it("no-card trial banners", async () => {
