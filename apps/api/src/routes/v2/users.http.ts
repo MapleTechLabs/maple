@@ -236,7 +236,7 @@ export const HttpV2UsersLive = HttpApiBuilder.group(MapleApiV2, "users", (handle
 						...(query.has_errors === "true" && { hasErrors: true }),
 						...(groups.length > 0 && { groups }),
 					})
-					const response = yield* users.list(tenant, request)
+					const response = yield* users.list(tenant, request, { topRoutes: true })
 					return {
 						object: "list" as const,
 						data: Arr.map(response.users, toV2User),

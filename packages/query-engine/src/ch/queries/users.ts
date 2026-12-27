@@ -49,7 +49,7 @@ export interface UsersScope {
 export interface UsersListFilter {
 	/** Case-insensitive substring of the user id, name or email. */
 	readonly search?: string
-	/** Users the search matched outside this query: MCP users whose name the rollup does not keep. */
+	/** Users the search matched outside this query: MCP users whose spans carry a matching name or email. */
 	readonly searchUserIds?: ReadonlyArray<string>
 	readonly hasErrors?: boolean
 	readonly hasReplay?: boolean
@@ -372,8 +372,8 @@ export function usersGroupNamesQuery(groupIds: ReadonlyArray<string>, scope?: Us
 const MCP_NAME_SEARCH_LIMIT = 500
 
 /**
- * MCP users whose span `user.name` or `user.email` contains `search`: the rollup keeps no name, so
- * the directory's search also accepts these ids.
+ * MCP users whose span `user.name` or `user.email` contains `search`. The directory keeps one name
+ * per user, and another source's newer one can hide theirs, so its search also accepts these ids.
  */
 export function usersMcpNameSearchQuery(
 	mcpServices: ReadonlyArray<string>,
@@ -520,11 +520,13 @@ const activityUsers = (scope: UsersScope, candidates?: Candidates) =>
  * The users whose rows the per-user reads aggregate. A large org has millions of users in a window,
  * and aggregating all of them exceeds the query memory limit, so the directory reads a bounded set.
  */
-type Candidates = ReturnType<typeof candidateUsers>
+type Candidates =
+	| Readonly<{ rows: ReturnType<typeof candidateUsers> }>
+	| Readonly<{ userIds: ReadonlyArray<string> }>
 
 const onlyCandidates = (userId: CH.Expr<string>, candidates: Candidates | undefined) =>
-	Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(candidates), (candidates) => inSubquery(userId, candidates)),
+	CH.when(candidates, (candidates) =>
+		"userIds" in candidates ? CH.inList(userId, candidates.userIds) : inSubquery(userId, candidates.rows),
 	)
 
 /**
@@ -760,11 +762,13 @@ export const usersListFiltered = (filter: UsersListFilter): boolean =>
 /**
  * Which users a directory page aggregates. `since` keeps the users with a row after the recent
  * rows' floor ({@link usersRecentFloorQuery}); `matching` keeps those with a row the filter
- * matches. A page's cursor bounds both to rows at or before it.
+ * matches. A page's cursor bounds both to rows at or before it. `userIds` names the users outright
+ * ({@link usersRecentIdsQuery}), which seeks the rollup's key instead of scanning the window.
  */
 export interface UsersListBound {
 	readonly since?: string
 	readonly matching?: boolean
+	readonly userIds?: Arr.NonEmptyReadonlyArray<string>
 }
 
 function candidateUsers(scope: UsersScope, filter: UsersListFilter, bound: UsersListBound) {
@@ -772,6 +776,19 @@ function candidateUsers(scope: UsersScope, filter: UsersListFilter, bound: Users
 		.select(($) => ({ userId: $.userId }))
 		.where(($) => (bound.matching === true ? rowMatches($, filter) : []))
 		.groupBy("userId")
+}
+
+/**
+ * The users seen last, in the directory's own order. With `since`, only rows after it are read: a
+ * full answer is then exactly the unfiltered first page, as everyone else was last seen before it.
+ */
+export function usersRecentIdsQuery(scope: UsersScope, limit: number, since?: string) {
+	return userRows(scope, { since })
+		.select(($) => ({ userId: $.userId, lastSeen: CH.max_($.at) }))
+		.groupBy("userId")
+		.orderBy(["lastSeen", "desc"], ["userId", "asc"])
+		.limit(limit)
+		.format("JSON")
 }
 
 /**
@@ -871,7 +888,11 @@ export function usersListQuery(
 	bound?: UsersListBound,
 ) {
 	const candidates = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(bound), (bound) => candidateUsers(scope, filter, bound)),
+		Option.map(Option.fromUndefinedOr(bound), (bound): Candidates =>
+			bound.userIds === undefined
+				? { rows: candidateUsers(scope, filter, bound) }
+				: { userIds: bound.userIds },
+		),
 	)
 	return usersPerUser(scope, filter, candidates)
 		.orderBy(["lastSeen", "desc"], ["userId", "asc"])

@@ -204,6 +204,8 @@ export function userActivityServicesQuery(opts: UserScopeOpts & { readonly limit
 
 export interface UserActivityTotalsOpts extends UserNamespaceScope {
 	readonly userIds: readonly string[]
+	/** Read each user's busiest route; off, `topRoute` is `''`. Its state dwarfs every other column. */
+	readonly topRoutes?: boolean
 }
 
 export function userActivityTotalsQuery(opts: UserActivityTotalsOpts) {
@@ -217,7 +219,10 @@ export function userActivityTotalsQuery(opts: UserActivityTotalsOpts) {
 			errorLogCount: CH.sum($.ErrorLogCount),
 			firstSeen: CH.min_($.FirstSeen),
 			lastSeen: CH.max_($.LastSeen),
-			topRoute: CH.rawExpr<string>(`tupleElement(arrayElement(${TOP_ROUTES_SQL}, 1), 1)`, T.string),
+			topRoute:
+				opts.topRoutes === true
+					? CH.rawExpr<string>(`tupleElement(arrayElement(${TOP_ROUTES_SQL}, 1), 1)`, T.string)
+					: CH.lit(""),
 			requestHours: CH.rawExpr<ReadonlyArray<number>>(
 				`tupleElement(${REQUESTS_BY_HOUR_SQL}, 1)`,
 				T.array(T.uint32),

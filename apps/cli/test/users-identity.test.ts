@@ -47,6 +47,7 @@ const span = (i: number, hour: number, attributes: Readonly<Record<string, strin
 
 const ListRow = Schema.Struct({ userId: Schema.String, name: Schema.String, email: Schema.String })
 const decodeList = decodeJsonEachRow(ListRow)
+const decodeIds = decodeJsonEachRow(Schema.Struct({ userId: Schema.String }))
 const decodeIdentity = decodeJsonEachRow(Schema.Struct({ name: Schema.String, email: Schema.String }))
 
 describeWithChdb("users identity from spans and logs", () => {
@@ -118,6 +119,18 @@ describeWithChdb("users identity from spans and logs", () => {
 			),
 		)
 		expect(Arr.map(rows, (row) => row.userId)).toEqual(["ada"])
+
+		// the newest users' ids match the whole directory's order, and naming them lists the same rows
+		const whole = decodeList(run(CH.compileUnsafe(CH.usersListQuery(scope), params).sql))
+		const recent = (limit: number, since?: string) =>
+			Arr.map(
+				decodeIds(run(CH.compileUnsafe(CH.usersRecentIdsQuery(scope, limit, since), params).sql)),
+				(row) => row.userId,
+			)
+		expect(recent(10)).toEqual(Arr.map(whole, (row) => row.userId))
+		expect(recent(3, at(5))).toEqual(["eve", "ada", "dan"])
+		const byId = CH.usersListQuery(scope, {}, 3, { userIds: ["eve", "ada", "dan"] })
+		expect(decodeList(run(CH.compileUnsafe(byId, params).sql))).toEqual(Arr.take(whole, 3))
 
 		// reads one user's identity for their profile
 		const identity = decodeIdentity(

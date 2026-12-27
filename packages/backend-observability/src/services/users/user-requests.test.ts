@@ -11,6 +11,7 @@ import {
 	UserId,
 	UsersListRequest,
 	WarehouseConfigError,
+	WarehouseSchemaDriftError,
 	type TenantContext,
 } from "@maple/domain/http"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
@@ -318,7 +319,11 @@ describe("a directory page over a large org", () => {
 	) =>
 		readUsersList(
 			tenant,
-			new UsersListRequest({ startTime: request.startTime, endTime: request.endTime, ...payload }),
+			new UsersListRequest({
+				startTime: "2026-10-26 00:00:00",
+				endTime: "2026-11-02 00:00:00",
+				...payload,
+			}),
 		).pipe(Effect.provide(warehouse(rows, ran)))
 	const floor = {
 		floor: "2026-11-01 23:40:00.000000000",
@@ -429,6 +434,143 @@ describe("a directory page over a large org", () => {
 				const lists = Arr.filter(ran, (query) => query.context === "usersList")
 				assert.include(lists[0]?.sql ?? "", "> '2026-11-01 23:40:00.000000000'")
 			}
+		}),
+	)
+})
+
+describe("an unfiltered first page", () => {
+	const contexts = (ran: Ran, context: string) => Arr.filter(ran, (query) => query.context === context)
+	const recentIds = (count: number) =>
+		Arr.makeBy(count, (i) => ({ userId: `user_${i}`, lastSeen: "2026-11-01 23:59:00.000000000" }))
+	const list = (startTime: string, rows: Fixture, ran: Ran, topRoutes = false) =>
+		readUsersList(tenant, new UsersListRequest({ startTime, endTime: "2026-11-02 00:00:00", limit: 2 }), {
+			topRoutes,
+		}).pipe(Effect.provide(warehouse(rows, ran)))
+	const rowsOf = (count: number): Fixture =>
+		new Map<string, ReadonlyArray<Record<string, unknown>>>([
+			["usersServiceNamespaces", []],
+			["mcpServices", [{ service: "docs-mcp", serverSpans: "4" }]],
+			["usersRecentIds", recentIds(count)],
+			["usersList", Arr.makeBy(count, (i) => listRow(`user_${i}`, ""))],
+		])
+
+	it.effect("reads only the users the last hour names, and no raw MCP spans", () =>
+		Effect.gen(function* () {
+			const ran: Ran = []
+			const response = yield* list("2026-10-26 00:00:00", rowsOf(3), ran)
+			assert.deepStrictEqual(
+				Arr.map(response.users, (user) => user.userId),
+				["user_0", "user_1"],
+			)
+			assert.strictEqual(response.next?.userId, "user_1")
+			const [ids, ...more] = contexts(ran, "usersRecentIds")
+			assert.include(ids?.sql ?? "", "> '2026-11-01 23:00:00'")
+			assert.deepStrictEqual(more, [])
+			assert.include(contexts(ran, "usersList")[0]?.sql ?? "", "IN ('user_0', 'user_1', 'user_2')")
+			assert.deepStrictEqual(contexts(ran, "usersRecentFloor"), [])
+			assert.deepStrictEqual(contexts(ran, "usersMcpNames"), [])
+			const totals = contexts(ran, "userActivityTotals")
+			assert.strictEqual(totals.length, 1)
+			assert.notInclude(totals[0]?.sql ?? "", "TopRoutes")
+		}),
+	)
+
+	it.effect("widens to a day, then ranks the whole window, when too few users were just seen", () =>
+		Effect.gen(function* () {
+			const ran: Ran = []
+			yield* list("2026-10-26 00:00:00", rowsOf(2), ran)
+			assert.deepStrictEqual(
+				Arr.map(contexts(ran, "usersRecentIds"), (query) =>
+					Str.includes("> '2026-11-01 00:00:00'")(query.sql),
+				),
+				[false, true],
+			)
+			assert.strictEqual(contexts(ran, "usersRecentFloor").length, 1)
+		}),
+	)
+
+	it.effect("answers a day's window whole, however few users it holds", () =>
+		Effect.gen(function* () {
+			const ran: Ran = []
+			const response = yield* list("2026-11-01 00:00:00", rowsOf(1), ran)
+			assert.strictEqual(response.users.length, 1)
+			assert.isUndefined(response.next)
+			assert.deepStrictEqual(contexts(ran, "usersRecentFloor"), [])
+		}),
+	)
+
+	it.effect("reads each user's busiest route only when asked", () =>
+		Effect.gen(function* () {
+			const ran: Ran = []
+			yield* list("2026-10-26 00:00:00", rowsOf(3), ran, true)
+			assert.include(contexts(ran, "userActivityTotals")[0]?.sql ?? "", "TopRoutes")
+		}),
+	)
+
+	it.effect("finds a user by an MCP email that another source's newer one hides", () =>
+		Effect.gen(function* () {
+			const ran: Ran = []
+			yield* readUsersList(
+				tenant,
+				new UsersListRequest({
+					startTime: "2026-10-26 00:00:00",
+					endTime: "2026-11-02 00:00:00",
+					search: "ada@work.example",
+				}),
+			).pipe(
+				Effect.provide(
+					warehouse(
+						new Map([
+							...rowsOf(1),
+							["usersMcpNameSearch", [{ userId: "user_ada" }]] as const,
+							["usersMatching", [{ users: "1" }]] as const,
+						]),
+						ran,
+					),
+				),
+			)
+			assert.include(contexts(ran, "usersMatching")[0]?.sql ?? "", "'user_ada'")
+			// Once to pick the candidates, once on the merged user.
+			assert.isAtLeast(Str.split("'user_ada'")(contexts(ran, "usersList")[0]?.sql ?? "").length, 3)
+			assert.deepStrictEqual(contexts(ran, "usersMcpNames"), [])
+		}),
+	)
+
+	it.effect("names users from their MCP spans on a rollup without migration 0065", () =>
+		Effect.gen(function* () {
+			const ran: Ran = []
+			const noIdentity = new WarehouseSchemaDriftError({
+				message: "Code: 47. Unknown expression identifier `UserNameAt`",
+				pipeName: "usersList",
+				clickhouseType: "UNKNOWN_IDENTIFIER",
+			})
+			const rows = new Map([
+				...rowsOf(3),
+				["usersMcpNames", [{ userId: "user_0", name: "Ada", email: "" }]] as const,
+			])
+			const response = yield* readUsersList(
+				tenant,
+				new UsersListRequest({
+					startTime: "2026-10-26 00:00:00",
+					endTime: "2026-11-02 00:00:00",
+					limit: 2,
+				}),
+			).pipe(
+				Effect.provideService(
+					WarehouseQueryService,
+					makeWarehouseServiceStub({
+						compiledQuery: compiledQueryReading((compiled, options) => {
+							const context = options?.context ?? ""
+							ran.push({ context, sql: compiled.sql })
+							return Str.includes("UserNameAt")(compiled.sql)
+								? Effect.fail(noIdentity)
+								: Effect.succeed(rows.get(context) ?? [])
+						}),
+					}),
+				),
+			)
+			assert.strictEqual(response.users[0]?.name, "Ada")
+			assert.strictEqual(contexts(ran, "usersMcpNames").length, 1)
 		}),
 	)
 })

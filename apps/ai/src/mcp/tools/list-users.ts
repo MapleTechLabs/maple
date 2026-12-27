@@ -119,7 +119,7 @@ export function registerListUsersTool(server: McpToolRegistrar) {
 			})
 			const reads = yield* UsersReadService
 			const response = yield* reads
-				.list(tenant, request)
+				.list(tenant, request, { topRoutes: true })
 				.pipe(Effect.catchTags(warehouseReadToMcpHandlers(TOOL)))
 			// The read's lookahead hands back the keyset after its last row while another page exists.
 			const users = response.users

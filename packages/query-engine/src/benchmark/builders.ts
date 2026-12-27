@@ -386,7 +386,10 @@ const userActivityFixtures: ReadonlyArray<BuilderFixture> = [
 		CH.compileUnsafe(CH.userActivityIdentityQuery(USER_SCOPE), window),
 	),
 	userActivityFixture("userActivityTotalsQuery", () =>
-		CH.compileUnsafe(CH.userActivityTotalsQuery({ userIds: ["user_a", "user_b"] }), window),
+		CH.compileUnsafe(
+			CH.userActivityTotalsQuery({ userIds: ["user_a", "user_b"], topRoutes: true }),
+			window,
+		),
 	),
 	userActivityFixture("userTracesQuery", () =>
 		CH.compileUnsafe(CH.userTracesQuery({ ...USER_SCOPE, serviceNames: ["api"] }), window),
@@ -3328,6 +3331,28 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 					201,
 					{ matching: true },
 				),
+				window,
+			),
+	},
+	{
+		module: "users",
+		name: "usersRecentIdsQuery",
+		label: "lastHour",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersRecentIdsQuery({ ...USERS_SCOPE, activityRollup: true }, 201, "2026-01-02 00:00:00"),
+				window,
+			),
+	},
+	{
+		module: "users",
+		name: "usersListQuery",
+		label: "byId",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersListQuery({ ...USERS_SCOPE, activityRollup: true }, {}, 201, {
+					userIds: ["user_42", "user_43"],
+				}),
 				window,
 			),
 	},
