@@ -7,6 +7,7 @@ import {
 import * as Policy from "@maple/domain/policy"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { budgetsOf, noBudgets } from "../../../lab/cost-budgets-fixture"
+import { LAB_SOURCES } from "../../../lab/cost-fixture"
 
 /** Mid November: fifteen complete days of the month have passed. */
 export const BUDGETS_NOW = Date.UTC(2026, 10, 16, 10, 0)
@@ -37,6 +38,7 @@ export const BUDGETS_STATES: ReadonlyArray<readonly [string, BudgetsAnswers]> = 
 	["empty", { grants: ENGINEER, list: { ok: noBudgets } }],
 	["empty-member", { grants: MEMBER, list: { ok: noBudgets } }],
 	["list", { grants: ENGINEER, list: listed }],
+	["source-failed", { grants: ENGINEER, list: listed, sources: LAB_SOURCES.mixed.sources }],
 	["list-member", { grants: MEMBER, list: listed }],
 	["grants-unread", { list: listed }],
 	["self-hosted", { isSelfHosted: true, list: listed }],

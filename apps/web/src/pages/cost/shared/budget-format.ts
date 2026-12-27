@@ -67,6 +67,35 @@ export const scopeText = (filters: CostFilters, sources: ReadonlyArray<CostSourc
 	return dimensions.length === 0 ? ALL_SPEND : Arr.join(dimensions, " · ")
 }
 
+/**
+ * Why a budget may read lower than what was spent: a source it covers failed or is held, or has not
+ * read back to the period's start. Null when nothing is missing.
+ */
+export const missingCostText = (
+	filters: CostFilters,
+	periodStart: string,
+	sources: ReadonlyArray<CostSourceSummary>,
+): string | null => {
+	const covers = (values: ReadonlyArray<string> | undefined, value: string) =>
+		values === undefined || values.length === 0 || Arr.contains(values, value)
+	const covered = Arr.filter(
+		sources,
+		(source) => covers(filters.provider, source.provider) && covers(filters.account, source.accountId),
+	)
+	const stopped = Arr.filter(covered, (source) => source.status === "error" || source.status === "held")
+	if (stopped.length > 0)
+		return stopped.length === 1
+			? "A cost source is not syncing"
+			: `${stopped.length} cost sources are not syncing`
+	return Arr.some(
+		covered,
+		(source) =>
+			source.status !== "paused" && (source.backfillDate === null || source.backfillDate > periodStart),
+	)
+		? "Still importing this period's cost"
+		: null
+}
+
 /** "$600.00 of $1,000.00". */
 export const spentText = (budget: Pick<CostBudget, "amount" | "currency">, spent: number): string =>
 	`${formatMoney(spent, budget.currency)} of ${formatMoney(budget.amount, budget.currency)}`

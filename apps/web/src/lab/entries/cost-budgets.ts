@@ -18,6 +18,7 @@ const ITEMS = [
 	"list-member",
 	"empty-member",
 	"grants-unread",
+	"source-failed",
 	"toggling",
 	"delete",
 	"deleting",

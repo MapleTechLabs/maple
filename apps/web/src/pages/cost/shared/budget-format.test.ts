@@ -1,0 +1,32 @@
+import { Array as Arr } from "effect"
+import { describe, expect, it } from "vitest"
+import { source, sources, type SourceWire } from "../main/scene"
+import { missingCostText } from "./budget-format"
+
+const START = "2026-11-01"
+const textOf = (list: ReadonlyArray<Partial<SourceWire>>, filters = {}) =>
+	missingCostText(filters, START, sources(Arr.map(list, (over) => source(over))).sources)
+
+describe("missingCostText", () => {
+	it("says nothing while every source it covers is up to date", () => {
+		expect(textOf([])).toBeNull()
+		expect(textOf([{}, { status: "syncing", backfillDate: START }])).toBeNull()
+		// Paused on purpose: its history stays, and nothing is coming.
+		expect(textOf([{ status: "paused", backfillDate: null }])).toBeNull()
+	})
+
+	it("names a source that stopped before one still importing", () => {
+		expect(textOf([{ status: "error" }, { status: "pending", backfillDate: null }])).toBe(
+			"A cost source is not syncing",
+		)
+		expect(textOf([{ status: "error" }, { status: "held" }])).toBe("2 cost sources are not syncing")
+		expect(textOf([{ status: "syncing", backfillDate: "2026-11-05" }])).toBe(
+			"Still importing this period's cost",
+		)
+	})
+
+	it("reads only the sources the budget covers", () => {
+		expect(textOf([{ status: "error" }], { provider: ["vercel"] })).toBeNull()
+		expect(textOf([{ status: "error" }], { account: ["999"] })).toBeNull()
+	})
+})
