@@ -632,6 +632,8 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 										.set(($) => ({
 											status: "investigating",
 											error: null,
+											// The last run's steps are not this run's.
+											progressJson: null,
 											startedAt: nowMs,
 											autonomousTurns: $.autonomousTurns.add(1),
 											updatedAt: nowMs,

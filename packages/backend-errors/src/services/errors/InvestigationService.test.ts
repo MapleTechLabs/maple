@@ -372,12 +372,19 @@ describe("InvestigationService", () => {
 							NOBODY,
 							freeformRequest("why is checkout slow"),
 						)
+						yield* service.recordProgress(ORG, started.id, {
+							stepCount: 7,
+							steps: [],
+							updatedAt: 1,
+						})
 						yield* service.failInvestigation(
 							ORG,
 							started.id,
 							"no_diagnosis: the pass ended in prose",
 						)
-						yield* service.restartInvestigation(ORG, started.id, ENGINEER)
+						const restarted = yield* service.restartInvestigation(ORG, started.id, ENGINEER)
+						// The new run starts with no steps of the old one.
+						assert.isNull(restarted.progress)
 						assert.deepStrictEqual(chat.beginTurns[1]?.origin, {
 							kind: "autonomous",
 							startedBy: {
