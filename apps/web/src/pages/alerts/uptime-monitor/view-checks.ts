@@ -100,7 +100,14 @@ const checksBody = (v: UptimeView): ChecksBody => {
 		const rows = checkRows(v.monitor)
 		return rows.length === 0
 			? { message: "No checks yet" }
-			: { rows, timeOf: (iso) => formatAlertTimeNear(iso, v.timeZone, v.nowMs), note: null }
+			: {
+					rows,
+					timeOf: (iso) => formatAlertTimeNear(iso, v.timeZone, v.nowMs),
+					note:
+						v.monitor.state.recent.length > rows.length
+							? `Newest ${countLabel(rows.length, "check")}`
+							: null,
+				}
 	}
 	if (v.stats._tag === "Failed") return { message: "The failed checks couldn't load." }
 	if (v.stats._tag === "Loading") return { message: "Loading failed checks…" }
@@ -312,7 +319,7 @@ export const HeartbeatPanel = (h: H, pingUrl: string) => {
 				snippet(
 					"crontab",
 					"Crontab",
-					`0 2 * * * /path/to/job.sh && curl -fsS -m 10 ${pingUrl} || curl -fsS -m 10 ${pingUrl}/fail`,
+					`0 2 * * * if /path/to/job.sh; then curl -fsS -m 10 --retry 3 ${pingUrl}; else curl -fsS -m 10 --retry 3 ${pingUrl}/fail; fi`,
 				),
 			),
 		),
