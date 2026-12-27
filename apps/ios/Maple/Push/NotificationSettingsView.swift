@@ -109,15 +109,18 @@ struct NotificationSettingsView: View {
 	}
 
 	private var tokenDetail: String {
-		if push.deviceToken == nil {
-			#if targetEnvironment(simulator)
+		#if targetEnvironment(simulator)
+			if push.deviceToken == nil {
 				return "The simulator has no push token — run on a device to receive anything."
-			#else
-				return "Waiting for a device token from iOS…"
-			#endif
-		}
+			}
+		#endif
 		if let error = push.lastError { return "Registration failed: \(error)" }
-		return "This phone is registered with \(orgName)."
+		switch push.pageReachability(orgId: orgId)?.registration {
+		case .registered: return "This phone is registered with \(orgName)."
+		case .missing: return "This phone is not registered with \(orgName), so nothing reaches it."
+		case .pending, nil:
+			return push.deviceToken == nil ? "Waiting for a device token from iOS…" : "Registering this phone with \(orgName)…"
+		}
 	}
 
 	private var orgName: String {
