@@ -261,7 +261,8 @@ export const HttpV2UsersLive = HttpApiBuilder.group(MapleApiV2, "users", (handle
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
 					const request = yield* detailRequest(params.user_id, query)
-					const activity = yield* users.activity(tenant, request)
+					// The response has no cursor to say the timeline stopped early, so it reads all of it.
+					const activity = yield* users.activity(tenant, request, { readsEveryRequest: true })
 					const result: V2UserActivity = {
 						object: "user.activity",
 						user_id: params.user_id,

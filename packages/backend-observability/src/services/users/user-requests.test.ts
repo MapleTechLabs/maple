@@ -90,22 +90,20 @@ const rowsRequest = (offset?: number) =>
 		}),
 	})
 
-/** One service's rollup row, active in a single hour; a bound with no count reads the epoch, as minIf does. */
-const slice = (hour: string, serviceName: string, requestCount: number, logCount: number) => {
-	const requestHour = requestCount > 0 ? hour : "1970-01-01 00:00:00"
-	const logHour = logCount > 0 ? hour : "1970-01-01 00:00:00"
-	return {
-		serviceName,
-		serviceNamespace: "storefront",
-		spanCount: String(requestCount * 3),
-		requestCount: String(requestCount),
-		logCount: String(logCount),
-		firstRequestHour: requestHour,
-		lastRequestHour: requestHour,
-		firstLogHour: logHour,
-		lastLogHour: logHour,
-	}
-}
+/** One service's rollup row, active in a single hour whose requests and logs all count as notable. */
+const slice = (hour: string, serviceName: string, requestCount: number, logCount: number) => ({
+	serviceName,
+	serviceNamespace: "storefront",
+	spanCount: String(requestCount * 3),
+	requestCount: String(requestCount),
+	logCount: String(logCount),
+	hours: [Date.parse(`${hour}Z`) / 1000],
+	hourRequests: [requestCount],
+	hourFailedRequests: [requestCount],
+	hourSlowestMs: [0],
+	hourLogs: [logCount],
+	hourWarnLogs: [logCount],
+})
 
 const fixture: Fixture = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 	[
@@ -207,6 +205,99 @@ describe("readUserTraces", () => {
 	)
 })
 
+describe("the hours a raw read opens", () => {
+	const contexts = (ran: Ran, context: string) => Arr.filter(ran, (query) => query.context === context)
+	const slices = [
+		slice("2026-11-01 14:00:00", "checkout", 300, 0),
+		slice("2026-11-01 02:00:00", "worker", 9, 0),
+	]
+
+	it.effect("reads the newest hours that fill the page, and older ones only when it falls short", () =>
+		Effect.gen(function* () {
+			const row = (fixture.get("userTraces") ?? [])[0] ?? {}
+			const read = (count: number, ran: Ran) =>
+				readUserTraces(tenant, rowsRequest()).pipe(
+					Effect.provide(
+						warehouse(
+							new Map<string, ReadonlyArray<Record<string, unknown>>>([
+								["userActivitySlices", slices],
+								["userTraces", Arr.makeBy(count, () => row)],
+							]),
+							ran,
+						),
+					),
+				)
+			const full: Ran = []
+			yield* read(101, full)
+			assert.strictEqual(contexts(full, "userTraces").length, 1)
+			assert.notInclude(contexts(full, "userTraces")[0]?.sql ?? "", "worker")
+			const short: Ran = []
+			const response = yield* read(40, short)
+			assert.strictEqual(contexts(short, "userTraces").length, 2)
+			assert.include(contexts(short, "userTraces")[1]?.sql ?? "", "worker")
+			assert.isFalse(response.hasMore)
+			assert.isUndefined(response.operationsSinceMs)
+		}),
+	)
+
+	it.effect("totals a machine user's endpoints from the hours it can scan, and says since when", () =>
+		Effect.gen(function* () {
+			const busy = [
+				slice("2026-11-01 14:00:00", "checkout", 200_000, 0),
+				slice("2026-11-01 13:00:00", "checkout", 200_000, 0),
+			]
+			const response = yield* readUserTraces(tenant, rowsRequest()).pipe(
+				Effect.provide(warehouse(new Map([...fixture, ["userActivitySlices", busy] as const]), [])),
+			)
+			assert.strictEqual(response.operationsSinceMs, Date.UTC(2026, 10, 1, 14))
+		}),
+	)
+
+	it.effect("skips the notable and MCP reads when the rollup shows none for the user", () =>
+		Effect.gen(function* () {
+			const calm = {
+				...slice("2026-11-01 14:00:00", "checkout", 5, 5),
+				hourFailedRequests: [0],
+				hourWarnLogs: [0],
+			}
+			const read = (coverage: ReadonlyArray<Record<string, unknown>>, ran: Ran) =>
+				readUserActivity(tenant, request).pipe(
+					Effect.provide(
+						warehouse(
+							new Map<string, ReadonlyArray<Record<string, unknown>>>([
+								["userActivityCoverage", coverage],
+								[
+									"usersServiceNamespaces",
+									[{ service: "docs-mcp", namespace: "storefront", spans: "5" }],
+								],
+								["mcpServices", [{ service: "docs-mcp", serverSpans: "4" }]],
+								["userActivitySlices", [calm]],
+							]),
+							ran,
+						),
+					),
+				)
+			const ran: Ran = []
+			yield* read([{ hour: "2026-10-31 09:00:00" }], ran)
+			const uncovered: Ran = []
+			yield* read([], uncovered)
+			// The rollup began inside the window: a server it lacks may hold older sessions.
+			assert.isNotEmpty(
+				Arr.flatMap(["userMcpActivity", "userMcpSessionList"], (context) =>
+					contexts(uncovered, context),
+				),
+			)
+			assert.deepStrictEqual(
+				Arr.flatMap(
+					["userNotableTraces", "userNotableLogs", "userMcpActivity", "userMcpSessionList"],
+					(context) => contexts(ran, context),
+				),
+				[],
+			)
+		}),
+	)
+})
+
 const scopeRows: ReadonlyArray<readonly [string, ReadonlyArray<Record<string, unknown>>]> = [
 	["usersServiceNamespaces", [{ service: "web", namespace: "storefront", spans: "5" }]],
 	["mcpServices", []],
@@ -252,7 +343,84 @@ describe("readUserEvents", () => {
 	)
 })
 
+it.effect("a failed coverage check keeps the profile, with the MCP requests from before the rollup", () =>
+	Effect.gen(function* () {
+		const mcp = {
+			name: "",
+			email: "",
+			nameAt: "0",
+			emailAt: "0",
+			requests: "10",
+			calls: "10",
+			firstSeen: "2026-11-01 02:00:00.000000000",
+			lastSeen: "2026-11-01 14:00:00.000000000",
+			services: ["docs-mcp"],
+			serviceRequests: ["10"],
+		}
+		const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
+			["usersServiceNamespaces", [{ service: "docs-mcp", namespace: "storefront", spans: "5" }]],
+			["mcpServices", [{ service: "docs-mcp", serverSpans: "4" }]],
+			["userActivitySlices", [slice("2026-11-01 14:00:00", "docs-mcp", 1, 0)]],
+			["userMcpSummary", [mcp]],
+		])
+		const stub = Layer.succeed(
+			WarehouseQueryService,
+			makeWarehouseServiceStub({
+				compiledQuery: compiledQueryReading((_compiled, options) =>
+					options?.context === "userActivityCoverage"
+						? Effect.fail(
+								new WarehouseConfigError({
+									message: "Timeout exceeded",
+									pipeName: "coverage",
+								}),
+							)
+						: Effect.succeed(rows.get(options?.context ?? "") ?? []),
+				),
+			}),
+		)
+		const { profile } = yield* readUserProfile(tenant, request).pipe(
+			Effect.provide(Layer.merge(freshDb().layer, stub)),
+		)
+		assert.strictEqual(profile?.mcpRequests, 10)
+		assert.deepStrictEqual(profile?.services, [
+			{ service: "docs-mcp", namespace: "storefront", signals: 10 },
+		])
+	}),
+)
+
 describe("readUserActivity", () => {
+	it.effect("stops at the scan bound and says where, unless the caller cannot continue", () =>
+		Effect.gen(function* () {
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
+				...scopeRows,
+				[
+					"userActivitySlices",
+					[
+						{ ...slice("2026-11-01 14:00:00", "checkout", 200_000, 0), hourFailedRequests: [1] },
+						{ ...slice("2026-11-01 09:00:00", "worker", 5, 0), hourFailedRequests: [1] },
+					],
+				],
+			])
+			const bounded: Ran = []
+			const page = yield* readUserActivity(tenant, request).pipe(
+				Effect.provide(warehouse(rows, bounded)),
+			)
+			const whole: Ran = []
+			const all = yield* readUserActivity(tenant, request, { readsEveryRequest: true }).pipe(
+				Effect.provide(warehouse(rows, whole)),
+			)
+			const reads = (ran: Ran) =>
+				Arr.some(
+					ran,
+					({ context, sql }) => context === "userNotableTraces" && Str.includes("worker")(sql),
+				)
+			assert.deepStrictEqual([page.activity.length, page.olderThan], [0, "2026-11-01 14:00:00"])
+			assert.isFalse(reads(bounded))
+			assert.isUndefined(all.olderThan)
+			assert.isTrue(reads(whole))
+		}),
+	)
+
 	it.effect("puts the user's failed requests and error logs on the timeline", () =>
 		Effect.gen(function* () {
 			const notable = new Map<string, ReadonlyArray<Record<string, unknown>>>([
@@ -344,7 +512,7 @@ describe("a directory page over a large org", () => {
 					{ limit: 2 },
 					ran,
 					bounded([
-						["usersRecentFloor", [floor]],
+						["usersRecentFloor", [{ ...floor, rows: "200000" }]],
 						["usersList", page],
 					]),
 				)
@@ -361,9 +529,10 @@ describe("a directory page over a large org", () => {
 				// widens once when the floor leaves the page short, and still offers the next page
 				const ran: Ran = []
 				const response = yield* list(
-					{ limit: 5 },
+					{ limit: 5, hasErrors: true },
 					ran,
 					bounded([
+						["usersMatching", [{ users: "900000" }]],
 						["usersRecentFloor", [{ ...floor, rows: "200000" }]],
 						["usersList", [listRow("user_0", "")]],
 					]),
@@ -651,6 +820,10 @@ describe("users named by their spans and logs", () => {
 				errors: "0",
 				firstSeen: "2026-11-01 08:00:00",
 				lastSeen: "2026-11-01 09:00:00",
+				devices: [],
+				deviceSessions: [],
+				services: ["web"],
+				serviceSessions: ["1"],
 			}
 			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				...scopeRows,

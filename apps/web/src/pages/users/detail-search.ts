@@ -292,6 +292,7 @@ export type TabReads = Readonly<{
 	issues?: IssuesData | undefined
 	traces?: ReadonlyArray<UserTraceItem> | undefined
 	operations?: ReadonlyArray<UserOperationItem> | undefined
+	operationsSinceMs?: number | undefined
 	logs?: ReadonlyArray<UserLogItem> | undefined
 	/** The window the page resolved, which links to other pages carry; `null` before it has one. */
 	window?: TimeWindow | null
@@ -322,6 +323,12 @@ const toUserEvent = (event: UserEventItem): UserEvent => {
 					: null,
 	}
 }
+
+/** The part of the window the endpoints were totalled over, so a link counts the same requests. */
+const totalledWindow = (window: TimeWindow | null, sinceMs: number | undefined): TimeWindow | null =>
+	window === null || sinceMs === undefined
+		? window
+		: { ...window, startTime: formatWarehouseDateTime(sinceMs) }
 
 /** Everything the kit body draws; the activity read may still be out (no rows yet). */
 export const toUserDetail = (
@@ -374,6 +381,7 @@ export const toUserDetail = (
 			attributes: trace.attributes,
 			href: traceHref(trace.traceId),
 		})),
+		operationsSinceMs: tabs.operationsSinceMs ?? null,
 		operations: Arr.map(tabs.operations ?? [], (operation): UserOperation => ({
 			service: operation.service,
 			name: operation.spanName,
@@ -385,7 +393,12 @@ export const toUserDetail = (
 			p50Ms: operation.p50Ms,
 			p95Ms: operation.p95Ms,
 			lastSeenMs: operation.lastSeenMs,
-			href: operationTracesHref(profile.userId, operation, search, tabs.window ?? null),
+			href: operationTracesHref(
+				profile.userId,
+				operation,
+				search,
+				totalledWindow(tabs.window ?? null, tabs.operationsSinceMs),
+			),
 		})),
 		logs: Arr.map(tabs.logs ?? [], (log): UserLog => ({
 			atMs: log.atMs,

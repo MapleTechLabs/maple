@@ -414,6 +414,8 @@ export class UserTracesResponse extends Schema.Class<UserTracesResponse>("UserTr
 	traces: Schema.Array(UserTraceItem),
 	/** The busiest operations first, capped; only on the first page. */
 	operations: Schema.Array(UserOperationItem),
+	/** Set when the user sends too much to total the whole window: the operations count from here on. */
+	operationsSinceMs: Schema.optionalKey(Schema.Number),
 	hasMore: Schema.Boolean,
 }) {}
 

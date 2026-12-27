@@ -4,12 +4,10 @@ import { compileUnionUnsafe, compileUnsafe } from "@maple-dev/effect-orm/clickho
 import { OrgId } from "@maple/domain"
 import {
 	hasUserSources,
-	userDevicesQuery,
 	userEventsQuery,
 	userEventsSummaryQuery,
 	userMcpSummaryQuery,
 	userReplayProfileQuery,
-	userServicesQuery,
 	userVisitorIdsQuery,
 	usersAnonymousVisitorsQuery,
 	usersFacetsQuery,
@@ -175,11 +173,9 @@ describe("one user's reads", () => {
 	it("filters OrgId and the exact user id in every read", () => {
 		const sqls = [
 			compileUnsafe(userReplayProfileQuery(unscoped), userParams).sql,
-			compileUnsafe(userDevicesQuery(unscoped), userParams).sql,
 			compileUnsafe(userEventsSummaryQuery(unscoped), userParams).sql,
 			compileUnsafe(userEventsQuery(unscoped), userParams).sql,
 			compileUnsafe(userMcpSummaryQuery(unscoped), userParams).sql,
-			compileUnsafe(userServicesQuery(unscoped), userParams).sql,
 			compileUnsafe(userVisitorIdsQuery(), userParams).sql,
 		]
 		Arr.forEach(sqls, (sql) => {

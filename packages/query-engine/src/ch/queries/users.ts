@@ -1124,6 +1124,7 @@ const userReplaySessions = (scope: UsersScope) =>
 			browser: CH.argMax($.BrowserName, $.Version),
 			os: CH.argMax($.OsName, $.Version),
 			country: CH.argMax($.Country, $.Version),
+			serviceName: CH.any_($.ServiceName),
 			durationMs: CH.ifNull(CH.argMax($.DurationMs, $.Version), CH.lit(0)),
 			errors: CH.max_($.ErrorCount),
 			startTime: CH.min_($.StartTime),
@@ -1137,6 +1138,22 @@ const userReplaySessions = (scope: UsersScope) =>
 			serviceScope($.ServiceName, scope),
 		])
 		.groupBy("sessionId")
+
+/** How many rows carry each value of `column`, as the parallel `keys` and `counts` of one map. */
+const countsBy = (column: string) => {
+	const counts = `sumMap([${column}], [toUInt64(1)])`
+	return {
+		keys: CH.rawExpr<ReadonlyArray<string>>(`tupleElement(${counts}, 1)`, T.array(T.string)),
+		counts: CH.rawExpr<ReadonlyArray<number>>(`tupleElement(${counts}, 2)`, T.array(T.uint64)),
+	}
+}
+
+/** Between the browser and the system in a `devices` key; neither name holds a line break. */
+export const DEVICE_SEPARATOR = "\n"
+
+const DEVICES = countsBy("concat(browser, '\\n', os)")
+const SERVICES = countsBy("serviceName")
+const EVENT_SERVICES = countsBy("service")
 
 /** The user's identity and replay totals: the latest name, email, group (id and name, one session's) and traits. */
 export function userReplayProfileQuery(scope: UsersScope) {
@@ -1159,18 +1176,11 @@ export function userReplayProfileQuery(scope: UsersScope) {
 			errors: CH.toUInt64(CH.sum($.errors)),
 			firstSeen: CH.min_($.startTime),
 			lastSeen: CH.max_($.lastActivity),
+			devices: DEVICES.keys,
+			deviceSessions: DEVICES.counts,
+			services: SERVICES.keys,
+			serviceSessions: SERVICES.counts,
 		}))
-		.format("JSON")
-}
-
-/** The browsers and systems the user's sessions ran on, the most used first. */
-export function userDevicesQuery(scope: UsersScope) {
-	return fromQuery(userReplaySessions(scope), "sessions")
-		.select(($) => ({ browser: $.browser, os: $.os, sessions: CH.count() }))
-		.where(($) => [$.browser.neq("").or($.os.neq(""))])
-		.groupBy("browser", "os")
-		.orderBy(["sessions", "desc"])
-		.limit(10)
 		.format("JSON")
 }
 
@@ -1238,16 +1248,17 @@ const userAttributedEvents = (scope: UsersScope) =>
 		}))
 		.where(($) => userEventRows($, scope))
 
-/** The user's product event totals: how many, how many distinct names, and when. */
+/** The user's product event totals: how many, how many distinct names, when, and from which services. */
 export function userEventsSummaryQuery(scope: UsersScope) {
-	return from(Datasources.productEvents)
+	return fromQuery(userAttributedEvents(scope), "events")
 		.select(($) => ({
 			events: CH.count(),
-			distinctEvents: CH.uniqExact($.EventName),
-			firstSeen: CH.min_($.Timestamp),
-			lastSeen: CH.max_($.Timestamp),
+			distinctEvents: CH.uniqExact($.name),
+			firstSeen: CH.min_($.timestamp),
+			lastSeen: CH.max_($.timestamp),
+			services: EVENT_SERVICES.keys,
+			serviceEvents: EVENT_SERVICES.counts,
 		}))
-		.where(($) => userEventRows($, scope))
 		.format("JSON")
 }
 
@@ -1302,6 +1313,8 @@ const userMcpSpans = ($: ColumnAccessor<typeof Datasources.traces.columns>, scop
 		: CH.inList($.ResourceAttributes.get("service.namespace"), scope.namespaces),
 ]
 
+const MCP_SERVICES = countsBy("ServiceName")
+
 /** The user's MCP requests over every MCP server. Callers skip it when no service answers MCP. */
 export function userMcpSummaryQuery(scope: UsersScope) {
 	return from(Datasources.traces)
@@ -1314,59 +1327,10 @@ export function userMcpSummaryQuery(scope: UsersScope) {
 			calls: CH.countIf(mcpMethod($).eq("tools/call")),
 			firstSeen: CH.min_($.Timestamp),
 			lastSeen: CH.max_($.Timestamp),
+			services: MCP_SERVICES.keys,
+			serviceRequests: MCP_SERVICES.counts,
 		}))
 		.where(($) => userMcpSpans($, scope))
-		.format("JSON")
-}
-
-/** The services the user's signals came from, with each one's namespace and signal count. */
-export function userServicesQuery(scope: UsersScope) {
-	const replays = fromQuery(
-		from(Datasources.sessionReplays)
-			.select(($) => ({ sessionId: $.SessionId, service: CH.any_($.ServiceName) }))
-			.where(($) => [
-				$.OrgId.eq(orgIdParam),
-				$.StartTime.gte(param.dateTime("startTime")),
-				$.StartTime.lte(param.dateTime("endTime")),
-				$.UserId.eq(userIdParam),
-				serviceScope($.ServiceName, scope),
-			])
-			.groupBy("sessionId"),
-		"sessions",
-	)
-		.select(($) => ({
-			service: $.service,
-			namespace: namespaceOf($.service, scope),
-			signals: CH.count(),
-		}))
-		.groupBy("service", "namespace")
-	const events = fromQuery(userAttributedEvents(scope), "events")
-		.select(($) => ({
-			service: $.service,
-			namespace: namespaceOf($.service, scope),
-			signals: CH.count(),
-		}))
-		.where(($) => [$.service.neq("")])
-		.groupBy("service", "namespace")
-	// The same map as the replay and event arms, so one service reaches the rail once.
-	const mcp = from(Datasources.traces)
-		.select(($) => ({
-			service: $.ServiceName,
-			namespace: namespaceOf($.ServiceName, scope, $.ResourceAttributes.get("service.namespace")),
-			signals: CH.count(),
-		}))
-		.where(($) => userMcpSpans($, scope))
-		.groupBy("service", "namespace")
-	const [first, ...rest] = [
-		...(readsServiceSources(scope) ? [replays, events] : []),
-		...(scope.mcpServices.length > 0 ? [mcp] : []),
-	]
-	return fromUnion(unionAll(first ?? replays, ...rest), "signals")
-		.select(($) => ({ service: $.service, namespace: $.namespace, signals: CH.sum($.signals) }))
-		.where(($) => [$.service.neq("")])
-		.groupBy("service", "namespace")
-		.orderBy(["signals", "desc"])
-		.limit(50)
 		.format("JSON")
 }
 

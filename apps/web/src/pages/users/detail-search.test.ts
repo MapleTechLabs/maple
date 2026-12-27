@@ -11,9 +11,12 @@ import {
 	issueHref,
 	mcpSessionHref,
 	operationTracesHref,
+	toUserDetail,
 	userDetailHref,
 	userReads,
 } from "./detail-search"
+import { fixtureUser } from "./fixture-api"
+import { USER_DETAIL } from "./fixture-week"
 import { groupStatsOf } from "./UserDetailPage"
 
 const parse = (path: string) => urlToAppRoute(Option.getOrThrow(fromString(`http://maple.test${path}`)))
@@ -148,6 +151,24 @@ const OPERATION = { service: "maple-ai", spanName: "POST /mcp", method: "POST", 
 const USER_FILTER = { key: "user.id", value: "usr_42", or: [{ key: "enduser.id", value: "usr_42" }] }
 
 describe("operationTracesHref", () => {
+	it("opens only the hours a machine user's endpoints were totalled over", () => {
+		const { profile, activity } = fixtureUser(USER_DETAIL)
+		const stats = { requests: 9, errors: 0, p50Ms: 1, p95Ms: 2, lastSeenMs: 0 }
+		const detail = toUserDetail(
+			profile,
+			activity,
+			{},
+			{
+				window,
+				operations: [{ ...OPERATION, ...stats }],
+				operationsSinceMs: Date.UTC(2026, 10, 1, 20),
+			},
+		)
+		expect(parse(detail.operations[0]?.href ?? "")).toMatchObject({
+			search: { startTime: "2026-11-01 20:00:00", endTime: window.endTime },
+		})
+	})
+
 	it("keeps the namespace picked on the page, and the URL window until one resolves", () => {
 		const href = operationTracesHref("usr_42", OPERATION, { namespace: "core", timePreset: "7d" }, null)
 		expect(parse(href)).toMatchObject({

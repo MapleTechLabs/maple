@@ -532,6 +532,7 @@ export const USER_DETAIL: UserDetail = {
 		],
 		(trace, index) => ({ ...trace, traceId: `9f2c4${index}`, href: `/traces/9f2c4${index}` }),
 	),
+	operationsSinceMs: null,
 	operations: Arr.map(
 		[
 			{

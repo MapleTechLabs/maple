@@ -321,6 +321,8 @@ export type UserDetail = Readonly<{
 	traces: ReadonlyArray<UserTrace>
 	/** The Traces tab's summary, busiest first. */
 	operations: ReadonlyArray<UserOperation>
+	/** Where the endpoint summary starts when the user sends too much to total the window; else `null`. */
+	operationsSinceMs: number | null
 	logs: ReadonlyArray<UserLog>
 	events: ReadonlyArray<UserEvent>
 	mcpSessions: ReadonlyArray<UserMcpSession>

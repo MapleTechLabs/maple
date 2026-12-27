@@ -472,7 +472,9 @@ export const tracesBody = <M>(
 					requestSection(
 						h,
 						"Top endpoints",
-						"Busiest first over the whole window",
+						detail.operationsSinceMs === null
+							? "Busiest first over the whole window"
+							: `Busiest first since ${formatTimestampInTimezone(detail.operationsSinceMs, { timeZone: clock.timeZone, hourCycle: "h23" })}, as this user sends too much to total the window`,
 						endpointsTable(h, endpoints, clock),
 					),
 				],
