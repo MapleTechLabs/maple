@@ -52,8 +52,8 @@ const make = Effect.gen(function* () {
 			provide(readUsersGroups(tenant, request)),
 		facets: (tenant: TenantContext, request: UsersFacetsRequest) =>
 			provide(readUsersFacets(tenant, request)),
-		overview: (tenant: TenantContext, request: UserDetailRequest) =>
-			provide(readUserOverview(tenant, request)),
+		overview: (tenant: TenantContext, request: UserDetailRequest, options?: ActivityOptions) =>
+			provide(readUserOverview(tenant, request, options)),
 		profile: (tenant: TenantContext, request: UserDetailRequest) =>
 			provide(readUserProfile(tenant, request)),
 		activity: (tenant: TenantContext, request: UserActivityRequest, options?: ActivityOptions) =>

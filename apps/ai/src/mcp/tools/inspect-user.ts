@@ -6,7 +6,7 @@ import type { McpToolRegistrar } from "./types"
 import { persistenceFailed } from "./error-issue-shared"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_DISCOVERY_MAX_HOURS } from "../lib/time"
-import { formatDurationFromMs, formatNumber, formatPercent, truncate } from "../lib/format"
+import { countOf, formatDurationFromMs, formatNumber, formatPercent, truncate } from "../lib/format"
 import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
 import { decodeUsersRequest, groupLabel, listFilter, nameAndEmail, userLabel } from "../lib/users"
 import * as P from "../lib/params"
@@ -42,7 +42,7 @@ const profileFields = (profile: UserProfileItem): DocBlock =>
 		["Signals", Arr.join(profile.signals, ", ")],
 		[
 			"Sessions",
-			`${formatNumber(profile.sessions)} (${formatNumber(profile.replayErrors)} with recorded errors)`,
+			`${formatNumber(profile.sessions)} (${countOf(profile.replayErrors, "recorded error")})`,
 		],
 		["Requests", countOrDash(profile.requests)],
 		["Failed rate", profile.failedRate === null ? undefined : formatPercent(profile.failedRate)],
@@ -69,7 +69,11 @@ const profileFields = (profile: UserProfileItem): DocBlock =>
 				: Arr.join(
 						Arr.map(
 							profile.devices,
-							(device) => `${device.browser} on ${device.os} (${device.sessions})`,
+							(device) =>
+								`${Arr.join(
+									Arr.filter([device.browser, device.os], (part) => part !== ""),
+									" on ",
+								)} (${device.sessions})`,
 						),
 						", ",
 					),
@@ -137,9 +141,10 @@ export function registerInspectUserTool(server: McpToolRegistrar) {
 				}),
 			})
 			const reads = yield* UsersReadService
-			// One scope and one issues read: the profile, the activity and its issues together.
+			// One scope and one issues read: the profile, the activity and its issues together. The tool
+			// has no cursor to continue from, so the failed requests are looked for in the whole window.
 			const { profile, activity, issues } = yield* reads
-				.overview(tenant, request)
+				.overview(tenant, request, { readsEveryRequest: true })
 				.pipe(Effect.catchTags(errorReads))
 			return {
 				timeRange: { start: st, end: et },
