@@ -3,6 +3,7 @@ import {
 	isoTimestamp,
 	type V2Migration,
 	type V2MigrationActivity,
+	type V2MigrationDay,
 	type V2MigrationHistory,
 	type V2MigrationItem,
 	type V2MigrationItemCount,
@@ -938,9 +939,77 @@ export const MIGRATION_ITEMS: ReadonlyArray<V2MigrationItem> = [
 			id: `dash-${index}`,
 			name: `${DASHBOARD_NAMES[Num.remainder(index, DASHBOARD_NAMES.length)] ?? ""} ${Num.increment(index)}`,
 			detail: `${Num.sum(4, Num.remainder(index, 9))} widgets, folder Payments`,
+			check: compared(
+				[
+					part("p95 latency", 412, Num.subtract(412, Num.remainder(index, 8)), {
+						unit: "duration_ms",
+					}),
+					part("Requests", 1_940_000, 1_938_212),
+				],
+				"All 2 widgets match",
+			),
 		}),
 	),
 ]
+
+const dayOf = (
+	tool: string,
+	signal: MigrationHistorySignal,
+	records: number,
+	ago: number,
+	mapleRecords: number | null = records,
+): V2MigrationDay => ({
+	object: "migration_day",
+	tool,
+	signal,
+	day: dayAt(daysAgo(ago)),
+	uploaded: true,
+	source_records: records,
+	uploaded_records: records,
+	imported_records: records,
+	cut_records: 0,
+	refused_records: 0,
+	maple_records: mapleRecords,
+	error: null,
+})
+
+/** Every day the same, but one of the logs. */
+export const MIGRATION_DAYS: ReadonlyArray<V2MigrationDay> = [
+	...Arr.makeBy(30, (index) => dayOf("sentry", "traces", 466_000, Num.increment(index))),
+	...Arr.makeBy(30, (index) =>
+		dayOf("datadog", "logs", 17_000_000, Num.increment(index), index === 17 ? 12_400_000 : 17_000_000),
+	),
+]
+
+/** One tool, one alert, and everything the same. */
+export const ALL_THE_SAME: V2Migration = {
+	...CHECKED,
+	tools: [DATADOG],
+	history: Arr.filter(IMPORTED, (row) => row.tool === "datadog"),
+	alerts_to_turn_on: [{ id: "alert-only", name: "Checkout error rate" }],
+	item_counts: [
+		{ ...count("datadog", "dashboard", 6), created: 6, matches: 6 },
+		{ ...count("datadog", "alert", 1), created: 1, matches: 1 },
+	],
+}
+
+export const ALL_THE_SAME_ITEMS: ReadonlyArray<V2MigrationItem> = [
+	item({
+		id: "alert-only",
+		kind: "alert",
+		name: "Checkout error rate",
+		check: compared([part("fired", 3, 3)], "The same as in the old tool"),
+	}),
+	...Arr.take(
+		Arr.filter(
+			MIGRATION_ITEMS,
+			({ kind, check_state }) => kind === "dashboard" && check_state === "matches",
+		),
+		6,
+	),
+]
+
+export const ALL_THE_SAME_DAYS = Arr.filter(MIGRATION_DAYS, (day) => day.maple_records === day.source_records)
 
 const summaryOf = (migration: V2Migration, usage: number): V2MigrationSummary => ({
 	object: "migration_summary",

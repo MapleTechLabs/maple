@@ -447,8 +447,12 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 			}
 		case "turn_on_alerts": {
 			const ready = migration?.alerts_to_turn_on ?? []
+			const [only, ...others] = ready
 			return {
-				title: `Turn on ${countLabel(ready.length, "alert")} in Maple`,
+				title:
+					only !== undefined && others.length === 0
+						? `Turn on “${only.name}” in Maple`
+						: `Turn on ${countLabel(ready.length, "alert")} in Maple`,
 				detail:
 					ready.length === 1
 						? "It fires when your old one does, so you may get both. You can also turn it on later under Alerts."

@@ -8,6 +8,9 @@ import { migrationPageSpec } from "../../pages/migration"
 import type { MigrationModel } from "../../pages/migration/def"
 import { sidebarBadge } from "../../pages/migration/derive"
 import {
+	ALL_THE_SAME,
+	ALL_THE_SAME_DAYS,
+	ALL_THE_SAME_ITEMS,
 	CARD_IN_IMPORT,
 	LONG_NAMES,
 	MIGRATION_AT,
@@ -45,6 +48,11 @@ const ITEMS = [
 	"card-in-import",
 	"history-only",
 	"long-quiet",
+	"one-alert",
+	"results-dashboards",
+	"results-history",
+	"results-alerts",
+	"results-failed",
 	"past-connect",
 	"past-find",
 	"past-live",
@@ -102,6 +110,18 @@ const answersOf = (item: Item): MigrationAnswers => {
 					agent_last_seen_at: "2026-12-18T09:00:00.000Z",
 				}),
 			}
+		case "one-alert":
+		case "results-dashboards":
+			return {
+				migration: Effect.succeed(ALL_THE_SAME),
+				items: Effect.succeed(ALL_THE_SAME_ITEMS),
+				days: Effect.succeed(ALL_THE_SAME_DAYS),
+			}
+		case "results-history":
+		case "results-alerts":
+			return { migration: Effect.succeed(MIGRATION_AT.review_check) }
+		case "results-failed":
+			return { migration: Effect.succeed(MIGRATION_AT.checking), items: DOWN, days: DOWN }
 		case "past-connect":
 		case "past-find":
 		case "past-live":
@@ -156,6 +176,13 @@ const seedOf = (item: Item): Partial<MigrationModel> => {
 					question: { _tag: "SkipTool", tool: "datadog", name: "Datadog" },
 				},
 			}
+		case "results-dashboards":
+		case "results-failed":
+			return { openResult: { row: "dashboard", isAll: false, cursors: [] } }
+		case "results-history":
+			return { openResult: { row: "history", isAll: false, cursors: [] } }
+		case "results-alerts":
+			return { openResult: { row: "alert", isAll: false, cursors: [] } }
 		case "past-connect":
 			return { openStep: { migrationId: MIGRATION_ID, step: "connect" } }
 		case "past-find":

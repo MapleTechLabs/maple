@@ -4,11 +4,13 @@ import type { Html } from "effect/ui/html"
 import type { MigrationItemKind } from "@maple/domain/migration/model"
 import type * as Policy from "@maple/domain/policy"
 import { countLabel } from "@maple/ui/lib/format"
+import { cn } from "@maple/ui/lib/utils"
 import { CopyButtonView } from "@maple/views/kit/CopyButton"
 import { Button } from "@maple/views/kit/Button"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
+import { Pressable } from "@maple/views/kit/Pressable"
 import { DividedList } from "@maple/views/kit/Rule"
-import { HStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { GatedControl } from "../../kit/GatedControl"
 import type { Grants } from "../../kit/session-grants"
@@ -64,6 +66,89 @@ export const LineRow = (h: H, options: LineOptions) =>
 
 export const RowList = (h: H, rows: ReadonlyArray<Part>) =>
 	DividedList(h, { as: "ul", bordered: false }).children(rows)
+
+type OpenRowOptions = Readonly<{
+	/** The id of what the row opens to. */
+	id: string
+	isOpen: boolean
+	canOpen: boolean
+	onToggle: MigrationMessage
+	mark: Part
+	title: string
+	/** A quiet line under the title. */
+	note?: string | null | undefined
+	detail: string
+	trailing: Part | false
+	body: () => ReadonlyArray<Part | false>
+}>
+
+/** A row in the columns of `LineRow` that opens to more about it. */
+export const OpenRow = (h: H, options: OpenRowOptions) => {
+	const { id, isOpen, canOpen, note } = options
+	return h.li.key(id).children(
+		Pressable(h, {
+			isDisabled: !canOpen,
+			className:
+				"flex min-h-10.5 w-full items-center gap-3 px-4 py-1.5 text-left enabled:hover:bg-surface-sunken enabled:active:bg-surface-sunken disabled:opacity-100",
+		})
+			.attrs({
+				"aria-expanded": isOpen ? "true" : "false",
+				"aria-controls": isOpen ? id : undefined,
+			})
+			.on("click", options.onToggle)
+			.children(
+				Icon(h, "ChevronRightIcon", {
+					size: 14,
+					className: cn(
+						"shrink-0 text-muted-foreground transition-transform",
+						isOpen && "rotate-90",
+						!canOpen && "invisible",
+					),
+				}),
+				VStack(h, {
+					as: "span",
+					gap: "0.5",
+					grow: true,
+					shrink: true,
+					className: "@2xl/page:flex-row @2xl/page:items-center @2xl/page:gap-4",
+				}).children(
+					HStack(h, {
+						as: "span",
+						gap: "2",
+						className: "@2xl/page:w-60 @2xl/page:shrink-0",
+					}).children(
+						options.mark,
+						VStack(h, { as: "span", gap: "0", shrink: true }).children(
+							Typography(h, {
+								as: "span",
+								size: "ui",
+								weight: "medium",
+								className: "wrap-anywhere",
+							}).children(options.title),
+							note !== undefined &&
+								note !== null &&
+								Typography(h, { as: "span", size: "xs", tone: "muted" }).children(note),
+						),
+					),
+					Typography(h, {
+						as: "span",
+						size: "ui",
+						tone: "muted",
+						className: "wrap-anywhere",
+					}).children(options.detail),
+				),
+				options.trailing,
+			),
+		isOpen &&
+			VStack(h, { gap: "3", align: "start", className: "px-4 pt-1 pb-4 @2xl/page:ps-10.5" })
+				.id(id)
+				.children(...options.body()),
+	)
+}
+
+/** The entries of an open row, in a box of their own. */
+export const RowBox = (h: H) =>
+	h.div.class("w-full overflow-hidden rounded-lg border border-border bg-background")
 
 type CopyPromptOptions<M> = Readonly<{
 	source: CopySource
@@ -148,7 +233,7 @@ export const ChangeButton = (h: H, state: PageState, options: ChangeButtonOption
 /** Turns on these alerts, from the page and from the list of them. */
 export const TurnOnAlertsButton = (h: H, state: PageState, itemIds: ReadonlyArray<string>) =>
 	ChangeButton(h, state, {
-		label: `Turn on ${countLabel(itemIds.length, "alert")}`,
+		label: itemIds.length === 1 ? "Turn on alert" : `Turn on ${countLabel(itemIds.length, "alert")}`,
 		kind: "enable_alerts",
 		message: MigrationMessage.ClickedTurnOnAlerts({ itemIds }),
 		permission: "alerts:manage",

@@ -31,7 +31,7 @@ import {
 } from "./format"
 import { migrationPrompt, promptSentence } from "./prompt"
 import { markOf } from "./ToolMark"
-import { differenceLabel } from "./view-sheets"
+import { differenceLabel } from "./view-comparison"
 import { nowText } from "./words"
 
 const CLOCK = { nowMs: MIGRATION_NOW, timeZone: "UTC" }
