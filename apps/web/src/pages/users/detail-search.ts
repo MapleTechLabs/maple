@@ -76,17 +76,13 @@ const HOUR_MS = 3_600_000
 const DAY_MS = Num.multiply(24, HOUR_MS)
 
 /**
- * The calendar's window: the last 365 UTC days, ending on the current hour so its request key holds
- * steady within the hour. It ignores the page's time range.
+ * The calendar's window: the last 365 UTC days, to the end of the current hour, so it holds the
+ * newest activity and its request key is steady within the hour. It ignores the page's time range.
  */
 export const calendarWindow = (nowMs: number) => {
-	const endMs = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
-	const startMs = Num.multiply(
-		Math.floor(
-			Num.divideUnsafe(Num.subtract(endMs, Num.multiply(Num.decrement(CALENDAR_DAYS), DAY_MS)), DAY_MS),
-		),
-		DAY_MS,
-	)
+	const endMs = Num.multiply(Num.increment(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS))), HOUR_MS)
+	const firstDay = Num.subtract(Math.floor(Num.divideUnsafe(nowMs, DAY_MS)), Num.decrement(CALENDAR_DAYS))
+	const startMs = Num.multiply(firstDay, DAY_MS)
 	return { startTime: formatWarehouseDateTime(startMs), endTime: formatWarehouseDateTime(endMs) }
 }
 

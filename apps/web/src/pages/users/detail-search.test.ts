@@ -6,6 +6,7 @@ import { AppRoute, urlToAppRoute } from "../../route"
 import {
 	activeNamespace,
 	activityHref,
+	calendarWindow,
 	detailInputs,
 	issueHref,
 	mcpSessionHref,
@@ -206,5 +207,12 @@ describe("operationTracesHref", () => {
 			value: "/cart",
 			or: expect.arrayContaining([{ key: "url.path", value: "/cart" }]),
 		})
+	})
+})
+
+it("reads the calendar to the end of the current hour, over 365 days", () => {
+	expect(calendarWindow(Date.UTC(2026, 10, 22, 23, 30))).toEqual({
+		startTime: "2025-11-23 00:00:00",
+		endTime: "2026-11-23 00:00:00",
 	})
 })
