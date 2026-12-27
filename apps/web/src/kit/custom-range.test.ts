@@ -4,7 +4,7 @@ import { Option } from "effect"
 import { appliedRange, dayAfterKey, focusedDay, init, isEndBeforeStart } from "./custom-range"
 
 const TODAY = Calendar.make(2026, 12, 28)
-const seed = { startTime: null, endTime: null, timeZone: "UTC", today: TODAY, lastDay: TODAY }
+const seed = { startTime: null, endTime: null, timeZone: "UTC", lastDay: TODAY }
 
 describe("custom range", () => {
 	it("opens on the shown window's first month, else on today's", () => {

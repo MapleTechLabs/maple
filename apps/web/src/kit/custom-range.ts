@@ -19,9 +19,7 @@ export const Model = Schema.Struct({
 	/** The first of the two months shown (starts on the window's first month, else today's). */
 	viewYear: Schema.Number,
 	viewMonth: Schema.Number,
-	/** The browser's day, which carries the today dot. */
-	today: CalendarDate,
-	/** Days after this are disabled, today judged in the selected zone. */
+	/** Today in the selected zone: it carries the dot, and later days are disabled. */
 	lastDay: CalendarDate,
 	maybeFrom: Schema.Option(CalendarDate),
 	maybeTo: Schema.Option(CalendarDate),
@@ -51,19 +49,17 @@ export interface Seed {
 	readonly startTime: string | null
 	readonly endTime: string | null
 	readonly timeZone: string
-	readonly today: CalendarDate
 	readonly lastDay: CalendarDate
 }
 
 export const init = (seed: Seed): Model => {
 	const start = Option.map(validEnd(seed.startTime), (value) => wallClock(value, seed.timeZone))
 	const end = Option.map(validEnd(seed.endTime), (value) => wallClock(value, seed.timeZone))
-	const shown = Option.match(start, { onNone: () => seed.today, onSome: (part) => part.day })
+	const shown = Option.match(start, { onNone: () => seed.lastDay, onSome: (part) => part.day })
 	return {
 		timeZone: seed.timeZone,
 		viewYear: shown.year,
 		viewMonth: shown.month,
-		today: seed.today,
 		lastDay: seed.lastDay,
 		maybeFrom: Option.map(start, (part) => part.day),
 		maybeTo: Option.map(end, (part) => part.day),
@@ -73,14 +69,11 @@ export const init = (seed: Seed): Model => {
 	}
 }
 
-/** The days the custom tab needs from the clock: the browser's today and the zone's. */
+/** The day the custom tab needs from the clock: today in the selected zone. */
 export const readToday = (timeZone: string) =>
-	Effect.all({ today: Calendar.today.local, lastDay: Calendar.today.inZone(timeZone) }).pipe(
-		Effect.map(({ today, lastDay }) => ({
-			today: Calendar.make(today.year, today.month, today.day),
-			lastDay: Calendar.make(lastDay.year, lastDay.month, lastDay.day),
-		})),
-	)
+	Effect.map(Calendar.today.inZone(timeZone), ({ year, month, day }) => ({
+		lastDay: Calendar.make(year, month, day),
+	}))
 
 const TIME_INPUT = /^(\d{2}):(\d{2})$/
 

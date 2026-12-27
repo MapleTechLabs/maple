@@ -28,7 +28,6 @@ export const CustomRangeSeed = Schema.Struct({
 	startTime: Schema.NullOr(Schema.String),
 	endTime: Schema.NullOr(Schema.String),
 	timeZone: Schema.String,
-	today: CalendarDate,
 	lastDay: CalendarDate,
 })
 export type CustomRangeSeed = typeof CustomRangeSeed.Type
@@ -123,7 +122,7 @@ const flagsOf = (
 	return {
 		isDisabled: Calendar.isAfter(date, model.lastDay),
 		isOutside,
-		isToday: Calendar.isEqual(date, model.today),
+		isToday: Calendar.isEqual(date, model.lastDay),
 		isSelected,
 		isRangeStart: isComplete && Calendar.isEqual(date, from),
 		isRangeEnd: isComplete && Calendar.isEqual(date, to),
@@ -291,7 +290,7 @@ const tabbableOf = (model: RangeModel, first: CalendarDate): CalendarDate => {
 		Option.firstSomeOf([
 			Option.filter(model.maybeFocused, isShown),
 			Option.filter(model.maybeFrom, isShown),
-			Option.filter(Option.some(model.today), isShown),
+			Option.filter(Option.some(model.lastDay), isShown),
 		]),
 		() => first,
 	)
