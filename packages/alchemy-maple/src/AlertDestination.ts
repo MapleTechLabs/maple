@@ -47,7 +47,7 @@ type DestinationVariant =
 	| (DestinationBaseProps & { type: "email"; member_user_ids: string[] })
 	/** A team in the Linear workspace connected on Maple's Integrations page. */
 	| (DestinationBaseProps & { type: "linear"; team_id: string })
-	/** A channel in a chat workspace linked in Maple (`chatw_…`). Changing the workspace replaces it. */
+	/** A channel in a chat workspace linked in Maple (`chatw_…`, also required to adopt one). Changing the workspace replaces it. */
 	| (DestinationBaseProps & { type: "chat"; workspace_id: string; channel_id: string })
 
 export type AlertDestinationProps = ExclusiveVariant<DestinationVariant>
@@ -232,9 +232,7 @@ export const AlertDestinationProvider = () =>
 						news.type === "chat" &&
 						(olds?.type === "chat"
 							? news.workspace_id !== olds.workspace_id
-							: // A raw UUID cannot be compared with the public ID the API returns.
-								Str.startsWith("chatw_")(news.workspace_id) &&
-								news.workspace_id !== observed.chat_workspace_id)
+							: news.workspace_id !== observed.chat_workspace_id)
 					) {
 						return yield* refuseReplacingAdopted(observed.id, "workspace_id")
 					}

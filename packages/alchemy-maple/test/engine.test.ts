@@ -686,18 +686,21 @@ describe("Alchemy engine lifecycle", () => {
 					Effect.all({ slo: Slo("slo", sloProps), node: ScrapeTarget("node", { name: "Nodes" }) }),
 				)
 				expect(node.scrapeTargetId).toBe(target.id)
-				const moved = yield* Effect.exit(
-					h.stack("chat").deploy(
-						AlertDestination("chat", {
-							destinationId: chat.id,
-							type: "chat",
-							name: "Chat",
-							workspace_id: "chatw_2",
-							channel_id: "C1",
-						}),
-					),
-				)
-				expect(Exit.isFailure(moved)).toBe(true)
+				// The API answers with the public ID, so a raw UUID cannot be matched to it.
+				for (const workspace of ["chatw_2", "4f9d1a7e-0c1b-4a57-9a43-2f1f9ad0c111"]) {
+					const moved = yield* Effect.exit(
+						h.stack(`chat-${workspace}`).deploy(
+							AlertDestination("chat", {
+								destinationId: chat.id,
+								type: "chat",
+								name: "Chat",
+								workspace_id: workspace,
+								channel_id: "C1",
+							}),
+						),
+					)
+					expect(Exit.isFailure(moved)).toBe(true)
+				}
 			}),
 		)
 	})
