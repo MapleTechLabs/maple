@@ -43,8 +43,27 @@ import {
 import type { MapleDb } from "@maple/db/client"
 import { Number as Num, Array as Arr, DateTime, Effect, Option, Schema } from "effect"
 import { queuedDeliveryEventRow } from "@maple/backend-notifications/alert-delivery-rows"
+import { storedLifecycleEvent } from "@maple/backend-notifications/delivery/stored-event"
+import { StoredDeliveryPayloadSchema } from "@maple/backend-notifications/delivery/stored-payload"
 
 const decodeIncidentEventId = Schema.decodeUnknownSync(AlertIncidentEventId)
+
+const decodeStoredPayload = Schema.decodeUnknownOption(StoredDeliveryPayloadSchema)
+
+/** The step's own envelope: the first page's would repeat its id, which a receiver dedupes on. */
+const stepEvent = (orgId: OrgId, stored: unknown, nowMs: number) =>
+	Option.match(
+		Option.flatMap(decodeStoredPayload(stored), (payload) =>
+			storedLifecycleEvent(orgId, payload, {
+				eventType: "trigger",
+				incidentStatus: "open",
+				value: payload.observed?.value ?? null,
+				sampleCount: payload.observed?.sampleCount ?? null,
+				occurredAtMs: nowMs,
+			}),
+		),
+		{ onNone: () => undefined, onSome: (event) => ({ event }) },
+	)
 
 const LIVE_STATUSES = ["active", "acknowledged"] as const
 
@@ -646,6 +665,7 @@ export const applyEscalationPlan = (db: MapleDb, input: ApplyEscalationPlanInput
 				// returned by the winning update, including any refresh since selection.
 				const payload = {
 					...moved.payloadJson,
+					...stepEvent(row.orgId, moved.payloadJson, nowMs),
 					sentAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
 					escalation: {
 						chainId: row.chainId,

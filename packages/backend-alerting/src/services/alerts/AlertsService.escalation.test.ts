@@ -246,6 +246,14 @@ describe("escalation chains", () => {
 			assert.deepStrictEqual(yield* runRows(testDb, orgId), [
 				{ status: "exhausted", steps_sent: 2, chain_name: "API escalation" },
 			])
+			// A receiver that dedupes on the CloudEvents id must not drop the later step.
+			const events = yield* Effect.promise(() =>
+				testDb.pglite.query<{ id: string }>(
+					"select distinct payload_json->'event'->>'id' as id from alert_delivery_events where org_id = $1",
+					[orgId],
+				),
+			)
+			assert.lengthOf(events.rows, 2)
 		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
 	})
 
