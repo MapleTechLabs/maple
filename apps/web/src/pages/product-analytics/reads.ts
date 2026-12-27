@@ -26,7 +26,7 @@ const BREAKDOWN_LIMIT = 50
 /** Pages a page step's input offers. */
 const PAGES_LIMIT = 100
 /** Property keys the breakdown picker offers. */
-const ATTRIBUTE_KEYS_LIMIT = 30
+const ATTRIBUTE_KEYS_LIMIT = 200
 
 export type Reads = Readonly<{
 	breakdowns: BreakdownsArgs
