@@ -570,6 +570,33 @@ describe("ScrapeTargetsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
+	it.effect("refuses credentials for a target whose auth type takes none", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const service = yield* ScrapeTargetsService
+			const orgId = asOrgId("org_1")
+			const target = yield* service.create(
+				orgId,
+				new CreateScrapeTargetRequest({
+					name: "Node Exporter",
+					url: "https://metrics.example.com/metrics",
+				}),
+			)
+			const authCredentials = JSON.stringify({ token: "new-token" })
+			const error = yield* service
+				.update(orgId, target.id, new UpdateScrapeTargetRequest({ authCredentials }))
+				.pipe(Effect.flip)
+			assert.strictEqual(error._tag, "@maple/http/errors/ScrapeTargetValidationError")
+
+			const updated = yield* service.update(
+				orgId,
+				target.id,
+				new UpdateScrapeTargetRequest({ authType: "bearer", authCredentials }),
+			)
+			assert.isTrue(updated.hasCredentials)
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
 	it.effect("refuses to carry stored credentials to a new origin", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
