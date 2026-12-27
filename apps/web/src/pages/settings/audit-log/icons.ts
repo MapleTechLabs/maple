@@ -91,6 +91,7 @@ const VERB_ICONS = {
 	update_posted: "PaperPlaneIcon",
 	invite_sent: "PaperPlaneIcon",
 	resolved: "CheckIcon",
+	completed: "CheckIcon",
 	acknowledged: "CheckIcon",
 	unacknowledged: "ArrowRotateAnticlockwiseIcon",
 	dismissed: "CircleXmarkIcon",

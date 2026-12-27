@@ -1,10 +1,10 @@
 import { makeLoginSelfHosted } from "@maple/auth"
 import { describe, expect, it } from "vitest"
-import { Array as Arr, Context, Effect, Layer, Option, Redacted, Scope } from "effect"
+import { Array as Arr, Context, Effect, Layer, Option, Redacted, Scope, String as Str } from "effect"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { HttpEffect } from "alchemy/Http"
 import { type AppGraph, buildApp, graphForPath } from "../worker/http"
-import { offlinePorts } from "../../test/offline-http-ports"
+import { offlinePorts, offlinePortsWith } from "../../test/offline-http-ports"
 
 interface Call {
 	readonly method: "GET" | "POST"
@@ -141,5 +141,20 @@ describe("dashboard boot graph", () => {
 		const answer = await request(boot, { method: "GET", path: "/internal/billing/usage" }, session)
 		expect(answer.status).toBe(400)
 		expect(answer.body).toContain("V1RequestValidationError")
+	})
+
+	// Every org's Admin role holds the permission; only Maple's own org has the page behind it.
+	it("reports the feedback triage permission to Maple's own organization only", async () => {
+		const session = `Bearer ${(await login()).token}`
+		for (const [internalOrg, isListed] of [
+			["default", true],
+			["org_maple_internal", false],
+		] as const) {
+			const ports = offlinePortsWith({ MAPLE_INTERNAL_ORG_ID: internalOrg })
+			const boot = await Effect.runPromise(buildApp(Context.empty(), ports, "boot"))
+			const answer = await request(boot, SESSION, session)
+			expect(Str.includes("agent_feedback:triage")(answer.body), internalOrg).toBe(isListed)
+			expect(answer.body).toContain("organization:manage")
+		}
 	})
 })

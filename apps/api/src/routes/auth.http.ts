@@ -106,8 +106,23 @@ export const HttpAuthLive = HttpApiBuilder.group(MapleApi, "auth", (handlers) =>
 	Effect.gen(function* () {
 		const auth = yield* AuthService
 		const apiKeys = yield* ApiKeysService
+		const internalOrgId = Option.getOrUndefined((yield* Env).MAPLE_INTERNAL_ORG_ID)
 		return handlers
-			.handle("session", () => CurrentTenant.Context)
+			.handle("session", () =>
+				Effect.map(CurrentTenant.Context, (tenant) =>
+					// Every org's Admin role carries the Maple team's triage permission, which works only in
+					// Maple's own org. The dashboard elsewhere is not told about a page it cannot open.
+					tenant.orgId === internalOrgId
+						? tenant
+						: new CurrentTenant.TenantSchema({
+								...tenant,
+								permissions: Arr.filter(
+									tenant.permissions,
+									(permission) => permission !== "agent_feedback:triage",
+								),
+							}),
+				),
+			)
 			.handle("sessionRefresh", () =>
 				Effect.gen(function* () {
 					const request = yield* HttpServerRequest.HttpServerRequest

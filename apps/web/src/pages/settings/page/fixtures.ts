@@ -109,6 +109,14 @@ import {
 	UnlinkBillingOrg,
 } from "../billing/commands"
 import { seededBillingTab } from "../billing/BillingTab"
+import {
+	RefreshAgentFeedback,
+	seededAgentFeedbackTab,
+	SetAgentFeedbackStatus,
+} from "../agent-feedback/AgentFeedbackTab"
+import type { AgentFeedbackTabModel } from "../agent-feedback/model"
+import { ListAgentFeedback } from "../../../queries/settings-agent-feedback"
+import type { AgentFeedbackListResponse } from "@maple/domain/http"
 import { RefreshAuditLog, ScrollToAuditEntry, seededAuditLogTab } from "../audit-log/AuditLogTab"
 import type { AuditLogTabModel } from "../audit-log/model"
 import {
@@ -320,6 +328,8 @@ export type SettingsAnswers = Readonly<{
 	/** The SSO & SCIM tab's reads; each never answers unless given. */
 	sso?: Answer<EnterpriseSsoDocument> | undefined
 	ssoMembers?: Answer<ReadonlyArray<SsoMemberOption>> | undefined
+	/** The agent feedback's first page; never answers unless given. */
+	agentFeedback?: Answer<AgentFeedbackListResponse> | undefined
 }>
 
 export type BillingAnswers = Readonly<{
@@ -527,6 +537,9 @@ const fixtureData = (answers: SettingsAnswers) =>
 		AttachSsoAddOn.toLayer(() => Effect.never),
 		OpenSsoAddOnCheckout.toLayer(() => Effect.void),
 		RefreshSso.toLayer(() => Effect.void),
+		ListAgentFeedback.toLayer(() => answers.agentFeedback ?? Effect.never),
+		RefreshAgentFeedback.toLayer(() => Effect.void),
+		SetAgentFeedbackStatus.toLayer(() => Effect.never),
 	)
 
 /** The page's props in `org_parity` at UTC on a desktop viewport; Clerk mode reads the session. */
@@ -559,6 +572,7 @@ export type SettingsSeeds = Readonly<{
 	ingestion?: Partial<IngestionTabModel> | undefined
 	dataPlatform?: Partial<DataPlatformTabModel> | undefined
 	sso?: Partial<SsoTabModel> | undefined
+	agentFeedback?: Partial<AgentFeedbackTabModel> | undefined
 }>
 
 /** The page with its Model and tabs entered with `seeds`, not yet provided. */
@@ -585,6 +599,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 			ingestion: seededIngestionTab(seeds.ingestion ?? {}),
 			dataPlatform: seededDataPlatformTab(seeds.dataPlatform ?? {}),
 			sso: seededSsoTab(seeds.sso ?? {}),
+			agentFeedback: seededAgentFeedbackTab(seeds.agentFeedback ?? {}),
 		},
 		SETTINGS_NOW,
 		seeds.page,

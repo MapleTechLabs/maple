@@ -229,6 +229,7 @@ export const settingsTabValues = [
 	"retention",
 	"setup-health",
 	"automation",
+	"agent-feedback",
 ] as const
 
 export const ISSUE_TABS = ["overview", "occurrences", "activity", "grouping"] as const
@@ -336,6 +337,11 @@ const settingsSearchFields = {
 	affected: StringParam,
 	request: StringParam,
 	entry: StringParam,
+	// The Agent feedback tab's filters, beside `kind`.
+	status: StringParam,
+	impact: StringParam,
+	q: StringParam,
+	organization: StringParam,
 	// Ingestion deep links from empty states: preselect a supported framework or setup tab.
 	framework: optionalSupportedLiteral(FRAMEWORK_IDS),
 	setupTab: optionalSupportedLiteral(INGESTION_SETUP_TABS),

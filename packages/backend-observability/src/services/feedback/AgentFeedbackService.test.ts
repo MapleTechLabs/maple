@@ -3,6 +3,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Order, Result, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/domain/http"
+import { AgentFeedbackId } from "@maple/primitives"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { testEnv } from "@maple/backend-vcs/__tests__/harness"
 import { AgentFeedbackService } from "./AgentFeedbackService"
@@ -104,7 +105,7 @@ describe("AgentFeedbackService", () => {
 			yield* service.submit(ORG, USER, {
 				kind: "improvement",
 				summary: "runXsql decoy",
-				reason: "Matches run_sql only if `_` is a wildcard",
+				reason: "Matches only if `_` is a wildcard",
 				relatedTo: "runXsql",
 				agent: { type: "coding_agent" },
 				source: "mcp",
@@ -115,6 +116,7 @@ describe("AgentFeedbackService", () => {
 				impact: "minor",
 				summary: "search_traces description is vague",
 				reason: "Guessed the filter",
+				details: "Asked for 100% of the traces",
 				relatedTo: "Search_Traces",
 				agent: { type: "chat_assistant" },
 				source: "api",
@@ -212,6 +214,126 @@ describe("AgentFeedbackService", () => {
 					}),
 				)
 			}),
+		)
+
+		it.effect("searches everything the agent wrote as literal text", () =>
+			provide(
+				Effect.gen(function* () {
+					const service = yield* seed
+					const summaries = (search: string) =>
+						service
+							.triage(INTERNAL_ADMIN, { limit: 10, search })
+							.pipe(Effect.map(Arr.map((row) => row.summary)))
+					assert.deepStrictEqual(yield* summaries("VALID query"), ["run_sql rejects a valid query"])
+					assert.deepStrictEqual(yield* summaries("run_sql"), ["run_sql rejects a valid query"])
+					assert.deepStrictEqual(yield* summaries("needed a"), ["run_sql rejects a valid query"])
+					assert.deepStrictEqual(yield* summaries("%"), ["search_traces description is vague"])
+					assert.strictEqual((yield* summaries("  ")).length, 3)
+				}),
+			),
+		)
+
+		it.effect("pages past reports sent in the same millisecond without a gap or a repeat", () =>
+			provide(
+				Effect.gen(function* () {
+					const service = yield* seed
+					const all = yield* service.triage(INTERNAL_ADMIN, { limit: 10 })
+					const paged = yield* Effect.reduce(
+						Arr.range(1, 4),
+						() => [] as typeof all,
+						(seen) =>
+							service
+								.triage(INTERNAL_ADMIN, { limit: 1, before: seen[seen.length - 1] })
+								.pipe(Effect.map((page) => [...seen, ...page])),
+					)
+					assert.deepStrictEqual(paged, all)
+				}),
+			),
+		)
+	})
+
+	describe("setStatus", () => {
+		const MAINTAINER = { ...INTERNAL_ADMIN, userId: Schema.decodeSync(UserId)("user_maintainer") }
+		const SECOND = { ...INTERNAL_ADMIN, userId: Schema.decodeSync(UserId)("user_second") }
+		const submitted = Effect.gen(function* () {
+			const service = yield* AgentFeedbackService
+			const feedback = yield* service.submit(ORG, USER, {
+				kind: "bug",
+				summary: "run_sql rejects a valid query",
+				reason: "Needed a count",
+				agent: { type: "coding_agent" },
+				source: "mcp",
+			})
+			return { service, id: feedback.id }
+		})
+
+		it.effect("marks another org's report done once, and open again", () =>
+			provide(
+				Effect.gen(function* () {
+					const { service, id } = yield* submitted
+					const count = (status: "open" | "done") =>
+						service
+							.triage(INTERNAL_ADMIN, { limit: 10, status })
+							.pipe(Effect.map((rows) => rows.length))
+					assert.deepStrictEqual([yield* count("open"), yield* count("done")], [1, 0])
+
+					const first = yield* service.setStatus(MAINTAINER, id, "done")
+					assert.isTrue(first.changed)
+					assert.strictEqual(first.feedback.done?.by, MAINTAINER.userId)
+					assert.deepStrictEqual([yield* count("open"), yield* count("done")], [0, 1])
+
+					// A second admin's click does not take over who did it.
+					yield* TestClock.adjust("1 minute")
+					const second = yield* service.setStatus(SECOND, id, "done")
+					assert.isFalse(second.changed)
+					assert.deepStrictEqual(second.feedback.done, first.feedback.done)
+
+					const reopened = yield* service.setStatus(SECOND, id, "open")
+					assert.isTrue(reopened.changed)
+					assert.strictEqual(reopened.feedback.done, null)
+					assert.isFalse((yield* service.setStatus(SECOND, id, "open")).changed)
+				}),
+			),
+		)
+
+		it.effect("refuses everyone but an admin of Maple's org, and changes nothing", () =>
+			provide(
+				Effect.gen(function* () {
+					const { service, id } = yield* submitted
+					const callers = [
+						{ ...MAINTAINER, orgId: ORG },
+						{ ...MAINTAINER, permissions: Policy.grantsOf(["org:engineer"]) },
+					]
+					const tags = yield* Effect.forEach(callers, (caller) =>
+						service.setStatus(caller, id, "done").pipe(
+							Effect.flip,
+							Effect.map((error) => error._tag),
+						),
+					)
+					assert.deepStrictEqual(tags, [
+						"@maple/http/errors/AgentFeedbackTriageForbiddenError",
+						"@maple/http/errors/AgentFeedbackTriageForbiddenError",
+					])
+					const [row] = yield* service.triage(INTERNAL_ADMIN, { limit: 10 })
+					assert.strictEqual(row?.done, null)
+				}),
+			),
+		)
+
+		it.effect("answers an unknown report with not found", () =>
+			provide(
+				Effect.gen(function* () {
+					const { service } = yield* submitted
+					const error = yield* Effect.flip(
+						service.setStatus(
+							MAINTAINER,
+							Schema.decodeSync(AgentFeedbackId)("00000000-0000-4000-8000-000000000000"),
+							"done",
+						),
+					)
+					assert.strictEqual(error._tag, "@maple/http/errors/AgentFeedbackNotFoundError")
+				}),
+			),
 		)
 	})
 })

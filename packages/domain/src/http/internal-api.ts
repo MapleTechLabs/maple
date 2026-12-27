@@ -1,4 +1,5 @@
 import { HttpApi, OpenApi } from "effect/http-api"
+import { AgentFeedbackTriageApiGroup } from "./agent-feedback-triage"
 import { AiModelsInternalApiGroup } from "./ai-models"
 import { AiEvaluationsInternalApiGroup } from "./ai-evaluations"
 import { AiSessionsInternalApiGroup } from "./ai-sessions"
@@ -71,6 +72,7 @@ import { ApiSchemaErrors, ApiUnexpectedErrors } from "./api-boundary"
  * It shares `MapleApi`'s error envelope (`api-boundary.ts`), which `apps/web` decodes.
  */
 export class MapleInternalApi extends HttpApi.make("MapleInternalApi")
+	.add(AgentFeedbackTriageApiGroup)
 	.add(AiModelsInternalApiGroup)
 	.add(AiSessionsInternalApiGroup)
 	.add(AiEvaluationsInternalApiGroup)

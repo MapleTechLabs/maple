@@ -142,6 +142,16 @@ describe("/settings grants", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("shows Agent feedback only to a hosted session the API gave the triage permission", () => {
+		const canOpen = (state: SettingsReads) => activeTabOf(state) === "agent-feedback"
+		expect.soft(canOpen(reads(ADMIN, "agent-feedback"))).toBe(true)
+		expect.soft(canOpen(reads(MEMBER, "agent-feedback"))).toBe(false)
+		// Any other organization's admin: the session leaves the permission out.
+		const customerAdmin = Arr.filter(ADMIN, (permission) => permission !== "agent_feedback:triage")
+		expect.soft(canOpen(reads(customerAdmin, "agent-feedback"))).toBe(false)
+		expect.soft(canOpen({ ...reads(ADMIN, "agent-feedback"), requiresSession: false })).toBe(false)
+	})
+
 	it("edits the name, changes the logo and deletes the organization only with `organization:manage`", async () => {
 		for (const [_name, grants] of [
 			["an admin", ADMIN],

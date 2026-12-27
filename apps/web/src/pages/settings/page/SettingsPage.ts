@@ -27,6 +27,12 @@ import { KeysTab, keysTabLayers } from "../keys/KeysTab"
 import { canCreateApiKey } from "../keys/model"
 import { McpTab, mcpTabLayers } from "../mcp/McpTab"
 import { BillingTab, billingTabLayers } from "../billing/BillingTab"
+import {
+	AgentFeedbackTab,
+	agentFeedbackTabLayers,
+	RefreshAgentFeedback,
+} from "../agent-feedback/AgentFeedbackTab"
+import { filtersOf as feedbackFiltersOf, isWaitingOf as isFeedbackWaiting } from "../agent-feedback/model"
 import { AuditLogTab, auditLogTabLayers } from "../audit-log/AuditLogTab"
 import { AiTab, aiTabLayers } from "../ai/AiTab"
 import { RetentionTab, retentionTabLayers } from "../retention/RetentionTab"
@@ -35,6 +41,8 @@ import { AutomationTab, automationTabLayers } from "../automation/AutomationTab"
 import { DataSourcesTab, dataSourcesTabLayers, screenOf } from "../data-sources/DataSourcesTab"
 import { Screen as DataSourcesScreen } from "../data-sources/model"
 import { connectButton as DataSourcesConnect } from "../data-sources/view-list"
+import { RefreshButton } from "@maple/views/kit/RefreshButton"
+import { ListAgentFeedback } from "../../../queries/settings-agent-feedback"
 import { ListDataSources } from "../../../queries/settings-data-sources"
 import { IngestionTab, ingestionTabLayers } from "../ingestion/IngestionTab"
 import { DataPlatformTab, dataPlatformTabLayers } from "../data-platform/DataPlatformTab"
@@ -109,6 +117,8 @@ export const SettingsPageMessage = UiSchema.TaggedEnum({
 	ClosedDomainsAdd: {},
 	/** The Data sources tab moved to another view, or the header's Connect opened the kind picker. */
 	ChangedDataSourcesScreen: { screen: DataSourcesScreen },
+	/** The Agent feedback header's Reload. */
+	ClickedReloadFeedback: {},
 	/** The Billing tab's checkout return settled: drop `checkout=complete` from the URL. */
 	SettledCheckout: { isConfirmed: Schema.Boolean },
 })
@@ -184,6 +194,14 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 				query: ListDataSources,
 				args: ({ props }) =>
 					props.search.tab === "data-sources" ? { orgId: props.context.orgId } : undefined,
+			},
+			// The Agent feedback header's Reload spins with the list: the tab's own read, once it is open.
+			agentFeedback: {
+				query: ListAgentFeedback,
+				args: ({ props, model }) =>
+					props.search.tab === "agent-feedback" && model.openedTabs.includes("agent-feedback")
+						? { orgId: props.context.orgId, filters: feedbackFiltersOf(props.search) }
+						: undefined,
 			},
 			// The Domains header offers Add domain only once the organization is known.
 			org: {
@@ -356,6 +374,12 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 							isClerk: props.context.requiresSession,
 						},
 					}),
+				"agent-feedback":
+					isBound("agent-feedback") &&
+					Component.child(tabs.agentFeedback, {
+						key: "agent-feedback",
+						props: { orgId, search: props.search, nowMs: model.nowMs, timeZone },
+					}),
 				billing:
 					isBound("billing") &&
 					Component.child(tabs.billing, {
@@ -427,6 +451,7 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 			ClickedAddDomain: ($) => $.evolve({ isDomainsAddOpen: true }),
 			ClosedDomainsAdd: ($) => $.evolve({ isDomainsAddOpen: false }),
 			ChangedDataSourcesScreen: ($, { screen }) => $.evolve({ dataSourcesScreen: screen }),
+			ClickedReloadFeedback: ($) => $.run(RefreshAgentFeedback.make({})),
 			// A confirmed plan also has the root re-read the app's customer (plan gate, quota banners).
 			SettledCheckout: ($, { isConfirmed }) =>
 				$.run(
@@ -507,6 +532,8 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 						return h.children.ai()
 					case "audit-log":
 						return h.children["audit-log"]()
+					case "agent-feedback":
+						return h.children["agent-feedback"]()
 					case "billing":
 						return h.children.billing()
 				}
@@ -544,7 +571,13 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 										AsyncResult.isSuccess(h.queries.org) && h.queries.org.value !== null
 										? AddDomainButton(h, SettingsPageMessage.ClickedAddDomain())
 										: null
-									: undefined
+									: active === "agent-feedback"
+										? RefreshButton(h, {
+												label: "Reload",
+												isPending: isFeedbackWaiting(h.queries.agentFeedback),
+												onRefresh: SettingsPageMessage.ClickedReloadFeedback(),
+											})
+										: undefined
 			return DashboardPage(
 				h,
 				{
@@ -589,6 +622,7 @@ export const SETTINGS_TABS: SettingsTabs = {
 	ingestion: IngestionTab,
 	dataPlatform: DataPlatformTab,
 	sso: SsoTab,
+	agentFeedback: AgentFeedbackTab,
 }
 
 export const SettingsPageNoDeps = makeSettingsPage(SETTINGS_TABS)
@@ -614,6 +648,7 @@ export const SettingsPage = SettingsPageNoDeps.pipe(
 		...automationTabLayers,
 		...dataSourcesTabLayers,
 		...ssoTabLayers,
+		...agentFeedbackTabLayers,
 		...appRequestsLayer,
 	]),
 )

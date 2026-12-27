@@ -31,6 +31,9 @@ export const AgentFeedback = PG.table("agent_feedback", {
 		/** `mcp` or `api`: the surface the feedback arrived on. */
 		source: PG.text,
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
+		/** When and by whom the Maple team marked it done; both null while it is open. */
+		doneAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "done_at" }),
+		doneBy: PG.column(PG.nullable(PG.brand(PG.text, UserId)), { name: "done_by" }),
 	},
 	primaryKey: ["id"],
 	indexes: [

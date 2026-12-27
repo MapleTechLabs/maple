@@ -18,7 +18,10 @@ import { Array as Arr, Record as Rec, String as Str } from "effect"
 export const AuditResources = {
 	agent: { prefix: PublicIdPrefixes.actor, verbs: ["registered"] },
 	/** Feedback about Maple sent by an agent; kind and agent type are in `metadata`. */
-	agent_feedback: { prefix: PublicIdPrefixes.agentFeedback, verbs: ["submitted"] },
+	agent_feedback: {
+		prefix: PublicIdPrefixes.agentFeedback,
+		verbs: ["submitted", "completed", "reopened", "read"],
+	},
 	/** Org-singleton OpenRouter key the org's AI turns run on; the key is never in `changes`. */
 	ai_provider_key: { verbs: ["updated", "deleted"] },
 	alert_destination: {
@@ -388,6 +391,9 @@ export const AuditResourceLabels = {
 export const AuditActionLabels = {
 	"agent.registered": "Registered agent",
 	"agent_feedback.submitted": "Sent feedback",
+	"agent_feedback.completed": "Marked agent feedback done",
+	"agent_feedback.reopened": "Reopened agent feedback",
+	"agent_feedback.read": "Read agent feedback across organizations",
 	"ai_provider_key.updated": "Updated AI provider key",
 	"ai_provider_key.deleted": "Removed AI provider key",
 	"alert_destination.created": "Created alert destination",
