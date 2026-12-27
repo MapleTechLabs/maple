@@ -6,6 +6,7 @@ import {
 	DependencyFindings,
 	DependencyScans,
 	DevicePolicyFindings,
+	FleetConnections,
 	OrgSsoConnections,
 	SecurityAuditTargets,
 	Sources,
@@ -500,6 +501,37 @@ it.effect("ComplianceService", () =>
 							cc71?.coverage ?? [],
 							(entry) => entry.key === "dependency_scanning" && entry.present,
 						),
+					)
+				}).pipe(Effect.provide(world.layer))
+			}
+		}
+		{
+			// counts a connected Fleet server as evidence only once its policies have been read
+			for (const findingsSyncedAt of [null, 1]) {
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const database = yield* Database
+					yield* database.execute((db) =>
+						db.run(
+							PG.insertInto(FleetConnections).values({
+								id: "fleet-1",
+								orgId,
+								baseUrl: "https://fleet.example.com",
+								tokenCiphertext: "c",
+								tokenIv: "i",
+								tokenTag: "t",
+								connectedByUserId: userId,
+								findingsSyncedAt,
+								createdAt: 1,
+								updatedAt: 1,
+							}),
+						),
+					)
+					const compliance = yield* ComplianceService
+					const iso = yield* compliance.controls(tenant, "iso27001")
+					assert.strictEqual(
+						statusOf(iso.controls, "A.8.1"),
+						findingsSyncedAt === null ? "no_evidence" : "passing",
 					)
 				}).pipe(Effect.provide(world.layer))
 			}
