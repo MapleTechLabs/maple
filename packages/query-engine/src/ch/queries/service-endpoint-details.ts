@@ -15,7 +15,7 @@ import { CHNumber } from "../schema"
 import { DateTimeUtcFromWarehouse, DateTimeUtcFromWarehouse64 } from "../../datetime"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam } from "../tables"
-import { utcHourFloor } from "./query-helpers"
+import { utcHourCeil, utcHourFloor } from "./query-helpers"
 import { httpEndpointCondition } from "./service-operations"
 
 export interface ServiceEndpointDetailsScopeOpts {
@@ -29,7 +29,7 @@ const scopeConditions = ($: DetailColumns, opts: ServiceEndpointDetailsScopeOpts
 	$.OrgId.eq(orgIdParam),
 	$.ServiceName.eq(opts.serviceName),
 	$.Hour.gte(utcHourFloor("startTime")),
-	$.Hour.lte(utcHourFloor("endTime")),
+	$.Hour.lt(utcHourCeil("endTime")),
 	opts.environments !== undefined && opts.environments.length > 0
 		? CH.inList($.DeploymentEnv, opts.environments)
 		: undefined,

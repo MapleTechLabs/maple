@@ -34,7 +34,9 @@ it("user activity rollup reads", () => {
 		expect.soft(sql).toContain("UserId = 'u_42'")
 		expect.soft(sql).toMatch(/ServiceNamespace IN \('storefront', 'billing'\)/)
 		expect.soft(sql).toContain("Hour >= toStartOfHour(toDateTime('2024-01-01 00:10:00'))")
-		expect.soft(sql).toContain("Hour <= toStartOfHour(toDateTime('2024-01-02 00:20:00'))")
+		expect
+			.soft(sql)
+			.toContain("Hour < toStartOfHour(addSeconds(toDateTime('2024-01-02 00:20:00'), 3599))")
 		expect.soft(sql).toContain("GROUP BY serviceName, serviceNamespace")
 		expect.soft(sql).not.toMatch(/\bLIMIT\b/)
 	}
