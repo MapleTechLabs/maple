@@ -285,15 +285,17 @@ struct IncidentCardView: View {
 			}
 
 			HStack(spacing: 6) {
-				if let first = card.serviceNames.first {
+				if let first = card.serviceNames?.first {
 					ServiceDot(serviceName: first)
 				}
-				Text(serviceLabel)
-					.font(Typo.tiny)
-					.foregroundStyle(Token.mutedForeground)
-					.lineLimit(1)
+				if !serviceLabel.isEmpty {
+					Text(serviceLabel)
+						.font(Typo.tiny)
+						.foregroundStyle(Token.mutedForeground)
+						.lineLimit(1)
+				}
 				MapleBadge(text: incident.severity.label, tint: incident.severity.tint, outlined: true)
-					.padding(.leading, 2)
+					.padding(.leading, serviceLabel.isEmpty ? 0 : 2)
 			}
 
 			HStack(alignment: .bottom, spacing: 12) {
@@ -331,15 +333,15 @@ struct IncidentCardView: View {
 		}
 	}
 
-	/// The covered services, then the group the incident fired for.
+	/// The covered services when the rule was read, then the group the incident fired for.
 	private var serviceLabel: String {
-		let names = card.serviceNames
-		var label =
+		let services = card.serviceNames.map { names in
 			if names.isEmpty { "All services" }
 			else if names.count <= 2 { names.joined(separator: ", ") }
 			else { "\(names[0]), \(names[1]) +\(names.count - 2)" }
-		if let group = incident.groupLabel ?? incident.groupKey, group != "__total__" { label += " · \(group)" }
-		return label
+		}
+		let group = (incident.groupLabel ?? incident.groupKey).flatMap { $0 == "__total__" ? nil : $0 }
+		return [services, group].compactMap(\.self).joined(separator: " · ")
 	}
 }
 

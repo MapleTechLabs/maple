@@ -121,7 +121,7 @@ final class IncidentsListModel {
 		let rule = rules[incident.ruleId]
 		return IncidentCard(
 			incident: incident,
-			serviceNames: rule?.serviceNames ?? [],
+			serviceNames: rule?.serviceNames,
 			display: rule.map(SignalDisplay.init(rule:)) ?? SignalDisplay(signal: incident.signalType),
 			observations: [],
 			pagesViewer: pagingMe.contains(incident.id)
@@ -275,9 +275,9 @@ struct IncidentRow: View {
 				.tabularNumbers()
 
 				HStack(spacing: 6) {
-					if let first = card.serviceNames.first {
+					if let names = card.serviceNames, let first = names.first {
 						ServiceDot(serviceName: first)
-						Text(card.serviceNames.count > 1 ? "\(first) +\(card.serviceNames.count - 1)" : first)
+						Text(names.count > 1 ? "\(first) +\(names.count - 1)" : first)
 							.lineLimit(1)
 						Text("·")
 					}

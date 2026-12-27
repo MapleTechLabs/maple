@@ -5,7 +5,8 @@ import MapleAPI
 /// covers, and the rule's last hour of observations for the sparkline.
 struct IncidentCard: Identifiable, Hashable, Codable {
 	var incident: AlertIncident
-	let serviceNames: [String]
+	/// The services the rule covers, empty for every service. Nil when the rule was not read.
+	let serviceNames: [String]?
 	let display: SignalDisplay
 	/// Observed values from the rule's own checks, oldest first. Empty until
 	/// loaded, and stays empty for a rule whose checks failed to load: the
@@ -300,7 +301,7 @@ final class HomeModel {
 			let rule = rules[incident.ruleId]
 			return IncidentCard(
 				incident: incident,
-				serviceNames: rule?.serviceNames ?? [],
+				serviceNames: rule?.serviceNames,
 				display: rule.map(SignalDisplay.init(rule:)) ?? SignalDisplay(signal: incident.signalType),
 				observations: [],
 				pagesViewer: pagingMe.contains(incident.id)
