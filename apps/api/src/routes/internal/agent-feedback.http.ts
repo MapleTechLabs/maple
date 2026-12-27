@@ -18,6 +18,9 @@ const DEFAULT_PAGE_LIMIT = 50
 /** Names are decoration: whatever the directories have not answered by then shows as its id. */
 const NAME_DEADLINE = "2 seconds"
 const NAME_TTL_SECONDS = 3600
+/** A page can wait on more cache reads than a Worker has connections, so one gets longer than the default. */
+const NAME_READ_TIMEOUT_MS = 500
+const NAME_LOOKUPS = 20
 
 /** `<createdAt ms>:<report id>`; the query schema has already checked the pattern. */
 const parseCursor = (cursor: string) => {
@@ -42,7 +45,9 @@ export const HttpAgentFeedbackTriageLive = HttpApiBuilder.group(
 							bucket: "org-names",
 							key: orgId,
 							ttlSeconds: NAME_TTL_SECONDS,
-							schema: Schema.String,
+							readTimeoutMs: NAME_READ_TIMEOUT_MS,
+							// Null where no organization directory is configured.
+							schema: Schema.NullOr(Schema.String),
 						},
 						Effect.map(organizations.retrieve(orgId), (organization) => organization.name),
 					)
@@ -69,7 +74,7 @@ export const HttpAgentFeedbackTriageLive = HttpApiBuilder.group(
 							Arr.dedupe(Arr.map(rows, (row) => row.orgId)),
 							(orgId) =>
 								organizationName(orgId).pipe(Effect.map((name) => [orgId, name] as const)),
-							{ concurrency: "unbounded" },
+							{ concurrency: NAME_LOOKUPS },
 						).pipe(Effect.map((entries) => new Map(entries))),
 						// Only Maple's own admins mark reports done, so its directory names them all.
 						Arr.some(rows, (row) => row.done !== null)

@@ -2,6 +2,7 @@ import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import type { AgentFeedbackListResponse } from "@maple/domain/http"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { Navigate, ShowToast } from "../../../app-requests"
@@ -10,6 +11,7 @@ import {
 	AgentFeedbackTab,
 	CopyFeedbackId,
 	DebounceFeedbackSearch,
+	RefreshAgentFeedback,
 	SetAgentFeedbackStatus,
 } from "./AgentFeedbackTab"
 import { FEEDBACK_DONE_PAGE, FEEDBACK_NOW, FEEDBACK_PAGE, FEEDBACK_REPORTS } from "./fixture-agent-feedback"
@@ -142,11 +144,12 @@ describe("Agent feedback tab", () => {
 				s.keepPending(SetAgentFeedbackStatus)
 				s.send(Msg.ClickedStatus({ id, status: "done" }))
 				expect(s.pending).toHaveLength(1)
-				s.resolve(SetAgentFeedbackStatus, Msg.FailedStatus({ id }))
-				expect(s.model.saving).toEqual([id])
-				s.loaded("reports", [FEEDBACK_PAGE]).expectExact(ShowToast)
+				s.fail(SetAgentFeedbackStatus, toLoadFailure(new Error("down"))).expectExact(
+					ShowToast,
+					RefreshAgentFeedback,
+				)
 				expect(argsOf(s)).toMatchObject({ type: "error", title: "Couldn't update the report" })
-				s.resolve(ShowToast, Component.noop)
+				s.resolve(ShowToast, Component.noop).resolve(RefreshAgentFeedback, Component.noop)
 				expect(s.model.saving).toEqual([])
 			}),
 		))

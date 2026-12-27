@@ -5,6 +5,7 @@ import { AgentFeedbackStatus } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { AgentFeedbackId } from "@maple/primitives"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
+import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { Array as Arr, Effect, Number as Num, Schema, Stream } from "effect"
 import { Navigate, toast } from "../../../app-requests"
@@ -39,7 +40,7 @@ export class SetAgentFeedbackStatus extends Command.Service<SetAgentFeedbackStat
 	"agentFeedback/SetStatus",
 	{
 		args: { id: AgentFeedbackId, status: AgentFeedbackStatus },
-		success: Msg,
+		error: LoadFailure,
 		invalidates: () => [AgentFeedbackTag],
 	},
 ) {
@@ -48,12 +49,9 @@ export class SetAgentFeedbackStatus extends Command.Service<SetAgentFeedbackStat
 			MapleInternalApiClient,
 			(client) =>
 				({ id, status }) =>
-					client.agentFeedbackTriage.update({ params: { id }, payload: { status } }).pipe(
-						Effect.match({
-							onSuccess: () => Msg.SucceededStatus({ id }),
-							onFailure: () => Msg.FailedStatus({ id }),
-						}),
-					),
+					client.agentFeedbackTriage
+						.update({ params: { id }, payload: { status } })
+						.pipe(Effect.asVoid, Effect.mapError(toLoadFailure)),
 		),
 	)
 }
@@ -143,11 +141,21 @@ const update: Update = {
 		$.model.saving.includes(id)
 			? $.model
 			: $.evolve({ saving: [...$.model.saving, id] }).run(
-					SetAgentFeedbackStatus.make({ id, status }).pipe(Command.afterRefetch(REFETCH_BUDGET)),
+					SetAgentFeedbackStatus.make({ id, status }).pipe(
+						Command.match({
+							onSuccess: () => Msg.SucceededStatus({ id }),
+							onFailure: () => Msg.FailedStatus({ id }),
+						}),
+						Command.afterRefetch(REFETCH_BUDGET),
+					),
 				),
 	SucceededStatus: ($, { id }) => doneSaving($, id),
+	// A lost response can follow a saved change, so the list says what is stored.
 	FailedStatus: ($, { id }) =>
-		doneSaving($, id).run(toast("error", "Couldn't update the report", "Try again.")),
+		doneSaving($, id).run(
+			toast("error", "Couldn't update the report", "Try again."),
+			RefreshAgentFeedback.make({}),
+		),
 	PickedAction: ($, { id, action }) => {
 		const report = reportOf($.queries.reports, id)
 		if (report === undefined) return $.model

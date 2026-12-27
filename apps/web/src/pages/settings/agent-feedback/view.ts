@@ -31,6 +31,7 @@ import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { ExpandChevron } from "../../../kit/AuditMarks"
 import { ListToolbar, ToolbarCount } from "../../../kit/ListToolbar"
+import { REPLAY_BLOCK_CLASS } from "../../../kit/replay-privacy"
 import { MutedRelativeTime, RelativeTime } from "../../../kit/RelativeTime"
 import { SettingsSection } from "../../../kit/SettingsSection"
 import { failureOf } from "../../../queries/result"
@@ -453,6 +454,8 @@ export const agentFeedbackTabView = (h: H, ctx: FeedbackCtx) => {
 			Panel(h, {
 				className: cn(
 					"@container",
+					// Other organizations' words stay out of our own session replays.
+					REPLAY_BLOCK_CLASS,
 					AsyncResult.isFailure(ctx.reports) && !hasList && "border-dashed",
 					refreshingClass(isWaiting && hasList),
 				),

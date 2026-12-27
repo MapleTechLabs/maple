@@ -43,7 +43,7 @@ const freshDb = useFreshTestDb()
 /** The route over an embedded database, called as `role` of `orgId`, with both directories as `directories` says. */
 const makeHarness = (
 	caller: { readonly orgId?: OrgId; readonly role?: string } = {},
-	directories: "up" | "down" | "hanging" = "up",
+	directories: "up" | "down" | "hanging" | "unconfigured" = "up",
 ) => {
 	const auditLog = makeMemoryAuditLog()
 	const testDb = freshDb()
@@ -65,7 +65,7 @@ const makeHarness = (
 			retrieve: (orgId) =>
 				answer(new OrganizationProviderError({ message: "clerk down" }), {
 					id: orgId,
-					name: `Name of ${orgId}`,
+					name: directories === "unconfigured" ? null : `Name of ${orgId}`,
 					slug: null,
 					imageUrl: null,
 					createdAtMs: null,
@@ -78,7 +78,9 @@ const makeHarness = (
 						message: "clerk down",
 						cause: new Error("down"),
 					}),
-					[{ userId: ADMIN, email: "ada@maple.test", name: "Ada", imageUrl: null }],
+					directories === "unconfigured"
+						? []
+						: [{ userId: ADMIN, email: "ada@maple.test", name: "Ada", imageUrl: null }],
 				),
 		}),
 		Layer.succeed(
@@ -215,7 +217,7 @@ describe("/internal/agent-feedback", () => {
 		}
 	})
 
-	it.each(["down", "hanging"] as const)(
+	it.each(["down", "hanging", "unconfigured"] as const)(
 		"still lists reports, with ids, while the directories are %s",
 		async (directories) => {
 			const harness = makeHarness({}, directories)

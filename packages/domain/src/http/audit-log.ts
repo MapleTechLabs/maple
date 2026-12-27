@@ -51,14 +51,15 @@ export type AuditChanges = typeof AuditChanges.Type
 
 /**
  * The audit action a data-read endpoint records. Telemetry (traces, logs,
- * metrics, error events), session replays, and the audit log itself are the
- * surfaces whose reads are recorded — HIPAA audit controls cover access, not
+ * metrics, error events), session replays, the audit log itself and the Maple
+ * team's cross-organization feedback list are the surfaces whose reads are recorded — HIPAA audit controls cover access, not
  * only change.
  */
 export const AuditReadAction = Schema.Literals([
 	"telemetry.read",
 	"session_replay.read",
 	"audit_log.read",
+	"agent_feedback.read",
 ]).annotate({
 	identifier: "@maple/AuditReadAction",
 	title: "Audit Read Action",
