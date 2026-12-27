@@ -194,6 +194,13 @@ const leftToReview = (migration: V2Migration): ReadonlyArray<string> => {
 	]
 }
 
+const KEEP_IN_CODE =
+	"If the person keeps dashboards, alerts or monitors as code with Terraform, Pulumi or Alchemy, bring what you made in Maple into that code in a pull request of its own, as the guide says under Infrastructure as code. If only other infrastructure is in code, ask whether they want that."
+
+/** Before the check is finished: that can end a migration of the history alone, and the agent's key with it. */
+const REPORT_PROBLEMS =
+	"If something in this migration was wrong, unclear or took long and you have not reported it yet, do it with `report_migration_problem`, also when you solved it."
+
 const FINISH_CHECK =
 	"Call `finish_migration_check`, with one line on what still differs and why in `summary`."
 
@@ -217,6 +224,8 @@ const compareItems = (migration: V2Migration): ReadonlyArray<string> => {
 	const unchecked = uncheckedOf(migration)
 	const differing = differingOf(migration)
 	const isAllCompared = unchecked === 0 && itemsToMove(migration).length === 0
+	const hasCreated = Arr.some(comparedCounts(migration), (count) => count.created > 0)
+	const finish = [...(hasCreated ? [KEEP_IN_CODE] : []), REPORT_PROBLEMS, FINISH_CHECK]
 	return [
 		...(unchecked === 0
 			? []
@@ -231,7 +240,7 @@ const compareItems = (migration: V2Migration): ReadonlyArray<string> => {
 			: [
 					`${numberOf(differing, "item")} ${differing === 1 ? "differs" : "differ"}. Find the cause in the order the answer of \`compare_migration_item\` lists, repair the object in Maple and compare it again. If the difference is right, or you can't repair it, compare it once more with \`note\` saying why in one line, in the same words for every item with the same cause. The person then decides about them together.`,
 				]),
-		isAllCompared ? FINISH_CHECK : `When every item is moved and compared: ${FINISH_CHECK}`,
+		...(isAllCompared ? finish : [`When every item is moved and compared: ${Arr.join(finish, " ")}`]),
 	]
 }
 
@@ -514,7 +523,6 @@ const INSTRUCTIONS = {
 		stands: "The check is done, and nothing is left to decide about the alerts. The old tools are still in the code.",
 		doNow: [
 			...itemsToMove(migration),
-			"If something in this migration was wrong, unclear or took long, report it with `report_migration_problem`, also when you solved it.",
 			...(differingOf(migration) === 0
 				? []
 				: [

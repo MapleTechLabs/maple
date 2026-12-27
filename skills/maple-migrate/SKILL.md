@@ -62,7 +62,7 @@ Look for every tool that receives telemetry, product events, session recordings,
 
 - dependencies, imports, init code, logger transports and wrappers in every package, app, worker, function, mobile app and script
 - names of environment variables, never the values in an `.env` file: `SENTRY_`, `DD_`, `DATADOG_`, `POSTHOG_`, `SIGNOZ_`, `NEW_RELIC_`, `HONEYCOMB_`, `GRAFANA_`, `LOKI_`, `ELASTIC_`, `OTEL_EXPORTER_`, `*_DSN`
-- Docker, Compose, Helm, Terraform and CI files, Collector and agent configs, log drains
+- Docker, Compose, Helm, Terraform, Pulumi, Alchemy and CI files, Collector and agent configs, log drains. Note whether dashboards, alerts or monitors of the old tool are defined there: step 5 needs it
 - script tags, tag managers, proxy routes that forward to a tool, source map uploads
 
 ```bash
@@ -171,6 +171,24 @@ node .maple-migration/run.mjs tool link_migration_items @.maple-migration/items.
 
 `source_id` is the one `inventory` printed. Every item ends as `created`, `cannot_move`, `stays`, or `skipped` when the person does not want it or nobody uses it.
 
+### Infrastructure as code
+
+When the old tool's dashboards, alerts or monitors are defined in Terraform, Pulumi or Alchemy, Maple's belong there too. When only other infrastructure is in code, ask whether they want that. Maple has a provider for each:
+
+- Terraform: https://maple.dev/docs/iac/terraform.md and https://maple.dev/docs/iac/terraform-resources.md
+- Pulumi: https://maple.dev/docs/iac/pulumi.md
+- Alchemy: https://maple.dev/docs/iac/alchemy.md and https://maple.dev/docs/iac/alchemy-resources.md
+
+Still make every object with the Maple tools first, so you can compare and repair it. Once all are compared, and before `finish_migration_check`, bring them into the code in a pull request of its own. Follow the layout of the code that is there.
+
+- Take over what exists, or the first apply makes everything twice. Terraform: an `import` block with the `maple_id`. Pulumi: the `import` resource option with the `maple_id`. Alchemy: `dashboardId` for a dashboard, with the `dash_` id that `GET /v2/dashboards/<maple_id>` returns, and `adopt(true)` for an alert rule, which it finds by name. Alchemy can't take over an uptime monitor or a destination: leave those out and say so.
+- Leave `enabled` out of alert rules, also where generated code has it. The person turns alerts on in Maple, and `enabled = false` in the code would turn them off again. A monitor you paused needs `enabled = false` until its job calls it.
+- Refer to a destination by its `dest_` id. Its credentials don't belong in the code.
+- SLOs have no resource in any of the three. They stay in Maple only: name them in the pull request.
+- The provider needs a `MAPLE_API_KEY` that the person creates in Maple under Settings, Keys. Your migration key ends with the migration, so never use it there. Never apply or deploy. Ask the person to look at the plan: it should take over the objects and change nothing in them, except for the owner tag Alchemy adds to an alert rule.
+- Don't report this pull request to Maple: `send` and `remove` are the only ones it follows. Give the person the link.
+- When you change an object in Maple after that, change it in the code too.
+
 ## 6. Check
 
 Both tools need the same data: the imported history and an hour of live data. What uses data without imported history needs a day of live data first. `get_migration` says when it is time and lists what is not compared yet. When Maple refuses an item because it is too early, go on with the others and compare that one later.
@@ -203,11 +221,13 @@ node .maple-migration/run.mjs tool compare_migration_item @.maple-migration/comp
 
 Send what the old tool shows, also when it looks wrong, and never adjust a number to make it fit. When one differs, the answer lists the likely causes in order: repair the object in Maple and compare it again. If a difference is right, or you can't repair it, compare once more with a `note` saying why in one line, such as `"Maple leaves out health checks"`. Use the very same words for every item with the same cause: the Migration page shows them as one line, and the person decides about them at once. Only they can accept it.
 
-When everything is compared, call `finish_migration_check`, with a `summary` of one line and at most 300 characters. The person then turns the alerts on and looks at what is left, on the Migration page. Do it yourself only when they ask. They may ask you to change some of the items that differ: repair them and compare them again. The page does not list the burn-rate alerts of SLOs: ask whether you should turn those on, with `manage_slo`, the action `update` and `"alerting_enabled":true`.
+When everything is compared, bring it into the person's infrastructure as code if they have it (step 5) and report the problems you have not reported yet. Then call `finish_migration_check`, with a `summary` of one line and at most 300 characters. The person then turns the alerts on and looks at what is left, on the Migration page. Do it yourself only when they ask. They may ask you to change some of the items that differ: repair them and compare them again. The page does not list the burn-rate alerts of SLOs: ask whether you should turn those on, with `manage_slo`, the action `update` and `"alerting_enabled":true`.
 
 ## 7. Remove
 
 Only when live data moved. Offer it once the check is done. A second pull request removes the old tools: packages, init code, environment variables, build plugins, proxy routes, agents. Keep what `stays`. Report it with `"purpose":"remove"`.
+
+Dashboards and alerts of the old tool that are in Terraform, Pulumi or Alchemy: deleting their code deletes them in the old tool at the next apply. Leave that code in place unless the person agrees, and say in the pull request what the apply will delete.
 
 List for the person what only they can do afterwards: mute the old alerts, revoke the access they created for this, download what they want to keep, cancel the plan.
 

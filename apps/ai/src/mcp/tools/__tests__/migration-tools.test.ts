@@ -301,6 +301,21 @@ it.effect("the check is not over while items of the old tools are undecided", ()
 				expect(doNow[0], code).toContain("1 item is not decided yet")
 				expect(doNow.at(-1), code).toMatch(/^When every item is moved and compared:/)
 			}
+			// Finishing the check can end the agent's key, so what needs the agent comes before it.
+			const compared = migrationInstructions({
+				...migration,
+				item_counts: Arr.map(migration.item_counts, (count) => ({
+					...count,
+					created: 1,
+					matches: 1,
+				})),
+				next_step: { ...migration.next_step, code: "checking" },
+			})
+			expect(compared.doNow).toEqual([
+				expect.stringContaining("Terraform, Pulumi or Alchemy"),
+				expect.stringContaining("`report_migration_problem`"),
+				expect.stringContaining("`finish_migration_check`"),
+			])
 			const removal = migrationInstructions({
 				...migration,
 				next_step: { ...migration.next_step, code: "offer_removal" },
