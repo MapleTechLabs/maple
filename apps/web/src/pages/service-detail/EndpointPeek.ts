@@ -53,6 +53,7 @@ import {
 } from "./derive-api"
 import { methodLabel } from "./endpoint-rows"
 import { ServiceDetailMessage as Message } from "./messages"
+import { serviceAlertHref } from "./service-alert"
 import { type Detail, type Peek, peekOf, scopeLabel, seriesSpanNames, traceSearch, windowMs } from "./state"
 
 // The API tab's endpoint drawer (`?endpoint=`): the endpoint's numbers, its requests and latency
@@ -678,7 +679,7 @@ const inputsOf = (model: Detail, peek: Peek | null): PeekInputs => {
 					},
 				}),
 			),
-		alertHref: hrefOf(AppRoute.AlertsCreate({ search: { serviceName: model.serviceName } })),
+		alertHref: serviceAlertHref(model.serviceName, model.search, spanName),
 		timeZone: model.context.timeZone,
 		nowMs: model.nowMs ?? 0,
 	}

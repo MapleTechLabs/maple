@@ -65,6 +65,7 @@ import {
 } from "./derive"
 import { dataEndOf } from "./derive-deploys"
 import { nextSort } from "./derive-tables"
+import { serviceAlertHref } from "./service-alert"
 import { EndpointPeek } from "./EndpointPeek"
 import {
 	CompleteServiceDetailReloadSpin,
@@ -517,10 +518,14 @@ const environmentItems = (detail: Detail) => {
 	return environmentEntries(ALL_ENVIRONMENTS, options)
 }
 
-const CreateAlert = (h: H, serviceName: string) =>
+const CreateAlert = (h: H, detail: Detail) =>
 	LinkButton(
 		h,
-		{ variant: "outline", size: "sm", href: hrefOf(AppRoute.AlertsCreate({ search: { serviceName } })) },
+		{
+			variant: "outline",
+			size: "sm",
+			href: serviceAlertHref(detail.serviceName, detail.search),
+		},
 		[Icon(h, "BellIcon"), h.span.class("hidden sm:inline").children("Create alert")],
 	).attr("aria-label", "Create alert")
 
@@ -563,7 +568,7 @@ const HeaderActions = (h: H, detail: Detail) => {
 		ariaLabel: "Environment",
 		className: "w-full sm:w-auto",
 		toView: (parts) =>
-			HStack(h, { gap: "2", wrap: true }).children(parts, CreateAlert(h, detail.serviceName), controls),
+			HStack(h, { gap: "2", wrap: true }).children(parts, CreateAlert(h, detail), controls),
 	})
 }
 
