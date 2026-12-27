@@ -98,7 +98,7 @@ export const PR_REVIEW_FAILURE_COPY = {
 	ended_early: "It stopped before it finished, so its partial findings are not posted here.",
 	answered_in_prose:
 		"The model kept replying in prose instead of filing its report, so its partial findings are not posted here.",
-	interrupted: "Maple was restarted while it ran, more than once. Ask again with @maple review.",
+	interrupted: "Maple was restarted while it ran, more than once.",
 } as const satisfies Record<PrReviewFailureReason, string>
 
 /** Reasons a retry cannot clear until someone fixes a key or Maple's config, so "try again" would mislead. */
