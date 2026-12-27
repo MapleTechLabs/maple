@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
-// Maple owns trace mining and its query catalog. Execution lives in the published builder CLI.
+// Maple owns trace mining, its query catalog and runs against Tinybird. Every other command is the
+// published builder CLI's.
 import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import {
@@ -16,7 +17,7 @@ import {
 	Redacted,
 	Schema,
 } from "effect"
-import { Command, Flag } from "effect/cli"
+import { Argument, Command, Flag } from "effect/cli"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { BunRuntime, BunServices } from "@effect/platform-bun"
 import { OrgId } from "@maple/domain"
@@ -24,6 +25,11 @@ import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import * as Integrations from "@maple/query-engine-integrations"
 import * as Bench from "@maple/query-engine/benchmark"
 import { collectWarehouseQueryCatalog } from "./query-bench/catalog"
+import {
+	makeTinybirdTransport,
+	tinybirdSettings,
+	type TinybirdTarget,
+} from "./query-bench/tinybird-transport"
 import { runCli } from "@maple-dev/effect-orm/benchmark/cli"
 
 class MissingConfigError extends Schema.TaggedError<MissingConfigError>()(
@@ -98,7 +104,7 @@ interface FetchOutput {
 
 interface TinybirdConfig {
 	readonly host: string
-	readonly token: string
+	readonly token: Redacted.Redacted
 	readonly internalOrgId: string
 }
 
@@ -118,7 +124,7 @@ export class BenchConfig extends Context.Service<BenchConfig, BenchConfigValues>
 
 		const tinybird = Option.zipWith(tbHost, tbToken, (host, token) => ({
 			host: stripTrailingSlash(host),
-			token: Redacted.value(token),
+			token,
 			internalOrgId,
 		}))
 
@@ -138,6 +144,7 @@ interface TinybirdApi {
 		HttpRequestError | UpstreamStatusError | MissingConfigError
 	>
 	readonly host: Effect.Effect<string, MissingConfigError>
+	readonly target: Effect.Effect<TinybirdTarget, MissingConfigError>
 	readonly internalOrgId: Effect.Effect<string, MissingConfigError>
 }
 
@@ -152,8 +159,8 @@ export class Tinybird extends Context.Service<Tinybird, TinybirdApi>()("bench/Ti
 				new MissingConfigError({
 					what: "TINYBIRD_HOST/TINYBIRD_TOKEN",
 					message:
-						"TINYBIRD_HOST and TINYBIRD_TOKEN are required to mine recent db.query.text spans " +
-						"from production traces.",
+						"TINYBIRD_HOST and TINYBIRD_TOKEN are required to mine production traces and to run " +
+						"with --target tinybird.",
 				}),
 		)
 
@@ -161,7 +168,7 @@ export class Tinybird extends Context.Service<Tinybird, TinybirdApi>()("bench/Ti
 			const cfg = yield* requireConfig
 			const url = `${cfg.host}/v0/sql?q=${encodeURIComponent(sql)}`
 			const request = HttpClientRequest.get(url, {
-				headers: { Authorization: `Bearer ${cfg.token}` },
+				headers: { Authorization: `Bearer ${Redacted.value(cfg.token)}` },
 			})
 			const response = yield* httpClient
 				.execute(request)
@@ -189,6 +196,7 @@ export class Tinybird extends Context.Service<Tinybird, TinybirdApi>()("bench/Ti
 		return {
 			query,
 			host: requireConfig.pipe(Effect.map((c) => c.host)),
+			target: requireConfig,
 			internalOrgId: requireConfig.pipe(Effect.map((c) => c.internalOrgId)),
 		} satisfies TinybirdApi
 	}),
@@ -405,38 +413,43 @@ const exactSample = ({ id, inputs, results, ...rest }: ValidatedSample): Bench.S
 	...(results !== undefined && { results }),
 })
 
+/** A suite module's default export, compiled. */
+const importSuite = (path: string) =>
+	Effect.tryPromise({
+		try: () =>
+			import(pathToFileURL(resolve(path)).href).then((module: { default: unknown }) => module.default),
+		catch: (cause) => new BenchFileError({ path, op: "import suite", message: String(cause) }),
+	}).pipe(
+		// @effect-diagnostics-next-line flatMapConditionalToFilterOrFail:off -- the branch also maps the suite's own error
+		Effect.flatMap((value) =>
+			Effect.isEffect(value)
+				? // oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion -- a suite module's default export, checked by isEffect
+					(value as Effect.Effect<unknown, unknown>).pipe(
+						Effect.mapError(
+							(cause) =>
+								new BenchFileError({ path, op: "compile suite", message: String(cause) }),
+						),
+					)
+				: Effect.succeed(value),
+		),
+		Effect.flatMap(Schema.decodeUnknownEffect(Bench.Suite)),
+	)
+
+const readSuiteFile = Effect.fn("bench.readSuiteFile")(function* (path: string) {
+	const fs = yield* FileSystem.FileSystem
+	const text = yield* fs
+		.readFileString(path)
+		.pipe(Effect.mapError((cause) => new BenchFileError({ path, op: "read", message: String(cause) })))
+	return yield* decodeJson(text, Bench.Suite)
+})
+
 const catalogHandler = Effect.fn("bench.catalog")(function* (config: {
 	readonly match: Option.Option<string>
 	readonly suite: Option.Option<string>
 	readonly out: Option.Option<string>
 }) {
 	const suite = yield* Option.match(config.suite, {
-		onSome: (path) =>
-			Effect.tryPromise({
-				try: () =>
-					import(pathToFileURL(resolve(path)).href).then(
-						(module: { default: unknown }) => module.default,
-					),
-				catch: (cause) => new BenchFileError({ path, op: "import suite", message: String(cause) }),
-			}).pipe(
-				// @effect-diagnostics-next-line flatMapConditionalToFilterOrFail:off -- the branch also maps the suite's own error
-				Effect.flatMap((value) =>
-					Effect.isEffect(value)
-						? // oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion -- a suite module's default export, checked by isEffect
-							(value as Effect.Effect<unknown, unknown>).pipe(
-								Effect.mapError(
-									(cause) =>
-										new BenchFileError({
-											path,
-											op: "compile suite",
-											message: String(cause),
-										}),
-								),
-							)
-						: Effect.succeed(value),
-				),
-				Effect.flatMap(Schema.decodeUnknownEffect(Bench.Suite)),
-			),
+		onSome: importSuite,
 		onNone: () => collectWarehouseQueryCatalog.pipe(Effect.flatMap(Bench.suiteFromCatalog)),
 	})
 	const selected = yield* filterSuite(suite, config.match)
@@ -492,15 +505,135 @@ const catalogCommand = Command.make(
 	Command.withDescription("Compile real catalog fixtures or a custom TypeScript suite without a warehouse"),
 )
 
+const TINYBIRD = "tinybird"
+
+const formatMean = (value: number | null, format: (value: number) => string) =>
+	value === null ? "—" : format(value)
+
+const formatBytes = (bytes: number) => `${Num.divideUnsafe(bytes, 1_000_000).toFixed(1)} MB`
+
+const runTinybirdHandler = Effect.fn("bench.runTinybird")(function* (config: {
+	readonly file: string
+	readonly target: typeof TINYBIRD
+	readonly runs: number
+	readonly warmup: number
+	readonly timeout: number
+	readonly threads: Option.Option<number>
+	readonly dataset: Option.Option<string>
+	readonly match: Option.Option<string>
+	readonly verifyResults: boolean
+	readonly out: Option.Option<string>
+}) {
+	const tinybird = yield* Tinybird
+	const target = yield* tinybird.target
+	const loaded = yield* config.file.endsWith(".json")
+		? readSuiteFile(config.file)
+		: importSuite(config.file)
+	const suite = yield* filterSuite(loaded, config.match)
+	const settings = tinybirdSettings({
+		timeoutSeconds: config.timeout,
+		...Option.match(config.threads, { onNone: () => undefined, onSome: (threads) => ({ threads }) }),
+	})
+	const transport = yield* makeTinybirdTransport(target, {
+		timeoutSeconds: config.timeout,
+		verifyResults: config.verifyResults,
+	})
+	const { results, warnings } = yield* Bench.runSuite(
+		transport,
+		{ source: suite.source, samples: suite.samples.map(exactSample) },
+		{ runs: config.runs, warmup: config.warmup, settings, verifyResults: config.verifyResults },
+		(event) => Console.error(event.message),
+	)
+	const ranAt = yield* DateTime.now
+	const output = {
+		version: 1,
+		ranAt: DateTime.formatIso(ranAt),
+		target: target.host,
+		database: TINYBIRD,
+		// Tinybird restricts the server's own version and database functions.
+		serverVersion: TINYBIRD,
+		dataset: Option.getOrElse(config.dataset, () => suite.dataset ?? "unspecified"),
+		sourceFile: resolve(config.file),
+		source: suite.source,
+		runsPerQuery: config.runs,
+		warmupRuns: config.warmup,
+		settings,
+		verifyResults: config.verifyResults,
+		resultOrder: "unordered",
+		warnings,
+		results,
+	}
+	const path = Option.getOrElse(config.out, () => defaultOutput("run"))
+	yield* writeJsonFile(path, output)
+	yield* Console.log(
+		renderTable(
+			`${results.length} cases on Tinybird, ${config.runs} runs each`,
+			[
+				{ header: "case", width: 48 },
+				{ header: "p50 wall", width: 9, align: "right" },
+				{ header: "p95 wall", width: 9, align: "right" },
+				{ header: "server", width: 9, align: "right" },
+				{ header: "read rows", width: 9, align: "right" },
+				{ header: "read bytes", width: 12, align: "right" },
+			],
+			results.map(({ id, error, aggregates }) => [
+				error === undefined ? id : `FAILED ${id}`,
+				formatMs(aggregates.p50WallMs),
+				formatMs(aggregates.p95WallMs),
+				formatMs(aggregates.meanServerMs),
+				formatRows(aggregates.meanReadRows),
+				formatMean(aggregates.meanReadBytes, formatBytes),
+			]),
+		),
+	)
+	yield* Effect.forEach(warnings, (warning) => Console.log(`! ${warning}`), { discard: true })
+	yield* Console.log(`\nWrote ${path}`)
+	const failures = results.filter((result) => result.error !== undefined)
+	if (failures.length > 0)
+		return yield* new Bench.BenchmarkError({ message: `${failures.length} cases failed.` })
+})
+
+const runCommand = Command.make(
+	"run",
+	{
+		file: Argument.String("suite").pipe(Argument.withDescription("A suite: .ts module or .json file")),
+		target: Flag.Literals("target", [TINYBIRD]).pipe(
+			Flag.withDescription("Without it, `run` measures CLICKHOUSE_URL"),
+		),
+		// Fewer than the ClickHouse run's 20 and 2: these reads hit a shared production cluster.
+		runs: Flag.Int("runs").pipe(Flag.withDefault(5)),
+		warmup: Flag.Int("warmup").pipe(Flag.withDefault(1)),
+		timeout: Flag.Int("timeout").pipe(
+			Flag.withDescription("Seconds one query may run"),
+			Flag.withDefault(30),
+		),
+		threads: Flag.Int("threads").pipe(Flag.optional),
+		dataset: Flag.String("dataset").pipe(
+			Flag.withDescription("Data revision; `compare` refuses runs that differ in it"),
+			Flag.optional,
+		),
+		match: matchFlag,
+		verifyResults: Flag.Boolean("verify-results").pipe(
+			Flag.withDescription("Hash the rows, so `compare` catches a changed answer"),
+			Flag.withDefault(false),
+		),
+		out: outFlag,
+	},
+	runTinybirdHandler,
+).pipe(Command.withDescription("Measure a suite on Tinybird: elapsed time, rows and bytes read"))
+
 const rootCommand = Command.make("bench-queries").pipe(
 	Command.withDescription("Measure ClickHouse query performance"),
-	Command.withSubcommands([catalogCommand, fetchCommand]),
+	Command.withSubcommands([catalogCommand, fetchCommand, runCommand]),
 )
 
 const BenchServicesLive = Tinybird.layer.pipe(Layer.provide(FetchHttpClient.layer))
-const BenchLive = Layer.mergeAll(BenchServicesLive, BunServices.layer)
+const BenchLive = Layer.mergeAll(BenchServicesLive, FetchHttpClient.layer, BunServices.layer)
 
-if (["catalog", "fetch"].includes(process.argv[2] ?? "")) {
+const [command = "", ...commandArgs] = process.argv.slice(2)
+const isTinybirdRun = command === "run" && commandArgs.some((arg) => /^--target(=|$)/.test(arg))
+
+if (["catalog", "fetch"].includes(command) || isTinybirdRun) {
 	Command.run(rootCommand, { version: "0.2.0" }).pipe(Effect.provide(BenchLive), BunRuntime.runMain)
 } else {
 	process.exitCode = await runCli(process.argv.slice(2))

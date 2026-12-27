@@ -11,6 +11,9 @@ execution, HTTP, files and printing use the published `ch-bench` CLI. See the
 [public benchmark guide](https://github.com/MapleTechLabs/effect-clickhouse/blob/main/docs/benchmarking.md) and
 [agent playbook](https://github.com/MapleTechLabs/effect-clickhouse/blob/main/docs/benchmark-agent.md).
 
+`run --target tinybird` measures a suite on the managed warehouse's data, without memory or plans; see
+[BENCH.md](../apps/api/scripts/BENCH.md).
+
 `run` accepts a TypeScript suite directly and recompiles it on each invocation.
 `doctor`, `export`, `schema`, `--json`, per-case verification, and multi-metric
 `--budgets` are also available through `bun run bench:queries`. Comparisons
