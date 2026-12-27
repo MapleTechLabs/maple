@@ -127,6 +127,7 @@ it("scoped local runtime safety", async () => {
 			Effect.scoped(startLocal({ dataDir, port: 0 })).pipe(Effect.flip),
 		)
 		expect(error._tag).toBe("@maple/cli/LocalStoreIncompatibleError")
+		expect(error.message).toContain("maple start --reset --data-dir")
 		expect(existsSync(serverPidPath(dataDir))).toBe(false)
 	})
 
