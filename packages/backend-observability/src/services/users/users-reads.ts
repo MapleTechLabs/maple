@@ -1196,6 +1196,19 @@ export const mergeServices = (signals: ReadonlyArray<UserService>): ReadonlyArra
 	)
 }
 
+/** The rollup counts MCP requests too, so each server adds only those from before it began. */
+export const unindexedMcp = (mcp: ReadonlyArray<UserService>, rollup: Slices): ReadonlyArray<UserService> =>
+	Arr.filter(
+		Arr.map(mcp, (server) => {
+			const own = Arr.filter(rollup, (row) => row.serviceName === server.service)
+			return {
+				...server,
+				signals: Num.subtract(server.signals, Num.sumAll(Arr.map(own, (row) => row.requestCount))),
+			}
+		}),
+		(server) => server.signals > 0,
+	)
+
 /** Devices the profile lists at most. */
 const PROFILE_DEVICES_LIMIT = 10
 
@@ -1375,10 +1388,9 @@ const profileIn = Effect.fn("UsersReads.profile")(function* (
 				namespace: row.serviceNamespace,
 				signals: Num.sum(row.requestCount, row.logCount),
 			})),
-			// The rollup counts MCP spans too, so only the servers it lacks are added.
-			...Arr.filter(
+			...unindexedMcp(
 				serviceSignals(scope, countsOf(mcp[0]?.services, mcp[0]?.serviceRequests)),
-				({ service }) => !Arr.some(rollup, (row) => row.serviceName === service),
+				rollup,
 			),
 		]),
 		signals: signalsOf({
@@ -1585,7 +1597,10 @@ const readSlices = Effect.fn("UsersReads.slices")(function* (
 	return slices
 })
 
-/** Whether the rollup held this org's spans before the window: one still filling forward does not. */
+/**
+ * Whether the rollup held this org's spans before the window: one still filling forward does not.
+ * It only saves reads, so a failed check counts as no.
+ */
 const readRollupCovers = Effect.fn("UsersReads.rollupCovers")(function* (
 	tenant: TenantContext,
 	payload: UserDetailRequest,
@@ -1599,6 +1614,13 @@ const readRollupCovers = Effect.fn("UsersReads.rollupCovers")(function* (
 				startTime: payload.startTime,
 			}),
 			{ profile: "list", context: "userActivityCoverage" },
+		),
+	).pipe(
+		Effect.catch((error) =>
+			Effect.as(
+				Effect.annotateCurrentSpan({ "maple.users.rollup_covers_failed": error._tag }),
+				Option.none(),
+			),
 		),
 	)
 	const isCovered = Option.exists(rows, Arr.isReadonlyArrayNonEmpty)

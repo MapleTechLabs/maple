@@ -343,6 +343,51 @@ describe("readUserEvents", () => {
 	)
 })
 
+it.effect("a failed coverage check keeps the profile, with the MCP requests from before the rollup", () =>
+	Effect.gen(function* () {
+		const mcp = {
+			name: "",
+			email: "",
+			nameAt: "0",
+			emailAt: "0",
+			requests: "10",
+			calls: "10",
+			firstSeen: "2026-11-01 02:00:00.000000000",
+			lastSeen: "2026-11-01 14:00:00.000000000",
+			services: ["docs-mcp"],
+			serviceRequests: ["10"],
+		}
+		const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
+			["usersServiceNamespaces", [{ service: "docs-mcp", namespace: "storefront", spans: "5" }]],
+			["mcpServices", [{ service: "docs-mcp", serverSpans: "4" }]],
+			["userActivitySlices", [slice("2026-11-01 14:00:00", "docs-mcp", 1, 0)]],
+			["userMcpSummary", [mcp]],
+		])
+		const stub = Layer.succeed(
+			WarehouseQueryService,
+			makeWarehouseServiceStub({
+				compiledQuery: compiledQueryReading((_compiled, options) =>
+					options?.context === "userActivityCoverage"
+						? Effect.fail(
+								new WarehouseConfigError({
+									message: "Timeout exceeded",
+									pipeName: "coverage",
+								}),
+							)
+						: Effect.succeed(rows.get(options?.context ?? "") ?? []),
+				),
+			}),
+		)
+		const { profile } = yield* readUserProfile(tenant, request).pipe(
+			Effect.provide(Layer.merge(freshDb().layer, stub)),
+		)
+		assert.strictEqual(profile?.mcpRequests, 10)
+		assert.deepStrictEqual(profile?.services, [
+			{ service: "docs-mcp", namespace: "storefront", signals: 10 },
+		])
+	}),
+)
+
 describe("readUserActivity", () => {
 	it.effect("stops at the scan bound and says where, unless the caller cannot continue", () =>
 		Effect.gen(function* () {
