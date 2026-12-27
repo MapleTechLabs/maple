@@ -260,7 +260,7 @@ export class V2AlertMaintenanceWindowsApiGroup extends HttpApiGroup.make("alertM
 		OpenApi.annotations({
 			title: "Alert Maintenance Windows",
 			description:
-				"Planned, recurring quiet periods for alerting. Each occurrence silences matching rules and can keep its hours out of anomaly baselines.",
+				"Planned, recurring quiet periods for alerting. Each occurrence silences matching rules.",
 		}),
 	)
 	.annotate(EndpointAccess, handlerChecks("alerts:manage")) {}
