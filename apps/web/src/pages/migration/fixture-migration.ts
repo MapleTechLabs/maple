@@ -985,7 +985,7 @@ export const MIGRATION_DAYS: ReadonlyArray<V2MigrationDay> = [
 export const ALL_THE_SAME: V2Migration = {
 	...CHECKED,
 	tools: [DATADOG],
-	history: Arr.filter(IMPORTED, (row) => row.tool === "datadog"),
+	history: Arr.filter(IMPORTED, (row) => row.tool === "datadog" && row.signal === "logs"),
 	alerts_to_turn_on: [{ id: "alert-only", name: "Checkout error rate" }],
 	item_counts: [
 		{ ...count("datadog", "dashboard", 6), created: 6, matches: 6 },
@@ -1009,7 +1009,9 @@ export const ALL_THE_SAME_ITEMS: ReadonlyArray<V2MigrationItem> = [
 	),
 ]
 
-export const ALL_THE_SAME_DAYS = Arr.filter(MIGRATION_DAYS, (day) => day.maple_records === day.source_records)
+export const ALL_THE_SAME_DAYS = Arr.makeBy(30, (index) =>
+	dayOf("datadog", "logs", 17_000_000, Num.increment(index)),
+)
 
 const summaryOf = (migration: V2Migration, usage: number): V2MigrationSummary => ({
 	object: "migration_summary",

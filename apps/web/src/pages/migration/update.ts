@@ -8,7 +8,7 @@ import {
 	TurnOnDifferingAlerts,
 	TurnOnMigrationAlerts,
 } from "../../queries/migration"
-import { latestValueOf } from "../../queries/result"
+import { failureOf, latestValueOf } from "../../queries/result"
 import { AppRoute, hrefOf } from "../../route"
 import { isSameDifference, openPrompt } from "./derive"
 import { lookupOf, type MigrationDef, type MigrationModel } from "./def"
@@ -83,7 +83,7 @@ export const migrationUpdate: Update = {
 		const next = $.evolve({ nowMs, prompt: openPrompt($.model, migration) }).run(
 			PollMigration.make({
 				readsItems: !hasMore,
-				readsDays: days !== null && isStillCounted(days),
+				readsDays: failureOf($.queries.days) !== null || (days !== null && isStillCounted(days)),
 			}),
 		)
 		// Else the page would go back to the start once this migration is over.

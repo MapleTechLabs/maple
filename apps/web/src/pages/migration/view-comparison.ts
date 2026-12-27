@@ -72,7 +72,8 @@ export const itemComparison = (item: V2MigrationItem): Comparison => {
 		key: item.id,
 		name: item.name,
 		href: item.maple_url,
-		detail: item.kind === "dashboard" ? (part?.name ?? null) : null,
+		// "12 times" says itself what an alert is compared by.
+		detail: item.kind === "alert" && part?.name === "fired" ? null : (part?.name ?? null),
 		expected: label(expected),
 		actual: label(actual),
 		// A match without numbers has none to give, such as a dashboard with only text.

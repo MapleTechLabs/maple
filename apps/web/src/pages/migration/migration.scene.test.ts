@@ -726,6 +726,35 @@ it("counts the days again only while Maple still counts one", () => {
 	}
 })
 
+it("asks for the days again after a failure, and until every day has its records", async () => {
+	const uncounted = Arr.map(ALL_THE_SAME_DAYS, (day) => ({ ...day, maple_records: null }))
+	for (const [days, readsDays] of [
+		[ALL_THE_SAME_DAYS, false],
+		[uncounted, true],
+		[null, true],
+	] as const) {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* Story.make(seededMigrationPage({}), migrationFixtureProps(ORG))
+					s.loaded("migration", ALL_THE_SAME)
+					for (const kind of comparedKinds(ALL_THE_SAME))
+						s.loaded(
+							"compared",
+							itemsRequest({ kind, state: "created" }),
+							pageOf(ALL_THE_SAME_ITEMS, kind),
+						)
+					if (days === null) s.loadFailed("days", toLoadFailure(new Error("down")))
+					else s.loaded("days", days)
+					s.send(MigrationMessage.Ticked({ nowMs: MIGRATION_NOW }))
+					s.expectHas(PollMigration.make({ readsItems: true, readsDays }))
+					s.resolve(PollMigration, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+	}
+})
+
 it("reaches compared items that are not on the first page, and has no numbers for uncounted days", async () => {
 	const uncounted = Arr.map(ALL_THE_SAME_DAYS, (day) => ({ ...day, maple_records: null }))
 	await expect(
