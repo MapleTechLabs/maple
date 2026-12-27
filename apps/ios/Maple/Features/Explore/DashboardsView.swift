@@ -175,6 +175,7 @@ extension TimeWindow {
 		switch dashboardRange {
 		case "1h": self = .lastHour
 		case "6h": self = .last6Hours
+		case "12h": self = .last12Hours
 		case "24h", "1d": self = .last24Hours
 		case "7d": self = .last7Days
 		default: return nil
