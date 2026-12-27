@@ -17,6 +17,7 @@ import {
 	sortedResults,
 	worstPart,
 } from "./results"
+import { itemComparison } from "./view-comparison"
 
 describe("what the check found", () => {
 	it("claims that everything matches only when the history is known to", () => {
@@ -68,6 +69,17 @@ describe("what the check found", () => {
 		expect(isStillCounted(ALL_THE_SAME_DAYS)).toBe(false)
 		expect(isStillCounted(withCount(null))).toBe(true)
 		expect(isStillCounted(withCount(1))).toBe(true)
+	})
+
+	it("names the compared number in words, unless it says so itself", () => {
+		const detailsOf = (kind: "slo" | "alert") =>
+			Arr.dedupe(
+				Arr.flatMap(MIGRATION_ITEMS, (item) =>
+					item.kind === kind && item.check !== null ? [itemComparison(item).detail] : [],
+				),
+			)
+		expect(detailsOf("slo")).toEqual(["Attainment"])
+		expect(detailsOf("alert")).toEqual([null])
 	})
 
 	it("does not count errors by day", () => {

@@ -1,5 +1,6 @@
 /** A table of numbers in the old tool and in Maple, one row for each thing compared. */
 import type { V2Migration, V2MigrationItem } from "@maple/domain/http/v2"
+import { partLabel } from "@maple/domain/migration/check"
 import { countLabel, formatNumber, formatValueByUnit } from "@maple/ui/lib/format"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
@@ -73,7 +74,10 @@ export const itemComparison = (item: V2MigrationItem): Comparison => {
 		name: item.name,
 		href: item.maple_url,
 		// "12 times" says itself what an alert is compared by.
-		detail: item.kind === "alert" && part?.name === "fired" ? null : (part?.name ?? null),
+		detail:
+			part === null || (item.kind === "alert" && part.name === "fired")
+				? null
+				: partLabel(item.kind, part.name),
 		expected: label(expected),
 		actual: label(actual),
 		// A match without numbers has none to give, such as a dashboard with only text.
