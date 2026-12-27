@@ -859,10 +859,12 @@ export const requestTitle = ({ spanName, attributes }: UserTraceItem): string =>
 			Arr.map(keys, (key) => attributes[key] ?? ""),
 			(value) => value !== "",
 		)
-	const method = first("http.request.method", "http.method")
-	const target = Option.orElse(first("http.route", "url.template", "url.path", "http.target"), () =>
-		// A client span names the whole URL: its host says which service it called.
-		Option.map(first("url.full", "http.url"), Str.replace(/^[a-z]+:\/\/|[?#].*$/gi, "")),
+	const method = first("http.method", "http.request.method")
+	// A client span names the whole URL: its host says which service it called. Credentials, the
+	// query and the fragment stay on the trace, as this title also reaches the API and MCP.
+	const target = Option.map(
+		first("http.route", "url.template", "url.path", "http.target", "url.full", "http.url"),
+		Str.replace(/^[a-z][a-z0-9+.-]*:\/\/([^/?#]*@)?|[?#].*$/gi, ""),
 	)
 	return Str.includes("/")(spanName) || Option.isNone(method) || Option.isNone(target)
 		? spanName

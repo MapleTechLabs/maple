@@ -192,6 +192,11 @@ describe("mergeActivity", () => {
 		expect
 			.soft(named({ "http.request.method": "GET", "url.full": "https://api.example.com/v1/me?q=1" }))
 			.toBe("GET api.example.com/v1/me")
+		// Never the query or credentials, whichever attribute carries them.
+		expect.soft(named({ "http.method": "GET", "http.target": "/v1/me?token=secret" })).toBe("GET /v1/me")
+		expect
+			.soft(named({ "http.method": "GET", "http.url": "https://ada:secret@api.example.com/v1/me#a" }))
+			.toBe("GET api.example.com/v1/me")
 		expect.soft(named({})).toBe("HTTP GET")
 	})
 })
