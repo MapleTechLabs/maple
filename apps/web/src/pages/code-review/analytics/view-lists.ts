@@ -117,9 +117,10 @@ export const OutcomesCard = <M>(h: Html.H<M>, current: CodeReviewTotals, analyti
 /** The answer lists every author, for the filters; the card is a leaderboard. */
 const TOP_AUTHORS = 8
 
-export const AuthorsCard = <M>(h: Html.H<M>, analytics: CodeReviewAnalytics, scope: LinkScope) =>
-	AnalyticsPanel(h, { title: "Top authors" }, [
-		analytics.authors.length === 0
+export const AuthorsCard = <M>(h: Html.H<M>, analytics: CodeReviewAnalytics, scope: LinkScope) => {
+	const authors = Arr.filter(analytics.authors, (row) => row.pullRequests > 0)
+	return AnalyticsPanel(h, { title: "Top authors" }, [
+		authors.length === 0
 			? EmptyMessage(h).children("No authors in this window")
 			: Table(h, { size: "sm", variant: "bare" }).children(
 					TableHeader(h).children(
@@ -130,7 +131,7 @@ export const AuthorsCard = <M>(h: Html.H<M>, analytics: CodeReviewAnalytics, sco
 						),
 					),
 					TableBody(h).children(
-						Arr.map(analytics.authors.slice(0, TOP_AUTHORS), (row) =>
+						Arr.map(authors.slice(0, TOP_AUTHORS), (row) =>
 							TableRow(h)
 								.key(row.author)
 								.children(
@@ -149,3 +150,4 @@ export const AuthorsCard = <M>(h: Html.H<M>, analytics: CodeReviewAnalytics, sco
 					),
 				),
 	])
+}
