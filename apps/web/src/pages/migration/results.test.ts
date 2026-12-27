@@ -12,6 +12,7 @@ import {
 	apartLabel,
 	historyResult,
 	isStillCounted,
+	resultDescription,
 	resultTitle,
 	signalResults,
 	sortedResults,
@@ -80,6 +81,12 @@ describe("what the check found", () => {
 			)
 		expect(detailsOf("slo")).toEqual(["Attainment"])
 		expect(detailsOf("alert")).toEqual([null])
+	})
+
+	it("gives the stricter rule of SLOs only where there are some", () => {
+		const clock = { nowMs: 0, timeZone: "UTC" }
+		expect(resultDescription(MIGRATION_ITEMS, clock)).toContain("SLOs within 0.1 points")
+		expect(resultDescription(ALL_THE_SAME_ITEMS, clock)).not.toContain("SLO")
 	})
 
 	it("does not count errors by day", () => {

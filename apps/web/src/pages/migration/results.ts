@@ -181,12 +181,16 @@ export const resultTitle = (migration: V2Migration, history: HistoryResult | "un
 	return `${matches.toLocaleString("en-US")} of ${compared.toLocaleString("en-US")}${nouns} match ${old}${isFinished ? "" : " so far"}`
 }
 
-const MATCH_WORDS = "Numbers within 5% count as the same, and small ones within 1."
+/** `MATCH_RULE` in short. An SLO's stricter one only where there is an SLO. */
+const matchWords = (items: ReadonlyArray<V2MigrationItem>): string =>
+	Arr.some(items, ({ kind, check }) => kind === "slo" && check !== null)
+		? "Numbers within 5% count as the same, small ones within 1, and SLOs within 0.1 points."
+		: "Numbers within 5% count as the same, and small ones within 1."
 
 /** The period the items were compared over, and what counts as the same. */
 export const resultDescription = (items: ReadonlyArray<V2MigrationItem>, { timeZone }: Clock): string => {
 	const checks = Arr.flatMap(items, ({ check }) => (check === null ? [] : [check]))
-	if (!Arr.isReadonlyArrayNonEmpty(checks)) return MATCH_WORDS
+	if (!Arr.isReadonlyArrayNonEmpty(checks)) return matchWords(items)
 	const dayOf = (at: string) => formatDateInTimezone(at, { timeZone, withYear: false })
 	const from = dayOf(
 		Arr.min(
@@ -200,7 +204,7 @@ export const resultDescription = (items: ReadonlyArray<V2MigrationItem>, { timeZ
 			Order.String,
 		),
 	)
-	return `Compared over ${from === to ? from : `${from} to ${to}`}. ${MATCH_WORDS}`
+	return `Compared over ${from === to ? from : `${from} to ${to}`}. ${matchWords(items)}`
 }
 
 /** How often the only alert to turn on fired in both tools; null for several, or without its numbers. */
