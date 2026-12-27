@@ -150,7 +150,7 @@ private struct HomeContent: View {
 
 			if !snapshot.incidents.isEmpty {
 				TitledSection(
-					SectionHeader(title: "Open alerts", count: "\(snapshot.incidents.count)", link: "Triage") {
+					SectionHeader(title: "Open alerts", count: snapshot.incidentsLabel, link: "Triage") {
 						navigation.open(.incidents)
 					}
 				) {
@@ -412,7 +412,7 @@ private struct OverviewStats: View {
 			Button {
 				navigation.open(.errors)
 			} label: {
-				StatTile(label: "Open issues", value: snapshot.openIssues.map(String.init) ?? "–", note: newIssuesNote)
+				StatTile(label: "Open issues", value: snapshot.openIssuesLabel ?? "–", note: newIssuesNote)
 			}
 			.buttonStyle(.plain)
 			.accessibilityHint("Opens error issues")
@@ -421,9 +421,9 @@ private struct OverviewStats: View {
 
 	/// `2 new today` in the warn tint; nothing while the count is loading.
 	private var newIssuesNote: (text: String, tint: Color)? {
-		guard let newIssues = snapshot.newIssues else { return nil }
+		guard let newIssues = snapshot.newIssues, let label = snapshot.newIssuesLabel else { return nil }
 		return newIssues > 0
-			? ("\(newIssues) new today", Token.severityWarn)
+			? ("\(label) new today", Token.severityWarn)
 			: ("None new today", Token.mutedForeground)
 	}
 }
