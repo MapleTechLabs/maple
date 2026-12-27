@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { Cause, Effect, Exit, Schema } from "effect"
+import { Cause, Effect, Exit, Logger, Schema } from "effect"
 import { ChdbClosedError } from "./chdb"
 import { InsertBatcher, isInsertShutdownError, LocalInsertError } from "./insert-batcher"
 
@@ -20,6 +20,27 @@ const fakeDb = () => {
 }
 
 const row = JSON.stringify({ TraceId: "t1", SpanId: "s1" })
+
+it("says in the server's own output which rows were not stored, except while shutting down", async () => {
+	const logs: string[] = []
+	const insert = (cause: Error) =>
+		Effect.runPromiseExit(
+			new InsertBatcher({
+				exec: () => {
+					throw cause
+				},
+			})
+				.insert([{ datasource: "traces", ndjson: row }])
+				.pipe(
+					Effect.provide(Logger.layer([Logger.make(({ message }) => logs.push(String(message)))])),
+				),
+		)
+
+	await insert(new ChdbClosedError({ message: "chDB connection is closed" }))
+	expect(logs).toEqual([])
+	await insert(new Error("Code: 243. No space left on device"))
+	expect(logs).toEqual(["rows for traces were not stored: Code: 243. No space left on device"])
+})
 
 it("InsertBatcher.close", async () => {
 	{

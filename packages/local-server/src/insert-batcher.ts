@@ -18,6 +18,7 @@ import {
 	type InsertStatement,
 	MAX_ESCAPED_PAYLOAD_BYTES,
 } from "./inserts"
+import { describeError } from "./store-errors"
 
 export interface InsertBatch {
 	readonly datasource: string
@@ -124,6 +125,15 @@ export class InsertBatcher {
 		return Effect.flatMap(
 			Effect.promise(() => this.#enqueue(batches)),
 			Effect.fromResult,
+		).pipe(
+			// Many exporters drop the response body, so the server's own output has to say it too.
+			Effect.tapError((error) =>
+				isInsertShutdownError(error)
+					? Effect.void
+					: Effect.logError(
+							`rows for ${error.datasource} were not stored: ${Str.slice(0, 500)(describeError(error.cause))}`,
+						),
+			),
 		)
 	}
 
