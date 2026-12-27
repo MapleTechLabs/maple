@@ -174,7 +174,7 @@ private struct InlineView: View {
 				Text("\(snapshot.countLabel) ongoing issues")
 			}
 		} else {
-			Text(entry.snapshot == nil ? "Maple — open to connect" : "No ongoing issues")
+			Text(entry.snapshot == nil ? "Maple — open to connect" : entry.isOutdated ? "Open Maple" : "No ongoing issues")
 		}
 	}
 }
@@ -194,7 +194,7 @@ private struct WidgetFrame<Content: View>: View {
 		Group {
 			if let snapshot = entry.snapshot {
 				if snapshot.isEmpty {
-					EmptyStateView(snapshot: snapshot, now: entry.date, isAccessory: isAccessory)
+					EmptyStateView(entry: entry, snapshot: snapshot, isAccessory: isAccessory)
 				} else {
 					content(snapshot)
 						// Stale data stays on screen — it is still the last
@@ -432,24 +432,25 @@ private struct IssueRowView: View {
 }
 
 private struct EmptyStateView: View {
+	let entry: IssuesEntry
 	let snapshot: IssuesSnapshot
-	let now: Date
 	let isAccessory: Bool
 
 	var body: some View {
 		if isAccessory {
-			Text("No ongoing issues").font(.headline).widgetAccentable()
+			Text(entry.isOutdated ? "Open Maple" : "No ongoing issues").font(.headline).widgetAccentable()
 		} else {
 			VStack(alignment: .leading, spacing: 4) {
 				Text("Ongoing issues").sectionLabelStyle()
-				Text("All clear")
+				// An old or refused read cannot say that nothing needs attention now.
+				Text(entry.isOutdated ? "Not up to date" : "All clear")
 					.font(Typo.heading)
 					.foregroundStyle(Token.foreground)
-				Text("Nothing needs attention.")
+				Text(entry.isOutdated ? "Open Maple to check again." : "Nothing needs attention.")
 					.font(Typo.tiny)
 					.foregroundStyle(Token.mutedForeground)
 				Spacer(minLength: 0)
-				UpdatedFooter(snapshot: snapshot, now: now)
+				UpdatedFooter(snapshot: snapshot, now: entry.date, needsApp: entry.needsApp)
 			}
 		}
 	}

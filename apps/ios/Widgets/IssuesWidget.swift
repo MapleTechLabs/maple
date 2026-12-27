@@ -69,6 +69,9 @@ struct IssuesEntry: TimelineEntry {
 	/// again: the last snapshot stays, with a hint to open Maple.
 	var needsApp = false
 
+	/// The read may not stand for now: it is old, or the last one was refused.
+	var isOutdated: Bool { needsApp || snapshot?.isStale(at: date) == true }
+
 	/// The organization to name in the header, or nil when naming it would be
 	/// noise.
 	var headerOrganization: (name: String, id: String)? {
