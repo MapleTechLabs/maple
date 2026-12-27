@@ -95,6 +95,7 @@ describe("mergeActivity", () => {
 		host: "",
 		properties: [{ key: "plan", value: "pro" }],
 		sessionId: "",
+		isRecorded: true,
 		traceId: "",
 	}
 	const mcpSession = {
@@ -127,6 +128,16 @@ describe("mergeActivity", () => {
 		expect
 			.soft(sessionItem)
 			.toMatchObject({ sessionId: "s1", title: "Session on /pricing", tone: "crit" })
+
+		// an event of a session without a recording opens its trace, and its session when it has none
+		const unrecorded = (traceId: string) =>
+			mergeActivity({
+				sessions: [],
+				events: [{ ...event, sessionId: "s9", isRecorded: false, traceId }],
+				mcpSessions: [],
+			})[0]
+		expect.soft(unrecorded("t9")).toMatchObject({ sessionId: null, traceId: "t9" })
+		expect.soft(unrecorded("")).toMatchObject({ sessionId: "s9", traceId: null })
 
 		// names an MCP session with no tool calls as a connection
 		const [item] = mergeActivity({

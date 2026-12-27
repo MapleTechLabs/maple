@@ -226,6 +226,7 @@ describe("readUserEvents", () => {
 							pagePath: "/billing",
 							host: "app.example.com",
 							sessionId: "s1",
+							recorded: "false",
 							traceId: "t1",
 							seq: "3",
 							propertyKeys: ["plan"],
@@ -242,6 +243,7 @@ describe("readUserEvents", () => {
 				pagePath: "/billing",
 				properties: [{ key: "plan", value: "pro" }],
 				sessionId: "s1",
+				isRecorded: false,
 				traceId: "t1",
 			})
 		}),

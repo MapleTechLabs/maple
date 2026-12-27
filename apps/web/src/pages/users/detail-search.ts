@@ -7,7 +7,7 @@ import type {
 	UserTraceItem,
 } from "@maple/domain/http"
 import { ErrorIssueId } from "@maple/domain/http"
-import { Number as Num, Array as Arr, HashSet, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import type { TimeWindow } from "../../data/time-range"
 import type { PresetValue } from "../../kit/time-controls"
 import { shownTimeSearch } from "../../kit/view-tabs"
@@ -246,26 +246,16 @@ export const toProfile = (profile: UserProfileItem): UserProfile => ({
 	traces: profile.traces,
 })
 
-/** Sessions known to have no recording: their events open the trace instead, when they have one. */
-type Unrecorded = HashSet.HashSet<string>
-
-const eventOpens = (sessionId: string, traceId: string, unrecorded: Unrecorded): UserEvent["opens"] => {
-	if (traceId !== "" && (sessionId === "" || HashSet.has(unrecorded, sessionId))) return "trace"
+/** An event of a session without a recording opens its trace instead, when it has one. */
+const eventOpens = ({ sessionId, traceId, isRecorded }: UserEventItem): UserEvent["opens"] => {
+	if (traceId !== "" && (sessionId === "" || !isRecorded)) return "trace"
 	return sessionId === "" ? null : "replay"
 }
 
-const opensOf = (item: UserActivityItem, unrecorded: Unrecorded) =>
-	item.kind === "event" ? eventOpens(item.sessionId ?? "", item.traceId ?? "", unrecorded) : null
-
 /** The page a timeline row opens: an issue, a replay, an MCP session on its server, a trace, else none. */
-export const activityHref = (
-	item: UserActivityItem,
-	search: Search,
-	unrecorded: Unrecorded = HashSet.empty(),
-): string | null => {
+export const activityHref = (item: UserActivityItem, search: Search): string | null => {
 	if (item.issueId !== null) return issueHref(item.issueId, search)
-	if (item.sessionId !== null && opensOf(item, unrecorded) === "replay")
-		return replayHref(item.sessionId, item.atMs)
+	if (item.kind === "event" && item.sessionId !== null) return replayHref(item.sessionId, item.atMs)
 	if (item.traceId !== null) return traceHref(item.traceId)
 	if (item.sessionId === null) return null
 	switch (item.kind) {
@@ -300,8 +290,8 @@ export const toUserIssue = (issue: IssuesData["issues"][number], search: Search)
 })
 
 /** An event opens the session it was sent in, at that moment, else its trace. */
-const toUserEvent = (event: UserEventItem, unrecorded: Unrecorded): UserEvent => {
-	const opens = eventOpens(event.sessionId, event.traceId, unrecorded)
+const toUserEvent = (event: UserEventItem): UserEvent => {
+	const opens = eventOpens(event)
 	return {
 		...event,
 		opens,
@@ -322,12 +312,6 @@ export const toUserDetail = (
 	tabs: TabReads = {},
 ): UserDetail => {
 	const data = activity ?? EMPTY_ACTIVITY
-	const unrecorded = HashSet.fromIterable(
-		Arr.map(
-			Arr.filter(data.sessions, (session) => !session.isRecorded),
-			(session) => session.sessionId,
-		),
-	)
 	return {
 		...(activity === undefined && { activityPending: true }),
 		profile: toProfile(profile),
@@ -338,8 +322,8 @@ export const toUserDetail = (
 			title: item.title,
 			detail: item.detail,
 			tone: item.tone,
-			href: activityHref(item, search, unrecorded),
-			opensReplay: opensOf(item, unrecorded) === "replay",
+			href: activityHref(item, search),
+			opensReplay: item.kind === "event" && item.sessionId !== null,
 		})),
 		sessions: Arr.map(data.sessions, (session) => ({
 			sessionId: session.sessionId,
@@ -391,7 +375,7 @@ export const toUserDetail = (
 			body: log.body,
 			href: log.traceId === "" ? null : traceHref(log.traceId, log.spanId),
 		})),
-		events: Arr.map(data.events, (event) => toUserEvent(event, unrecorded)),
+		events: Arr.map(data.events, toUserEvent),
 		mcpSessions: Arr.map(data.mcpSessions, (session): UserMcpSession => ({
 			service: session.service,
 			sessionId: session.sessionId,

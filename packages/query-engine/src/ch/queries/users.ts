@@ -918,7 +918,7 @@ const groupMembers = (scope: UsersScope, groups: ReadonlyArray<string>) =>
  */
 export function usersGroupsQuery(scope: UsersScope, filter: UsersListFilter = {}, limit = 200) {
 	const picked = filter.groups ?? []
-	const members = picked.length === 0 ? undefined : groupMembers(scope, picked)
+	const members = picked.length === 0 ? undefined : { rows: groupMembers(scope, picked) }
 	return fromQuery(usersPerUser(scope, filter, members), "per_user")
 		.select(($) => {
 			const groups =
@@ -1126,15 +1126,19 @@ const userEventRows = ($: ColumnAccessor<typeof Datasources.productEvents.column
 ]
 
 /**
- * The service each of the user's browser sessions was recorded by, for their events: the browser
- * SDK puts its `serviceName` on the replay, not on the event.
+ * What the replays of the user's event sessions add to their events: the browser SDK puts its
+ * `serviceName` and its `maple.session.recorded` marker on the replay, not on the event.
  */
-const userSessionServices = () =>
+const userEventSessions = () =>
 	from(Datasources.sessionReplays)
-		.select(($) => ({ sessionId: $.SessionId, service: CH.any_($.ServiceName) }))
+		.select(($) => ({
+			sessionId: $.SessionId,
+			// The largest, so a row without a service never hides one that has it.
+			service: CH.max_($.ServiceName),
+			recorded: CH.argMax($.ResourceAttributes.get("maple.session.recorded"), $.Version),
+		}))
 		.where(($) => [
 			...activeSessionWindow($),
-			$.ServiceName.neq(""),
 			inSubquery(
 				$.SessionId,
 				from(Datasources.productEvents)
@@ -1144,7 +1148,6 @@ const userSessionServices = () =>
 						$e.Timestamp.gte(param.dateTime("startTime")),
 						$e.Timestamp.lte(param.dateTime("endTime")),
 						$e.UserId.eq(userIdParam),
-						$e.ServiceName.eq(""),
 						$e.SessionId.neq(""),
 					])
 					.groupBy("sessionId"),
@@ -1155,7 +1158,7 @@ const userSessionServices = () =>
 /** The user's events with their service: their own, else their session's (`''` when neither). */
 const userAttributedEvents = (scope: UsersScope) =>
 	from(Datasources.productEvents)
-		.leftJoinQuery(userSessionServices(), "session", (e, session) => e.SessionId.eq(session.sessionId))
+		.leftJoinQuery(userEventSessions(), "session", (e, session) => e.SessionId.eq(session.sessionId))
 		.select(($) => ({
 			timestamp: $.Timestamp,
 			name: $.EventName,
@@ -1164,6 +1167,7 @@ const userAttributedEvents = (scope: UsersScope) =>
 			pagePath: $.PagePath,
 			host: $.Host,
 			sessionId: $.SessionId,
+			recorded: CH.ifNull($.session.recorded, CH.lit("")),
 			traceId: $.TraceId,
 			seq: $.Seq,
 			propertyKeys: CH.mapKeys($.Attributes),
@@ -1196,6 +1200,7 @@ export function userEventsQuery(scope: UsersScope, limit = 200, offset = 0) {
 				pagePath: $.pagePath,
 				host: $.host,
 				sessionId: $.sessionId,
+				recorded: $.recorded,
 				traceId: $.traceId,
 				seq: $.seq,
 				propertyKeys: $.propertyKeys,

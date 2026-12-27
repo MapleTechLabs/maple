@@ -309,6 +309,8 @@ export const UserEventItem = Schema.Struct({
 	properties: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })),
 	/** `''` outside a browser session. */
 	sessionId: Schema.String,
+	/** `false` when the session is known to have no replay, so its page has nothing to play. */
+	isRecorded: Schema.Boolean,
 	/** `''` outside a trace. */
 	traceId: Schema.String,
 })

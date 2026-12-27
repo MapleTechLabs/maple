@@ -958,7 +958,8 @@ export const mergeActivity = (
 						" · ",
 					),
 					tone: "neutral",
-					sessionId: nullIfEmpty(event.sessionId),
+					// Without a recording the row opens the event's trace, when it has one.
+					sessionId: event.isRecorded || event.traceId === "" ? nullIfEmpty(event.sessionId) : null,
 					traceId: nullIfEmpty(event.traceId),
 					issueId: null,
 				})),
@@ -1461,6 +1462,9 @@ const lookahead = (payload: UserRowsRequest, limit: number): RowsPage => ({
 	offset: payload.offset ?? 0,
 })
 
+/** Only `"false"` says no replay: sessions from before the marker carry `""`. */
+const isRecorded = (marker: string) => marker !== "false"
+
 const toSessionItem = (row: CH.SessionReplaysListOutput): UserSessionItem => {
 	const startedMs = toMs(row.startTime)
 	const lastMs = row.lastActivityAt === null ? startedMs : toMs(row.lastActivityAt)
@@ -1477,8 +1481,7 @@ const toSessionItem = (row: CH.SessionReplaysListOutput): UserSessionItem => {
 		os: row.osName,
 		country: row.country,
 		clicks: row.clickCount,
-		// Only `"false"` says no replay: sessions from before the marker carry `""`.
-		isRecorded: row.recorded !== "false",
+		isRecorded: isRecorded(row.recorded),
 		status: row.status,
 		lastActivityMs: lastMs,
 	}
@@ -1533,6 +1536,7 @@ const readEventRows = Effect.fn("UsersReads.eventRows")(function* (
 			([key, value]) => ({ key, value: Str.slice(0, EVENT_PROPERTY_LENGTH)(value) }),
 		),
 		sessionId: row.sessionId,
+		isRecorded: isRecorded(row.recorded),
 		traceId: row.traceId,
 	}))
 })

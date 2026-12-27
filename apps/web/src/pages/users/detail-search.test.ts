@@ -1,4 +1,4 @@
-import { HashSet, Option, Schema } from "effect"
+import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { fromString } from "@/route/url"
 import { describe, expect, it } from "vitest"
@@ -120,8 +120,9 @@ describe("activity links", () => {
 	})
 
 	it("opens the trace of an event whose session was not recorded", () => {
-		const event = { ...item, kind: "event" as const, sessionId: "s1", traceId: "a1b2" }
-		expect(activityHref(event, {}, HashSet.make("s1"))).toBe("/traces/a1b2")
+		expect(activityHref({ ...item, kind: "event", sessionId: null, traceId: "a1b2" }, {})).toBe(
+			"/traces/a1b2",
+		)
 	})
 
 	it("opens the trace of a failed request or a log line", () => {

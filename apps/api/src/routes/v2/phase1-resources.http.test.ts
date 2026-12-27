@@ -2101,6 +2101,7 @@ describe("v2 users wire mapping over HTTP", () => {
 				pagePath: "/upgrade",
 				host: "",
 				sessionId: "",
+				recorded: "",
 				traceId: "",
 				seq: 0,
 				propertyKeys: [],

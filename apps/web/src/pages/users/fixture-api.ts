@@ -198,6 +198,7 @@ export const fixtureUser = (detail: UserDetail, namespace: string | null = null)
 				host: event.host,
 				properties: event.properties,
 				sessionId: event.sessionId,
+				isRecorded: event.opens !== "trace",
 				traceId: event.opens === "trace" && event.href !== null ? lastSegment(event.href) : "",
 			})),
 			mcpSessions: Arr.map(scoped.mcpSessions, (session) => ({
