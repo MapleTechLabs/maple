@@ -64,7 +64,7 @@ export interface AgentFeedbackTriageFilter {
 	readonly sinceMs?: number | undefined
 	/** Case-insensitive substring of `related_to`. */
 	readonly relatedTo?: string | undefined
-	/** Case-insensitive substring of the summary or `related_to`. */
+	/** Case-insensitive substring of anything the agent wrote: summary, `related_to`, reason or details. */
 	readonly search?: string | undefined
 	readonly orgId?: OrgId | undefined
 	/** The last report of the previous page: only older ones answer. */
@@ -268,7 +268,12 @@ export class AgentFeedbackService extends Context.Service<AgentFeedbackService, 
 										$.relatedTo.ilike(pattern),
 									),
 									Option.map(containing(filter.search), (pattern) =>
-										PG.or($.summary.ilike(pattern), $.relatedTo.ilike(pattern)),
+										PG.or(
+											$.summary.ilike(pattern),
+											$.relatedTo.ilike(pattern),
+											$.reason.ilike(pattern),
+											$.details.ilike(pattern),
+										),
 									),
 									Option.map(given(filter.before), ({ createdAtMs, id }) =>
 										PG.or(

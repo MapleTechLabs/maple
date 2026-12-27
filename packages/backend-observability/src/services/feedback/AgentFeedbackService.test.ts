@@ -105,7 +105,7 @@ describe("AgentFeedbackService", () => {
 			yield* service.submit(ORG, USER, {
 				kind: "improvement",
 				summary: "runXsql decoy",
-				reason: "Matches run_sql only if `_` is a wildcard",
+				reason: "Matches only if `_` is a wildcard",
 				relatedTo: "runXsql",
 				agent: { type: "coding_agent" },
 				source: "mcp",
@@ -116,6 +116,7 @@ describe("AgentFeedbackService", () => {
 				impact: "minor",
 				summary: "search_traces description is vague",
 				reason: "Guessed the filter",
+				details: "Asked for 100% of the traces",
 				relatedTo: "Search_Traces",
 				agent: { type: "chat_assistant" },
 				source: "api",
@@ -215,7 +216,7 @@ describe("AgentFeedbackService", () => {
 			}),
 		)
 
-		it.effect("searches the summary and related_to as literal text", () =>
+		it.effect("searches everything the agent wrote as literal text", () =>
 			provide(
 				Effect.gen(function* () {
 					const service = yield* seed
@@ -225,7 +226,8 @@ describe("AgentFeedbackService", () => {
 							.pipe(Effect.map(Arr.map((row) => row.summary)))
 					assert.deepStrictEqual(yield* summaries("VALID query"), ["run_sql rejects a valid query"])
 					assert.deepStrictEqual(yield* summaries("run_sql"), ["run_sql rejects a valid query"])
-					assert.deepStrictEqual(yield* summaries("%"), [])
+					assert.deepStrictEqual(yield* summaries("needed a"), ["run_sql rejects a valid query"])
+					assert.deepStrictEqual(yield* summaries("%"), ["search_traces description is vague"])
 					assert.strictEqual((yield* summaries("  ")).length, 3)
 				}),
 			),

@@ -179,7 +179,7 @@ const Toolbar = (h: H, { model, props, reports }: FeedbackCtx) => {
 const COL = {
 	report: "min-w-0 flex-1",
 	kind: "hidden w-32 shrink-0 @2xl:flex",
-	impact: "hidden w-19 shrink-0 @lg:block",
+	impact: "hidden w-19 shrink-0 items-center @lg:flex",
 	sent: "hidden w-16 shrink-0 text-right @lg:block",
 }
 
