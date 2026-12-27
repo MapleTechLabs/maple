@@ -247,6 +247,36 @@ struct EmptyStateView: View {
 	}
 }
 
+/// Drawn as `RefreshFailedStrip` is, under the rows that did load.
+struct LoadMoreFailedRow: View {
+	let title: String
+	let retry: () -> Void
+
+	var body: some View {
+		HStack(spacing: 10) {
+			Circle()
+				.fill(Token.destructive)
+				.frame(width: 5, height: 5)
+			Text(title)
+				.font(Typo.smallMedium)
+				.foregroundStyle(Token.foreground)
+			Spacer(minLength: 8)
+			Button(action: retry) {
+				Text("Try again")
+					.font(Typo.smallMedium)
+					.foregroundStyle(Token.foreground)
+					.padding(.horizontal, 10)
+					.frame(height: 26)
+					.background(Token.muted, in: .rect(cornerRadius: Token.Radius.md))
+			}
+			.buttonStyle(.plain)
+		}
+		.padding(.horizontal, 16)
+		.padding(.vertical, 8)
+		.frame(maxWidth: .infinity)
+	}
+}
+
 /// The error state, following `common/error-state.tsx`: a dashed panel, the
 /// signature "dropped signal" glyph, then title and body.
 struct ErrorStateView: View {

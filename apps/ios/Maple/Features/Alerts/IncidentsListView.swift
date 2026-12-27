@@ -24,6 +24,8 @@ final class IncidentsListModel {
 
 	private var nextCursor: String?
 	private var hasMore = false
+	/// A later page failed to load, so incidents past the rows on screen are unread.
+	private(set) var isCutShort = false
 	private var rules: [String: AlertRule] = [:]
 	/// Ids of the open incidents that paged this person. Read with every first
 	/// page, so a later page of the list is marked from the same answer.
@@ -66,6 +68,7 @@ final class IncidentsListModel {
 		pagingMe = Set(paging.map(\.id))
 		nextCursor = page?.nextCursor
 		hasMore = page?.hasMore ?? false
+		isCutShort = false
 		guard let page else { return paging.map(card) }
 		// A page to this person leads even when the list is long enough that it
 		// would have arrived on a later page; that page skips it when it comes.
@@ -81,7 +84,10 @@ final class IncidentsListModel {
 		guard
 			let page = try? await api.alertIncidents(status: status, ruleId: nil, limit: 30, cursor: cursor)
 		else {
-			if generation == loader.generation { hasMore = false }
+			if generation == loader.generation {
+				hasMore = false
+				isCutShort = true
+			}
 			return
 		}
 		guard generation == loader.generation else { return }
@@ -94,6 +100,14 @@ final class IncidentsListModel {
 	}
 
 	var canLoadMore: Bool { hasMore }
+	/// Incidents exist past the rows on screen.
+	var hasUnread: Bool { hasMore || isCutShort }
+
+	/// Brings back the loading row, which reads the page that failed.
+	func retryMore() {
+		isCutShort = false
+		hasMore = true
+	}
 
 	/// Acknowledge from the row: the row changes as soon as the server answers.
 	func acknowledge(_ incidentId: String) async {
@@ -171,17 +185,19 @@ struct IncidentsListView: View {
 					let isLast = section.id == groups.last?.id
 					ListCard(
 						title: section.title,
-						count: "\(section.cards.count)\(isLast && model.canLoadMore ? "+" : "")"
+						count: "\(section.cards.count)\(isLast && model.hasUnread ? "+" : "")"
 					) {
 						ForEach(section.cards) { card in
 							row(card)
-							if card.id != section.cards.last?.id || (isLast && model.canLoadMore) { Hairline() }
+							if card.id != section.cards.last?.id || (isLast && model.hasUnread) { Hairline() }
 						}
 						if isLast, model.canLoadMore {
 							// Keyed on the load, so the next page is asked for again after
 							// a reload put the first page back under the same skeleton.
 							SkeletonList(rowHeight: 84, rows: 1)
 								.task(id: model.loader.generation) { await model.loadMore() }
+						} else if isLast, model.isCutShort {
+							LoadMoreFailedRow(title: "Couldn't load more incidents", retry: model.retryMore)
 						}
 					}
 				}
