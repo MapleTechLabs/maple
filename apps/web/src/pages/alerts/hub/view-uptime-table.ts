@@ -1,4 +1,5 @@
 /** The Uptime section's table: each monitor's row, its menu, and the namespace groups. */
+import { pingTrigger } from "../../../kit/UptimeParts"
 import { type H, RECENT_SLOTS, ROW_GRID, toolbar, uptimeEmptyState, WIDE_ONLY } from "./view-uptime"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { countLabel } from "@maple/ui/lib/format"
@@ -132,7 +133,9 @@ export const monitorRow = (h: H, model: Model, monitor: UptimeMonitor, nowMs: nu
 							mono: true,
 							truncate: true,
 							as: "p",
-						}).children(subline(monitor, nowMs)),
+						})
+							.attrs(pingTrigger(monitor, { nowMs, timeZone: model.props.context.timeZone }))
+							.children(subline(monitor, nowMs)),
 					),
 				),
 				h.div

@@ -167,7 +167,12 @@ export const dayLine = (day: string, entry: UserActivityDay | undefined): string
 export const dayTooltip = (
 	day: string,
 	entry: UserActivityDay | undefined,
-): Readonly<{ title: string; rows: ReadonlyArray<TooltipRow>; hasErrors: boolean }> => {
+): Readonly<{
+	title: string
+	rows: ReadonlyArray<TooltipRow>
+	hasActivity: boolean
+	hasErrors: boolean
+}> => {
 	const row = (label: string, count: number, tone: Tone): ReadonlyArray<TooltipRow> =>
 		count > 0 ? [{ label, value: formatExactCount(count), tone }] : []
 	// The timeline's colours: a request is neutral, a replay session blue, an event cyan, an error red.
@@ -180,7 +185,14 @@ export const dayTooltip = (
 					...row("Events", entry.events, "info"),
 					...row("Errors", dayErrors(entry), "crit"),
 				]
-	return { title: dayTitle(day), rows, hasErrors: entry !== undefined && dayErrors(entry) > 0 }
+	const hasActivity = rows.length > 0
+	return {
+		title: dayTitle(day),
+		// A quiet day keeps the rows card, so the card holds its width as the pointer crosses days.
+		rows: hasActivity ? rows : [{ label: "No activity", value: "" }],
+		hasActivity,
+		hasErrors: entry !== undefined && dayErrors(entry) > 0,
+	}
 }
 
 export const dayCount = (count: number): string => (count === 1 ? "1 day" : `${formatNumber(count)} days`)

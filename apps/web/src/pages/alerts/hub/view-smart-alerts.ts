@@ -1,10 +1,11 @@
+import { RelativeTime } from "../../../kit/RelativeTime"
 import { FilterChip } from "@maple/views/kit/FilterChip"
 import { RemovableChip } from "@maple/views/kit/RemovableChip"
 import { ListToolbar } from "../../../kit/ListToolbar"
 import { GridListRow } from "../../../kit/GridListRow"
 import { AlertSeverityBadge } from "../../../kit/AlertMarks"
 import type { AlertIncidentDocument } from "@maple/domain/http"
-import { formatRelativeFrom, toEpochMs } from "@maple/ui/lib/time-format"
+import { toEpochMs } from "@maple/ui/lib/time-format"
 import { cn } from "@maple/ui/lib/utils"
 import { formatAlertDuration } from "@maple/web-data/alerts/form-utils"
 import type { AlertsOverviewReady } from "@maple/web-data/alerts/overview"
@@ -111,7 +112,7 @@ const byResolvedDesc = Order.flip(
 	),
 )
 
-const resolvedRow = (h: H, incident: AlertIncidentDocument, now: number) =>
+const resolvedRow = (h: H, incident: AlertIncidentDocument, now: number, timeZone: string) =>
 	GridListRow(h, { key: incident.id, grid: RESOLVED_GRID }, [
 		h.div.class("min-w-0 space-y-1").children(
 			HStack(h, { gap: "2", shrink: true }).children(
@@ -126,14 +127,21 @@ const resolvedRow = (h: H, incident: AlertIncidentDocument, now: number) =>
 			),
 		),
 		Typography(h, { size: "xs", tone: "muted", numeric: true, className: RESOLVED_WIDE_ONLY }).children(
-			incident.resolvedAt === null ? "" : formatRelativeFrom(toEpochMs(incident.resolvedAt), now),
+			incident.resolvedAt === null
+				? ""
+				: RelativeTime(h, { value: incident.resolvedAt, nowMs: now, timeZone }),
 		),
 		Typography(h, { size: "xs", numeric: true }).children(
 			formatAlertDuration(incident.firstTriggeredAt, incident.resolvedAt),
 		),
 	])
 
-const resolvedList = (h: H, incidents: ReadonlyArray<AlertIncidentDocument>, now: number) => {
+const resolvedList = (
+	h: H,
+	incidents: ReadonlyArray<AlertIncidentDocument>,
+	now: number,
+	timeZone: string,
+) => {
 	const shown = Arr.take(Arr.sort(incidents, byResolvedDesc), RESOLVED_LIMIT)
 	return h.section.class("space-y-3").children(
 		Eyebrow(h, { as: "h3" }, ["Resolved in the last 30 days"]),
@@ -160,7 +168,7 @@ const resolvedList = (h: H, incidents: ReadonlyArray<AlertIncidentDocument>, now
 						h.span("Lasted"),
 					),
 				DividedList(h, { as: "ul", bordered: false }).children(
-					Arr.map(shown, (incident) => resolvedRow(h, incident, now)),
+					Arr.map(shown, (incident) => resolvedRow(h, incident, now, timeZone)),
 				),
 			),
 		),
@@ -197,6 +205,7 @@ export const smartAlertsInbox = (
 		status: IncidentStatusFilter
 		serviceName: string | undefined
 		acknowledge: InboxAcknowledge<Message>
+		timeZone: string
 	}>,
 ) => {
 	const resolved = Arr.filter(data.incidents, (incident) => incident.status === "resolved")
@@ -215,11 +224,12 @@ export const smartAlertsInbox = (
 							h,
 							data,
 							options.acknowledge,
+							options.timeZone,
 							null,
 							"Maple AI Alerts · auto-detecting across every service",
 						),
 					]
 				: [],
-			showResolved ? [resolvedList(h, resolved, now)] : [],
+			showResolved ? [resolvedList(h, resolved, now, options.timeZone)] : [],
 		)
 }

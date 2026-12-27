@@ -8,8 +8,11 @@ import { Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
 import { Align, Side } from "./overlay/position"
 import {
 	closestTrigger,
+	coveredTrigger,
 	CONTENT_ATTRIBUTE,
-	openableTrigger,
+	hoveredTrigger,
+	isOnRowLink,
+	isOpenable,
 	removedTriggerIds,
 	Shown,
 	shownOf,
@@ -42,15 +45,19 @@ export type AppTooltipMessage = typeof AppTooltipMessage.Type
 const isInside = (trigger: Element, node: EventTarget | null) =>
 	node instanceof Node && trigger.contains(node)
 
+/** The pointer stays on `trigger`: inside it, or elsewhere in the row that opens it. */
+const isStillOn = (trigger: HTMLElement, node: EventTarget | null) =>
+	isInside(trigger, node) || Option.exists(hoveredTrigger(node), (next) => next === trigger)
+
 /** Base UI opens on a mouse or pen resting on the trigger, never on touch. */
 const isHoverPointer = (event: PointerEvent) => event.pointerType !== "touch"
 
-/** A document listener as a Stream of the messages `toMessage` makes of its events. */
-const onDocument = <K extends keyof DocumentEventMap>(
+/** A document listener as a Stream of what `toMessage` makes of its events. */
+const onDocument = <K extends keyof DocumentEventMap, A = AppTooltipMessage>(
 	type: K,
-	toMessage: (event: DocumentEventMap[K]) => Option.Option<AppTooltipMessage>,
-): Stream.Stream<AppTooltipMessage> =>
-	Stream.callback<AppTooltipMessage>((queue) =>
+	toMessage: (event: DocumentEventMap[K]) => Option.Option<A>,
+): Stream.Stream<A> =>
+	Stream.callback<A>((queue) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
 				const listener = (event: DocumentEventMap[K]) =>
@@ -62,14 +69,59 @@ const onDocument = <K extends keyof DocumentEventMap>(
 		).pipe(Effect.andThen(Effect.never)),
 	)
 
+type Covered = Option.Option<HTMLElement>
+
+/** Enter and leave for triggers under a stretched row link, which gets the pointer in their place. */
+const coveredEvents: Stream.Stream<AppTooltipMessage> = Stream.mergeAll(
+	[
+		onDocument("pointerover", (event) =>
+			isHoverPointer(event) ? Option.some(coveredTrigger(event)) : Option.none(),
+		),
+		// Out of the window: nothing else is entered, so nothing else would close it.
+		onDocument("pointerout", (event) =>
+			event.relatedTarget === null ? Option.some<Covered>(Option.none()) : Option.none(),
+		),
+		onDocument("pointermove", (event) =>
+			isOnRowLink(event.target) && isHoverPointer(event)
+				? Option.some(coveredTrigger(event))
+				: Option.none(),
+		),
+	],
+	{ concurrency: "unbounded" },
+).pipe(
+	Stream.mapAccum(
+		(): Covered => Option.none(),
+		(previous: Covered, next: Covered) => {
+			const isSame = Option.getOrNull(previous) === Option.getOrNull(next)
+			return [
+				next,
+				isSame
+					? []
+					: [
+							...Arr.map(Option.toArray(previous), (trigger) =>
+								AppTooltipMessage.LeftTrigger({ triggerId: trigger.id }),
+							),
+							...Arr.map(Option.toArray(Option.filter(next, isOpenable)), (trigger) =>
+								AppTooltipMessage.EnteredTrigger(shownOf(trigger)),
+							),
+						],
+			]
+		},
+	),
+)
+
 /** Pointer, press and focus on any trigger; children moving under the pointer do not count. */
 export const triggerEvents: Stream.Stream<AppTooltipMessage> = Stream.mergeAll(
 	[
+		coveredEvents,
 		onDocument("pointerover", (event) =>
 			Option.map(
 				Option.filter(
-					openableTrigger(event.target),
-					(trigger) => isHoverPointer(event) && !isInside(trigger, event.relatedTarget),
+					hoveredTrigger(event.target),
+					(trigger) =>
+						isOpenable(trigger) &&
+						isHoverPointer(event) &&
+						!isStillOn(trigger, event.relatedTarget),
 				),
 				(trigger) => AppTooltipMessage.EnteredTrigger(shownOf(trigger)),
 			),
@@ -77,19 +129,20 @@ export const triggerEvents: Stream.Stream<AppTooltipMessage> = Stream.mergeAll(
 		onDocument("pointerout", (event) =>
 			Option.map(
 				Option.filter(
-					closestTrigger(event.target),
-					(trigger) => !isInside(trigger, event.relatedTarget),
+					hoveredTrigger(event.target),
+					(trigger) => !isStillOn(trigger, event.relatedTarget),
 				),
 				(trigger) => AppTooltipMessage.LeftTrigger({ triggerId: trigger.id }),
 			),
 		),
 		onDocument("pointerdown", (event) =>
-			Option.map(closestTrigger(event.target), (trigger) =>
-				AppTooltipMessage.PressedTrigger({ triggerId: trigger.id }),
+			Option.map(
+				Option.orElse(hoveredTrigger(event.target), () => coveredTrigger(event)),
+				(trigger) => AppTooltipMessage.PressedTrigger({ triggerId: trigger.id }),
 			),
 		),
 		onDocument("focusin", (event) =>
-			Option.map(openableTrigger(event.target), (trigger) =>
+			Option.map(Option.filter(closestTrigger(event.target), isOpenable), (trigger) =>
 				AppTooltipMessage.FocusedTrigger(shownOf(trigger)),
 			),
 		),

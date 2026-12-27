@@ -11,12 +11,19 @@ import { MenuView } from "@maple/views/kit/MenuView"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
+import { timestampTrigger, type TriggerAttributes } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
 import { Number as Num, Array as Arr, Option } from "effect"
 import type { AccountTone, CloudflareAccount } from "../model/cloudflare/accounts"
 import { heroFieldChipClass } from "../../infra/model/kit/hero-chip"
 import { HeroFieldChipParts } from "../../../kit/InfraIntegrationParts"
+
+/** The dated sync's timezone card on a health line; nothing when the line has no time. */
+const syncTrigger = (account: CloudflareAccount, timeZone: string): TriggerAttributes =>
+	account.health.syncedAt === undefined
+		? {}
+		: timestampTrigger({ epochMs: account.health.syncedAt, timeZone })
 
 /** The account menu's "All accounts" radio. */
 export const ALL_ACCOUNTS = "__all__"
@@ -102,6 +109,7 @@ export const AccountsStrip = <M>(
 	share: ReadonlyMap<string, number>,
 	counts: ReadonlyMap<string, { zones: number; workers: number }>,
 	onAccount: (accountId: string) => M,
+	timeZone: string,
 ) =>
 	h.div.class("flex flex-col overflow-hidden rounded-md border md:flex-row").children(
 		...Arr.map(accounts, (account) => {
@@ -139,17 +147,19 @@ export const AccountsStrip = <M>(
 						mono: true,
 						size: "3xs",
 						tone: ACCOUNT_TONE[account.health.tone],
-					}).children(
-						account.health.tone === "ok" && count !== undefined
-							? `${countLabel(count.zones, "zone")} · ${countLabel(count.workers, "Worker")} · ${account.health.message}`
-							: account.health.message,
-					),
+					})
+						.attrs(syncTrigger(account, timeZone))
+						.children(
+							account.health.tone === "ok" && count !== undefined
+								? `${countLabel(count.zones, "zone")} · ${countLabel(count.workers, "Worker")} · ${account.health.message}`
+								: account.health.message,
+						),
 				)
 		}),
 	)
 
 /** Scoped to one account, and only when something is wrong. */
-export const AccountHealthLine = <M>(h: Html.H<M>, account: CloudflareAccount) =>
+export const AccountHealthLine = <M>(h: Html.H<M>, account: CloudflareAccount, timeZone: string) =>
 	account.health.tone === "ok"
 		? null
 		: HStack(h, {
@@ -160,7 +170,9 @@ export const AccountHealthLine = <M>(h: Html.H<M>, account: CloudflareAccount) =
 				),
 			}).children(
 				StatusDot(h, { tone: account.health.tone }),
-				Typography(h, { tone: "foreground" }).children(
-					`${account.name}: ${account.health.message}. Its numbers stop at the last sync; the gap is missing data.`,
-				),
+				Typography(h, { tone: "foreground" })
+					.attrs(syncTrigger(account, timeZone))
+					.children(
+						`${account.name}: ${account.health.message}. Its numbers stop at the last sync; the gap is missing data.`,
+					),
 			)

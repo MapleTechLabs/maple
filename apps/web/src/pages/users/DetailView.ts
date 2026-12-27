@@ -15,19 +15,11 @@ import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { DetailRailGroup, DetailRailRow, DetailRailStats } from "@maple/views/kit/DetailRail"
-import { Badge, Separator } from "@maple/views/kit/Display"
-import {
-	Empty,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyMedia,
-	EmptyMessage,
-	EmptyTitle,
-} from "@maple/views/kit/Empty"
+import { Badge } from "@maple/views/kit/Display"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
-import { SeverityBadge } from "@maple/views/kit/logs/SeverityBadge"
+import { ListFooter } from "@maple/views/kit/ListFooter"
 import { Meter } from "@maple/views/kit/Meter"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { DividedList } from "@maple/views/kit/Rule"
@@ -41,31 +33,28 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { ToneGlyph } from "@maple/views/kit/ToneGlyph"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
-import { columnClass } from "@maple/views/kit/column.helpers"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr, Order, String as Str, Option } from "effect"
 import { dayKey, dayLabel } from "../../kit/day-label"
-import { WORKFLOW_LABEL } from "../../kit/issue-workflow"
-import { browserIconFor, osIconFor } from "../../kit/SessionMarks"
-import { AppRoute, hrefOf } from "../../route"
 import { DetailTitle } from "../../kit/DetailHeader"
 import { type LinkTab, LinkTabStrip } from "../../kit/LinkTabStrip"
-import { McpClientIcon, McpKindTag } from "../../kit/McpClient"
-import { ListRelativeTime } from "../../kit/RelativeTime"
-import { SectionHeading } from "../../kit/SectionHeading"
+import { ListRelativeTime, RelativeTime } from "../../kit/RelativeTime"
 import { StatRail, StatRailItem } from "../../kit/StatRail"
-import {
-	Th,
-	ToolTable,
-	ToolTableBody,
-	ToolTableFooter,
-	ToolTableHead,
-	ToolTableRow,
-} from "../../kit/ToolTable"
-import { WorkflowStateIcon } from "../../kit/WorkflowStateIcon"
+import { countryLabel } from "../analytics/model/labels"
 import { ActivityCalendar, type ActivityCalendarOptions } from "./ActivityCalendar"
 import type { ActivityItem, ActivityKind, UserDetail, UserProfile, UserTab } from "./data"
-import { foldRepeats, namespacesOf, perUserText, USER_TABS, userLabel } from "./data"
+import { namespacesOf, perUserText, USER_TABS, userLabel } from "./data"
+import {
+	type Clock,
+	errorsBody,
+	eventsBody,
+	logsBody,
+	mcpBody,
+	noRows,
+	type Paging,
+	sessionsBody,
+	tracesBody,
+} from "./DetailTables"
+import { type Device, deviceMarks, deviceName } from "./DeviceMarks"
 import { UserAvatar } from "./ViewKit"
 
 // `/users/$userId`: one end user's identity, then everything Maple holds for them, by tab.
@@ -89,11 +78,11 @@ export type UserDetailOptions<M> = Readonly<{
 	onSelectTab: (tab: UserTab) => M
 	/** Drawn in place of the tab's rows while they load or after their read failed. */
 	tabContent?: View.Content<M> | undefined
+	/** The open tab's list past the rows on screen. */
+	paging?: Paging<M> | undefined
 	/** The Activity tab's calendar over the last year; none draws no card. */
 	calendar?: Omit<ActivityCalendarOptions<M>, "nowMs"> | undefined
 }>
-
-type Clock = Readonly<{ nowMs: number; timeZone: string }>
 
 // --- header -------------------------------------------------------------------------------------
 
@@ -130,8 +119,8 @@ export const UserTitle = <M>(h: Html.H<M>, profile: UserProfile, clock: Clock) =
 						],
 				HStack(h, { gap: "1.5", as: "span" }).children(
 					StatusDot(h, { tone: "ok" }),
-					"Seen",
-					ListRelativeTime(h, {
+					RelativeTime(h, {
+						prefix: "Seen",
 						value: profile.lastSeenMs,
 						nowMs: clock.nowMs,
 						timeZone: clock.timeZone,
@@ -301,6 +290,18 @@ const railValue = <M>(h: Html.H<M>, value: string, mono = true) =>
 const railNumber = <M>(h: Html.H<M>, value: string) =>
 	Typography(h, { size: "xs", numeric: true, tone: "soft", as: "span" }).children(value)
 
+/** Ids a tooltip lists; past them it says how many more there are. */
+const LISTED_IDS = 12
+
+const visitorIdsText = (ids: ReadonlyArray<string>): string =>
+	Arr.join(
+		[
+			...Arr.take(ids, LISTED_IDS),
+			...(ids.length > LISTED_IDS ? [`and ${Num.subtract(ids.length, LISTED_IDS)} more`] : []),
+		],
+		"\n",
+	)
+
 /** The user's group over the window: its users' totals, still loading, failed, or not read. */
 export type UserGroupStats<M = never> =
 	| Readonly<{ users: number; activeToday: number; withErrors: number; sessions: number; requests: number }>
@@ -423,57 +424,16 @@ const groupSection = <M>(
 				),
 			]
 
-/** The browser's mark, or none for a browser without one (the globe fallback says nothing). */
-const browserIconOf = (browser: string): IconName | undefined => {
-	const name = browserIconFor(browser)
-	return name === "GlobeIcon" ? undefined : name
-}
-
-const VERSION = /\s+v?(\d+)[\d.]*$/
-
-/**
- * A browser or OS as its mark and major version ("Chrome 130" is the Chrome mark and 130); the name
- * when it has no mark. `isNamedWithoutVersion` puts the name beside a versionless mark, for the OS,
- * whose Apple mark covers both macOS and iOS.
- */
-const platformMark = <M>(
-	h: Html.H<M>,
-	mark: IconName | undefined,
-	name: string,
-	isNamedWithoutVersion: boolean,
-) => {
-	if (mark === undefined)
-		return Typography(h, { size: "xs", tone: "soft", truncate: true, as: "span" }).children(name)
-	const version = VERSION.exec(name)?.[1]
-	const detail = version ?? (isNamedWithoutVersion ? name : undefined)
-	return HStack(h, { gap: "1", as: "span", inline: true }).children(
-		Icon(h, mark, { className: "size-3.5" }).attr("aria-hidden", "true"),
-		detail === undefined
-			? []
-			: [Typography(h, { size: "2xs", tone: "muted", numeric: true, as: "span" }).children(detail)],
-	)
-}
-
 /**
  * One pill for the browser and the OS it ran on, since they describe one device; named on hover
  * and on focus. A device with only one half known draws that half alone.
  */
-const deviceBadge = <M>(h: Html.H<M>, device: Readonly<{ browser: string; os: string }>) => {
-	const browser =
-		device.browser === "" ? [] : [platformMark(h, browserIconOf(device.browser), device.browser, false)]
-	const os = device.os === "" ? [] : [platformMark(h, osIconFor(device.os), device.os, true)]
-	const name = Arr.join(
-		Arr.filter([device.browser, device.os], (part) => part !== ""),
-		" on ",
-	)
+const deviceBadge = <M>(h: Html.H<M>, device: Device) => {
+	const name = deviceName(device)
 	return Badge(h, { variant: "outline", size: "lg", pill: true, className: "cursor-default gap-2" })
 		.attrs({ "aria-label": name, role: "img", tabindex: "0" })
 		.attrs(tooltipTrigger(name))
-		.children(
-			Arr.isReadonlyArrayEmpty(browser) || Arr.isReadonlyArrayEmpty(os)
-				? [...browser, ...os]
-				: [...browser, Separator(h, "vertical", "h-3"), ...os],
-		)
+		.children(deviceMarks(h, device))
 }
 
 /** The right rail: identity, the user's group, where their activity lives, traits and devices. */
@@ -530,14 +490,24 @@ export const UserRail = <M>(
 							DetailRailRow(h, {
 								icon: "FingerprintIcon",
 								label: "Visitor ids",
-								title: "Anonymous visitor ids identify() linked to this user at sign-in",
-							}).children(railNumber(h, `${profile.visitorIds.length} before sign-in`)),
+							}).children(
+								railNumber(h, `${profile.visitorIds.length} before sign-in`).attrs(
+									tooltipTrigger(visitorIdsText(profile.visitorIds), {
+										title: "Anonymous ids linked at sign-in",
+									}),
+								),
+							),
 						],
 				profile.location === null
 					? []
 					: [
 							DetailRailRow(h, { icon: "GlobeIcon", label: "Location" }).children(
-								railValue(h, profile.location, false),
+								Typography(h, {
+									size: "xs",
+									tone: "soft",
+									truncate: true,
+									as: "span",
+								}).children(countryLabel(profile.location)),
 							),
 						],
 			),
@@ -734,7 +704,7 @@ const KIND_LABEL = {
 const KIND_ACTION = {
 	error: "Issue",
 	request: "Trace",
-	event: "Event",
+	event: "Trace",
 	session: "Watch replay",
 	log: "Trace",
 	mcp: "Open session",
@@ -805,13 +775,21 @@ const activityRow = <M>(h: Html.H<M>, item: ActivityItem, timeZone: string) =>
 					as: "span",
 					className: "text-muted-foreground group-hover:text-primary",
 				}).children(
-					Typography(h, { size: "xs", as: "span" }).children(KIND_ACTION[item.kind]),
+					// An event opens its replay when it has one, else its trace.
+					Typography(h, { size: "xs", as: "span" }).children(
+						item.opensReplay === true ? KIND_ACTION.session : KIND_ACTION[item.kind],
+					),
 					Icon(h, "ChevronRightIcon", { size: 12 }),
 				),
 	)
 
 /** One timeline across every signal, newest first, grouped by day. */
-const activityBody = <M>(h: Html.H<M>, items: ReadonlyArray<ActivityItem>, clock: Clock) => {
+const activityBody = <M>(
+	h: Html.H<M>,
+	items: ReadonlyArray<ActivityItem>,
+	clock: Clock,
+	paging: Paging<M> | undefined,
+) => {
 	if (Arr.isReadonlyArrayEmpty(items)) return noRows(h, "No activity from this user in this window")
 	const sorted = Arr.sort(
 		items,
@@ -833,486 +811,30 @@ const activityBody = <M>(h: Html.H<M>, items: ReadonlyArray<ActivityItem>, clock
 				),
 			)
 		}),
+		ListFooter(h, { shown: items.length, noun: "entries", singular: "entry", ...paging }),
 	)
 }
 
-// --- tables -------------------------------------------------------------------------------------
-
-/** A tab with no rows in the window. */
-const noRows = <M>(h: Html.H<M>, text: string) => EmptyMessage(h, { dashed: true }).children(text)
-
-/** A tab the org's warehouse cannot answer: said plainly, never demo rows. */
-const unavailableTab = <M>(h: Html.H<M>, iconName: IconName, title: string, description: string) =>
-	Empty(h).children(
-		EmptyHeader(h).children(
-			EmptyMedia(h, { variant: "icon" }).children(Icon(h, iconName)),
-			EmptyTitle(h).children(title),
-			EmptyDescription(h).children(description),
-		),
-	)
-
-/** Errors carry the user that hit them only from the release that added it; earlier ones never do. */
-const ATTRIBUTION_NOTE = "Errors recorded before user tracking carry no user."
-
-/** Where this warehouse has no per-user rollup (it has not applied migration 0056): no count to show. */
-const UNINDEXED_DESCRIPTION =
-	"This warehouse does not index requests and logs per user yet. Apply the latest ClickHouse migration to see them here."
-
-/** A rollup-backed tab: no count means the warehouse cannot answer, which is not "no rows". */
-export const indexedTabState = (
-	count: number | null,
-	rows: ReadonlyArray<unknown>,
-): "unindexed" | "empty" | "rows" => (count === null ? "unindexed" : rows.length === 0 ? "empty" : "rows")
-
-const cellText = <M>(
+const tabBody = <M>(
 	h: Html.H<M>,
-	value: string,
-	className: string,
-	options: Readonly<{
-		tone?: "foreground" | "soft" | "muted" | "error" | "warning"
-		mono?: boolean
-		right?: boolean
-	}> = {},
-) =>
-	Typography(h, {
-		size: "xs",
-		mono: options.mono ?? true,
-		numeric: true,
-		truncate: true,
-		tone: options.tone ?? "foreground",
-		as: "span",
-		className: `${className}${options.right === true ? " text-right" : ""}`,
-	})
-		// A text cell that truncates keeps its whole value on hover; figures never need it.
-		.attr("title", options.right === true ? undefined : value)
-		.children(value)
-
-const timeCell = <M>(h: Html.H<M>, atMs: number, clock: Clock, className = "w-20 shrink-0") =>
-	h.span.class(className).children(
-		ListRelativeTime(h, {
-			value: atMs,
-			nowMs: clock.nowMs,
-			timeZone: clock.timeZone,
-			className: typographyClass({ size: "xs", tone: "muted" }),
-		}),
-	)
-
-/**
- * The tab's rows, then a footer when the list stops short of the badge's window total, so a
- * "150" badge over a 100-row table says it is showing the latest 100.
- */
-export const CappedList = <M>(
-	h: Html.H<M>,
-	table: View.Content<M>,
-	shown: number,
-	total: number,
-	noun: string,
-) =>
-	shown >= total
-		? table
-		: VStack(h, { gap: "0", className: "min-w-0" }).children(
-				table,
-				ToolTableFooter(h, `${formatNumber(shown)} of ${countLabel(total, noun)}`, "· newest first"),
-			)
-
-const sessionsBody = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
-	CappedList(h, sessionsTable(h, detail, clock), detail.sessions.length, detail.profile.sessions, "session")
-
-const eventsBody = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
-	CappedList(h, eventsTable(h, detail, clock), detail.events.length, detail.profile.events, "event")
-
-const sessionsTable = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
-	Arr.isReadonlyArrayEmpty(detail.sessions)
-		? noRows(h, "No recorded sessions from this user in this window")
-		: ToolTable(h).children(
-				ToolTableHead(h).children(
-					Th(h, { label: "Started", width: "w-20 shrink-0" }),
-					Th(h, { label: "Duration", width: "w-16 shrink-0", align: "right" }),
-					Th(h, { label: "Pages", width: "w-12 shrink-0", align: "right" }),
-					Th(h, { label: "Errors", width: "w-12 shrink-0", align: "right" }),
-					Th(h, { label: "Entry → exit", width: `${columnClass({ min: "0" })} pl-4` }),
-					Th(h, { label: "Device", width: "w-32 shrink-0" }),
-					h.span.class("w-16 shrink-0").attr("aria-hidden", "true"),
-				),
-				ToolTableBody(h).children(
-					Arr.map(detail.sessions, (session) =>
-						ToolTableRow(h, {
-							href: hrefOf(AppRoute.Replay({ sessionId: session.sessionId, search: {} })),
-						}).children(
-							timeCell(h, session.startedMs, clock),
-							cellText(h, formatDuration(session.durationMs), "w-16 shrink-0", {
-								right: true,
-								mono: false,
-							}),
-							cellText(h, String(session.pages), "w-12 shrink-0", {
-								right: true,
-								mono: false,
-							}),
-							cellText(h, String(session.errors), "w-12 shrink-0", {
-								right: true,
-								mono: false,
-								tone: session.errors > 0 ? "error" : "muted",
-							}),
-							cellText(
-								h,
-								session.exit === null ? session.entry : `${session.entry} → ${session.exit}`,
-								"w-0 flex-1 pl-4",
-								{ tone: "soft" },
-							),
-							cellText(h, session.device, "w-32 shrink-0", { tone: "muted", mono: false }),
-							HStack(h, {
-								gap: "1.5",
-								justify: "end",
-								as: "span",
-								className: "w-16 shrink-0",
-							}).children(
-								Icon(h, "MediaPlayIcon", { size: 12, className: "text-primary" }),
-								Typography(h, { size: "xs", tone: "primary", as: "span" }).children("Watch"),
-							),
-						),
-					),
-				),
-			)
-
-/** The Service lane: wide enough for most names, and the full name on hover for longer ones. */
-const SERVICE_LANE = columnClass({ width: "44", shrink: false })
-
-const serviceCell = <M>(h: Html.H<M>, service: string) =>
-	ServiceLabel(h, { serviceName: service, size: "xs", className: SERVICE_LANE })
-
-/** The issue's workflow state as the errors hub draws it; a fingerprint not yet an issue says so. */
-const issueStatus = <M>(h: Html.H<M>, status: UserDetail["issues"][number]["status"]) =>
-	status === null
-		? Typography(h, { size: "xs", tone: "muted", as: "span" }).children("Not an issue yet")
-		: HStack(h, { gap: "1.5", as: "span" }).children(
-				HStack(h, { align: "stretch", inline: true, as: "span" })
-					.attr("aria-hidden", "true")
-					.children(WorkflowStateIcon(h, status, 12)),
-				Typography(h, { size: "xs", tone: "soft", truncate: true, as: "span" }).children(
-					WORKFLOW_LABEL[status],
-				),
-			)
-
-/** The issues the user hit, most hits first; each opens its issue page. */
-const errorsBody = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) => {
-	if (detail.profile.issues === null)
-		return unavailableTab(
-			h,
-			"CircleWarningIcon",
-			"Errors are not linked to users here",
-			"This warehouse's schema predates per-user errors. Apply the latest schema, and new errors name the user that hit them.",
-		)
-	if (Arr.isReadonlyArrayEmpty(detail.issues))
-		return noRows(h, `This user hit no errors in this window. ${ATTRIBUTION_NOTE}`)
-	return VStack(h, { gap: "2" }).children(
-		Typography(h, { size: "xs", tone: "muted" }).children(ATTRIBUTION_NOTE),
-		ToolTable(h).children(
-			ToolTableHead(h).children(
-				Th(h, { label: "Issue", width: columnClass({ min: "0" }) }),
-				Th(h, { label: "Service", width: SERVICE_LANE }),
-				Th(h, { label: "Hits", width: "w-16 shrink-0", align: "right" }),
-				Th(h, { label: "Last seen", width: "w-20 shrink-0 pl-2" }),
-				Th(h, { label: "Status", width: "w-28 shrink-0" }),
-			),
-			ToolTableBody(h).children(
-				Arr.map(detail.issues, (issue) =>
-					ToolTableRow(
-						h,
-						issue.href === null ? { className: "h-12" } : { href: issue.href, className: "h-12" },
-					).children(
-						VStack(h, { gap: "0", className: "w-0 min-w-0 flex-1" }).children(
-							Typography(h, { size: "xs", mono: true, tone: "error", truncate: true }).children(
-								issue.type,
-							),
-							Typography(h, { size: "2xs", tone: "muted", truncate: true }).children(
-								issue.message,
-							),
-						),
-						serviceCell(h, issue.service),
-						cellText(h, formatNumber(issue.hits), "w-16 shrink-0", {
-							right: true,
-							mono: false,
-						}),
-						timeCell(h, issue.lastSeenMs, clock, "w-20 shrink-0 pl-2"),
-						h.span.class("w-28 shrink-0").children(issueStatus(h, issue.status)),
-					),
-				),
-			),
-		),
-	)
-}
-
-/** A request this slow reads as a warning. */
-const SLOW_MS = 2000
-
-const latencyCell = <M>(h: Html.H<M>, ms: number, className = "w-20 shrink-0") =>
-	cellText(h, formatLatency(ms), className, {
-		right: true,
-		mono: false,
-		tone: ms >= SLOW_MS ? "warning" : "foreground",
-	})
-
-/** Operations the API lists at most (`USER_OPERATIONS_LIMIT`); a full list says it is the top ones. */
-const OPERATIONS_CAP = 50
-
-/** Set off from the latency columns beside it, so "P95" and "Last seen" don't read as one. */
-const LAST_SEEN_LANE = "w-24 shrink-0 pl-4"
-
-/** What the user calls, busiest first: requests, failures and latency per operation. */
-const operationsTable = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
-	ToolTable(h).children(
-		ToolTableHead(h).children(
-			Th(h, { label: "Operation", width: columnClass({ min: "0" }) }),
-			Th(h, { label: "Requests", width: "w-20 shrink-0", align: "right" }),
-			Th(h, { label: "Failed", width: "w-20 shrink-0", align: "right" }),
-			Th(h, { label: "P50", width: "w-20 shrink-0", align: "right" }),
-			Th(h, { label: "P95", width: "w-20 shrink-0", align: "right" }),
-			Th(h, { label: "Last seen", width: LAST_SEEN_LANE }),
-		),
-		ToolTableBody(h).children(
-			Arr.map(detail.operations, (operation) =>
-				ToolTableRow(h, { href: operation.href, className: "h-12" }).children(
-					VStack(h, { gap: "0.5", className: "w-0 min-w-0 flex-1" }).children(
-						Typography(h, { size: "xs", mono: true, truncate: true }).children(operation.name),
-						ServiceLabel(h, { serviceName: operation.service, size: "2xs", tone: "muted" }),
-					),
-					cellText(h, formatNumber(operation.requests), "w-20 shrink-0", {
-						right: true,
-						mono: false,
-					}),
-					cellText(
-						h,
-						operation.errors === 0
-							? EMPTY_VALUE
-							: formatPercent(Num.divideUnsafe(operation.errors, operation.requests), {
-									floor: 0.001,
-								}),
-						"w-20 shrink-0",
-						{ right: true, mono: false, tone: operation.errors === 0 ? "muted" : "error" },
-					),
-					latencyCell(h, operation.p50Ms),
-					latencyCell(h, operation.p95Ms),
-					timeCell(h, operation.lastSeenMs, clock, LAST_SEEN_LANE),
-				),
-			),
-		),
-	)
-
-/** The latest requests, repeats folded into one row that opens the run's slowest. */
-const recentRequestsTable = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
-	ToolTable(h).children(
-		ToolTableHead(h).children(
-			Th(h, { label: "Time", width: "w-20 shrink-0" }),
-			Th(h, { label: "Request", width: columnClass({ min: "0" }) }),
-			Th(h, { label: "Service", width: SERVICE_LANE }),
-			Th(h, { label: "Duration", width: "w-20 shrink-0", align: "right" }),
-			Th(h, { label: "Status", width: "w-16 shrink-0", align: "right" }),
-		),
-		ToolTableBody(h).children(
-			Arr.map(foldRepeats(detail.traces), (run) =>
-				ToolTableRow(h, { href: run.slowest.href }).children(
-					timeCell(h, run.newest.atMs, clock),
-					HStack(h, { gap: "2", as: "span", className: "w-0 min-w-0 flex-1" }).children(
-						Typography(h, { size: "xs", mono: true, truncate: true, as: "span" }).children(
-							run.newest.rootSpan,
-						),
-						run.count === 1
-							? []
-							: [
-									Badge(h, {
-										variant: "muted",
-										size: "sm",
-										className: "shrink-0 tabular-nums",
-									}).children(`×${formatNumber(run.count)}`),
-								],
-					),
-					serviceCell(h, run.newest.service),
-					latencyCell(h, run.slowest.durationMs),
-					cellText(h, run.newest.status, "w-16 shrink-0", {
-						right: true,
-						mono: false,
-						tone: run.newest.isError ? "error" : "muted",
-					}),
-				),
-			),
-		),
-	)
-
-/** The user's requests: a per-operation summary over the window, then the latest ones. */
-const tracesBody = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
-	indexedTabState(detail.profile.requests, detail.traces) === "unindexed"
-		? unavailableTab(h, "LayersIcon", "Requests are not indexed per user here", UNINDEXED_DESCRIPTION)
-		: Arr.isReadonlyArrayEmpty(detail.traces)
-			? noRows(h, "No requests from this user in this window")
-			: VStack(h, { gap: "8", className: "min-w-0" }).children(
-					Arr.isReadonlyArrayEmpty(detail.operations)
-						? []
-						: [
-								requestSection(
-									h,
-									"Operations",
-									formatNumber(detail.operations.length),
-									detail.operations.length >= OPERATIONS_CAP
-										? `Top ${OPERATIONS_CAP}, busiest first`
-										: "Busiest first",
-									operationsTable(h, detail, clock),
-								),
-							],
-					requestSection(
-						h,
-						"Recent requests",
-						formatNumber(detail.traces.length),
-						"Newest first, repeats folded",
-						CappedList(
-							h,
-							recentRequestsTable(h, detail, clock),
-							detail.traces.length,
-							detail.profile.requests ?? detail.traces.length,
-							"request",
-						),
-					),
-				)
-
-/** One block of the Traces tab: its titled, counted heading over its table. */
-const requestSection = <M>(h: Html.H<M>, title: string, count: string, hint: string, body: View.Content<M>) =>
-	VStack(h, { gap: "3", className: "min-w-0" }).children(
-		SectionHeading(h, { as: "h3", title, count, hint }),
-		body,
-	)
-
-/** The user's log lines; one inside a trace opens it. */
-const logsBody = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
-	indexedTabState(detail.profile.logs, detail.logs) === "unindexed"
-		? unavailableTab(h, "FileIcon", "Logs are not indexed per user here", UNINDEXED_DESCRIPTION)
-		: Arr.isReadonlyArrayEmpty(detail.logs)
-			? noRows(h, "No logs from this user in this window")
-			: CappedList(
-					h,
-					logsTable(h, detail, clock),
-					detail.logs.length,
-					detail.profile.logs ?? detail.logs.length,
-					"log",
-				)
-
-const logsTable = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
-	ToolTable(h).children(
-		ToolTableHead(h).children(
-			Th(h, { label: "Time", width: "w-20 shrink-0" }),
-			Th(h, { label: "Level", width: "w-16 shrink-0" }),
-			Th(h, { label: "Service", width: SERVICE_LANE }),
-			Th(h, { label: "Message", width: columnClass({ min: "0" }) }),
-		),
-		ToolTableBody(h).children(
-			Arr.map(detail.logs, (log) =>
-				ToolTableRow(h, log.href === null ? {} : { href: log.href }).children(
-					timeCell(h, log.atMs, clock),
-					h.span.class("w-16 shrink-0").children(SeverityBadge(h, { severity: log.severity })),
-					serviceCell(h, log.service),
-					cellText(h, log.body, "w-0 flex-1"),
-				),
-			),
-		),
-	)
-
-const eventsTable = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
-	Arr.isReadonlyArrayEmpty(detail.events)
-		? noRows(h, "No product events from this user in this window")
-		: ToolTable(h).children(
-				ToolTableHead(h).children(
-					Th(h, { label: "Time", width: "w-20 shrink-0" }),
-					Th(h, { label: "Event", width: "w-44 shrink-0" }),
-					Th(h, { label: "Source", width: "w-20 shrink-0" }),
-					Th(h, { label: "Page / properties", width: columnClass({ min: "0" }) }),
-				),
-				ToolTableBody(h).children(
-					Arr.map(detail.events, (event) =>
-						ToolTableRow(h, {}).children(
-							timeCell(h, event.atMs, clock),
-							cellText(h, event.name, "w-44 shrink-0"),
-							h.span
-								.class("w-20 shrink-0")
-								.children(Badge(h, { variant: "tag" }).children(event.source)),
-							cellText(h, event.detail, "w-0 flex-1", { tone: "muted" }),
-						),
-					),
-				),
-			)
-
-/** The user's MCP sessions on every MCP server; each row opens that server's session page. */
-const mcpBody = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
-	Arr.isReadonlyArrayEmpty(detail.mcpSessions)
-		? noRows(h, "No MCP sessions from this user in this window")
-		: ToolTable(h).children(
-				ToolTableHead(h).children(
-					Th(h, { label: "Started", width: "w-20 shrink-0" }),
-					Th(h, { label: "Server", width: columnClass({ min: "0" }) }),
-					Th(h, { label: "Client", width: "w-36 shrink-0" }),
-					Th(h, { label: "Calls", width: "w-12 shrink-0", align: "right" }),
-					Th(h, { label: "Failed", width: "w-12 shrink-0", align: "right" }),
-					Th(h, { label: "Tools", width: "w-12 shrink-0", align: "right" }),
-					Th(h, { label: "Duration", width: "w-16 shrink-0", align: "right" }),
-				),
-				ToolTableBody(h).children(
-					Arr.map(detail.mcpSessions, (session) =>
-						ToolTableRow(h, { href: session.href })
-							.key(`${session.service}/${session.sessionId}`)
-							.children(
-								timeCell(h, session.firstSeenMs, clock),
-								ServiceLabel(h, {
-									serviceName: session.service,
-									size: "xs",
-									className: "w-0 flex-1",
-								}),
-								HStack(h, { gap: "2", as: "span", className: "w-36 shrink-0" }).children(
-									McpClientIcon(h, session.client, 12),
-									Typography(h, { size: "xs", truncate: true, as: "span" }).children(
-										session.client,
-									),
-									McpKindTag(h, session.kind),
-								),
-								cellText(h, formatNumber(session.calls), "w-12 shrink-0", {
-									right: true,
-									mono: false,
-								}),
-								cellText(h, formatNumber(session.errors), "w-12 shrink-0", {
-									right: true,
-									mono: false,
-									tone: session.errors > 0 ? "error" : "muted",
-								}),
-								cellText(h, formatNumber(session.tools), "w-12 shrink-0", {
-									right: true,
-									mono: false,
-									tone: "muted",
-								}),
-								cellText(
-									h,
-									formatLatency(Num.subtract(session.lastSeenMs, session.firstSeenMs)),
-									"w-16 shrink-0",
-									{
-										right: true,
-										mono: false,
-										tone: "muted",
-									},
-								),
-							),
-					),
-				),
-			)
-
-const tabBody = <M>(h: Html.H<M>, detail: UserDetail, tab: UserTab, clock: Clock) => {
+	detail: UserDetail,
+	tab: UserTab,
+	clock: Clock,
+	paging: Paging<M> | undefined,
+) => {
 	switch (tab) {
 		case "activity":
-			return activityBody(h, detail.activity, clock)
+			return activityBody(h, detail.activity, clock, paging)
 		case "sessions":
-			return sessionsBody(h, detail, clock)
+			return sessionsBody(h, detail, clock, paging)
 		case "errors":
 			return errorsBody(h, detail, clock)
 		case "traces":
-			return tracesBody(h, detail, clock)
+			return tracesBody(h, detail, clock, paging)
 		case "logs":
-			return logsBody(h, detail, clock)
+			return logsBody(h, detail, clock, paging)
 		case "events":
-			return eventsBody(h, detail, clock)
+			return eventsBody(h, detail, clock, paging)
 		case "mcp":
 			return mcpBody(h, detail, clock)
 	}
@@ -1321,7 +843,7 @@ const tabBody = <M>(h: Html.H<M>, detail: UserDetail, tab: UserTab, clock: Clock
 /** The page body below the tabs: the stats strip, then the picked tab. */
 export const UserDetailBody = <M>(h: Html.H<M>, detail: UserDetail, options: UserDetailOptions<M>) => {
 	const clock = { nowMs: options.nowMs, timeZone: options.timeZone }
-	const content = options.tabContent ?? tabBody(h, detail, options.tab, clock)
+	const content = options.tabContent ?? tabBody(h, detail, options.tab, clock, options.paging)
 	const calendar = options.tab === "activity" ? options.calendar : undefined
 	return VStack(h, { shrink: true, className: "@container/panel" }).children(
 		userStats(h, detail.profile),

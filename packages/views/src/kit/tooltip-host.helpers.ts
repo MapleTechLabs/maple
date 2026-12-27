@@ -28,6 +28,10 @@ const NOW_ATTRIBUTE = "data-tooltip-now"
 const PERSON_ATTRIBUTE = "data-tooltip-person"
 const PERSON_IMAGE_ATTRIBUTE = "data-tooltip-person-image"
 const PERSON_DETAIL_ATTRIBUTE = "data-tooltip-person-detail"
+/** A row that opens its value's tooltip wherever it is hovered (`tooltipScope`). */
+export const SCOPE_ATTRIBUTE = "data-tooltip-scope"
+/** A link stretched over its row, which hides the row's own triggers from the pointer. */
+export const ROW_LINK_ATTRIBUTE = "data-row-link"
 const ID_PREFIX = "maple-tooltip-trigger-"
 
 export type TriggerOptions = Readonly<{
@@ -101,12 +105,35 @@ export const closestTrigger = (target: EventTarget | null): Option.Option<HTMLEl
 		: Option.none()
 }
 
-/** A trigger that may open now: an overflow-only one only while its text is cut off. */
-export const openableTrigger = (target: EventTarget | null): Option.Option<HTMLElement> =>
-	Option.filter(
-		closestTrigger(target),
-		(trigger) => !trigger.hasAttribute(OVERFLOW_ATTRIBUTE) || trigger.scrollWidth > trigger.clientWidth,
-	)
+/** The only trigger in the scope around `target`; none when the scope holds several. */
+const scopeTrigger = (target: EventTarget | null): Option.Option<HTMLElement> => {
+	const scope = target instanceof Element ? target.closest(`[${SCOPE_ATTRIBUTE}]`) : null
+	const triggers = scope === null ? [] : [...scope.querySelectorAll(`[${CONTENT_ATTRIBUTE}]`)]
+	const [only] = triggers
+	return triggers.length === 1 ? closestTrigger(only ?? null) : Option.none()
+}
+
+/** The trigger a pointer is on: the one under it, else the only one of the row it is in. */
+export const hoveredTrigger = (target: EventTarget | null): Option.Option<HTMLElement> =>
+	Option.orElse(closestTrigger(target), () => scopeTrigger(target))
+
+/** On a stretched row link that has no trigger of its own under the pointer. */
+export const isOnRowLink = (target: EventTarget | null): boolean =>
+	target instanceof Element &&
+	target.closest(`[${ROW_LINK_ATTRIBUTE}]`) !== null &&
+	Option.isNone(hoveredTrigger(target))
+
+/** The trigger a row link covers at the pointer. */
+export const coveredTrigger = (event: MouseEvent): Option.Option<HTMLElement> =>
+	isOnRowLink(event.target)
+		? Option.firstSomeOf(
+				Arr.map(document.elementsFromPoint(event.clientX, event.clientY), closestTrigger),
+			)
+		: Option.none()
+
+/** May open now: an overflow-only trigger only while its text is cut off. */
+export const isOpenable = (trigger: HTMLElement): boolean =>
+	!trigger.hasAttribute(OVERFLOW_ATTRIBUTE) || trigger.scrollWidth > trigger.clientWidth
 
 /** The trigger's id to anchor to, assigned once when the view gave it none. */
 const anchorIdOf = (trigger: HTMLElement): string => {

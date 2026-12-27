@@ -1,8 +1,10 @@
 import type { Html } from "effect/ui/html"
 import { medianOf } from "@maple/ui/lib/number"
+import { toEpochMs } from "@maple/ui/lib/time-format"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
 import { PanelBody } from "@maple/views/kit/Panel"
+import { timestampTrigger, type TriggerAttributes } from "@maple/views/kit/TooltipTrigger"
 import { classifyDay, type StatusPageDayBar } from "@maple/domain/status-page"
 import { Number as Num, Array as Arr } from "effect"
 import {
@@ -17,6 +19,15 @@ import { CHECK_HEALTH_FILL, DAY_FILL, dayTitle } from "./uptime/view"
 
 // The uptime marks a service's Uptime card draws (Effect UI), as `page/kit/uptime/view`: the status
 // chip, the recent-checks strip and the panel body's inset.
+
+/** A heartbeat's last ping as its line's tooltip; other monitors have no time on that line. */
+export const pingTrigger = (
+	monitor: UptimeMonitor,
+	clock: Readonly<{ nowMs: number; timeZone: string }>,
+): TriggerAttributes =>
+	monitor.config.type === "heartbeat" && monitor.state.last_ping_at !== null
+		? timestampTrigger({ epochMs: toEpochMs(monitor.state.last_ping_at), ...clock })
+		: {}
 
 /** The status badge, sentence case ("Down 6m", "Paused"), in the same tinted chip as other status badges. */
 export const UptimeStatusChip = <M>(h: Html.H<M>, monitor: UptimeMonitor, nowMs: number) => {

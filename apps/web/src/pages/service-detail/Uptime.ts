@@ -1,7 +1,7 @@
 import * as AsyncData from "@maple/views/data/async-data"
 import { monitorHref, newMonitorHref, uptimeTabHref } from "../../kit/uptime/commands"
 import { displayStatus, formatShare, targetLine, uptimeShare } from "../../kit/uptime/derive"
-import { RecentChecksStrip, UptimePanelBody, UptimeStatusChip } from "../../kit/UptimeParts"
+import { pingTrigger, RecentChecksStrip, UptimePanelBody, UptimeStatusChip } from "../../kit/UptimeParts"
 import type { ServiceDetailMessage as Message } from "./messages"
 import type { Detail } from "./state"
 import { Array as Arr } from "effect"
@@ -44,7 +44,11 @@ export const uptimePanel = (h: H, model: Detail) => {
 										tone: "inherit",
 										size: "sm",
 										className: "block truncate",
-									}).children(targetLine(monitor, nowMs)),
+									})
+										.attrs(
+											pingTrigger(monitor, { nowMs, timeZone: model.context.timeZone }),
+										)
+										.children(targetLine(monitor, nowMs)),
 									displayStatus(monitor) === "up"
 										? []
 										: [UptimeStatusChip(h, monitor, nowMs)],

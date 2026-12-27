@@ -22,7 +22,7 @@ const wayOut = (name: string, href: string, search: { namespace?: string }, pin:
 					userDetailFixtureProps("org_story", "ada", search, pin),
 				)
 				s.given(
-					{ refreshVersion: 0, isReloading: false },
+					{ refreshVersion: 0, isReloading: false, olderFrom: null },
 					{ window: { window: WINDOW, nowMs: USERS_NOW }, overview: NOBODY },
 				)
 				s.keepPending("calendar")

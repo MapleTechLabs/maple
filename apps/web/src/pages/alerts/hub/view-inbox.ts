@@ -59,6 +59,7 @@ export const inboxTab = <M>(
 	h: Html.H<M>,
 	data: AlertsOverviewReady,
 	acknowledge: InboxAcknowledge<M>,
+	timeZone: string,
 	/** The keyboard-focused open incident, when the page has one. */
 	focusedId: string | null = null,
 	/** Optional summary line override (e.g. for the Maple AI Alerts inbox, which has no manual rule rows). */
@@ -128,7 +129,7 @@ export const inboxTab = <M>(
 				),
 			isQuiet
 				? [
-						headroomList(h, ruleHeadroom(rules, statesByRule, incidents), now),
+						headroomList(h, ruleHeadroom(rules, statesByRule, incidents), now, timeZone),
 						lanes.length === 0 && spots.length === 0
 							? Typography(h, { size: "xs", tone: "muted", mono: true, as: "p" }).children(
 									"No rule fired in the last 24 hours · no blind spots: every enabled rule is evaluating and routed.",

@@ -27,6 +27,7 @@ import {
 } from "./table.styles"
 import { WithHint } from "./Eyebrow"
 import { Icon } from "./Icon"
+import { ROW_LINK_ATTRIBUTE } from "./TooltipTrigger"
 
 // The row table (Effect UI), drawn as `../ui/table`: table, head, body, rows, sortable heads and
 // the truncating, wrapping and numeric cells. Each part returns its builder for children.
@@ -168,6 +169,7 @@ export const RowLink = <M>(h: Html.H<M>, options: RowLinkOptions) =>
 		href: options.href,
 		class: cn(tableRowLinkStyles, options.className),
 		"aria-label": options.label,
+		[ROW_LINK_ATTRIBUTE]: "",
 	})
 
 /** A row's name as its `RowLink`: one truncating line, its full name as the tooltip. */

@@ -5,17 +5,16 @@
 import {
 	ErrorIssueId,
 	type UserActivityItem,
+	type UserEventItem,
 	type UserIssueItem,
 	type UserListItem,
-	type UserLogItem,
 	type UserMcpSessionItem,
-	type UserOperationItem,
 	type UserProfileItem,
 	type UserSessionItem,
 	type UsersGroupItem,
-	type UserTraceItem,
 } from "@maple/domain/http"
 import { Number as Num, Array as Arr, Option, Order, Record, Schema, String as Str } from "effect"
+import type { UserLogsPage, UserTracesPage } from "../../queries/users"
 import type { UserDetail, UserProfile, UserRow } from "./data"
 import { filterUsers, scopeDetail, usersFacets, usersSummary } from "./fixture-filter"
 import { USER_CALENDAR, USER_ROWS, USERS_NOW, USERS_SUMMARY } from "./fixture-week"
@@ -156,13 +155,14 @@ export type FixtureUserAnswers = Readonly<{
 	profile: UserProfileItem
 	activity: Readonly<{
 		sessions: ReadonlyArray<UserSessionItem>
-		events: UserDetail["events"]
+		events: ReadonlyArray<UserEventItem>
+		olderThan?: string
 		mcpSessions: ReadonlyArray<UserMcpSessionItem>
 		activity: ReadonlyArray<UserActivityItem>
 	}>
 	issues: Readonly<{ issues: ReadonlyArray<UserIssueItem>; attributed: boolean }>
-	traces: Readonly<{ traces: ReadonlyArray<UserTraceItem>; operations: ReadonlyArray<UserOperationItem> }>
-	logs: Readonly<{ logs: ReadonlyArray<UserLogItem> }>
+	traces: UserTracesPage
+	logs: UserLogsPage
 }>
 
 /** A kit-shaped user (`fixture-week`'s) as the API answers for it, narrowed to `namespace`. */
@@ -179,9 +179,28 @@ export const fixtureUser = (detail: UserDetail, namespace: string | null = null)
 				pages: session.pages,
 				errors: session.errors,
 				entryPath: session.entry,
-				device: session.device,
+				device: `${session.browser} · ${session.os}`,
+				browser: session.browser,
+				os: session.os,
+				country: session.country,
+				clicks: session.clicks,
+				isRecorded: session.isRecorded,
+				status: session.status,
+				lastActivityMs: session.lastActivityMs,
 			})),
-			events: scoped.events,
+			events: Arr.map(scoped.events, (event) => ({
+				atMs: event.atMs,
+				name: event.name,
+				source: event.source,
+				service: event.service,
+				detail: event.pagePath,
+				pagePath: event.pagePath,
+				host: event.host,
+				properties: event.properties,
+				sessionId: event.sessionId,
+				isRecorded: event.opens !== "trace",
+				traceId: event.opens === "trace" && event.href !== null ? lastSegment(event.href) : "",
+			})),
 			mcpSessions: Arr.map(scoped.mcpSessions, (session) => ({
 				service: session.service,
 				sessionId: session.sessionId,
@@ -235,16 +254,22 @@ export const fixtureUser = (detail: UserDetail, namespace: string | null = null)
 				durationMs: trace.durationMs,
 				status: trace.status,
 				isRoot: true,
+				spanKind: trace.spanKind,
+				attributes: trace.attributes,
 			})),
 			operations: Arr.map(scoped.operations, (operation) => ({
 				service: operation.service,
 				spanName: operation.name,
+				method: operation.method,
+				host: operation.host,
+				route: operation.route,
 				requests: operation.requests,
 				errors: operation.errors,
 				p50Ms: operation.p50Ms,
 				p95Ms: operation.p95Ms,
 				lastSeenMs: operation.lastSeenMs,
 			})),
+			hasMore: false,
 		},
 		logs: {
 			logs: Arr.map(scoped.logs, (log) => ({
@@ -253,7 +278,9 @@ export const fixtureUser = (detail: UserDetail, namespace: string | null = null)
 				service: log.service,
 				body: log.body,
 				traceId: log.href === null ? "" : lastSegment(log.href),
+				spanId: "",
 			})),
+			hasMore: false,
 		},
 	}
 }

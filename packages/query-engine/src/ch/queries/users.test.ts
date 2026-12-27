@@ -200,6 +200,12 @@ describe("one user's reads", () => {
 	})
 })
 
+it("an event finds its session's replay by id, and says so when there is none", () => {
+	const { sql } = compileUnsafe(userEventsQuery(unscoped), { ...params, userId: "user_42" })
+	expect.soft(sql).not.toContain("LastActivityAt")
+	expect.soft(sql).toMatch(/if\(.*session\.sessionId.* = '', 'false', .*session\.recorded/)
+})
+
 describe("a namespace no service resolves to", () => {
 	const ghost: UsersScope = { ...unscoped, namespaces: ["ghost"], services: [], mcpServices: ["maple-ai"] }
 

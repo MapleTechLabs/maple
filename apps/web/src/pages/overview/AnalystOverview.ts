@@ -1,9 +1,10 @@
 /** `/` for an analyst: is the product working, and what is worth knowing. */
+import { pingTrigger } from "../../kit/UptimeParts"
+import { RelativeTime } from "../../kit/RelativeTime"
 import type { AlertIncidentDocument } from "@maple/domain/http"
 import { Command, Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { pluralize } from "@maple/ui/lib/format"
-import { formatRelativeTime } from "@maple/ui/lib/time-format"
 import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { presenceOf } from "@maple/views/data/signal-presence"
@@ -325,13 +326,13 @@ const IncidentsSection = (h: H, data: AnalystData, nowMs: number | null) => {
 	)
 }
 
-const MonitorRow = (h: H, monitor: UptimeMonitor, nowMs: number) =>
+const MonitorRow = (h: H, monitor: UptimeMonitor, nowMs: number, timeZone: string) =>
 	ListRow(h, {
 		href: monitorHref(monitor.id),
 		divided: true,
 		leading: UptimeStatusSquare(h, monitor),
 		title: monitor.name,
-		meta: targetLine(monitor, nowMs),
+		meta: h.span.attrs(pingTrigger(monitor, { nowMs, timeZone })).children(targetLine(monitor, nowMs)),
 		trailing: UptimeStatusChip(h, monitor, nowMs),
 	})
 
@@ -342,7 +343,7 @@ const allPassing = (total: number): string =>
 			? "The 1 monitor is passing"
 			: `All ${total} monitors are passing`
 
-const UptimeSection = (h: H, data: AnalystData, nowMs: number | null) => {
+const UptimeSection = (h: H, data: AnalystData, nowMs: number | null, timeZone: string) => {
 	const part = uptimeOf(data)
 	const body = (): ReadonlyArray<View.Content<AnalystMessage>> => {
 		if (part._tag === "Failed")
@@ -354,7 +355,7 @@ const UptimeSection = (h: H, data: AnalystData, nowMs: number | null) => {
 		const { failing, total, isSetUp } = part.value
 		return rowsOr(
 			failing,
-			(monitor) => MonitorRow(h, monitor, nowMs),
+			(monitor) => MonitorRow(h, monitor, nowMs, timeZone),
 			() => Note(h, isSetUp ? allPassing(total) : `No monitors yet. ${ASK_AN_ENGINEER}`),
 		)
 	}
@@ -432,19 +433,15 @@ const SlosSection = (h: H, data: AnalystData) => {
 	)
 }
 
-const ErrorRow = (h: H, error: TopError, nowMs: number) =>
+const ErrorRow = (h: H, error: TopError, nowMs: number, timeZone: string) =>
 	ListRow(h, {
 		href: hrefOf(AppRoute.ErrorIssue({ issueId: error.id, search: { timePreset: "24h" } })),
 		divided: true,
 		leading: IssueSeverityIcon(h, error.severity, 16),
 		title: error.title,
-		meta: Arr.join(
-			[
-				error.serviceName,
-				...(error.detail === "" ? [] : [error.detail]),
-				`last seen ${formatRelativeTime(error.lastSeenAt, nowMs)}`,
-			],
-			" · ",
+		meta: h.span.children(
+			Arr.join([error.serviceName, ...(error.detail === "" ? [] : [error.detail]), ""], " · "),
+			RelativeTime(h, { value: error.lastSeenAt, nowMs, timeZone, prefix: "last seen" }),
 		),
 		// The noun gives way on a narrow page, so the title keeps its room; a screen reader still gets it.
 		trailing: Typography(h, {
@@ -466,7 +463,7 @@ const errorsNote = (presence: ReturnType<typeof presenceOf>["status"]): string =
 		: "No open errors"
 }
 
-const ErrorsSection = (h: H, data: AnalystData, nowMs: number | null) => {
+const ErrorsSection = (h: H, data: AnalystData, nowMs: number | null, timeZone: string) => {
 	const errors = data.errors
 	const body = (): ReadonlyArray<View.Content<AnalystMessage>> => {
 		if (AsyncData.isFailure(errors)) return [Failed(h, "Couldn't load errors", errors.error, "Errors")]
@@ -475,7 +472,7 @@ const ErrorsSection = (h: H, data: AnalystData, nowMs: number | null) => {
 			onSome: (rows) =>
 				rowsOr(
 					rows,
-					(error) => ErrorRow(h, error, nowMs ?? 0),
+					(error) => ErrorRow(h, error, nowMs ?? 0, timeZone),
 					() => Note(h, errorsNote(presenceOf(data.presence, "traces").status)),
 				),
 		})
@@ -544,10 +541,10 @@ export const AnalystOverviewNoDeps = AnalystDef.make({
 				[
 					IncidentsSection(h, data, nowMs),
 					Grid(h, { lg: 2, gap: "4" }).children(
-						UptimeSection(h, data, nowMs),
+						UptimeSection(h, data, nowMs, h.props.context.timeZone),
 						SlosSection(h, data),
 					),
-					ErrorsSection(h, data, nowMs),
+					ErrorsSection(h, data, nowMs, h.props.context.timeZone),
 					NextSteps(h),
 				],
 			),

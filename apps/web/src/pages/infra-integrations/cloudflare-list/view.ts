@@ -192,6 +192,7 @@ export type BodyInputs = Readonly<{
 	zoneSort: Sort<ZoneSortKey>
 	queueSort: Sort<QueueSortKey>
 	spark: SparkContext
+	timeZone: string
 	waiting: Readonly<{ zones: boolean; workers: boolean; platform: boolean }>
 	/** Each view's read that failed with nothing loaded before. */
 	failures: Readonly<Record<CloudflareView, LoadFailure | null>>
@@ -323,10 +324,11 @@ export const ListBody = (h: H, inputs: BodyInputs) => {
 						accountShares(scope.view, data, scope.zoneAccount),
 						accountCounts(scope.accounts, data, scope.zoneAccount),
 						(accountId) => Msg.ClickedAccount({ accountId }),
+						inputs.timeZone,
 					)
 				: scope.scopedAccount === undefined
 					? null
-					: AccountHealthLine(h, scope.scopedAccount),
+					: AccountHealthLine(h, scope.scopedAccount, inputs.timeZone),
 			body,
 		)
 }

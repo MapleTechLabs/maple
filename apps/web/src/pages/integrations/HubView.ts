@@ -1,4 +1,5 @@
 /** The integrations hub's body: what is connected (filtered), then a shelf per category to add more. */
+import { RelativeTime } from "../../kit/RelativeTime"
 import { TextLink } from "@maple/views/kit/TextLink"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -20,7 +21,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
 import { CAPABILITY_LABEL, type CatalogEntry, type HubFilter } from "./model/catalog"
-import { type AvailableOverview, HEALTH_TONE, lastSyncText } from "./model/derive"
+import { type AvailableOverview, HEALTH_TONE } from "./model/derive"
 import {
 	activeFilter,
 	type ConnectedRow,
@@ -81,7 +82,7 @@ const rowStatus = (h: H, row: ConnectedRow) => {
 			]
 }
 
-const ConnectedRowView = (h: H, row: ConnectedRow, nowMs: number) => {
+const ConnectedRowView = (h: H, row: ConnectedRow, nowMs: number, timeZone: string) => {
 	const overview = row.overview
 	const plateOptions = { plateClassName: "size-8 rounded-lg", size: 18 }
 	const plate =
@@ -126,7 +127,14 @@ const ConnectedRowView = (h: H, row: ConnectedRow, nowMs: number) => {
 				connected !== null && connected.lastSync !== null
 					? h.span
 							.class("hidden w-28 text-right text-xs text-muted-foreground @5xl/page:block")
-							.children(lastSyncText(connected.lastSync, nowMs))
+							.children(
+								RelativeTime(h, {
+									value: connected.lastSync.at,
+									nowMs,
+									timeZone,
+									prefix: connected.lastSync.verb,
+								}),
+							)
 					: undefined,
 				connected?.issue
 					? Badge(h, {
@@ -320,7 +328,7 @@ export const IntegrationCatalog = (h: H, state: HubState, filter: HubFilter) => 
 							)
 						: Panel(h, { edge: "subtle", divided: true }).children(
 								...Arr.map(shown, (row) =>
-									ConnectedRowView(h, row, state.nowMs).key(
+									ConnectedRowView(h, row, state.nowMs, state.timeZone).key(
 										row._tag === "Integration" ? row.entry.id : row.source.id,
 									),
 								),

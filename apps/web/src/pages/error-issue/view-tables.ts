@@ -1,3 +1,4 @@
+import { ROW_LINK_ATTRIBUTE } from "@maple/views/kit/TooltipTrigger"
 import { BadgeLink } from "@maple/views/kit/Display"
 import {
 	ERROR_INCIDENT_AUTO_RESOLVE_MINUTES,
@@ -250,7 +251,7 @@ const occurrenceRow = <M>(
 							size: "dense",
 							className: STRETCHED_LINK,
 						})
-							.attrs({ "aria-label": `Open trace ${traceId}` })
+							.attrs({ "aria-label": `Open trace ${traceId}`, [ROW_LINK_ATTRIBUTE]: "" })
 							.children(TruncatedId(h, { value: traceId, length: 12, ellipsis: true })),
 				}),
 			),

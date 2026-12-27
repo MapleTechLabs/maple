@@ -1,4 +1,5 @@
 /** What a live run is doing right now (Effect UI): its phase, the agents at work, and its spend against the limit. */
+import { Timestamp } from "@maple/views/kit/Timestamp"
 import type { SecurityAuditRunDetail, SecurityAuditSettings, SecurityAuditUnit } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
@@ -152,10 +153,11 @@ export const LiveProgress = (
 	units: ReadonlyArray<SecurityAuditUnit>,
 	settings: SecurityAuditSettings | null,
 	nowMs: number,
+	timeZone: string,
 ) => {
 	const now = nowOf(run)
 	const silent = silentForOf(run, nowMs)
-	const quiet = Num.subtract(nowMs, lastActivityOf(run))
+	const lastActivity = lastActivityOf(run)
 	return [
 		...(silent === null ? [] : [SilentNote(h, silent)]),
 		Panel(h, { className: "min-w-0 overflow-hidden" })
@@ -165,7 +167,13 @@ export const LiveProgress = (
 					title: now.title,
 					description: now.detail,
 					action: Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
-						`last activity ${formatElapsed(quiet)} ago`,
+						Timestamp(h, {
+							value: lastActivity,
+							nowMs,
+							timeZone,
+							label: `${formatElapsed(Num.subtract(nowMs, lastActivity))} ago`,
+							prefix: "last activity",
+						}),
 					),
 				}),
 				PhaseStrip(h, phasesOf(run), true),

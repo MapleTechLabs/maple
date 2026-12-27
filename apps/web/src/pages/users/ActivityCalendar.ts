@@ -97,13 +97,13 @@ const CalendarBody = <M>(
 				level,
 				label,
 				tooltip: {
-					content: tooltip.rows.length === 0 ? "No activity" : " ",
+					content: label,
 					title: tooltip.title,
 					rows: tooltip.rows,
 					icon: tooltip.hasErrors ? "CircleWarningIcon" : "CalendarIcon",
 					tone: tooltip.hasErrors ? "crit" : "neutral",
 					...(options.dayHref !== undefined &&
-						tooltip.rows.length > 0 && { footer: "Click to see this day" }),
+						tooltip.hasActivity && { footer: "Click to see this day" }),
 				},
 				...(options.dayHref !== undefined && { href: options.dayHref(dayRange(day)) }),
 			})),

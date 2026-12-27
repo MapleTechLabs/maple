@@ -1,4 +1,4 @@
-import { Option } from "effect"
+import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { fromString } from "@/route/url"
 import { describe, expect, it } from "vitest"
@@ -6,6 +6,7 @@ import { AppRoute, urlToAppRoute } from "../../route"
 import {
 	activeNamespace,
 	activityHref,
+	calendarWindow,
 	detailInputs,
 	issueHref,
 	mcpSessionHref,
@@ -112,6 +113,19 @@ describe("activity links", () => {
 		issueId: null,
 	}
 
+	it("opens the replay an event was sent in, at that moment", () => {
+		const atMs = Date.UTC(2026, 10, 1, 9, 30)
+		expect(
+			activityHref({ ...item, atMs, kind: "event", sessionId: "s1", traceId: "a1b2" }, {}),
+		).toContain("/replays/s1?at=2026-11-01")
+	})
+
+	it("opens the trace of an event whose session was not recorded", () => {
+		expect(activityHref({ ...item, kind: "event", sessionId: null, traceId: "a1b2" }, {})).toBe(
+			"/traces/a1b2",
+		)
+	})
+
 	it("opens the trace of a failed request or a log line", () => {
 		expect(activityHref({ ...item, kind: "request", sessionId: null, traceId: "a1b2" }, {})).toBe(
 			"/traces/a1b2",
@@ -130,7 +144,7 @@ describe("the namespace in effect", () => {
 	})
 })
 
-const OPERATION = { service: "maple-ai", spanName: "POST /mcp" }
+const OPERATION = { service: "maple-ai", spanName: "POST /mcp", method: "POST", host: "", route: "/mcp" }
 const USER_FILTER = { key: "user.id", value: "usr_42", or: [{ key: "enduser.id", value: "usr_42" }] }
 
 describe("operationTracesHref", () => {
@@ -138,7 +152,68 @@ describe("operationTracesHref", () => {
 		const href = operationTracesHref("usr_42", OPERATION, { namespace: "core", timePreset: "7d" }, null)
 		expect(parse(href)).toMatchObject({
 			_tag: "Traces",
-			search: { namespaces: ["core"], timePreset: "7d", attributeFilters: [USER_FILTER] },
+			search: {
+				namespaces: ["core"],
+				timePreset: "7d",
+				attributeFilters: expect.arrayContaining([USER_FILTER]),
+			},
 		})
+	})
+
+	it("matches an endpoint by its method and every part of its path, whatever its spans are named", () => {
+		const outgoing = {
+			service: "web",
+			spanName: "GET /orders/:id/items",
+			method: "GET",
+			host: "api.example.com",
+		}
+		const href = operationTracesHref("usr_42", { ...outgoing, route: "/orders/:id/items" }, {}, window)
+		const { search } = Schema.decodeUnknownSync(Schema.Struct({ search: Schema.Any }))(parse(href))
+		expect(search.spanNames).toBeUndefined()
+		const part = (path: string) => ({
+			key: "http.route",
+			value: "/orders/:id/items",
+			or: expect.arrayContaining([
+				{ key: "url.path", value: path, matchMode: "contains" },
+				{ key: "url.full", value: path, matchMode: "contains" },
+			]),
+		})
+		expect(search.attributeFilters).toEqual([
+			USER_FILTER,
+			{ key: "http.request.method", value: "GET", or: [{ key: "http.method", value: "GET" }] },
+			{
+				key: "server.address",
+				value: "api.example.com",
+				or: expect.arrayContaining([
+					{ key: "url.full", value: "//api.example.com/", matchMode: "contains" },
+					{ key: "url.full", value: "//api.example.com:", matchMode: "contains" },
+				]),
+			},
+			part("/orders/"),
+			// Tells /orders/42/items from /orders/42/refunds.
+			part("/items"),
+		])
+	})
+
+	it("matches a path without ids whole, so /cart leaves out /cart/items", () => {
+		const href = operationTracesHref(
+			"usr_42",
+			{ ...OPERATION, spanName: "GET /cart", method: "GET", route: "/cart" },
+			{},
+			window,
+		)
+		const { search } = Schema.decodeUnknownSync(Schema.Struct({ search: Schema.Any }))(parse(href))
+		expect(search.attributeFilters[2]).toMatchObject({
+			key: "http.route",
+			value: "/cart",
+			or: expect.arrayContaining([{ key: "url.path", value: "/cart" }]),
+		})
+	})
+})
+
+it("reads the calendar to the end of the current hour, over 365 days", () => {
+	expect(calendarWindow(Date.UTC(2026, 10, 22, 23, 30))).toEqual({
+		startTime: "2025-11-23 00:00:00",
+		endTime: "2026-11-23 00:00:00",
 	})
 })

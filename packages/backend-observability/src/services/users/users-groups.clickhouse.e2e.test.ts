@@ -235,3 +235,43 @@ describe.skipIf(!clickhouseE2eEnabled)("users grouped by group", () => {
 		assert.deepStrictEqual(pick(rows, "groupId", "groupName"), [["grp_acme", "Acme Inc."]])
 	})
 })
+
+describe.skipIf(!clickhouseE2eEnabled)("one user's events", () => {
+	it("carry the service and the recorded marker of the session they were sent in", async () => {
+		const orgId = Schema.decodeSync(OrgId)("org_users_events_e2e")
+		const org = quote(orgId)
+		await clickhouseExec(
+			`INSERT INTO session_replays (OrgId, SessionId, UserId, ServiceName, StartTime, LastActivityAt, ResourceAttributes, Version) VALUES
+(${org}, 'r1', 'ada', 'web', ${quote(at(1))}, ${quote(at(3))}, map('maple.session.recorded', 'true'), 1),
+(${org}, 'r2', 'ada', 'web', ${quote(at(1))}, ${quote(at(3))}, map('maple.session.recorded', 'false'), 1),
+(${org}, 'late', 'ada', 'web', ${quote(at(-2))}, ${quote(at(-1))}, map('maple.session.recorded', 'false'), 1)`,
+			database,
+		)
+		await clickhouseExec(
+			`INSERT INTO product_events (OrgId, Timestamp, Source, UserId, SessionId, Kind, EventName, ServiceName) VALUES
+(${org}, ${quote(at(2))}, 'browser', 'ada', 'r1', 'custom', 'recorded', ''),
+(${org}, ${quote(at(2))}, 'browser', 'ada', 'r2', 'custom', 'unrecorded', ''),
+(${org}, ${quote(at(2))}, 'mobile', 'ada', 'r2', 'custom', 'own_service', 'ios'),
+(${org}, ${quote(at(2))}, 'server', 'ada', '', 'custom', 'sessionless', 'api'),
+(${org}, ${quote(at(2))}, 'browser', 'ada', 'late', 'custom', 'before_heartbeat', ''),
+(${org}, ${quote(at(2))}, 'browser', 'ada', 'gone', 'custom', 'no_replay', '')`,
+			database,
+		)
+		const rows = await runJson(
+			CH.compileUnsafe(CH.userEventsQuery(scope), {
+				...params,
+				orgId,
+				userId: "ada",
+			}).sql,
+		)
+		assert.sameDeepMembers(pick(rows, "name", "service", "recorded"), [
+			["recorded", "web", "true"],
+			["unrecorded", "web", "false"],
+			["own_service", "ios", "false"],
+			["sessionless", "api", "false"],
+			// Its session last reported before the window began.
+			["before_heartbeat", "web", "false"],
+			["no_replay", "", "false"],
+		])
+	})
+})

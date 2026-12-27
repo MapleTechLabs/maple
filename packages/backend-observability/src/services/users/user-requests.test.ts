@@ -7,6 +7,7 @@ import {
 	OrgId,
 	ServiceNamespace,
 	UserDetailRequest,
+	UserRowsRequest,
 	UserId,
 	UsersGroupsRequest,
 	UsersListRequest,
@@ -21,6 +22,7 @@ import {
 } from "@maple/backend-core/warehouse/warehouse-test-support"
 import {
 	readUserActivity,
+	readUserEvents,
 	readUserProfile,
 	readUserTraces,
 	readUsersGroups,
@@ -79,6 +81,15 @@ const request = new UserDetailRequest({
 	namespaces: [Schema.decodeSync(ServiceNamespace)("storefront")],
 })
 
+const rowsRequest = (offset?: number) =>
+	new UserRowsRequest({
+		...request,
+		...Option.match(Option.fromUndefinedOr(offset), {
+			onNone: () => undefined,
+			onSome: (offset) => ({ offset }),
+		}),
+	})
+
 /** One service's rollup row, active in a single hour; a bound with no count reads the epoch, as minIf does. */
 const slice = (hour: string, serviceName: string, requestCount: number, logCount: number) => {
 	const requestHour = requestCount > 0 ? hour : "1970-01-01 00:00:00"
@@ -114,6 +125,7 @@ const fixture: Fixture = new Map<string, ReadonlyArray<Record<string, unknown>>>
 				durationMs: "812.5",
 				statusCode: "Error",
 				isRoot: "1",
+				attributes: { "http.route": "/checkout", "url.path": "" },
 			},
 		],
 	],
@@ -123,6 +135,9 @@ const fixture: Fixture = new Map<string, ReadonlyArray<Record<string, unknown>>>
 			{
 				serviceName: "checkout",
 				spanName: "POST /checkout",
+				method: "POST",
+				host: "",
+				route: "/checkout",
 				requestCount: "4",
 				errorCount: "1",
 				p50DurationMs: "120",
@@ -151,12 +166,43 @@ describe("readUserTraces", () => {
 	it.effect("answers empty on a cluster without the rollup, with no raw scan", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			const response = yield* readUserTraces(tenant, request).pipe(
+			const response = yield* readUserTraces(tenant, rowsRequest()).pipe(
 				Effect.provide(warehouse(fixture, ran, false)),
 			)
 			assert.deepStrictEqual(response.traces, [])
 			assert.deepStrictEqual(response.operations, [])
 			assert.isFalse(Arr.some(ran, (query) => query.context === "userTraces"))
+		}),
+	)
+
+	it.effect("pages the requests, and reads the endpoint summary with the first page only", () =>
+		Effect.gen(function* () {
+			const row = (fixture.get("userTraces") ?? [])[0] ?? {}
+			const full = new Map([...fixture, ["userTraces", Arr.makeBy(101, () => row)] as const])
+			const first: Ran = []
+			const page = yield* readUserTraces(tenant, rowsRequest()).pipe(
+				Effect.provide(warehouse(full, first)),
+			)
+			assert.strictEqual(page.traces.length, 100)
+			assert.isTrue(page.hasMore)
+			assert.deepStrictEqual(page.traces[0]?.attributes, { "http.route": "/checkout" })
+			assert.strictEqual(page.operations[0]?.route, "/checkout")
+			const next: Ran = []
+			const last = yield* readUserTraces(tenant, rowsRequest(100)).pipe(
+				Effect.provide(warehouse(fixture, next)),
+			)
+			assert.isFalse(last.hasMore)
+			assert.isFalse(Arr.some(next, (query) => query.context === "userOperations"))
+			assert.include(
+				Arr.join(
+					Arr.map(
+						Arr.filter(next, (query) => query.context === "userTraces"),
+						(query) => query.sql,
+					),
+					"",
+				),
+				"OFFSET 100",
+			)
 		}),
 	)
 })
@@ -165,6 +211,46 @@ const scopeRows: ReadonlyArray<readonly [string, ReadonlyArray<Record<string, un
 	["usersServiceNamespaces", [{ service: "web", namespace: "storefront", spans: "5" }]],
 	["mcpServices", []],
 ]
+
+describe("readUserEvents", () => {
+	it.effect("keeps each event's properties, page, session and trace", () =>
+		Effect.gen(function* () {
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
+				...scopeRows,
+				[
+					"userEvents",
+					[
+						{
+							timestamp: "2026-11-01 09:30:00.000000000",
+							name: "plan_upgraded",
+							source: "browser",
+							service: "web",
+							pagePath: "/billing",
+							host: "app.example.com",
+							sessionId: "s1",
+							recorded: "false",
+							traceId: "t1",
+							seq: "3",
+							propertyKeys: ["plan"],
+							propertyValues: ["pro"],
+						},
+					],
+				],
+			])
+			const response = yield* readUserEvents(tenant, rowsRequest()).pipe(
+				Effect.provide(warehouse(rows, [])),
+			)
+			assert.isFalse(response.hasMore)
+			assert.deepInclude(response.events[0], {
+				pagePath: "/billing",
+				properties: [{ key: "plan", value: "pro" }],
+				sessionId: "s1",
+				isRecorded: false,
+				traceId: "t1",
+			})
+		}),
+	)
+})
 
 describe("readUserActivity", () => {
 	it.effect("puts the user's failed requests and error logs on the timeline", () =>

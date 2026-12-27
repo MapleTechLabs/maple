@@ -10,6 +10,8 @@ export const UserDetailMessage = UiSchema.TaggedEnum({
 	CompletedReloadSpin: { version: Schema.Number },
 	ClickedResetTimeRange: {},
 	ClickedRetry: {},
+	/** The open tab's next page; on Activity, the stretch before the one on screen. */
+	ClickedLoadMore: {},
 	ClickedTab: { tab: Schema.Literals(USER_DETAIL_TABS) },
 	ClickedNamespace: { namespace: Schema.NullOr(Schema.String) },
 	ClickedClearNamespacePin: {},

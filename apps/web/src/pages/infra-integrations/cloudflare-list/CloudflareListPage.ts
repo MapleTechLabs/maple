@@ -228,6 +228,7 @@ export const CloudflareListPageNoDeps = CloudflareListDef.make({
 			phase: ingestPhaseOf(status, valueOf(queries.usage), nowMs),
 			zoneSort: model.zoneSort,
 			queueSort: model.queueSort,
+			timeZone: h.props.context.timeZone,
 			spark: {
 				theme: valueOf(queries.themeColors),
 				isChartReady: AsyncResult.isSuccess(queries.chartRuntime),

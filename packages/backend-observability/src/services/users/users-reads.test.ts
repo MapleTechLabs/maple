@@ -8,9 +8,12 @@ import {
 	mergeCalendarDays,
 	mergeServices,
 	mergeTraits,
+	requestTitle,
 	resolveUsersScope,
 	severityOf,
 	signalsOf,
+	nextStretch,
+	timelineFloor,
 } from "./users-reads"
 
 const rows = [
@@ -74,8 +77,27 @@ describe("mergeActivity", () => {
 		errors: 1,
 		entryPath: "/pricing",
 		device: "Chrome · macOS",
+		browser: "Chrome",
+		os: "macOS",
+		country: "DE",
+		clicks: 4,
+		isRecorded: true,
+		status: "ended",
+		lastActivityMs: 61_000,
 	}
-	const event = { atMs: 3_000, name: "plan_upgraded", source: "server", service: "api", detail: "plan=pro" }
+	const event = {
+		atMs: 3_000,
+		name: "plan_upgraded",
+		source: "server",
+		service: "api",
+		detail: "plan=pro",
+		pagePath: "",
+		host: "",
+		properties: [{ key: "plan", value: "pro" }],
+		sessionId: "",
+		isRecorded: true,
+		traceId: "",
+	}
 	const mcpSession = {
 		service: "maple-ai",
 		sessionId: "user:2000:Q2xhdWRl:dXNlcg",
@@ -107,6 +129,16 @@ describe("mergeActivity", () => {
 			.soft(sessionItem)
 			.toMatchObject({ sessionId: "s1", title: "Session on /pricing", tone: "crit" })
 
+		// an event of a session without a recording opens its trace, and its session when it has none
+		const unrecorded = (traceId: string) =>
+			mergeActivity({
+				sessions: [],
+				events: [{ ...event, sessionId: "s9", isRecorded: false, traceId }],
+				mcpSessions: [],
+			})[0]
+		expect.soft(unrecorded("t9")).toMatchObject({ sessionId: null, traceId: "t9" })
+		expect.soft(unrecorded("")).toMatchObject({ sessionId: "s9", traceId: null })
+
 		// names an MCP session with no tool calls as a connection
 		const [item] = mergeActivity({
 			sessions: [],
@@ -127,13 +159,24 @@ describe("mergeActivity", () => {
 			durationMs,
 			status,
 			isRoot: true,
+			spanKind: "Server",
+			attributes: {},
 		})
 		const items = mergeActivity({
 			sessions: [],
 			events: [],
 			mcpSessions: [],
 			traces: [trace(5_000, "Error", 120), trace(4_000, "Ok", 2_400)],
-			logs: [{ atMs: 6_000, severity: "WARN", service: "api", body: "card declined", traceId: "" }],
+			logs: [
+				{
+					atMs: 6_000,
+					severity: "WARN",
+					service: "api",
+					body: "card declined",
+					traceId: "",
+					spanId: "",
+				},
+			],
 		})
 		expect.soft(Arr.map(items, (item) => [item.kind, item.tone, item.traceId])).toEqual([
 			["log", "warn", null],
@@ -141,7 +184,50 @@ describe("mergeActivity", () => {
 			["request", "warn", "t4000"],
 		])
 		expect.soft(items[1]?.detail).toBe("Failed · 120 ms · api")
+
+		// names a request by its route or URL when the span carries only the method
+		const named = (attributes: Readonly<Record<string, string>>) =>
+			requestTitle({ ...trace(1, "Error", 1), spanName: "HTTP GET", attributes })
+		expect.soft(named({ "http.method": "get", "http.route": "/orders/:id" })).toBe("GET /orders/:id")
+		expect
+			.soft(named({ "http.request.method": "GET", "url.full": "https://api.example.com/v1/me?q=1" }))
+			.toBe("GET api.example.com/v1/me")
+		// Never the query or credentials, whichever attribute carries them.
+		expect.soft(named({ "http.method": "GET", "http.target": "/v1/me?token=secret" })).toBe("GET /v1/me")
+		expect
+			.soft(named({ "http.method": "GET", "http.url": "https://ada:secret@api.example.com/v1/me#a" }))
+			.toBe("GET api.example.com/v1/me")
+		expect.soft(named({})).toBe("HTTP GET")
 	})
+})
+
+describe("timelineFloor", () => {
+	const rows = (...times: ReadonlyArray<number>) => Arr.map(times, (atMs) => ({ atMs }))
+
+	it("stops at the newest of the full sources' last rows, and at the merge's own cap", () => {
+		// Nothing filled its limit: the timeline is complete.
+		expect.soft(timelineFloor(rows(9, 5), 2, [{ rows: rows(9, 5), limit: 3 }])).toBeNull()
+		// Events may hold more rows under 6, so sessions older than 6 wait for the next read.
+		expect
+			.soft(
+				timelineFloor(rows(9, 8, 6, 2), 4, [
+					{ rows: rows(9, 2), limit: 5 },
+					{ rows: rows(8, 6), limit: 2 },
+				]),
+			)
+			.toBe(6)
+		expect.soft(timelineFloor(rows(9, 8), 5, [{ rows: rows(9, 8, 7, 6, 5), limit: 9 }])).toBe(8)
+	})
+})
+
+it("nextStretch reads the floor's second again, and steps past one that fills a source alone", () => {
+	const end = Date.UTC(2026, 10, 4, 12)
+	const start = Date.UTC(2026, 10, 4, 9)
+	expect.soft(nextStretch(end - 5_400, start, end)).toBe(end - 5_000)
+	// Every row read sits in the stretch's last second: asking for it again would never move.
+	expect.soft(nextStretch(end, start, end)).toBe(end - 1_000)
+	expect.soft(nextStretch(end - 300, start, end)).toBe(end - 1_000)
+	expect.soft(nextStretch(start, start, start)).toBeNull()
 })
 
 describe("mergeServices", () => {

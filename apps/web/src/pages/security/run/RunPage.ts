@@ -421,7 +421,7 @@ export const makeRunPage = (seed: Partial<RunModel> = {}, isClockFixed = false) 
 						[
 							SecurityStack(h).children(
 								...(isLive(run)
-									? LiveProgress(h, run, units ?? [], settings, model.nowMs)
+									? LiveProgress(h, run, units ?? [], settings, model.nowMs, timeZone)
 									: StopBanner(h, viewer, run, units)),
 								...FindingsSection(h, model, run, queries.findings),
 								RunDetails(h, model, run, reads, timeZone),

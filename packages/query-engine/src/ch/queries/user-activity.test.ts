@@ -11,6 +11,7 @@ import {
 	userActivityDaysQuery,
 	userActivityTotalsQuery,
 	userLogsQuery,
+	userOperationsQuery,
 	userTracesQuery,
 } from "./user-activity"
 
@@ -165,5 +166,17 @@ describe("user activity days", () => {
 		expect(sql).toContain("Day <= toStartOfDay(toDateTime('2024-01-02 00:20:00'))")
 		expect(sql).toContain("uniqIfMerge(SessionIds)")
 		expect(sql).toContain("GROUP BY day")
+	})
+})
+
+describe("userOperationsQuery", () => {
+	it("names an HTTP endpoint by its normalized route, so ids share one row", () => {
+		const { sql } = compileUnsafe(userOperationsQuery({ userId: "u1", serviceNames: ["api"] }), params)
+		expect(sql).toMatch(/concat\(upper.*':id'.*AS spanName/s)
+		expect(sql).toContain("GROUP BY serviceName, spanName, method, host, route")
+		expect(sql).toContain(
+			"ORDER BY requestCount DESC, spanName ASC, route ASC, serviceName ASC, method ASC, host ASC",
+		)
+		expect(sql).toContain("domainRFC(")
 	})
 })
