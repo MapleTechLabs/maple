@@ -115,7 +115,7 @@ Show the configured default mode (`auto`, `local` or `remote`), whether a local 
 
 ### `maple doctor`
 
-Diagnose your local and OpenTelemetry setup: checks for `libchdb` (via `MAPLE_LIBCHDB`, beside the binary, or in `~/.maple/bin`), probes the local server, verifies remote API reachability if signed in, and audits shell `OTEL_EXPORTER_OTLP_*` variables (flagging unencoded spaces in `Authorization=Bearer ...` headers and missing `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` when targeting loopback). Text by default; pass `--format json` for JSON.
+Diagnose your local and OpenTelemetry setup: checks for `libchdb` (via `MAPLE_LIBCHDB`, beside the binary, or in `~/.maple/bin`), probes the local server, checks that `maple start` can open the default store when none is running, checks your login with Maple Cloud if signed in, and audits shell `OTEL_EXPORTER_OTLP_*` variables (flagging unencoded spaces in `Authorization=Bearer ...` headers and missing `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` when targeting loopback). Exits non-zero when a check fails, such as a login that was revoked. Text by default; pass `--format json` for JSON.
 
 ### `maple send-test`
 

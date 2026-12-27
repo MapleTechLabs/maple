@@ -133,7 +133,7 @@ const requestJson = <A>(
 		return body
 	})
 
-const validateToken = (
+export const validateToken = (
 	apiUrl: string,
 	token: string,
 ): Effect.Effect<Session, CliAuthError | CliLoginRefusedError, HttpClient.HttpClient> =>
