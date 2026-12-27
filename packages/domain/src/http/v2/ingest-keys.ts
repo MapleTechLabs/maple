@@ -43,7 +43,7 @@ export const V2IngestKeys = Schema.Struct({
 	identifier: "IngestKeys",
 	title: "Ingest Keys",
 	description:
-		"Your organization's telemetry ingest credentials — a public key for client-side senders and a private key for server-side senders. A per-organization singleton: rolling a key immediately invalidates its predecessor.",
+		"Your organization's telemetry ingest credentials — a public key for client-side senders and a private key for server-side senders. A per-organization singleton: rolling a key invalidates its predecessor within a minute.",
 	examples: [wireExample(ingestKeysExample)],
 })
 export type V2IngestKeys = typeof V2IngestKeys.Type
@@ -112,7 +112,7 @@ export class V2IngestKeysApiGroup extends HttpApiGroup.make("ingestKeys")
 				identifier: "rollPublicIngestKey",
 				summary: "Roll the public ingest key",
 				description:
-					"Replaces the public ingest key with a new one, **immediately invalidating the previous key** — telemetry senders still using it will be rejected. Requires an org-admin or engineer role and the `ingest_keys:write` scope.",
+					"Replaces the public ingest key with a new one, **invalidating the previous key within a minute** — telemetry senders still using it will be rejected. Requires an org-admin or engineer role and the `ingest_keys:write` scope.",
 			}),
 		),
 	)
@@ -125,7 +125,7 @@ export class V2IngestKeysApiGroup extends HttpApiGroup.make("ingestKeys")
 				identifier: "rollPrivateIngestKey",
 				summary: "Roll the private ingest key",
 				description:
-					"Replaces the private ingest key with a new one, **immediately invalidating the previous key** — telemetry senders still using it will be rejected. Requires an org-admin or engineer role and the `ingest_keys:write` scope.",
+					"Replaces the private ingest key with a new one, **invalidating the previous key within a minute** — telemetry senders still using it will be rejected. Requires an org-admin or engineer role and the `ingest_keys:write` scope.",
 			}),
 		),
 	)
