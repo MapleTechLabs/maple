@@ -130,7 +130,7 @@ export const hasUserSources = (scope: UsersScope): boolean =>
 const SESSION_LOOKBACK_DAYS = 1
 
 /** Sessions active in the window, including ones that began up to a day before it. */
-const activeSessionWindow = ($: ColumnAccessor<typeof Datasources.sessionReplays.columns>) => {
+const startedSessionWindow = ($: ColumnAccessor<typeof Datasources.sessionReplays.columns>) => {
 	const start = param.dateTime("startTime")
 	return [
 		$.OrgId.eq(orgIdParam),
@@ -138,9 +138,14 @@ const activeSessionWindow = ($: ColumnAccessor<typeof Datasources.sessionReplays
 			CH.compileTypedFnCall("subtractDays", CH.schemaOf(start), start, CH.lit(SESSION_LOOKBACK_DAYS)),
 		),
 		$.StartTime.lte(param.dateTime("endTime")),
-		CH.ifNull($.LastActivityAt, $.StartTime).gte(start),
 	]
 }
+
+/** Of those, the ones still active once the window began. */
+const activeSessionWindow = ($: ColumnAccessor<typeof Datasources.sessionReplays.columns>) => [
+	...startedSessionWindow($),
+	CH.ifNull($.LastActivityAt, $.StartTime).gte(param.dateTime("startTime")),
+]
 
 /** Sessions recorded by an in-scope service and active in the window, so their in-window browser events keep a service. */
 const scopedSessionIds = (scope: UsersScope) =>
@@ -1190,7 +1195,8 @@ const userEventSessions = () =>
 			recorded: CH.argMax($.ResourceAttributes.get("maple.session.recorded"), $.Version),
 		}))
 		.where(($) => [
-			...activeSessionWindow($),
+			// Not by activity: an event can land in the window before its session's next heartbeat.
+			...startedSessionWindow($),
 			inSubquery(
 				$.SessionId,
 				from(Datasources.productEvents)
@@ -1219,7 +1225,12 @@ const userAttributedEvents = (scope: UsersScope) =>
 			pagePath: $.PagePath,
 			host: $.Host,
 			sessionId: $.SessionId,
-			recorded: CH.ifNull($.session.recorded, CH.lit("")),
+			// A session without a replay row has nothing to play, unlike a replay without the marker.
+			recorded: CH.if_(
+				CH.ifNull($.session.sessionId, CH.lit("")).eq(""),
+				CH.lit("false"),
+				CH.ifNull($.session.recorded, CH.lit("")),
+			),
 			traceId: $.TraceId,
 			seq: $.Seq,
 			propertyKeys: CH.mapKeys($.Attributes),

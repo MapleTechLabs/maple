@@ -130,10 +130,13 @@ const routeFilters = ({ method, host, route }: Endpoint) => {
 						value: host,
 						or: [
 							{ key: "net.peer.name", value: host },
-							// Ended by its path or port, so a.example leaves out a.example.org.
+							// Started by the scheme or credentials and ended by its path or port, so a.example
+							// leaves out a.example.org.
 							...Arr.flatMap(["url.full", "http.url"], (key) => [
 								contains(key, `//${host}/`),
 								contains(key, `//${host}:`),
+								contains(key, `@${host}/`),
+								contains(key, `@${host}:`),
 							]),
 						],
 					},

@@ -34,7 +34,7 @@ import { Th, ToolTable, ToolTableBody, ToolTableHead, ToolTableRow } from "../..
 import { WorkflowStateIcon } from "../../kit/WorkflowStateIcon"
 import { countryFlag, countryLabel } from "../analytics/model/labels"
 import type { UserDetail, UserEvent, UserOperation, UserSession, UserTrace } from "./data"
-import { foldEvents, foldTraces, isLiveSession } from "./data"
+import { foldEvents, foldTraces, isLiveSession, titleAttributes } from "./data"
 import { deviceMarks, deviceName } from "./DeviceMarks"
 
 // The user page's tables: one per tab, newest first, each row opening the replay, trace or page
@@ -186,7 +186,7 @@ const COUNTRY_LANE = "w-6 shrink-0"
 const sessionDevice = <M>(h: Html.H<M>, session: UserSession) => {
 	const name = deviceName(session)
 	return HStack(h, { gap: "2", as: "span", className: cn(DEVICE_LANE, "min-w-0 overflow-hidden") })
-		.attrs(name === "" ? {} : { ...tooltipTrigger(name), "aria-label": name })
+		.attrs(name === "" ? {} : { role: "img", ...tooltipTrigger(name), "aria-label": name })
 		.children(deviceMarks(h, session))
 }
 
@@ -431,7 +431,7 @@ const requestsTable = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
 					HStack(h, { gap: "2", as: "span", className: FLEX_LANE }).children(
 						HttpSpanLabel(h, {
 							spanName: newest.rootSpan,
-							spanAttributes: newest.attributes,
+							spanAttributes: titleAttributes(newest.attributes),
 							spanKind: newest.spanKind,
 							textClassName: "text-xs",
 						}),
@@ -576,7 +576,7 @@ const eventDetails = <M>(h: Html.H<M>, event: UserEvent) => {
 			hidden > 0 &&
 				// Focusable, so the keyboard opens the list too.
 				Typography(h, { size: "2xs", tone: "subtle", as: "span", className: "shrink-0" })
-					.attrs({ tabindex: "0", role: "note", "aria-label": listed })
+					.attrs({ tabindex: "0", role: "note", "aria-label": `${hidden} more: ${listed}` })
 					.children(`+${hidden}`),
 			listed === "" && Typography(h, { size: "xs", tone: "subtle", as: "span" }).children(EMPTY_VALUE),
 		)

@@ -174,5 +174,9 @@ describe("userOperationsQuery", () => {
 		const { sql } = compileUnsafe(userOperationsQuery({ userId: "u1", serviceNames: ["api"] }), params)
 		expect(sql).toMatch(/concat\(upper.*':id'.*AS spanName/s)
 		expect(sql).toContain("GROUP BY serviceName, spanName, method, host, route")
+		expect(sql).toContain(
+			"ORDER BY requestCount DESC, spanName ASC, route ASC, serviceName ASC, method ASC, host ASC",
+		)
+		expect(sql).toContain("domainRFC(")
 	})
 })

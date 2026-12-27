@@ -3,7 +3,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { McpClientKind } from "@maple/domain/mcp-clients"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
 import { getHttpInfo } from "@maple/ui/lib/http"
-import { Number as Num, Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order, Record as Rec, String as Str } from "effect"
 import { USER_DETAIL_TABS, type UserDetailTab } from "../../route/search"
 
 // What the users pages draw: one row per end user the SDKs identified, and one user's profile.
@@ -187,10 +187,14 @@ const calledHost = ({ spanKind, attributes, rootSpan }: UserTrace): string =>
 			rootSpan)
 		: ""
 
+/** The attributes a request is titled by: a target's query can hold a token, and only splits repeats. */
+export const titleAttributes = (attributes: UserTrace["attributes"]): UserTrace["attributes"] =>
+	Rec.map(attributes, (value, key) => (key === "http.target" ? Str.replace(/[?#].*$/, "")(value) : value))
+
 const requestName = (trace: UserTrace): string => {
 	const info = getHttpInfo({
 		spanName: trace.rootSpan,
-		spanAttributes: { ...trace.attributes },
+		spanAttributes: { ...titleAttributes(trace.attributes) },
 		spanKind: trace.spanKind,
 	})
 	return info === null
