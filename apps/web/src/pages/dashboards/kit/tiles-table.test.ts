@@ -1,7 +1,7 @@
 import { Array as Arr } from "effect"
 import { expect, test } from "vitest"
 import { boardWith, storedOf } from "../widget/widget.testing"
-import { tableColumnsOf } from "./tiles"
+import { formatCell, tableColumnsOf } from "./tiles"
 
 const table = storedOf(
 	boardWith(
@@ -76,4 +76,10 @@ test("a table with no saved columns shows every query's column, whichever group 
 		(column) => column.field,
 	)
 	expect(fields).toEqual(["name", "A", "Errors"])
+})
+
+test("a blank cell reads as no value, with or without a unit", () => {
+	expect(formatCell("", "percent")).toBe(formatCell(null, "percent"))
+	expect(formatCell(" ")).toBe(formatCell(null))
+	expect(formatCell("0", "percent")).not.toBe(formatCell(null, "percent"))
 })
