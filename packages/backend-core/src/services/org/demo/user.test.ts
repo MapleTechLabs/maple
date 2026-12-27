@@ -27,6 +27,23 @@ describe("generateDemoUserRows", () => {
 		}
 	})
 
+	it("links each session to its requests and ends it after its last activity", () => {
+		for (const session of rows.sessionRows) {
+			const traces = Arr.filter(
+				rows.traceRows,
+				(row) => row.span_attributes["session.id"] === session.session_id,
+			)
+			const events = Arr.filter(rows.eventRows, (row) => row.session_id === session.session_id)
+			expect(traces.length).toBeGreaterThan(0)
+			expect(session.trace_ids).toEqual(Arr.map(traces, (row) => row.trace_id))
+			const activity = [
+				...Arr.map(traces, (row) => row.start_time),
+				...Arr.map(events, (row) => row.timestamp),
+			]
+			expect(Arr.every(activity, (at) => at >= session.start_time && at <= session.end_time)).toBe(true)
+		}
+	})
+
 	it("has failed requests with an exception, and requests named only by their method", () => {
 		const failed = Arr.filter(rows.traceRows, (row) => row.status_code === "Error")
 		expect(failed.length).toBeGreaterThan(0)

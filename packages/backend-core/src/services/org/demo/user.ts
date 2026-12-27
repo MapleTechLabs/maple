@@ -137,7 +137,8 @@ export const generateDemoUserRows = (input: {
 	const sessionRows = Arr.map(sessionIds, (sessionId, index) => {
 		const events = Arr.filter(eventRows, (row) => row.session_id === sessionId)
 		const sessionStart = at(index, SESSIONS)
-		const durationMs = Math.floor(Num.multiply(Num.divideUnsafe(windowMs, SESSIONS), 0.95))
+		// Past the session's last event and request, short of the next session.
+		const durationMs = Math.floor(Num.multiply(Num.divideUnsafe(windowMs, SESSIONS), 0.99))
 		const end = fmtMetricTs(Num.sum(sessionStart, durationMs))
 		const pageViews = Arr.filter(events, (row) => row.kind === "navigation").length
 		return {
@@ -159,7 +160,10 @@ export const generateDemoUserRows = (input: {
 			page_views: pageViews,
 			click_count: Num.multiply(pageViews, 3),
 			error_count: 0,
-			trace_ids: [],
+			trace_ids: Arr.map(
+				Arr.filter(requests, ({ trace }) => trace.span_attributes["session.id"] === sessionId),
+				({ trace }) => trace.trace_id,
+			),
 			resource_attributes: {},
 			version: 1,
 			visitor_id: VISITOR_ID,
