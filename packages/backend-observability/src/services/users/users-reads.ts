@@ -1558,7 +1558,7 @@ export const activeHours = (slices: Slices, rowsOf: (hour: SliceHour) => number)
 	)
 
 /** Failed requests, or one when the hour only holds a slow one: how many were slow is not known. */
-const notableRequests = (hour: SliceHour): number =>
+export const notableRequests = (hour: SliceHour): number =>
 	// The digest keeps 32-bit floats, so an hour within a hundredth of the bar is read too.
 	hour.failed > 0 ? hour.failed : hour.slowestMs >= Num.multiply(SLOW_REQUEST_MS, 0.99) ? 1 : 0
 

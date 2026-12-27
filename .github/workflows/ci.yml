@@ -695,7 +695,8 @@ jobs:
                           src/services/warehouse/error-fingerprint-fuzz.clickhouse.e2e.test.ts \
                           src/services/warehouse/metrics-aggregation.effect-oracle.clickhouse.e2e.test.ts
                         bun run --filter=@maple/backend-observability test -- --maxWorkers=1 \
-                          src/services/users/users-groups.clickhouse.e2e.test.ts
+                          src/services/users/users-groups.clickhouse.e2e.test.ts \
+                          src/services/users/users-hours.clickhouse.e2e.test.ts
                         bun run --filter=@maple/backend-errors test -- --maxWorkers=1 \
                           src/services/errors/error-tick-fingerprint.clickhouse.e2e.test.ts
 
