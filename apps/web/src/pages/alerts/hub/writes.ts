@@ -69,8 +69,8 @@ export class ToggleRule extends Command.Service<ToggleRule>()("alertsHub/ToggleR
 			viaClient(
 				({ ruleId, isEnabled }: { ruleId: AlertRuleId; isEnabled: boolean }) =>
 					setRuleEnabled(ruleId, isEnabled),
-				() => Msg.CompletedToggleRule({ isFailed: false }),
-				() => Msg.CompletedToggleRule({ isFailed: true }),
+				() => Msg.CompletedToggleRule({ failure: null }),
+				(failure) => Msg.CompletedToggleRule({ failure }),
 			),
 		),
 	)

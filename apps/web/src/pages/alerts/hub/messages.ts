@@ -60,7 +60,7 @@ export const HubMessage = UiSchema.TaggedEnum({
 	ClickedClearInboxService: {},
 	ClickedShowAllRules: {},
 	ClickedToggleRule: { ruleId: AlertRuleId, isEnabled: Schema.Boolean },
-	CompletedToggleRule: { isFailed: Schema.Boolean },
+	CompletedToggleRule: { failure: Schema.NullOr(LoadFailure) },
 	ClickedAcknowledgeIncident: { incidentId: AlertIncidentId, acknowledged: Schema.Boolean },
 	SucceededAcknowledge: {
 		incidentId: AlertIncidentId,

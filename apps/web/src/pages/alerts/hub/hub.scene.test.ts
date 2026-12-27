@@ -1,5 +1,6 @@
 import { AlertIncidentId } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes, V2AlertIncident } from "@maple/domain/http/v2"
+import { Menu, MenuEvents } from "@maple/views/kit/Menu"
 import { Component } from "effect/ui"
 
 import { DateTime, Array as Arr, Effect, Schema } from "effect"
@@ -7,11 +8,12 @@ import { describe, expect, it } from "vitest"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { incidentRow, NOW, ruleId, ruleRow, stateRow } from "../../../kit/alert-test-rows"
 import { ShowToast } from "../../../app-requests"
+import { ruleMenuId } from "./def"
 import { HubMessage as Msg } from "./messages"
 import { button, given, heading, link, run, story, text } from "./scene"
 import { LOADED, MAPLE_AI, MEMBER, ROUTING } from "./states"
 import { RefreshHubReads } from "../../../queries/alerts-hub"
-import { AcknowledgeIncident, TrackAcknowledged } from "./writes"
+import { AcknowledgeIncident, ToggleRule, TrackAcknowledged } from "./writes"
 
 const INCIDENT = Schema.decodeSync(AlertIncidentId)(incidentRow().id)
 
@@ -316,3 +318,21 @@ describe("alerts hub", () => {
 			),
 		).resolves.toBeUndefined())
 })
+
+it("a rule the API would not switch says why", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ ...ROWS, at: { tab: "rules" } })
+				s.childEmit(
+					Menu,
+					ruleMenuId(ruleId(1), "__untagged__"),
+					MenuEvents.SelectedItem({ value: "toggle" }),
+				)
+				s.expectExact(ToggleRule)
+				const failure = toLoadFailure(new Error("Its destination was deleted."))
+				s.resolve(ToggleRule, Msg.CompletedToggleRule({ failure }))
+				s.expect(text(`Couldn't update the rule: ${failure.message}`)).toExist()
+			}),
+		),
+	).resolves.toBeUndefined())

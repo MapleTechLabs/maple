@@ -185,10 +185,12 @@ export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 				),
 			],
 		}),
-		model.hasToggleFailed
+		model.toggleFailure !== null
 			? [
 					Alert(h, { variant: "crit", size: "sm" }).children(
-						AlertDescription(h).children("Couldn't update the rule. Try again."),
+						AlertDescription(h).children(
+							`Couldn't update the rule: ${model.toggleFailure.message}`,
+						),
 					),
 				]
 			: [],

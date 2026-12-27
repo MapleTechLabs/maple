@@ -10,6 +10,7 @@ import {
 	OnCallScheduleId,
 } from "@maple/domain/http"
 import { V2AlertIncident, V2AlertMaintenanceWindow } from "@maple/domain/http/v2"
+import { LoadFailure } from "@maple/views/data/load-failure"
 import { Html } from "effect/ui/html"
 import { AsyncResult } from "effect/reactivity"
 import { Option, Schema } from "effect"
@@ -75,9 +76,9 @@ export const HubModel = Schema.Struct({
 	/** Rules tab: the search box and "Show all". */
 	rulesQuery: Schema.String,
 	isShowingAllRules: Schema.Boolean,
-	/** The enable/disable PATCH in flight and whether the last one failed. */
+	/** The enable/disable PATCH in flight and the last one's failure. */
 	togglingRuleId: Schema.NullOr(AlertRuleId),
-	hasToggleFailed: Schema.Boolean,
+	toggleFailure: Schema.NullOr(LoadFailure),
 	/** Inbox: the keyboard-focused open incident, by id (the live list reorders under it). */
 	focusedIncidentId: Schema.NullOr(Schema.String),
 	/** Acknowledgements that landed, laid over the live rows until they sync. */
@@ -128,7 +129,7 @@ export const ENTRY_MODEL: HubModel = {
 	rulesQuery: "",
 	isShowingAllRules: false,
 	togglingRuleId: null,
-	hasToggleFailed: false,
+	toggleFailure: null,
 	focusedIncidentId: null,
 	acknowledged: [],
 	acknowledgingIncidentIds: [],
