@@ -131,6 +131,40 @@ describe.skipIf(!clickhouseE2eEnabled)("users grouped by group", () => {
 		)
 	})
 
+	it("splits the same rows into the groups and the ungrouped, reading fewer users", async () => {
+		const grouped = await runJson(
+			CH.compileUnsafe(CH.usersGroupsQuery(scope, {}, 200, "grouped"), params).sql,
+		)
+		const ungrouped = await runJson(CH.compileUnsafe(CH.usersUngroupedQuery(scope), params).sql)
+		const whole = await groups()
+		assert.deepStrictEqual(
+			grouped,
+			Arr.filter(whole, (row) => row.groupId !== ""),
+		)
+		assert.deepStrictEqual(
+			ungrouped,
+			Arr.filter(whole, (row) => row.groupId === ""),
+		)
+	})
+
+	it("bounds a filtered read to the matching users without changing it", async () => {
+		const filters: ReadonlyArray<CH.UsersListFilter> = [
+			{ hasErrors: true },
+			{ hasReplay: true },
+			{ search: "grace" },
+			{ groups: ["grp_initech"] },
+		]
+		const reads = await Promise.all(
+			Arr.map(filters, async (filter) => [
+				await runJson(
+					CH.compileUnsafe(CH.usersGroupsQuery(scope, filter, 200, "matching"), params).sql,
+				),
+				await groups(filter),
+			]),
+		)
+		Arr.forEach(reads, ([bounded, whole]) => assert.deepStrictEqual(bounded, whole))
+	})
+
 	it("counts the users active since the cutoff", async () => {
 		const rows = await groups()
 		assert.deepStrictEqual(pick(rows, "groupId", "activeToday"), [

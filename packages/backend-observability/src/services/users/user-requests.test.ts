@@ -9,6 +9,7 @@ import {
 	UserDetailRequest,
 	UserRowsRequest,
 	UserId,
+	UsersGroupsRequest,
 	UsersListRequest,
 	WarehouseConfigError,
 	WarehouseSchemaDriftError,
@@ -24,6 +25,7 @@ import {
 	readUserEvents,
 	readUserProfile,
 	readUserTraces,
+	readUsersGroups,
 	readUsersList,
 } from "./users-reads"
 
@@ -573,6 +575,59 @@ describe("an unfiltered first page", () => {
 			)
 			assert.strictEqual(response.users[0]?.name, "Ada")
 			assert.strictEqual(contexts(ran, "usersMcpNames").length, 1)
+		}),
+	)
+})
+
+describe("the directory by group", () => {
+	const groupRow = (groupId: string, users: number) => ({
+		groupId,
+		users: `${users}`,
+		activeToday: "0",
+		withErrors: "0",
+		withReplay: "0",
+		sessions: "0",
+		errors: "0",
+		requests: "0",
+		firstSeen: "2026-11-01 10:00:00.000000000",
+		lastSeen: "2026-11-01 11:00:00.000000000",
+	})
+	const read = (ungrouped: number, ran: Ran, hasErrors?: boolean) =>
+		readUsersGroups(
+			tenant,
+			new UsersGroupsRequest({
+				startTime: "2026-10-26 00:00:00",
+				endTime: "2026-11-02 00:00:00",
+				...(hasErrors === true && { hasErrors }),
+			}),
+		).pipe(
+			Effect.map(({ groups }) => Arr.map(groups, (group) => [group.groupId, group.users])),
+			Effect.provide(
+				warehouse(
+					new Map([
+						["usersGroups", [groupRow("grp_acme", 3)]],
+						["usersUngrouped", [groupRow("", ungrouped)]],
+					]),
+					ran,
+				),
+			),
+		)
+
+	it.effect("counts the users in no group apart, and leaves them out when there are none", () =>
+		Effect.gen(function* () {
+			assert.deepStrictEqual(yield* read(20_000_000, []), [
+				["grp_acme", 3],
+				[null, 20_000_000],
+			])
+			assert.deepStrictEqual(yield* read(0, []), [["grp_acme", 3]])
+		}),
+	)
+
+	it.effect("reads a filtered view in one query, bounded to the matching users", () =>
+		Effect.gen(function* () {
+			const ran: Ran = []
+			assert.deepStrictEqual(yield* read(5, ran, true), [["grp_acme", 3]])
+			assert.isFalse(Arr.some(ran, (query) => query.context === "usersUngrouped"))
 		}),
 	)
 })

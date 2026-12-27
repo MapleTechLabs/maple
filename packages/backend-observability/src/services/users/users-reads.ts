@@ -688,14 +688,36 @@ export const readUsersGroups = Effect.fn("UsersReads.groups")(function* (
 	}
 	// One row of lookahead says whether more groups exist. A search does not reach MCP span names
 	// here, unlike the list: the group view counts users, it does not find one.
-	const fetched = yield* withRollupFallback(scope, [], (scope) =>
+	const isFiltered = CH.usersListFiltered(filter)
+	const readGroups = (scope: CH.UsersScope) =>
 		warehouse.compiledQuery(
 			tenant,
-			CH.compile(CH.usersGroupsQuery(scope, filter, Num.increment(GROUPS_LIMIT)), params),
+			CH.compile(
+				CH.usersGroupsQuery(
+					scope,
+					filter,
+					Num.increment(GROUPS_LIMIT),
+					isFiltered ? "matching" : "grouped",
+				),
+				params,
+			),
 			{ profile: "aggregation", context: "usersGroups" },
-		),
+		)
+	// Unfiltered, the users in no group can be millions: one aggregate counts them, apart.
+	const readUngrouped = (scope: CH.UsersScope) =>
+		isFiltered
+			? Effect.succeed([])
+			: warehouse.compiledQuery(tenant, CH.compile(CH.usersUngroupedQuery(scope), params), {
+					profile: "aggregation",
+					context: "usersUngrouped",
+				})
+	const [fetched, ungrouped] = yield* withRollupFallback(scope, [[], []], (scope) =>
+		Effect.all([readGroups(scope), readUngrouped(scope)], { concurrency: 2 }),
 	)
-	const rows = fetched.slice(0, GROUPS_LIMIT)
+	const rows = Arr.appendAll(
+		Arr.take(fetched, GROUPS_LIMIT),
+		Arr.filter(ungrouped, (row) => row.users > 0),
+	)
 	const names = yield* readGroupNames(
 		tenant,
 		payload,
