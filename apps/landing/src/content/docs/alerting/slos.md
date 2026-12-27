@@ -88,7 +88,7 @@ Open an SLO to see:
 - **Alerting**: who each severity notifies.
 - **Incidents**: the SLO's burn incidents, and the **Budget spent** incidents.
 
-**Edit** and **Delete** sit in the page header. Deleting an SLO also deletes its alert rule.
+**Edit** and **Delete** sit in the page header. Deleting an SLO also deletes its alert rule and that rule's incident history.
 
 ## SLOs from the API or an AI assistant
 

@@ -137,7 +137,8 @@ const DeleteDialog = (h: H, slo: Slo | null, isOpen: boolean, isDeleting: boolea
 		open: isOpen,
 		onClose: Msg.RequestedCloseDeleteDialog(),
 		title: `Delete ${slo?.name ?? "this SLO"}?`,
-		description: "Its burn-rate alert rule goes with it and open incidents close. This cannot be undone.",
+		description:
+			"Its burn-rate alert rule goes with it, and open incidents close. The incident history is deleted too. This cannot be undone.",
 		confirmLabel: "Delete SLO",
 		isPending: isDeleting,
 		onConfirm: Msg.ClickedConfirmDelete(),

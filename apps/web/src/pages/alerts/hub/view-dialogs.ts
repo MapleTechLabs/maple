@@ -45,7 +45,8 @@ const deleteDestinationDialog = (h: H, s: HubState) => {
 		open: id !== null,
 		onClose: Msg.ClosedDeleteDialog(),
 		title: `Delete ${nameOf(s.destinationRows, id, "destination")}?`,
-		description: "Alert rules will stop notifying this destination. This cannot be undone.",
+		description:
+			"One that alert rules, escalation chains or other settings still use cannot be deleted: take it out of them first. This cannot be undone.",
 		confirmLabel: "Delete destination",
 		isPending: id !== null && s.model.deletingDestinationIds.includes(id),
 		onConfirm: Msg.ClickedConfirmDeleteDestination(),
@@ -59,7 +60,7 @@ const deleteMonitorDialog = (h: H, s: HubState) =>
 		onClose: Msg.ClosedDeleteDialog(),
 		title: `Delete ${nameOf(listOf(s.monitors), s.model.confirmDeleteMonitorId, "monitor")}?`,
 		description:
-			"Maple stops checking it and its incidents close. Recorded check traces stay. This cannot be undone.",
+			"Maple stops checking it, and its open incidents close. Its incident history is deleted; recorded check traces stay. This cannot be undone.",
 		confirmLabel: "Delete monitor",
 		isPending: s.model.deletingMonitorId !== null,
 		onConfirm: Msg.ClickedConfirmDeleteMonitor(),
