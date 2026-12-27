@@ -13,6 +13,7 @@ import {
 	appliedRange,
 	CalendarDate,
 	init as initRange,
+	isEndBeforeStart,
 	Model as RangeModel,
 	shownMonth,
 } from "./custom-range"
@@ -265,6 +266,7 @@ const TimeField = (
 	id: string,
 	label: string,
 	value: string,
+	isInvalid: boolean,
 	toMessage: (value: string) => CustomRangeMessage,
 ) =>
 	h.div
@@ -288,7 +290,7 @@ const TimeField = (
 				type: "time",
 				className: "font-mono",
 				fieldState: {
-					isInvalid: false,
+					isInvalid,
 					isDirty: false,
 					isFilled: value !== "",
 					isFocused: false,
@@ -342,11 +344,16 @@ export const CustomRange = CustomRangeDef.make({
 					),
 			),
 			h.div.class("flex gap-4 items-end").children(
-				TimeField(h, "custom-range-start", "Start time", model.startInput, (value) =>
+				TimeField(h, "custom-range-start", "Start time", model.startInput, false, (value) =>
 					CustomRangeMessage.ChangedStartTime({ value }),
 				),
-				TimeField(h, "custom-range-end", "End time", model.endInput, (value) =>
-					CustomRangeMessage.ChangedEndTime({ value }),
+				TimeField(
+					h,
+					"custom-range-end",
+					"End time",
+					model.endInput,
+					isEndBeforeStart(model),
+					(value) => CustomRangeMessage.ChangedEndTime({ value }),
 				),
 			),
 			h.div

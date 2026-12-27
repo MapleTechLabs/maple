@@ -110,8 +110,8 @@ export const addToRange = (range: Range, date: CalendarDate): Range => {
 	return Calendar.isBefore(date, start) ? span(date, end) : span(start, date)
 }
 
-/** The applied window: each picked day plus its typed time, turned into an instant through the zone. */
-export const appliedRange = (model: Model): Option.Option<{ startTime: string; endTime: string }> =>
+/** Each picked day plus its typed time as an instant (epoch ms), read in the zone. */
+const pickedInstants = (model: Model): Option.Option<{ start: number; end: number }> =>
 	Option.map(
 		Option.all({
 			from: model.maybeFrom,
@@ -132,11 +132,22 @@ export const appliedRange = (model: Model): Option.Option<{ startTime: string; e
 					},
 					model.timeZone,
 				)
-			return {
-				startTime: formatWarehouseDateTime(instant(from, start)),
-				endTime: formatWarehouseDateTime(instant(to, end)),
-			}
+			return { start: instant(from, start), end: instant(to, end) }
 		},
+	)
+
+/** The end is not after the start, so no window can be applied. */
+export const isEndBeforeStart = (model: Model): boolean =>
+	Option.exists(pickedInstants(model), ({ start, end }) => end <= start)
+
+/** The applied window, once it holds any time. */
+export const appliedRange = (model: Model): Option.Option<{ startTime: string; endTime: string }> =>
+	pickedInstants(model).pipe(
+		Option.filter(({ start, end }) => end > start),
+		Option.map(({ start, end }) => ({
+			startTime: formatWarehouseDateTime(start),
+			endTime: formatWarehouseDateTime(end),
+		})),
 	)
 
 /** The calendar moved `delta` months. */
