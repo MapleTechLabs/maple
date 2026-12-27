@@ -3400,6 +3400,41 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "users",
+		name: "usersGroupsQuery",
+		label: "grouped",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersGroupsQuery({ ...USERS_SCOPE, activityRollup: true }, {}, 200, "grouped"),
+				{ ...window, activeSince: START_TIME },
+			),
+	},
+	{
+		module: "users",
+		name: "usersGroupsQuery",
+		label: "matching",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersGroupsQuery(
+					{ ...USERS_SCOPE, activityRollup: true },
+					{ hasErrors: true },
+					200,
+					"matching",
+				),
+				{ ...window, activeSince: START_TIME },
+			),
+	},
+	{
+		module: "users",
+		name: "usersUngroupedQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(CH.usersUngroupedQuery({ ...USERS_SCOPE, activityRollup: true }), {
+				...window,
+				activeSince: START_TIME,
+			}),
+	},
+	{
+		module: "users",
 		name: "usersGroupNamesQuery",
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.usersGroupNamesQuery(["grp_acme", "grp_globex"]), window),
