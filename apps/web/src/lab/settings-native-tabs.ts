@@ -12,6 +12,7 @@ import {
 	settingsIslandFixturePage,
 } from "../pages/settings/page/fixtures"
 import type { SettingsTab } from "../pages/settings/page/nav"
+import * as feedback from "../pages/settings/agent-feedback/fixture-agent-feedback"
 import * as audit from "../pages/settings/audit-log/fixture-audit"
 import * as automation from "../pages/settings/automation/fixture-automation"
 import * as billing from "../pages/settings/billing/fixture-billing"
@@ -21,6 +22,7 @@ import { retentionPolicy, retentionSources } from "../pages/settings/retention/f
 import * as sso from "../pages/settings/sso/fixture-sso"
 import type { AuditPage } from "../queries/settings-audit"
 import { AppRoute } from "../route"
+import type { SettingsSearch } from "../route/search"
 import { nativeShellLab } from "./native-shell-lab"
 
 // The Effect UI /settings page inside the real shell on the tabs that had Foldkit labs (audit log,
@@ -30,7 +32,8 @@ const ADMIN = Policy.grantsOf(["org:admin"])
 const MEMBER = Policy.grantsOf(["org:member"])
 const DOWN = () => Effect.fail(toLoadFailure(new Error("The API is down")))
 
-type State = readonly [SettingsAnswers, SettingsSeeds]
+/** What the reads answer, what the Model enters with, and the URL's search beside the tab. */
+type State = readonly [SettingsAnswers, SettingsSeeds, typeof SettingsSearch.Type?]
 
 const as = (grants: ReadonlyArray<Policy.Permission>, answers: SettingsAnswers): SettingsAnswers => ({
 	session: Effect.succeed(sessionOf(grants)),
@@ -99,6 +102,8 @@ const DATA_PLATFORM: SettingsAnswers = {
 	warehouseTotals: Effect.succeed(dataPlatform.usageTotals()),
 }
 
+const NO_FEEDBACK = { reports: [], nextCursor: null }
+
 const STATES = {
 	"audit-log": [as(ADMIN, AUDIT), {}],
 	"audit-log-expanded": [as(ADMIN, AUDIT), { auditLog: { expanded: [audit.AUDIT_ENTRIES[0]?.id ?? ""] } }],
@@ -164,18 +169,40 @@ const STATES = {
 		}),
 		{},
 	],
+	"agent-feedback": [as(ADMIN, { agentFeedback: Effect.succeed(feedback.FEEDBACK_PAGE) }), {}],
+	"agent-feedback-expanded": [
+		as(ADMIN, { agentFeedback: Effect.succeed({ ...feedback.FEEDBACK_PAGE, nextCursor: "more" }) }),
+		{ agentFeedback: { expanded: [feedback.FEEDBACK_REPORTS[0]?.id ?? ""] } },
+	],
+	"agent-feedback-done": [
+		as(ADMIN, { agentFeedback: Effect.succeed(feedback.FEEDBACK_DONE_PAGE) }),
+		{ agentFeedback: { expanded: [feedback.FEEDBACK_REPORTS[1]?.id ?? ""] } },
+		{ status: "done", organization: "org_northwind" },
+	],
+	"agent-feedback-empty": [as(ADMIN, { agentFeedback: Effect.succeed(NO_FEEDBACK) }), {}],
+	"agent-feedback-filtered": [
+		as(ADMIN, { agentFeedback: Effect.succeed(NO_FEEDBACK) }),
+		{},
+		{ kind: "praise", q: "run_sql" },
+	],
+	"agent-feedback-loading": [as(ADMIN, {}), {}],
+	"agent-feedback-failed": [as(ADMIN, { agentFeedback: DOWN() }), {}],
 } as const satisfies Record<string, State>
 
 type Item = keyof typeof STATES
 
 /** Hosted (Clerk) mode whatever the dev build's auth mode: the session decides the tabs, as in prod. */
-const CLERK_SPEC: typeof settingsPageSpec = {
+const clerkSpec = (search: typeof SettingsSearch.Type): typeof settingsPageSpec => ({
 	...settingsPageSpec,
-	props: (route, envelope) => ({
-		...settingsPageSpec.props(route, envelope),
-		context: { ...envelope.context, requiresSession: true },
-	}),
-}
+	props: (route, envelope) => {
+		const props = settingsPageSpec.props(route, envelope)
+		return {
+			...props,
+			search: { ...search, ...props.search },
+			context: { ...envelope.context, requiresSession: true },
+		}
+	},
+})
 
 /** The page on one tab's states: `route` is fixed per entry, so each tab gets its own lab path. */
 export const settingsTabLab = <const I extends Item>(
@@ -189,7 +216,11 @@ export const settingsTabLab = <const I extends Item>(
 		route: AppRoute.Settings({ search: { tab } }),
 		orgId: "org_lab_settings",
 		page: (item) => {
-			const [answers, seeds]: State = STATES[item]
-			return defineNativePage("SettingsPage", settingsIslandFixturePage(answers, seeds), CLERK_SPEC)
+			const [answers, seeds, search = {}]: State = STATES[item]
+			return defineNativePage(
+				"SettingsPage",
+				settingsIslandFixturePage(answers, seeds),
+				clerkSpec(search),
+			)
 		},
 	})

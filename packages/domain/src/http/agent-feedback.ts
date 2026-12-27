@@ -64,10 +64,18 @@ export class AgentFeedbackPersistenceError extends HttpTaggedError<AgentFeedback
 ) {}
 
 /**
- * A cross-org feedback read from any org but Maple's own. Never on HTTP: each org reads its
- * own feedback on v2, and only the Maple team reads across orgs.
+ * A cross-org feedback read or change by anyone but an admin of Maple's own org. Each org reads
+ * its own feedback on v2.
  */
-export class AgentFeedbackTriageForbiddenError extends Schema.TaggedError<AgentFeedbackTriageForbiddenError>()(
+export class AgentFeedbackTriageForbiddenError extends HttpTaggedError<AgentFeedbackTriageForbiddenError>()(
 	"@maple/http/errors/AgentFeedbackTriageForbiddenError",
 	{ message: Schema.String },
+	{
+		status: 403,
+		code: "agent_feedback_triage_forbidden",
+		title: "Permission required",
+		retry: "never",
+		recovery: "request_access",
+		exposure: "public_message",
+	},
 ) {}

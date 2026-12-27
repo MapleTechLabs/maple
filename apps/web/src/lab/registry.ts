@@ -999,6 +999,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/settings-native-agent-feedback",
+		title: "Settings (Effect UI), Agent feedback",
+		description:
+			"The Effect UI /settings page on its Agent feedback tab inside the real shell (`?item=`): open reports, one expanded, done ones, none, none matching, loading and failing.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/settings-native-billing",
 		title: "Settings (Effect UI), Billing",
 		description:

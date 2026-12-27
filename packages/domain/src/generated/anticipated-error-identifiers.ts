@@ -33,6 +33,8 @@ export const ANTICIPATED_ERROR_IDENTIFIER_LIST: ReadonlyArray<string> = [
 	"@maple/http/enterprise-sso/EnterpriseSsoNotEntitledError",
 	"@maple/http/enterprise-sso/EnterpriseSsoNotFoundError",
 	"@maple/http/errors/ActorNotFoundError",
+	"@maple/http/errors/AgentFeedbackNotFoundError",
+	"@maple/http/errors/AgentFeedbackTriageForbiddenError",
 	"@maple/http/errors/AlertDestinationInUseError",
 	"@maple/http/errors/AlertDestinationNotFoundError",
 	"@maple/http/errors/AlertFlowInvalidError",

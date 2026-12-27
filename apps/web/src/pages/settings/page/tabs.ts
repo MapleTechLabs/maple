@@ -13,6 +13,7 @@ import { MEMBERS_DESCRIPTION } from "../members/view"
 import { KEYS_DESCRIPTION } from "../keys/view"
 import type { McpTab } from "../mcp/McpTab"
 import type { BillingTab } from "../billing/BillingTab"
+import type { AgentFeedbackTab } from "../agent-feedback/AgentFeedbackTab"
 import type { AuditLogTab } from "../audit-log/AuditLogTab"
 import type { AiTab } from "../ai/AiTab"
 import type { RetentionTab } from "../retention/RetentionTab"
@@ -23,6 +24,7 @@ import type { IngestionTab } from "../ingestion/IngestionTab"
 import type { DataPlatformTab } from "../data-platform/DataPlatformTab"
 import type { SsoTab } from "../sso/SsoTab"
 import { SSO_DESCRIPTION } from "../sso/view"
+import { AGENT_FEEDBACK_DESCRIPTION } from "../agent-feedback/view"
 import { AUDIT_LOG_DESCRIPTION } from "../audit-log/view"
 import { MCP_DESCRIPTION } from "../mcp/view"
 import type { SettingsReads } from "./state"
@@ -45,6 +47,7 @@ export type SettingsTabs = Readonly<{
 	ingestion: typeof IngestionTab
 	dataPlatform: typeof DataPlatformTab
 	sso: typeof SsoTab
+	agentFeedback: typeof AgentFeedbackTab
 }>
 
 export type TabContext = Readonly<{
@@ -72,6 +75,8 @@ export const tabDescription = <M>(
 			return MCP_DESCRIPTION
 		case "audit-log":
 			return AUDIT_LOG_DESCRIPTION
+		case "agent-feedback":
+			return AGENT_FEEDBACK_DESCRIPTION
 		case "setup-health":
 			return SETUP_HEALTH_DESCRIPTION
 		case "sso":

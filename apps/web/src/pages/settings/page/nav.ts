@@ -24,6 +24,7 @@ export const settingsTabLabels = {
 	retention: "Retention",
 	"setup-health": "Setup health",
 	automation: "Automation",
+	"agent-feedback": "Agent feedback",
 } as const satisfies { readonly [Tab in SettingsTab]: string }
 
 const tab = (id: SettingsTab, icon: NavShellRow<SettingsTab>["icon"]): NavShellRow<SettingsTab> => ({
@@ -75,6 +76,7 @@ const navSections: ReadonlyArray<NavShellSection<SettingsTab>> = [
 		],
 	},
 	{ id: "alerting", title: "Alerting", items: [tab("automation", "BoltIcon")] },
+	{ id: "maple-team", title: "Maple team", items: [tab("agent-feedback", "ChatBubbleIcon")] },
 ]
 
 export type Visibility = Readonly<{
@@ -96,6 +98,9 @@ const isVisible = (id: string, visibility: Visibility): boolean => {
 	if (id === "domains") return visibility.isClerk && Policy.can(visibility.grants, "organization:manage")
 	// Retention is set per hosted organization; self-hosted Maple keeps its own.
 	if (id === "retention") return visibility.isClerk
+	// The API reports this permission to Maple's own organization only; a self-hosted Maple is never it.
+	if (id === "agent-feedback")
+		return visibility.isClerk && Policy.can(visibility.grants, "agent_feedback:triage")
 	if (!visibility.isClerk) return true
 	if (id === "data-platform")
 		return visibility.canAccessDataPlatform || visibility.isDataPlatformLocked === true
