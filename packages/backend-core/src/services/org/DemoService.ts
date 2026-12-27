@@ -4,6 +4,7 @@ import { Env } from "@maple/backend-platform/Env"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { generateDemoRows } from "./demo/fixtures"
 import { generateDemoProductRows } from "./demo/product"
+import { generateDemoUserRows } from "./demo/user"
 
 const DEMO_HOURS_DEFAULT = 6
 const DEMO_RATE_PER_HOUR = 250
@@ -59,6 +60,9 @@ export class DemoService extends Context.Service<DemoService, DemoServiceApi>()(
 					random: () => random.nextDoubleUnsafe(),
 				})
 
+				// One user with enough requests, logs and events to fill every table of the user page.
+				const userRows = generateDemoUserRows({ orgId: tenant.orgId, hours: safeHours })
+
 				const ingestAll = (
 					datasource:
 						| "traces"
@@ -88,8 +92,8 @@ export class DemoService extends Context.Service<DemoService, DemoServiceApi>()(
 				// before the user has picked a plan). Also deliberately NOT metered to
 				// Autumn: these are Maple-injected samples, not billable customer
 				// telemetry.
-				yield* ingestAll("traces", traceRows)
-				yield* ingestAll("logs", logRows)
+				yield* ingestAll("traces", [...traceRows, ...userRows.traceRows])
+				yield* ingestAll("logs", [...logRows, ...userRows.logRows])
 				// Runtime metrics so metric-based dashboard templates (Node.js
 				// Runtime, Metric Overview) have data to show.
 				yield* ingestAll("metrics_gauge", metricGaugeRows)
@@ -105,14 +109,14 @@ export class DemoService extends Context.Service<DemoService, DemoServiceApi>()(
 					visitorsPerHour: DEMO_VISITORS_PER_HOUR,
 					random: () => random.nextDoubleUnsafe(),
 				})
-				yield* ingestAll("session_replays", sessionRows)
-				yield* ingestAll("product_events", eventRows)
+				yield* ingestAll("session_replays", [...sessionRows, ...userRows.sessionRows])
+				yield* ingestAll("product_events", [...eventRows, ...userRows.eventRows])
 
 				return new DemoSeedResponse({
 					seeded: true,
 					skippedReason: null,
-					spansSent: traceRows.length,
-					logsSent: logRows.length,
+					spansSent: Num.sum(traceRows.length, userRows.traceRows.length),
+					logsSent: Num.sum(logRows.length, userRows.logRows.length),
 					metricsSent: Num.sum(
 						Num.sum(
 							Num.sum(metricGaugeRows.length, metricSumRows.length),

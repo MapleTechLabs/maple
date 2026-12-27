@@ -60,7 +60,7 @@ const WORKER_JOBS: Arr.NonEmptyReadonlyArray<string> = [
 type Attrs = Record<string, string>
 
 /** One row in the `traces` datasource (collector Tinybird exporter shape). */
-interface TraceRow {
+export interface TraceRow {
 	start_time: string
 	trace_id: string
 	span_id: string
@@ -89,7 +89,7 @@ interface TraceRow {
 }
 
 /** One row in the `logs` datasource (collector Tinybird exporter shape). */
-interface LogRow {
+export interface LogRow {
 	timestamp: string
 	trace_id: string
 	span_id: string
@@ -124,8 +124,8 @@ const SCOPE_NAME = "@maple/demo-instr"
 /** A uniform draw in [0, 1). */
 type Rand = () => number
 
-const traceIdHex = () => randomBytes(16).toString("hex")
-const spanIdHex = () => randomBytes(8).toString("hex")
+export const traceIdHex = () => randomBytes(16).toString("hex")
+export const spanIdHex = () => randomBytes(8).toString("hex")
 
 function pick<T>(rand: Rand, arr: Arr.NonEmptyReadonlyArray<T>): T {
 	return arr[Math.floor(Num.multiply(rand(), arr.length))] ?? Arr.headNonEmpty(arr)
@@ -154,7 +154,7 @@ function dbLatencyMs(rand: Rand): number {
 
 const fmtTs = fmtMetricTs
 
-const resourceAttrs = (service: DemoServiceName, orgId: string): Attrs => ({
+export const resourceAttrs = (service: DemoServiceName, orgId: string): Attrs => ({
 	maple_org_id: orgId,
 	"service.name": service,
 	"service.namespace": NAMESPACE_OF[service],
@@ -165,7 +165,7 @@ const resourceAttrs = (service: DemoServiceName, orgId: string): Attrs => ({
 	"maple.demo": "true",
 })
 
-const makeTraceRow = (
+export const makeTraceRow = (
 	over: Partial<TraceRow> & {
 		start_time: string
 		trace_id: string
@@ -197,7 +197,7 @@ const makeTraceRow = (
 	...over,
 })
 
-const makeLogRow = (
+export const makeLogRow = (
 	over: Partial<LogRow> & {
 		timestamp: string
 		severity_text: string
