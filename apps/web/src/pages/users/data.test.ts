@@ -1,7 +1,16 @@
 import { Array as Arr } from "effect"
 import { expect, it } from "vitest"
 import { completeRows, numberRepeats } from "../../queries/users"
-import { foldEvents, foldTraces, titleAttributes, type UserEvent, type UserTrace } from "./data"
+import { USER_MCP_SESSIONS_LIMIT } from "@maple/domain/http"
+import {
+	foldEvents,
+	foldTraces,
+	isMcpListCut,
+	titleAttributes,
+	type UserEvent,
+	type UserMcpSession,
+	type UserTrace,
+} from "./data"
 
 const trace = (atMs: number, path: string, fields: Partial<UserTrace> = {}): UserTrace => ({
 	traceId: `t${atMs}`,
@@ -104,4 +113,22 @@ it("titles a request without its target's query, and folds repeats that differ o
 		})
 	expect(titleAttributes(target(1, "?token=demo#pay").attributes)["http.target"]).toBe("/checkout")
 	expect(foldTraces([target(2, "?token=a"), target(1, "?token=b")])).toHaveLength(1)
+})
+
+it("calls the MCP sessions cut once the read is full", () => {
+	const session: UserMcpSession = {
+		service: "docs-mcp",
+		sessionId: "m1",
+		client: "Claude",
+		kind: "agent",
+		calls: 1,
+		errors: 0,
+		tools: 1,
+		firstSeenMs: 0,
+		lastSeenMs: 1,
+		href: "",
+	}
+	const listOf = (count: number) => ({ mcpSessions: Arr.makeBy(count, () => session) })
+	expect(isMcpListCut(listOf(USER_MCP_SESSIONS_LIMIT - 1))).toBe(false)
+	expect(isMcpListCut(listOf(USER_MCP_SESSIONS_LIMIT))).toBe(true)
 })

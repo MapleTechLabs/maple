@@ -1,4 +1,9 @@
-import type { UserCalendarDay, UserChannel, WorkflowState } from "@maple/domain/http"
+import {
+	USER_MCP_SESSIONS_LIMIT,
+	type UserCalendarDay,
+	type UserChannel,
+	type WorkflowState,
+} from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { McpClientKind } from "@maple/domain/mcp-clients"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
@@ -138,6 +143,10 @@ export type UserSession = Readonly<{
 export const isLiveSession = (session: UserSession, nowMs: number): boolean =>
 	session.status === "active" &&
 	Num.subtract(nowMs, session.lastActivityMs) <= Num.multiply(SESSION_LIVE_WINDOW_SECONDS, 1000)
+
+/** The page read as many MCP sessions as it lists, so older ones may be missing. */
+export const isMcpListCut = (detail: Pick<UserDetail, "mcpSessions">): boolean =>
+	detail.mcpSessions.length >= USER_MCP_SESSIONS_LIMIT
 
 /** One issue the user hit; `issueId`, `status` and `href` are `null` until its fingerprint is promoted. */
 export type UserIssue = Readonly<{

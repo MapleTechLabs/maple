@@ -351,6 +351,9 @@ export const UserActivityItem = Schema.Struct({
 })
 export type UserActivityItem = typeof UserActivityItem.Type
 
+/** The newest MCP sessions one user page reads; a user with this many may have more. */
+export const USER_MCP_SESSIONS_LIMIT = 100
+
 export class UserActivityResponse extends Schema.Class<UserActivityResponse>("UserActivityResponse")({
 	sessions: Schema.Array(UserSessionItem),
 	events: Schema.Array(UserEventItem),
