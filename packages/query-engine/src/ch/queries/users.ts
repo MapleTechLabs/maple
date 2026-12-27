@@ -592,9 +592,11 @@ const replayRows = (scope: UsersScope, window: UserRowsWindow) =>
 			name: $.userName,
 			email: $.userEmail,
 			namespace: namespaceOf($.serviceName, scope),
+			firstAt: $.startTime,
 			at: $.lastActivity,
 			sessions: CH.toUInt64(CH.lit(1)),
 			errors: CH.toUInt64($.errors),
+			requests: zero(),
 			groupIds: groupOf($.groupId),
 		}))
 		.where(($) => [$.userId.neq(""), ...rowTime($.lastActivity, window)])
@@ -606,9 +608,11 @@ const eventRows = (scope: UsersScope, window: UserRowsWindow) =>
 			name: CH.lit(""),
 			email: CH.lit(""),
 			namespace: namespaceOf($.ServiceName, scope),
+			firstAt: $.Timestamp,
 			at: $.Timestamp,
 			sessions: zero(),
 			errors: zero(),
+			requests: zero(),
 			groupIds: groupOf($.GroupId),
 		}))
 		.where(($) => [
@@ -627,9 +631,11 @@ const activityRows = (scope: UsersScope, window: UserRowsWindow) =>
 			name: activityRowIdentity(scope, "UserName"),
 			email: activityRowIdentity(scope, "UserEmail"),
 			namespace: $.ServiceNamespace,
+			firstAt: CH.compileTypedFnCall("toDateTime64", T.dateTime64.schema, $.FirstSeen, CH.lit(9)),
 			at: CH.compileTypedFnCall("toDateTime64", T.dateTime64.schema, $.LastSeen, CH.lit(9)),
 			sessions: zero(),
 			errors: CH.toUInt64($.FailedRequestCount),
+			requests: CH.toUInt64($.RequestCount),
 			groupIds: noGroups(),
 		}))
 		.where(($) => {
@@ -664,9 +670,11 @@ const mcpRows = (scope: UsersScope, window: UserRowsWindow) =>
 			name: $.SpanAttributes.get("user.name"),
 			email: $.SpanAttributes.get("user.email"),
 			namespace: $.ResourceAttributes.get("service.namespace"),
+			firstAt: $.Timestamp,
 			at: $.Timestamp,
 			sessions: zero(),
 			errors: zero(),
+			requests: CH.toUInt64(CH.if_(mcpMethod($).eq("tools/call"), CH.lit(1), CH.lit(0))),
 			groupIds: noGroups(),
 		}))
 		.where(($) => [
@@ -904,11 +912,24 @@ export function usersListQuery(
  * The directory grouped: one row per group over the same filtered users, the largest first. A
  * user in two groups counts in both; users in none share the `''` row. A user's requests and
  * errors count in full toward each of their groups, though spans carry no group themselves.
- * Picked `groups` keep only those rows.
+ * Picked `groups` keep only those rows. A large org's users exceed the memory limit unbounded:
+ * `grouped` reads only those in a group (pair it with {@link usersUngroupedQuery}), `matching`
+ * only those with a row the filter matches.
  */
-export function usersGroupsQuery(scope: UsersScope, filter: UsersListFilter = {}, limit = 200) {
+export function usersGroupsQuery(
+	scope: UsersScope,
+	filter: UsersListFilter = {},
+	limit = 200,
+	bound?: "grouped" | "matching",
+) {
 	const picked = filter.groups ?? []
-	return fromQuery(usersPerUser(scope, filter), "per_user")
+	const candidates = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(bound), (bound): Candidates => ({
+			rows:
+				bound === "grouped" ? groupedUsers(scope) : candidateUsers(scope, filter, { matching: true }),
+		})),
+	)
+	return fromQuery(usersPerUser(scope, filter, candidates), "per_user")
 		.select(($) => {
 			const groups =
 				picked.length === 0
@@ -943,6 +964,36 @@ export function usersGroupsQuery(scope: UsersScope, filter: UsersListFilter = {}
 		.groupBy("groupId")
 		.orderBy(["users", "desc"], ["groupId", "asc"])
 		.limit(limit)
+		.format("JSON")
+}
+
+/** The users some replay or event names a group for. */
+function groupedUsers(scope: UsersScope) {
+	return userRows(scope, { spans: false })
+		.select(($) => ({ userId: $.userId }))
+		.where(($) => [CH.compileTypedFnCall("notEmpty", T.uint8.schema, $.groupIds).eq(1)])
+		.groupBy("userId")
+}
+
+/**
+ * {@link usersGroupsQuery}'s row for the users in no group, unfiltered, without holding one record
+ * per user: its user counts are exact up to 65536 and estimated beyond. No such user: `users` is 0.
+ */
+export function usersUngroupedQuery(scope: UsersScope) {
+	return userRows(scope)
+		.select(($) => ({
+			groupId: CH.lit(""),
+			users: CH.uniq($.userId),
+			activeToday: CH.uniqIf($.userId, $.at.gte(param.dateTime("activeSince"))),
+			withErrors: CH.uniqIf($.userId, $.errors.gt(0)),
+			withReplay: CH.uniqIf($.userId, $.sessions.gt(0)),
+			sessions: CH.sum($.sessions),
+			errors: CH.sum($.errors),
+			requests: CH.sum($.requests),
+			firstSeen: CH.min_($.firstAt),
+			lastSeen: CH.max_($.at),
+		}))
+		.where(($) => [CH.not(inSubquery($.userId, groupedUsers(scope)))])
 		.format("JSON")
 }
 
