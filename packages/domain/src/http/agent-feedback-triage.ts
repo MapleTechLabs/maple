@@ -8,7 +8,6 @@ import {
 	AgentFeedbackTriageForbiddenError,
 	AgentType,
 } from "./agent-feedback"
-import { AuditedRead } from "./audit-log"
 import { SessionAuthorization } from "./current-tenant"
 import { EndpointAccess, requires } from "./endpoint-access"
 import { HttpTaggedError } from "./error-policy"
@@ -112,7 +111,7 @@ export class AgentFeedbackTriageApiGroup extends HttpApiGroup.make("agentFeedbac
 			query: AgentFeedbackListQuery,
 			success: AgentFeedbackListResponse,
 			error: [AgentFeedbackPersistenceError, AgentFeedbackTriageForbiddenError],
-		}).annotate(AuditedRead, "agent_feedback.read"),
+		}),
 	)
 	.add(
 		HttpApiEndpoint.patch("update", "/:id", {

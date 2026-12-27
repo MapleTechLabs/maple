@@ -121,6 +121,10 @@ export const HttpAgentFeedbackTriageLive = HttpApiBuilder.group(
 							),
 							limit: Num.increment(limit),
 						})
+						// After the read, so a refused one never shows as a read in the caller's audit log.
+						yield* recordHttpAudit("agent_feedback.read", {
+							metadata: { organizationId: query.organizationId ?? null },
+						})
 						const page = Arr.take(rows, limit)
 						return {
 							reports: yield* toReports(tenant.orgId, page),

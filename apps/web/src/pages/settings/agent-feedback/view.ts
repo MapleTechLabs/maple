@@ -401,7 +401,7 @@ const OrganizationChip = (h: H, { props, reports }: FeedbackCtx): ReadonlyArray<
 		},
 	)
 	return [
-		HStack(h, { gap: "1.5", wrap: true }).children(
+		HStack(h, { gap: "1.5", wrap: true, className: REPLAY_BLOCK_CLASS }).children(
 			RemovableChip(h, {
 				leading: Typography(h, {}).children("Organization"),
 				label: name,

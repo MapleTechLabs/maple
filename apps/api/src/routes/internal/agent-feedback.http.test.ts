@@ -187,6 +187,8 @@ describe("/internal/agent-feedback", () => {
 				new Set(ids),
 			)
 			expect((await harness.send("GET", "?cursor=1:not-an-id")).status).toBe(400)
+			const read = { action: "agent_feedback.read", metadata: { organizationId: null } }
+			expect(await harness.audited()).toEqual([read, read])
 		} finally {
 			await harness.dispose()
 		}
@@ -204,7 +206,10 @@ describe("/internal/agent-feedback", () => {
 			expect(await doneBy()).toBeUndefined()
 
 			const metadata = { organizationId: CUSTOMER_ORG }
-			const audited = await harness.audited()
+			const audited = Arr.filter(
+				await harness.audited(),
+				(entry) => entry.action !== "agent_feedback.read",
+			)
 			expect(audited).toHaveLength(2)
 			expect(audited).toEqual(
 				expect.arrayContaining([
