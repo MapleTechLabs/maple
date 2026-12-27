@@ -226,7 +226,7 @@ const HistoryRow = (
 							})),
 							{
 								label: "Imported history",
-								nameHead: "Records",
+								nameHead: "Data",
 								toolHead: toolHeadOf(
 									migration,
 									Arr.map(signals, ({ tool }) => tool),
