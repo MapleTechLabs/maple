@@ -1,6 +1,6 @@
-import { Duration, Effect, Fiber, Layer, Redacted } from "effect"
+import { Duration, Effect, Exit, Fiber, Layer, Redacted } from "effect"
 import { TestClock } from "effect/testing"
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { describe, expect, it } from "@effect/vitest"
 import { listAll, MapleApi, MapleApiFromHttpClient, type MapleApiContract } from "../src/MapleApi"
 import { isMapleApiResponseError, type MaplePublicErrorType } from "../src/errors"
@@ -123,6 +123,81 @@ describe("MapleApi writes", () => {
 		Effect.gen(function* () {
 			expect(yield* attemptsOf(429, "rate_limit_error")).toBe(2)
 			expect(yield* attemptsOf(503, "api_error")).toBe(1)
+		}),
+	)
+})
+
+describe("MapleApi uploads", () => {
+	const unavailable = () =>
+		new Response(JSON.stringify(retryableErrorEnvelope({ retry_after_seconds: 1 })), { status: 503 })
+	const stored = () => new Response(JSON.stringify({ id: "smap_1" }), { status: 200 })
+
+	/** Uploads once against `answer`, which is given the 1-based try; returns the tries and the exit. */
+	const upload = (
+		answer: (attempt: number) => Effect.Effect<Response, HttpClientError.HttpClientError>,
+	) => {
+		const bodies: Array<unknown> = []
+		const http = Layer.succeed(
+			HttpClient.HttpClient,
+			HttpClient.make((request) => {
+				bodies.push(request.body)
+				return Effect.map(answer(bodies.length), (response) =>
+					HttpClientResponse.fromWeb(request, response),
+				)
+			}),
+		)
+		return Effect.gen(function* () {
+			const api = yield* MapleApi
+			const fiber = yield* Effect.forkChild(
+				Effect.exit(api.upload("/v2/source_maps", new Uint8Array([1, 2]), "application/json")),
+			)
+			yield* TestClock.adjust(Duration.minutes(1))
+			return { bodies, exit: yield* Fiber.join(fiber) }
+		}).pipe(
+			Effect.provide(MapleApiFromHttpClient().pipe(Layer.provide(environment), Layer.provide(http))),
+		)
+	}
+
+	it.effect("sends the same bytes again after a retryable 503", () =>
+		Effect.gen(function* () {
+			const { bodies, exit } = yield* upload((n) => Effect.sync(n === 1 ? unavailable : stored))
+			expect(Exit.isSuccess(exit)).toBe(true)
+			expect(bodies).toHaveLength(2)
+			expect(bodies[1]).toEqual(bodies[0])
+		}),
+	)
+
+	it.effect("sends again after a lost connection or a gateway page", () =>
+		Effect.gen(function* () {
+			const lost = yield* upload((n) =>
+				n === 1
+					? Effect.fail(
+							new HttpClientError.HttpClientError({
+								reason: new HttpClientError.TransportError({
+									request: HttpClientRequest.post("https://maple.test"),
+								}),
+							}),
+						)
+					: Effect.sync(stored),
+			)
+			expect([lost.bodies.length, Exit.isSuccess(lost.exit)]).toEqual([2, true])
+			const gateway = yield* upload((n) =>
+				Effect.sync(n === 1 ? () => new Response("<html>", { status: 502 }) : stored),
+			)
+			expect([gateway.bodies.length, Exit.isSuccess(gateway.exit)]).toEqual([2, true])
+		}),
+	)
+
+	it.effect("stops after six more tries, and at once on a refusal", () =>
+		Effect.gen(function* () {
+			const down = yield* upload(() => Effect.sync(unavailable))
+			expect([down.bodies.length, Exit.isFailure(down.exit)]).toEqual([7, true])
+			const refused = yield* upload(() =>
+				Effect.sync(
+					() => new Response(JSON.stringify(errorEnvelope({ retryable: false })), { status: 404 }),
+				),
+			)
+			expect([refused.bodies.length, Exit.isFailure(refused.exit)]).toEqual([1, true])
 		}),
 	)
 })

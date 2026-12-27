@@ -785,7 +785,7 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                leg: ${{ fromJSON(needs.changes.outputs.promql == 'true' && '["probes","chdb","promql"]' || '["probes","chdb"]') }}
+                leg: ${{ fromJSON(needs.changes.outputs.promql == 'true' && '["probes","checkpoint","chdb","promql"]' || '["probes","checkpoint","chdb"]') }}
         steps:
             # Probes bind fixed ports in 452xx-454xx, inside the default ephemeral range.
             - name: Keep ephemeral ports off the probe ports
@@ -870,9 +870,10 @@ jobs:
 
             # Each probe owns its TMPDIR and port, so they run side by side. Probes
             # induce failures on purpose; MAPLE_TELEMETRY keeps them out of prod errors.
+            # Two legs: with all six on one runner the smoke ran up to 217s of its 240s.
             - parallel:
                   - name: Run repeated checkpoint restore and fresh-process reopen smoke
-                    if: ${{ matrix.leg == 'probes' }}
+                    if: ${{ matrix.leg == 'checkpoint' }}
                     timeout-minutes: 4
                     env:
                         KEEP_ROOT: "1"
@@ -884,7 +885,7 @@ jobs:
 
                   # A fresh store that accumulates telemetry and then dies to SIGKILL.
                   - name: Run native checkpoint refresh and crash-recovery probe
-                    if: ${{ matrix.leg == 'probes' }}
+                    if: ${{ matrix.leg == 'checkpoint' }}
                     timeout-minutes: 5
                     env:
                         KEEP_ROOT: "1"
@@ -919,7 +920,7 @@ jobs:
 
                   # Ingest key, access token, sign-in and the CLI against a server off loopback.
                   - name: Run native remote auth smoke
-                    if: ${{ matrix.leg == 'probes' }}
+                    if: ${{ matrix.leg == 'checkpoint' }}
                     timeout-minutes: 3
                     env:
                         KEEP_ROOT: "1"

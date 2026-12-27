@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { DateTime, ConfigProvider, Effect, Exit, Layer, Schema, Array as Arr } from "effect"
+import { DateTime, ConfigProvider, Effect, Exit, Latch, Layer, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/domain"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
@@ -192,7 +192,7 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 		}).pipe(Effect.provide(BucketTestLive))
 	})
 
-	// Uses a real wall-clock sleep to keep both fibers in-flight simultaneously,
+	// Neither compute returns until both have started, so the requests always overlap,
 	// modeling independent requests against the Worker-isolate-scoped service.
 	it.live("keeps concurrent identical requests request-local", () => {
 		const request = {
@@ -205,13 +205,15 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 		}
 
 		let computeCalls = 0
+		const bothStarted = Latch.makeUnsafe(false)
 		const compute = ({ startMs, endMs }: { startMs: number; endMs: number }) => {
 			computeCalls++
+			if (computeCalls === 2) bothStarted.openUnsafe()
 			const out: TimeseriesPoint[] = []
 			for (let t = startMs; t < endMs; t += MIN) {
 				out.push(point(DateTime.formatIso(DateTime.makeUnsafe(t)), { v: t }))
 			}
-			return Effect.sleep("5 millis").pipe(Effect.as(out))
+			return bothStarted.await.pipe(Effect.as(out))
 		}
 
 		return Effect.gen(function* () {

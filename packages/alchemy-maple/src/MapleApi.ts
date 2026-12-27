@@ -39,7 +39,10 @@ export interface MapleApiContract {
 	readonly patch: (path: string, body: unknown) => Effect.Effect<unknown, MapleError>
 	readonly put: (path: string, body: unknown) => Effect.Effect<unknown, MapleError>
 	readonly delete: (path: string) => Effect.Effect<unknown, MapleError>
-	/** POSTs raw bytes (a file upload) as the body; `path` carries any query string. */
+	/**
+	 * POSTs raw bytes (a file upload) as the body; `path` carries any query string. Sent again after a
+	 * 5xx or a lost connection, so the endpoint must replace an earlier copy of the same upload.
+	 */
 	readonly upload: (
 		path: string,
 		body: Uint8Array,
@@ -119,6 +122,17 @@ const errorFromResponse = Effect.fn("MapleApi.errorFromResponse")(function* (
 	return makeMapleApiResponseError(status, envelope.error)
 })
 
+const MAX_RETRIES = 6
+
+const backoff = (attempt: number) =>
+	Duration.millis(Num.ReducerMin.combine(Num.multiply(500, 2 ** attempt), 10_000))
+
+/** The request may not have arrived, or its answer was lost or came from a gateway, not the API. */
+const isLostAnswer = (error: MapleError): boolean =>
+	Schema.is(MapleApiTransportError)(error) ||
+	Schema.is(MapleApiResponseReadError)(error) ||
+	(Schema.is(MapleApiProtocolError)(error) && error.status >= 500)
+
 const retryDelay = Effect.fn("MapleApi.retryDelay")(function* (
 	error: MapleApiResponseError,
 	attempt: number,
@@ -135,7 +149,7 @@ const retryDelay = Effect.fn("MapleApi.retryDelay")(function* (
 			)
 		}
 	}
-	return Duration.millis(Num.ReducerMin.combine(Num.multiply(500, 2 ** attempt), 10_000))
+	return backoff(attempt)
 })
 
 export const make = Effect.gen(function* () {
@@ -149,9 +163,10 @@ export const make = Effect.gen(function* () {
 		raw?: { readonly bytes: Uint8Array; readonly contentType: string },
 	) => {
 		// A 429 was refused before the API acted on it, so a write is safe to send again. After a 5xx it may
-		// already have been applied.
+		// already have been applied, which only an upload tolerates: a second copy replaces the first.
+		const isUpload = raw !== undefined
 		const canAutomaticallyRetry = (status: number) =>
-			method === "GET" || method === "DELETE" || status === 429
+			method === "GET" || method === "DELETE" || status === 429 || (isUpload && status >= 500)
 		const execute: (attempt: number) => Effect.Effect<unknown, MapleError> = Effect.fn(
 			"MapleApi.requestAttempt",
 		)(function* (attempt: number) {
@@ -210,13 +225,18 @@ export const make = Effect.gen(function* () {
 				const error = yield* errorFromResponse(response.status, text)
 				return yield* Effect.fail(error)
 			}).pipe(
-				Effect.catchIf(isMapleApiResponseError, (error) =>
-					canAutomaticallyRetry(error.status) && error.error.retryable && attempt < 6
+				Effect.catch((error) =>
+					isMapleApiResponseError(error) &&
+					canAutomaticallyRetry(error.status) &&
+					error.error.retryable &&
+					attempt < MAX_RETRIES
 						? retryDelay(error, attempt).pipe(
 								Effect.flatMap((delay) => Effect.sleep(delay)),
 								Effect.andThen(execute(Num.increment(attempt))),
 							)
-						: Effect.fail(error),
+						: isUpload && isLostAnswer(error) && attempt < MAX_RETRIES
+							? Effect.andThen(Effect.sleep(backoff(attempt)), execute(Num.increment(attempt)))
+							: Effect.fail(error),
 				),
 			)
 		})
