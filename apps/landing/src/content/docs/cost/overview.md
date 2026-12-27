@@ -169,14 +169,15 @@ The Cost page has a daily chart, a row of totals and a breakdown table for the t
 
 | Group by          | What it is                                                                                                                       |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Service           | The provider's own service or product (the default)                                                                              |
+| Cloud service     | The provider's own service or product (the default)                                                                              |
 | Provider          | AWS, Vercel, OpenAI and so on                                                                                                    |
 | Category          | The provider's category for the charge                                                                                           |
 | Region            | Where the provider says the charge ran                                                                                           |
 | Resource          | What a charge is billed for, where the provider names it (a Vercel project, for example). Cost without one reads **No resource** |
 | Connected account | The account the source reads. A management account includes its member accounts' cost                                            |
+| Service           | Your own service the cost belongs to, by the provider's attribution or a link you set. Cost without one reads **Unassigned**     |
 
-**Table.** Each row shows its **Cost**, **Share**, **Previous period** and **Change**. Sort by cost or by change. Select a row to drill into it: the page narrows to that row and splits by the next dimension (a service splits by region next, for example). Filters a drill-down adds show as chips beside **Group by**.
+**Table.** Each row shows its **Cost**, **Share**, **Previous period** and **Change**. Sort by cost or by change. Select a row to drill into it: the page narrows to that row and splits by the next dimension (a cloud service splits by region next, for example). Filters a drill-down adds show as chips beside **Group by**.
 
 **Filters.** The filter rail lists each dimension's values with their cost. Tick values to narrow the page, or narrow a dimension to a single value. Values of one dimension add up; different dimensions narrow each other.
 
