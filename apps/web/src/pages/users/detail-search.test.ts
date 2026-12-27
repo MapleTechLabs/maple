@@ -185,7 +185,8 @@ describe("operationTracesHref", () => {
 				key: "server.address",
 				value: "api.example.com",
 				or: expect.arrayContaining([
-					{ key: "url.full", value: "//api.example.com", matchMode: "contains" },
+					{ key: "url.full", value: "//api.example.com/", matchMode: "contains" },
+					{ key: "url.full", value: "//api.example.com:", matchMode: "contains" },
 				]),
 			},
 			part("/orders/"),

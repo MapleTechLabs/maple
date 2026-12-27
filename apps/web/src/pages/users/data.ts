@@ -178,13 +178,13 @@ export type UserTraceRun = Readonly<{
 	count: number
 }>
 
-/** The host an outgoing request called; `''` for one the service served. */
-const calledHost = ({ spanKind, attributes }: UserTrace): string =>
+/** The host an outgoing request called, else its span name; `''` for one the service served. */
+const calledHost = ({ spanKind, attributes, rootSpan }: UserTrace): string =>
 	spanKind === "Client"
 		? (URL.parse(attributes["url.full"] ?? attributes["http.url"] ?? "")?.host ??
 			attributes["server.address"] ??
 			attributes["net.peer.name"] ??
-			"")
+			rootSpan)
 		: ""
 
 const requestName = (trace: UserTrace): string => {

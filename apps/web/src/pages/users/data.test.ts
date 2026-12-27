@@ -84,6 +84,13 @@ it("keeps back-to-back requests to one route on two hosts apart", () => {
 		})
 	expect(foldTraces([called(2, "a.example"), called(1, "b.example")])).toHaveLength(2)
 	expect(foldTraces([called(2, "a.example"), called(1, "a.example")])).toHaveLength(1)
+	const named = (atMs: number, host: string) =>
+		trace(atMs, "/checkout", {
+			spanKind: "Client",
+			rootSpan: `GET https://${host}/checkout`,
+			attributes: { "http.request.method": "GET", "http.route": "/checkout" },
+		})
+	expect(foldTraces([named(2, "a.example"), named(1, "b.example")])).toHaveLength(2)
 })
 
 it("keeps events on two hosts apart", () => {
