@@ -46,10 +46,11 @@ const options = (overrides: Partial<UploadOptions> = {}): UploadOptions => ({
 	...overrides,
 })
 
-const upload = (dir: string, opts: UploadOptions) =>
+const upload = (dir: string, opts: UploadOptions, send: typeof fetch = fetch) =>
 	Effect.runPromise(
 		uploadDirectory(dir, opts, () => Effect.void).pipe(
 			Effect.provide(Layer.merge(FetchHttpClient.layer, BunServices.layer)),
+			Effect.provideService(FetchHttpClient.Fetch, send),
 		),
 	)
 
@@ -154,6 +155,25 @@ describe("uploadDirectory", () => {
 			expect(bad.error.message).toBe("HTTP 400: mappings must be a string")
 		}
 		expect(byPath["good.js"]?._tag).toBe("uploaded")
+	})
+
+	test("a dropped connection is tried again", async () => {
+		writeFileSync(join(dir, "a.js"), "a()\n")
+		writeFileSync(join(dir, "a.js.map"), mapWithId)
+		const server = fakeServer(() => Response.json({ id: "smap_4" }))
+		let calls = 0
+		const flaky: typeof fetch = Object.assign(
+			(...args: Parameters<typeof fetch>) => {
+				calls += 1
+				return calls === 1 ? Promise.reject(new TypeError("socket hang up")) : fetch(...args)
+			},
+			{ preconnect: fetch.preconnect },
+		)
+
+		const outcomes = await upload(dir, options({ apiUrl: server.apiUrl }), flaky)
+
+		expect(Arr.map(outcomes, (outcome) => outcome._tag)).toEqual(["uploaded"])
+		expect(calls).toBe(2)
 	})
 
 	test("waits as long as a rate limit asks, then uploads", async () => {
