@@ -143,10 +143,8 @@ export const lifecycle = <Props extends object, Attributes extends object>(
 			if (!isResolved<Props>(news)) return undefined
 			if (olds === undefined || deepEqual(olds, news, { stripNullish: true })) return undefined
 			const key = spec.createOnly
-			// An adopted object may leave it undeclared; `reconcile` then checks the real value.
 			if (
 				key !== undefined &&
-				spec.body(olds)[key] !== undefined &&
 				requestedId(news) === undefined &&
 				!deepEqual(spec.body(olds)[key], spec.body(news)[key], { stripNullish: true })
 			) {

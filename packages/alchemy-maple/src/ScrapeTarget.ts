@@ -14,7 +14,7 @@ export interface ScrapeTargetProps {
 	name: string
 	/** The metrics endpoint. Leave it out for `planetscale`. */
 	url?: string
-	/** Defaults to `prometheus`. Changing it replaces the target. */
+	/** Defaults to `prometheus`, also for an adopted target. Changing it replaces the target. */
 	target_type?: "prometheus" | "planetscale"
 	/** `planetscale`: the PlanetScale organization. */
 	organization?: string | null
@@ -67,8 +67,8 @@ export type ScrapeTarget = Resource<
 export const ScrapeTarget = Resource<ScrapeTarget>("Maple.ScrapeTarget")
 
 const body = (props: ScrapeTargetProps, olds?: ScrapeTargetProps): Record<string, unknown> => ({
-	// The API's default, so writing it out later is not a replacement. An adopted target has its own.
-	...(props.scrapeTargetId === undefined ? { target_type: "prometheus" } : undefined),
+	// The API's default, so writing it out later is not a replacement.
+	target_type: "prometheus",
 	// Like the other removed props, but the default depends on the target.
 	...(olds?.auth_type === undefined
 		? undefined

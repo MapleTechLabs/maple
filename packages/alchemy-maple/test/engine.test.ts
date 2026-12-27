@@ -686,6 +686,14 @@ describe("Alchemy engine lifecycle", () => {
 					Effect.all({ slo: Slo("slo", sloProps), node: ScrapeTarget("node", { name: "Nodes" }) }),
 				)
 				expect(node.scrapeTargetId).toBe(target.id)
+				const planetscale = h.insert("/v2/scrape_targets", { name: "DB", target_type: "planetscale" })
+				const untyped = yield* Effect.exit(
+					h
+						.stack("planetscale")
+						.deploy(ScrapeTarget("db", { name: "Renamed", scrapeTargetId: planetscale.id })),
+				)
+				expect(Exit.isFailure(untyped)).toBe(true)
+				expect(h.documents.get(`/v2/scrape_targets/${planetscale.id}`)?.name).toBe("DB")
 				const adopted = yield* h.stack("chat").deploy(
 					AlertDestination("chat", {
 						destinationId: chat.id,
