@@ -32,7 +32,7 @@ private struct SmallView: View {
 	var body: some View {
 		WidgetFrame(entry: entry) { snapshot in
 			VStack(alignment: .leading, spacing: 0) {
-				SectionHeader(snapshot: snapshot, organization: entry.headerOrganization)
+				SectionHeader(organization: entry.headerOrganization, environment: entry.environment)
 				CountLine(snapshot: snapshot)
 				SeverityLine(snapshot: snapshot)
 
@@ -62,7 +62,7 @@ private struct ListView: View {
 		WidgetFrame(entry: entry) { snapshot in
 			VStack(alignment: .leading, spacing: 0) {
 				HStack(alignment: .firstTextBaseline) {
-					SectionHeader(snapshot: snapshot, organization: entry.headerOrganization)
+					SectionHeader(organization: entry.headerOrganization, environment: entry.environment)
 					Spacer()
 					CountLine(snapshot: snapshot, isCompact: true)
 				}
@@ -137,8 +137,7 @@ private struct RectangularView: View {
 	/// leaving it out.
 	private func rectangularHeadline(snapshot: IssuesSnapshot) -> String {
 		let base = snapshot.isEmpty ? "No ongoing issues" : "\(snapshot.countLabel) ongoing"
-		guard let organization = entry.headerOrganization else { return base }
-		return "\(base) · \(organization.name)"
+		return [base, entry.headerOrganization?.name, entry.environment].compactMap(\.self).joined(separator: " · ")
 	}
 }
 
@@ -223,22 +222,23 @@ private struct WidgetFrame<Content: View>: View {
 }
 
 private struct SectionHeader: View {
-	let snapshot: IssuesSnapshot
 	/// Only when the account has more than one organization published — a
 	/// single-organization Home Screen does not need its own name repeated back.
 	var organization: (name: String, id: String)?
+	/// Only when the widget is limited to one.
+	var environment: String?
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 1) {
 			Text("Ongoing issues")
 				.sectionLabelStyle()
 				.lineLimit(1)
-			if let organization {
+			if organization != nil || environment != nil {
 				HStack(spacing: 4) {
 					// The same categorical colour the app's organization
 					// switcher uses, so the two read as one thing.
-					OrganizationDot(organizationId: organization.id)
-					Text(organization.name)
+					if let organization { OrganizationDot(organizationId: organization.id) }
+					Text([organization?.name, environment].compactMap(\.self).joined(separator: " · "))
 						.font(Typo.micro)
 						.foregroundStyle(Token.mutedForeground)
 						.lineLimit(1)
@@ -441,7 +441,7 @@ private struct EmptyStateView: View {
 			Text(entry.isOutdated ? "Open Maple" : "No ongoing issues").font(.headline).widgetAccentable()
 		} else {
 			VStack(alignment: .leading, spacing: 4) {
-				Text("Ongoing issues").sectionLabelStyle()
+				SectionHeader(organization: entry.headerOrganization, environment: entry.environment)
 				// An old or refused read cannot say that nothing needs attention now.
 				Text(entry.isOutdated ? "Not up to date" : "All clear")
 					.font(Typo.heading)
