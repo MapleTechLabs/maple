@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import { deepEqual, isResolved } from "alchemy/Diff"
 import * as Provider from "alchemy/Provider"
 import { Resource } from "alchemy/Resource"
+import { covers, findManaged, refuseReplacingAdopted } from "./lifecycle"
 import { listAll, MapleApi } from "./MapleApi"
 import { MapleErrorTags } from "./errors"
 import type { Providers } from "./Providers"
@@ -14,6 +15,11 @@ export type UptimeMonitorKind = "http" | "tcp" | "dns" | "multistep" | "heartbea
  * monitor's kind is `config.type`; changing it replaces the monitor.
  */
 export interface UptimeMonitorProps {
+	/**
+	 * Adopt this existing `upm_…` monitor instead of creating one. Optional props left out are reset
+	 * to their defaults, `destination_ids` included. It cannot change after the first deploy.
+	 */
+	monitorId?: string
 	name: string
 	/**
 	 * The check, as documented at `/v2/docs`, e.g.
@@ -101,25 +107,6 @@ const createBody = (props: UptimeMonitorProps) => ({
 	kind: props.config.type,
 })
 
-/** Whether every value written in `want` is present and equal in `got`; the API adds defaults. */
-const covers = (want: unknown, got: unknown): boolean => {
-	if (Arr.isArray(want)) {
-		return (
-			Arr.isArray(got) &&
-			got.length === want.length &&
-			Arr.every(want, (item, i) => covers(item, got[i]))
-		)
-	}
-	if (typeof want === "object" && want !== null) {
-		if (typeof got !== "object" || got === null) return false
-		const seen = got as Record<string, unknown>
-		return Arr.every(Rec.toEntries(want as Record<string, unknown>), ([key, value]) =>
-			covers(value, seen[key]),
-		)
-	}
-	return deepEqual(want, got)
-}
-
 const toAttributes = (observed: WireMonitor, props?: UptimeMonitorProps) => {
 	const seen = { ...observed }
 	return {
@@ -143,18 +130,21 @@ export const UptimeMonitorProvider = () =>
 		Effect.gen(function* () {
 			const api = yield* MapleApi
 			const fetch = (monitorId: string) =>
-				api.get(`/v2/uptime_monitors/${encodeURIComponent(monitorId)}`).pipe(
-					Effect.catchTag(MapleErrorTags.uptimeMonitorNotFound, () => Effect.undefined),
-					Effect.flatMap((fetched) =>
-						fetched === undefined ? Effect.undefined : decodeWireMonitor(fetched),
-					),
-				)
+				api
+					.get(`/v2/uptime_monitors/${encodeURIComponent(monitorId)}`)
+					.pipe(Effect.flatMap(decodeWireMonitor))
+			const find = (props: UptimeMonitorProps | undefined, deployed: string | undefined) =>
+				findManaged(fetch, MapleErrorTags.uptimeMonitorNotFound, props?.monitorId, deployed)
 			return {
 				stables: ["monitorId" as const],
 				diff: Effect.fn(function* ({ news, olds, output }) {
 					if (!isResolved(news)) return undefined
 					// The kind cannot change server-side.
-					if (output !== undefined && news.config.type !== output.kind)
+					if (
+						output !== undefined &&
+						news.monitorId === undefined &&
+						news.config.type !== output.kind
+					)
 						return { action: "replace" } as const
 					if (olds !== undefined && !deepEqual(olds, news, { stripNullish: true })) {
 						return { action: "update", stables: ["monitorId"] } as const
@@ -162,7 +152,10 @@ export const UptimeMonitorProvider = () =>
 					return undefined
 				}),
 				reconcile: Effect.fn(function* ({ news, olds, output }) {
-					let observed = output === undefined ? undefined : yield* fetch(output.monitorId)
+					let observed = yield* find(news, output?.monitorId)
+					if (observed !== undefined && observed.kind !== news.config.type) {
+						return yield* refuseReplacingAdopted(observed.id, "config.type")
+					}
 					if (observed === undefined) {
 						observed = yield* api
 							.post("/v2/uptime_monitors", createBody(news))
@@ -185,8 +178,7 @@ export const UptimeMonitorProvider = () =>
 						.pipe(Effect.catchTag(MapleErrorTags.uptimeMonitorNotFound, () => Effect.void))
 				}),
 				read: Effect.fn(function* ({ output, olds }) {
-					if (output === undefined) return undefined
-					const observed = yield* fetch(output.monitorId)
+					const observed = yield* find(olds, output?.monitorId)
 					return Option.getOrUndefined(
 						Option.map(Option.fromUndefinedOr(observed), (observed) =>
 							toAttributes(observed, olds),

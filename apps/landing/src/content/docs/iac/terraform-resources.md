@@ -9,16 +9,23 @@ navLabel: "Terraform resources"
 
 This page lists the resources the `mapletechlabs/maple` provider manages. If you are new to the provider, start with the [Terraform quick start](/docs/iac/terraform).
 
-| Resource                                              | Lifecycle                                                           | Import ID |
-| ----------------------------------------------------- | ------------------------------------------------------------------- | --------- |
-| [`maple_dashboard`](#maple_dashboard)                 | Create, update in place, delete                                     | `dash_…`  |
-| [`maple_alert_destination`](#maple_alert_destination) | Create, update in place, delete. Changing `type` replaces it        | `dest_…`  |
-| [`maple_alert_rule`](#maple_alert_rule)               | Create, update in place, delete                                     | `alrt_…`  |
-| [`maple_uptime_monitor`](#maple_uptime_monitor)       | Create, update in place, delete. Changing `config.type` replaces it | `upm_…`   |
-| [`maple_status_page`](#maple_status_page)             | Create, update in place, delete                                     | `stp_…`   |
-| [`maple_scrape_target`](#maple_scrape_target)         | Create, update in place, delete. Changing `target_type` replaces it | `scrp_…`  |
-| [`maple_api_key`](#maple_api_key)                     | Create, roll, revoke. Any other change replaces the key             | `key_…`   |
-| [`maple_ingest_keys`](#maple_ingest_keys)             | Data source                                                         |           |
+| Resource                                                | Lifecycle                                                           | Import ID |
+| ------------------------------------------------------- | ------------------------------------------------------------------- | --------- |
+| [`maple_dashboard`](#maple_dashboard)                   | Create, update in place, delete                                     | `dash_…`  |
+| [`maple_alert_destination`](#maple_alert_destination)   | Create, update in place, delete. Changing `type` replaces it        | `dest_…`  |
+| [`maple_alert_rule`](#maple_alert_rule)                 | Create, update in place, delete                                     | `alrt_…`  |
+| [`maple_escalation_chain`](#maple_escalation_chain)     | Create, update in place, delete                                     | `esc_…`   |
+| [`maple_oncall_schedule`](#maple_oncall_schedule)       | Create, update in place, delete                                     | `onc_…`   |
+| [`maple_maintenance_window`](#maple_maintenance_window) | Create, update in place, delete                                     | `mw_…`    |
+| [`maple_slo`](#maple_slo)                               | Create, update in place, delete                                     | `slo_…`   |
+| [`maple_uptime_monitor`](#maple_uptime_monitor)         | Create, update in place, delete. Changing `config.type` replaces it | `upm_…`   |
+| [`maple_status_page`](#maple_status_page)               | Create, update in place, delete                                     | `stp_…`   |
+| [`maple_scrape_target`](#maple_scrape_target)           | Create, update in place, delete. Changing `target_type` replaces it | `scrp_…`  |
+| [`maple_source`](#maple_source)                         | Create, update in place, delete. Changing `platform` replaces it    | `src_…`   |
+| [`maple_ingest_rule`](#maple_ingest_rule)               | Create, update in place, delete                                     | `irule_…` |
+| [`maple_attribute_mapping`](#maple_attribute_mapping)   | Create, update in place, delete                                     | `amap_…`  |
+| [`maple_api_key`](#maple_api_key)                       | Create, roll, revoke. Any other change replaces the key             | `key_…`   |
+| [`maple_ingest_keys`](#maple_ingest_keys)               | Data source                                                         |           |
 
 Attribute names are the API's `snake_case` wire names, as the [interactive API reference](https://api.maple.dev/v2/docs) documents the matching create endpoint. Attributes marked **default** take Maple's value when you leave them out, and keep their last value if you remove them later. The exceptions are on `maple_status_page`: `show_powered_by`, `auto_incidents`, `theme` and a component's `show_uptime` have fixed defaults, so removing one resets it to that default. Every other optional attribute is cleared in Maple when you remove it.
 
@@ -59,15 +66,18 @@ The easiest way to get widget documents is to build the dashboard in Maple and [
 
 A notification channel that alert rules and uptime monitors deliver to. The fields depend on `type`:
 
-| `type`        | Fields                                                  |
-| ------------- | ------------------------------------------------------- |
-| `pagerduty`   | `integration_key`                                       |
-| `webhook`     | `url`, optional `signing_secret`                        |
-| `discord`     | `webhook_url`                                           |
-| `telegram`    | `bot_token`, `chat_id`                                  |
-| `google-chat` | `webhook_url`                                           |
-| `email`       | `member_user_ids`                                       |
-| `chat`        | `workspace_id` of a linked chat workspace, `channel_id` |
+| `type`            | Fields                                                        |
+| ----------------- | ------------------------------------------------------------- |
+| `pagerduty`       | `integration_key`                                             |
+| `webhook`         | `url`, optional `signing_secret`                              |
+| `discord`         | `webhook_url`                                                 |
+| `telegram`        | `bot_token`, `chat_id`                                        |
+| `google-chat`     | `webhook_url`                                                 |
+| `microsoft-teams` | `webhook_url` (a Teams Workflows webhook)                     |
+| `incident-io`     | `alert_source_config_id`, `token`                             |
+| `linear`          | `team_id` (a team in the Linear workspace connected in Maple) |
+| `email`           | `member_user_ids`                                             |
+| `chat`            | `workspace_id` of a linked chat workspace, `channel_id`       |
 
 Every type also takes `name` (required) and `enabled` (**default** `true`). Credentials are write-only: Terraform sends the value from your configuration on every update and cannot see changes made in Maple. Read-only: `summary`, `channel_label`.
 
@@ -96,7 +106,7 @@ resource "maple_alert_rule" "checkout_latency" {
 | `comparator`                                                                                                         | string         | Required. `gt`, `gte`, `lt`, `lte`, `eq`, `neq`, `between`, `not_between`                                 |
 | `window_minutes`                                                                                                     | number         | Required, up to 1440                                                                                      |
 | `severity`, `threshold`                                                                                              | string, number | **default**. One threshold. Error rates are 0 to 1 ratios                                                 |
-| `thresholds`                                                                                                         | JSON           | **default**. Tiers of `{ severity, value, upper, recovery_value, destination_ids }`                       |
+| `thresholds`                                                                                                         | JSON           | **default**. Tiers of `{ severity, value, upper, recovery_value, destination_ids, escalation_chain_id }`  |
 | `threshold_upper`                                                                                                    | number         | Upper bound for `between` and `not_between`                                                               |
 | `destination_ids`                                                                                                    | list(string)   | **default**. `dest_…` IDs                                                                                 |
 | `service_names`, `exclude_service_names`, `environments`, `group_by`                                                 | list(string)   | Scope and split the rule                                                                                  |
@@ -111,6 +121,102 @@ resource "maple_alert_rule" "checkout_latency" {
 | `notification_template`                                                                                              | JSON           | Custom `title` and `body`, optional per-channel `overrides`                                               |
 
 Maple checks the signal-specific fields against `signal_type` when you apply. See [Alert rules](/docs/alerting/alert-rules).
+
+## maple_escalation_chain
+
+Who gets notified, in order, until someone acknowledges an incident. Attach the chain to an alert rule with `escalation_chain_id` in `thresholds`:
+
+```hcl
+resource "maple_oncall_schedule" "checkout" {
+  name      = "Checkout"
+  time_zone = "Europe/Berlin"
+  layers = jsonencode([{
+    name         = "Primary"
+    participants = ["user_2abc…", "user_2def…"]
+    rotation     = { kind = "weekly", handoff_weekday = "mon", handoff_time = "09:00" }
+    starts_at    = "2027-01-04T08:00:00Z"
+  }])
+}
+
+resource "maple_escalation_chain" "checkout" {
+  name = "Checkout on-call"
+  steps = jsonencode([
+    {
+      targets      = [{ type = "schedule", schedule_id = maple_oncall_schedule.checkout.id }]
+      wait_minutes = 10
+    },
+    {
+      targets      = [{ type = "destination", destination_id = maple_alert_destination.oncall.id }]
+      wait_minutes = 15
+    },
+  ])
+}
+```
+
+| Argument       | Type   | Notes                                                                                                                                  |
+| -------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`         | string | Required                                                                                                                               |
+| `steps`        | JSON   | Required. A target is `{ type = "destination", destination_id }`, `{ type = "user", user_id }` or `{ type = "schedule", schedule_id }` |
+| `repeat_count` | number | **default** `0`. Extra passes over the whole chain                                                                                     |
+| `description`  | string |                                                                                                                                        |
+
+## maple_oncall_schedule
+
+An on-call rotation, as in the example above. Overrides are managed in Maple.
+
+| Argument            | Type   | Notes                                                                                                                                 |
+| ------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `time_zone` | string | Required. The time zone is an IANA name                                                                                               |
+| `layers`            | JSON   | Required, bottom first. `{ name, participants, rotation, starts_at, restrictions }`. `rotation.kind` is `daily`, `weekly` or `custom` |
+| `description`       | string |                                                                                                                                       |
+
+## maple_maintenance_window
+
+```hcl
+resource "maple_maintenance_window" "database" {
+  name     = "Weekend database maintenance"
+  matchers = jsonencode({ services = ["postgres"] })
+  schedule = jsonencode({
+    type             = "weekly"
+    time_zone        = "Europe/Berlin"
+    days             = ["sat"]
+    start_time       = "02:00"
+    duration_minutes = 90
+  })
+}
+```
+
+| Argument   | Type   | Notes                                                                 |
+| ---------- | ------ | --------------------------------------------------------------------- |
+| `name`     | string | Required                                                              |
+| `matchers` | JSON   | Required. `rule_ids`, `tags`, `services`, `environments`              |
+| `schedule` | JSON   | Required. Weekly as above, or `{ type = "once", starts_at, ends_at }` |
+| `reason`   | string |                                                                       |
+| `enabled`  | bool   | **default** `true`                                                    |
+
+## maple_slo
+
+```hcl
+resource "maple_slo" "checkout" {
+  name           = "Checkout availability"
+  service_name   = "checkout"
+  sli            = jsonencode({ type = "availability" })
+  target_percent = 99.9
+  alerting       = jsonencode({ critical_destination_ids = [maple_alert_destination.oncall.id] })
+}
+```
+
+| Argument               | Type         | Notes                                                                                                                                           |
+| ---------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `service_name` | string       | Required                                                                                                                                        |
+| `sli`                  | JSON         | Required. `{ type = "availability" }` or `{ type = "latency", threshold_ms }`, with `threshold_ms` 50, 100, 250, 500, 1000, 2500, 5000 or 10000 |
+| `target_percent`       | number       | Required                                                                                                                                        |
+| `window_days`          | number       | **default** `30`. Also `7`, `28`                                                                                                                |
+| `environments`         | list(string) | Only count these                                                                                                                                |
+| `alerting`             | JSON         | **default**. Burn rate alerts: `enabled`, `critical_destination_ids`, `warning_destination_ids`                                                 |
+| `description`          | string       |                                                                                                                                                 |
+
+Read-only: `alert_rule_id`.
 
 ## maple_uptime_monitor
 
@@ -235,6 +341,69 @@ resource "maple_scrape_target" "node_exporter" {
 | `enabled`                                              | bool                 | **default** `true`                                                                         |
 
 See [Prometheus](/docs/integrations/prometheus).
+
+## maple_source
+
+A source of telemetry with its own ingest token:
+
+```hcl
+resource "maple_source" "checkout_staging" {
+  name                = "Checkout staging"
+  platform            = "nodejs"
+  allowed_signals     = ["traces", "logs"]
+  resource_attributes = jsonencode([{ key = "deployment.environment", value = "staging", mode = "set" }])
+}
+```
+
+| Argument              | Type         | Notes                                                                      |
+| --------------------- | ------------ | -------------------------------------------------------------------------- |
+| `name`                | string       | Required                                                                   |
+| `platform`            | string       | Required, such as `opentelemetry`, `nodejs` or `kubernetes`                |
+| `allowed_signals`     | list(string) | `traces`, `logs`, `metrics`, `sessions`, `events`. Unset allows all        |
+| `rate_limit_rps`      | number       | Requests per second                                                        |
+| `resource_attributes` | JSON         | `{ key, value, mode }`. `set` overwrites, `default` fills in a missing one |
+| `expires_at`          | string       | When the token stops working                                               |
+| `description`         | string       |                                                                            |
+
+Read-only: `key_prefix` and `secret` (sensitive, stored in state). The API returns the token once, so an imported source has no `secret`. To rotate it, replace the resource.
+
+## maple_ingest_rule
+
+A rule applied before telemetry is stored or billed:
+
+```hcl
+resource "maple_ingest_rule" "drop_debug" {
+  name       = "Drop debug logs"
+  signals    = ["logs"]
+  conditions = jsonencode([{ field = "severity", op = "lt", value = "info" }])
+  action     = jsonencode({ type = "drop", keep_percent = 0 })
+}
+```
+
+| Argument     | Type         | Notes                                                |
+| ------------ | ------------ | ---------------------------------------------------- |
+| `name`       | string       | Required                                             |
+| `signals`    | list(string) | Required. `traces`, `logs`, `metrics`                |
+| `action`     | JSON         | Required. `type` is `drop`, `redact` or `parse`      |
+| `conditions` | JSON         | All must match. Unset matches everything             |
+| `position`   | number       | **default** last. Order among redact and parse rules |
+| `enabled`    | bool         | **default** `true`                                   |
+
+## maple_attribute_mapping
+
+Copies or renames an attribute as telemetry arrives:
+
+```hcl
+resource "maple_attribute_mapping" "tenant" {
+  name           = "Tenant ID"
+  source_context = "span" # or "resource"
+  source_key     = "tenant"
+  target_key     = "tenant.id"
+  operation      = "move" # or "copy"
+}
+```
+
+It also takes `enabled` (**default** `true`).
 
 ## maple_api_key
 

@@ -4,6 +4,7 @@ import * as Redacted from "effect/Redacted"
 import { deepEqual, isResolved } from "alchemy/Diff"
 import * as Provider from "alchemy/Provider"
 import { Resource } from "alchemy/Resource"
+import { findManaged } from "./lifecycle"
 import { listAll, MapleApi } from "./MapleApi"
 import { MapleErrorTags } from "./errors"
 import type { Providers } from "./Providers"
@@ -54,6 +55,11 @@ export interface StatusPageThemeProps {
  * Optional fields left unset take their defaults.
  */
 export interface StatusPageProps {
+	/**
+	 * Adopt this existing `stp_…` page instead of creating one. Components left out are deleted, and
+	 * a draft stays a draft. It cannot change after the first deploy.
+	 */
+	statusPageId?: string
 	name: string
 	/** The page's address, `/s/<org key>/<slug>` on the status domain: 3 to 48 lowercase letters, digits or inner hyphens. */
 	slug: string
@@ -195,7 +201,7 @@ const unwrap = (value: string | Redacted.Redacted | undefined): string | undefin
  */
 const configBody = (props: StatusPageProps, current?: WireConfig) => {
 	const unclaimed = [...(current?.components ?? [])]
-	const { password: _password, custom_domain: _domain, components, ...page } = props
+	const { statusPageId: _id, password: _password, custom_domain: _domain, components, ...page } = props
 	return {
 		...page,
 		components: Arr.map(components, (component) => {
@@ -244,20 +250,15 @@ export const StatusPageProvider = () =>
 			const api = yield* MapleApi
 			const pagePath = (pageId: string) => `/v2/status_pages/${encodeURIComponent(pageId)}`
 			const fetchPage = (pageId: string) =>
-				api.get(pagePath(pageId)).pipe(
-					Effect.catchTag(MapleErrorTags.statusPageNotFound, () => Effect.undefined),
-					Effect.flatMap((fetched) =>
-						fetched === undefined ? Effect.undefined : decodeWirePage(fetched),
-					),
-				)
+				api.get(pagePath(pageId)).pipe(Effect.flatMap(decodeWirePage))
+			const find = (props: StatusPageProps | undefined, deployed: string | undefined) =>
+				findManaged(fetchPage, MapleErrorTags.statusPageNotFound, props?.statusPageId, deployed)
 			const fetchConfig = (pageId: string) =>
 				api.get(`${pagePath(pageId)}/config`).pipe(Effect.flatMap(decodeWireConfig))
 			const fetchDomain = (pageId: string) =>
 				api.get(`${pagePath(pageId)}/custom_domain`).pipe(Effect.flatMap(decodeWireCustomDomain))
 			const observe = Effect.fn(
-				function* (pageId: string) {
-					const page = yield* fetchPage(pageId)
-					if (page === undefined) return undefined
+				function* (page: typeof WirePage.Type) {
 					const config = yield* fetchConfig(page.id)
 					const domain = yield* fetchDomain(page.id)
 					return toAttributes(config, page.id, domain)
@@ -332,7 +333,7 @@ export const StatusPageProvider = () =>
 					return undefined
 				}),
 				reconcile: Effect.fn(function* ({ news, olds, output }) {
-					const existing = output === undefined ? undefined : yield* fetchPage(output.statusPageId)
+					const existing = yield* find(news, output?.statusPageId)
 					if (existing !== undefined) return yield* configure(existing, news, olds)
 					// Created as a draft so no half-configured page is ever served; published once configured.
 					// A page that fails to configure is deleted, so a retry can reuse its slug.
@@ -354,14 +355,14 @@ export const StatusPageProvider = () =>
 						.delete(pagePath(output.statusPageId))
 						.pipe(Effect.catchTag(MapleErrorTags.statusPageNotFound, () => Effect.void))
 				}),
-				read: Effect.fn(function* ({ output }) {
-					if (output === undefined) return undefined
-					return yield* observe(output.statusPageId)
+				read: Effect.fn(function* ({ output, olds }) {
+					const page = yield* find(olds, output?.statusPageId)
+					return page === undefined ? undefined : yield* observe(page)
 				}),
 				list: Effect.fn(function* () {
 					const items = yield* listAll(api, "/v2/status_pages")
 					const pages = yield* Effect.forEach(items, (item) => decodeWirePage(item))
-					const observed = yield* Effect.forEach(pages, (page) => observe(page.id))
+					const observed = yield* Effect.forEach(pages, (page) => observe(page))
 					return Arr.filter(observed, (attributes) => attributes !== undefined)
 				}),
 			}

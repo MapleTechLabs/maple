@@ -10,6 +10,14 @@ import { MapleApiFromHttpClient } from "./MapleApi"
 import * as MapleEnvironment from "./MapleEnvironment"
 import { SourceMaps, SourceMapsProvider } from "./SourceMaps"
 import { StatusPage, StatusPageProvider } from "./StatusPage"
+import { AttributeMapping, AttributeMappingProvider } from "./AttributeMapping"
+import { EscalationChain, EscalationChainProvider } from "./EscalationChain"
+import { IngestRule, IngestRuleProvider } from "./IngestRule"
+import { MaintenanceWindow, MaintenanceWindowProvider } from "./MaintenanceWindow"
+import { OnCallSchedule, OnCallScheduleProvider } from "./OnCallSchedule"
+import { ScrapeTarget, ScrapeTargetProvider } from "./ScrapeTarget"
+import { Slo, SloProvider } from "./Slo"
+import { Source, SourceProvider } from "./Source"
 import { UptimeMonitor, UptimeMonitorProvider } from "./UptimeMonitor"
 
 export class Providers extends Provider.ProviderCollection<Providers>()("Maple") {}
@@ -62,6 +70,14 @@ export const providersWithDependencies = () =>
 			UptimeMonitor,
 			StatusPage,
 			SourceMaps,
+			AttributeMapping,
+			EscalationChain,
+			IngestRule,
+			MaintenanceWindow,
+			OnCallSchedule,
+			ScrapeTarget,
+			Slo,
+			Source,
 		]),
 	).pipe(
 		Layer.provide(
@@ -74,6 +90,14 @@ export const providersWithDependencies = () =>
 				UptimeMonitorProvider(),
 				StatusPageProvider(),
 				SourceMapsProvider(),
+				AttributeMappingProvider(),
+				EscalationChainProvider(),
+				IngestRuleProvider(),
+				MaintenanceWindowProvider(),
+				OnCallScheduleProvider(),
+				ScrapeTargetProvider(),
+				SloProvider(),
+				SourceProvider(),
 			),
 		),
 		Layer.provide(MapleApiFromHttpClient()),

@@ -1,13 +1,13 @@
 ---
 title: "Maple Pulumi provider (TypeScript & Go)"
-description: "Manage Maple dashboards, alert rules, destinations, uptime monitors, status pages, scrape targets, and API keys with Pulumi in TypeScript or Go."
+description: "Manage Maple dashboards, alerting, on-call, SLOs, uptime monitors, status pages, ingest rules, and API keys with Pulumi in TypeScript or Go."
 group: "Infrastructure as Code"
 order: 5
 icon: "pulumi"
 navLabel: "Pulumi"
 ---
 
-The Maple provider for [Pulumi](https://www.pulumi.com) manages Maple configuration from a Pulumi program: dashboards, alert rules and their destinations, uptime monitors, status pages, scrape targets and API keys. It is the [Terraform provider](/docs/iac/terraform) packaged for Pulumi, so it has the same resources and the same validation, and it talks to the same public [v2 API](/docs/reference/api).
+The Maple provider for [Pulumi](https://www.pulumi.com) manages Maple configuration from a Pulumi program: dashboards, alerting, on-call, SLOs, uptime monitors, status pages, ingest configuration and API keys. It is the [Terraform provider](/docs/iac/terraform) packaged for Pulumi, so it has the same resources and the same validation, and it talks to the same public [v2 API](/docs/reference/api).
 
 |            |                                                                                        |
 | ---------- | -------------------------------------------------------------------------------------- |
@@ -120,18 +120,25 @@ The rule shows up under **Alerts** in Maple. Change it in the program and run `p
 
 ## Resources
 
-| Resource                 | Terraform equivalent                                                               |
-| ------------------------ | ---------------------------------------------------------------------------------- |
-| `maple.Dashboard`        | [`maple_dashboard`](/docs/iac/terraform-resources#maple_dashboard)                 |
-| `maple.AlertDestination` | [`maple_alert_destination`](/docs/iac/terraform-resources#maple_alert_destination) |
-| `maple.AlertRule`        | [`maple_alert_rule`](/docs/iac/terraform-resources#maple_alert_rule)               |
-| `maple.UptimeMonitor`    | [`maple_uptime_monitor`](/docs/iac/terraform-resources#maple_uptime_monitor)       |
-| `maple.StatusPage`       | [`maple_status_page`](/docs/iac/terraform-resources#maple_status_page)             |
-| `maple.ScrapeTarget`     | [`maple_scrape_target`](/docs/iac/terraform-resources#maple_scrape_target)         |
-| `maple.ApiKey`           | [`maple_api_key`](/docs/iac/terraform-resources#maple_api_key)                     |
-| `maple.getIngestKeys`    | [`maple_ingest_keys`](/docs/iac/terraform-resources#maple_ingest_keys) (function)  |
+| Resource                  | Terraform equivalent                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------ |
+| `maple.Dashboard`         | [`maple_dashboard`](/docs/iac/terraform-resources#maple_dashboard)                   |
+| `maple.AlertDestination`  | [`maple_alert_destination`](/docs/iac/terraform-resources#maple_alert_destination)   |
+| `maple.AlertRule`         | [`maple_alert_rule`](/docs/iac/terraform-resources#maple_alert_rule)                 |
+| `maple.EscalationChain`   | [`maple_escalation_chain`](/docs/iac/terraform-resources#maple_escalation_chain)     |
+| `maple.OncallSchedule`    | [`maple_oncall_schedule`](/docs/iac/terraform-resources#maple_oncall_schedule)       |
+| `maple.MaintenanceWindow` | [`maple_maintenance_window`](/docs/iac/terraform-resources#maple_maintenance_window) |
+| `maple.Slo`               | [`maple_slo`](/docs/iac/terraform-resources#maple_slo)                               |
+| `maple.UptimeMonitor`     | [`maple_uptime_monitor`](/docs/iac/terraform-resources#maple_uptime_monitor)         |
+| `maple.StatusPage`        | [`maple_status_page`](/docs/iac/terraform-resources#maple_status_page)               |
+| `maple.ScrapeTarget`      | [`maple_scrape_target`](/docs/iac/terraform-resources#maple_scrape_target)           |
+| `maple.Source`            | [`maple_source`](/docs/iac/terraform-resources#maple_source)                         |
+| `maple.IngestRule`        | [`maple_ingest_rule`](/docs/iac/terraform-resources#maple_ingest_rule)               |
+| `maple.AttributeMapping`  | [`maple_attribute_mapping`](/docs/iac/terraform-resources#maple_attribute_mapping)   |
+| `maple.ApiKey`            | [`maple_api_key`](/docs/iac/terraform-resources#maple_api_key)                       |
+| `maple.getIngestKeys`     | [`maple_ingest_keys`](/docs/iac/terraform-resources#maple_ingest_keys) (function)    |
 
-Every field is the Terraform attribute in `camelCase`: `signal_type` is `signalType`, `destination_ids` is `destinationIds`, `group_by` is `groupBy`. Version 0.1.0 named that last field `groupBies`; 0.2.0 fixed it. `maple.StatusPage` needs 0.3.0 or later. The [Terraform resource reference](/docs/iac/terraform-resources) lists each field, which fields are required and which take Maple's default when left out. Your editor shows the same through the SDK's types.
+Every field is the Terraform attribute in `camelCase`: `signal_type` is `signalType`, `destination_ids` is `destinationIds`, `group_by` is `groupBy`. Version 0.1.0 named that last field `groupBies`; 0.2.0 fixed it. `maple.StatusPage` needs 0.3.0 or later; sources, SLOs, on-call, maintenance, ingest rule and attribute mapping resources need 0.4.0. The [Terraform resource reference](/docs/iac/terraform-resources) lists each field, which fields are required and which take Maple's default when left out. Your editor shows the same through the SDK's types.
 
 ## Bring existing configuration under Pulumi
 

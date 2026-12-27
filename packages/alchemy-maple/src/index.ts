@@ -1,9 +1,9 @@
 /**
  * Alchemy provider for Maple resources.
  *
- * Declare Maple API keys, ingest keys, dashboards, alert destinations, alert
- * rules, uptime monitors, status pages and source map uploads in your `alchemy.run.ts`, authenticated with a `maple_ak_…`
- * API key against the Maple public v2 API.
+ * Declare Maple dashboards, alerting, on-call, SLOs, uptime monitors, status pages, ingest
+ * configuration, API keys and source map uploads in your `alchemy.run.ts`, authenticated with a
+ * `maple_ak_…` API key against the Maple public v2 API.
  *
  * @example
  * ```typescript
@@ -39,6 +39,7 @@ export {
 	type AlertComparator,
 	type AlertRuleProps,
 	type AlertSignalType,
+	type AlertThreshold,
 } from "./AlertRule"
 export { ApiKey, ApiKeyProvider, type ApiKeyProps } from "./ApiKey"
 export { Dashboard, DashboardProvider, type DashboardProps } from "./Dashboard"
@@ -56,6 +57,7 @@ export {
 	MapleAlertRuleOwnershipError,
 	MapleAlertRuleTagsError,
 	MapleDashboardIdentityError,
+	MapleResourceIdentityError,
 	MapleSourceMapsReadError,
 	MapleApiRequestEncodingError,
 	MapleApiResponseDecodeError,
@@ -100,3 +102,31 @@ export {
 	type UptimeMonitorKind,
 	type UptimeMonitorProps,
 } from "./UptimeMonitor"
+export { AttributeMapping, AttributeMappingProvider, type AttributeMappingProps } from "./AttributeMapping"
+export {
+	EscalationChain,
+	EscalationChainProvider,
+	type EscalationChainProps,
+	type EscalationTarget,
+} from "./EscalationChain"
+export {
+	IngestRule,
+	IngestRuleProvider,
+	type IngestRuleProps,
+	type IngestRuleAction,
+	type IngestRuleCondition,
+} from "./IngestRule"
+export {
+	MaintenanceWindow,
+	MaintenanceWindowProvider,
+	type MaintenanceWindowProps,
+} from "./MaintenanceWindow"
+export {
+	OnCallSchedule,
+	OnCallScheduleProvider,
+	type OnCallScheduleProps,
+	type OnCallLayer,
+} from "./OnCallSchedule"
+export { ScrapeTarget, ScrapeTargetProvider, type ScrapeTargetProps } from "./ScrapeTarget"
+export { Slo, SloProvider, type SloProps } from "./Slo"
+export { Source, SourceProvider, type SourceProps } from "./Source"

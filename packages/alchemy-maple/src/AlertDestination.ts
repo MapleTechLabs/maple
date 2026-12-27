@@ -1,4 +1,4 @@
-import { Schema, String as Str } from "effect"
+import { Record as Rec, Schema, String as Str, Option } from "effect"
 import * as Effect from "effect/Effect"
 import * as Config from "effect/Config"
 import * as Redacted from "effect/Redacted"
@@ -6,6 +6,7 @@ import { deepEqual, isResolved } from "alchemy/Diff"
 import * as Provider from "alchemy/Provider"
 import { Resource } from "alchemy/Resource"
 import { isOutput } from "alchemy/Output"
+import { findManaged, refuseReplacingAdopted } from "./lifecycle"
 import { listAll, MapleApi } from "./MapleApi"
 import { MapleErrorTags } from "./errors"
 import type { Providers } from "./Providers"
@@ -15,6 +16,11 @@ import type { ExclusiveVariant } from "./variants"
 type SecretInput = string | Redacted.Redacted
 
 interface DestinationBaseProps {
+	/**
+	 * Adopt this existing `dest_…` destination instead of creating one. The API never returns
+	 * credentials, so the ones declared here overwrite it. It cannot change after the first deploy.
+	 */
+	destinationId?: string
 	/** Human-readable label for the destination. */
 	name: string
 	/** Whether the destination starts enabled. Defaults to `true`. */
@@ -41,6 +47,8 @@ type DestinationVariant =
 	| (DestinationBaseProps & { type: "email"; member_user_ids: string[] })
 	/** A team in the Linear workspace connected on Maple's Integrations page. */
 	| (DestinationBaseProps & { type: "linear"; team_id: string })
+	/** A channel in a chat workspace linked in Maple (`chatw_…`). Changing the workspace replaces it. */
+	| (DestinationBaseProps & { type: "chat"; workspace_id: string; channel_id: string })
 
 export type AlertDestinationProps = ExclusiveVariant<DestinationVariant>
 
@@ -65,9 +73,8 @@ export type AlertDestination = Resource<
 
 /**
  * A notification channel (PagerDuty, incident.io, webhook, Discord, Telegram, Google Chat,
- * Microsoft Teams, workspace-member email, or a Linear team) that `Maple.AlertRule`s deliver to. Linear needs the
- * workspace connected in Maple first. Chat-connector destinations use workspaces
- * linked in Maple and are managed there.
+ * Microsoft Teams, workspace-member email, a Linear team or a linked chat workspace) that
+ * `Maple.AlertRule`s deliver to. Linear and chat need the workspace connected in Maple first.
  *
  * @example
  * ```typescript
@@ -126,6 +133,10 @@ const desiredBody = (props: AlertDestinationProps): Record<string, unknown> => {
 		case "linear":
 			body.team_id = props.team_id
 			break
+		case "chat":
+			body.workspace_id = props.workspace_id
+			body.channel_id = props.channel_id
+			break
 	}
 	return body
 }
@@ -135,7 +146,8 @@ const updateBody = (
 	props: AlertDestinationProps,
 	previous: AlertDestinationProps | undefined,
 ): Record<string, unknown> => ({
-	...desiredBody(props),
+	// The workspace is only accepted on create.
+	...Rec.filter(desiredBody(props), (_, key) => key !== "workspace_id"),
 	...(props.type === "webhook" &&
 	props.signing_secret === undefined &&
 	previous?.type === "webhook" &&
@@ -169,6 +181,16 @@ export const AlertDestinationProvider = () =>
 		AlertDestination,
 		Effect.gen(function* () {
 			const api = yield* MapleApi
+			const find = (props: AlertDestinationProps | undefined, deployed: string | undefined) =>
+				findManaged(
+					(id) =>
+						api
+							.get(`/v2/alerts/destinations/${encodeURIComponent(id)}`)
+							.pipe(Effect.flatMap(decodeWireDestination)),
+					MapleErrorTags.alertDestinationNotFound,
+					props?.destinationId,
+					deployed,
+				)
 			return {
 				stables: ["destinationId" as const],
 				diff: Effect.fn(function* ({ news, olds, output }) {
@@ -176,29 +198,38 @@ export const AlertDestinationProvider = () =>
 						return { action: "replace" } as const
 					// `type` is immutable server-side — changing it replaces the destination.
 					if (
+						news.destinationId === undefined &&
 						(output?.type ?? olds?.type) !== undefined &&
 						(!isResolved(news.type) || news.type !== (output?.type ?? olds?.type))
 					) {
 						return { action: "replace" } as const
 					}
 					if (!isResolved(news)) return undefined
+					if (
+						news.destinationId === undefined &&
+						news.type === "chat" &&
+						olds?.type === "chat" &&
+						news.workspace_id !== olds.workspace_id
+					) {
+						return { action: "replace" } as const
+					}
 					if (olds !== undefined && !deepEqual(olds, news, { stripNullish: true })) {
 						return { action: "update", stables: ["destinationId"] } as const
 					}
 					return undefined
 				}),
 				reconcile: Effect.fn(function* ({ news, olds, output }) {
-					let observed: typeof WireDestination.Type | undefined
-					if (output?.destinationId) {
-						const fetched = yield* api
-							.get(`/v2/alerts/destinations/${output.destinationId}`)
-							.pipe(
-								Effect.catchTag(
-									MapleErrorTags.alertDestinationNotFound,
-									() => Effect.undefined,
-								),
-							)
-						if (fetched !== undefined) observed = yield* decodeWireDestination(fetched)
+					let observed = yield* find(news, output?.destinationId)
+					if (observed !== undefined && observed.type !== news.type) {
+						return yield* refuseReplacingAdopted(observed.id, "type")
+					}
+					if (
+						observed !== undefined &&
+						news.type === "chat" &&
+						olds?.type === "chat" &&
+						news.workspace_id !== olds.workspace_id
+					) {
+						return yield* refuseReplacingAdopted(observed.id, "workspace_id")
 					}
 
 					if (observed === undefined) {
@@ -224,16 +255,9 @@ export const AlertDestinationProvider = () =>
 						.delete(`/v2/alerts/destinations/${output.destinationId}`)
 						.pipe(Effect.catchTag(MapleErrorTags.alertDestinationNotFound, () => Effect.void))
 				}),
-				read: Effect.fn(function* ({ output }) {
-					if (!output?.destinationId) return undefined
-					const fetched = yield* api
-						.get(`/v2/alerts/destinations/${output.destinationId}`)
-						.pipe(
-							Effect.catchTag(MapleErrorTags.alertDestinationNotFound, () => Effect.undefined),
-						)
-					if (fetched === undefined) return undefined
-					const decoded = yield* decodeWireDestination(fetched)
-					return toAttributes(decoded)
+				read: Effect.fn(function* ({ output, olds }) {
+					const observed = yield* find(olds, output?.destinationId)
+					return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(observed), toAttributes))
 				}),
 				list: Effect.fn(function* () {
 					const items = yield* listAll(api, "/v2/alerts/destinations")

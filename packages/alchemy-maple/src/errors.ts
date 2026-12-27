@@ -35,6 +35,14 @@ export const MapleErrorTags = {
 	alertDestinationNotFound: "@maple/http/errors/AlertDestinationNotFoundError",
 	uptimeMonitorNotFound: "@maple/http/errors/UptimeMonitorNotFoundError",
 	statusPageNotFound: "@maple/http/errors/StatusPageNotFoundError",
+	sloNotFound: "@maple/http/errors/SloNotFoundError",
+	escalationChainNotFound: "@maple/http/errors/EscalationChainNotFoundError",
+	onCallScheduleNotFound: "@maple/http/errors/OnCallScheduleNotFoundError",
+	maintenanceWindowNotFound: "@maple/http/errors/AlertMaintenanceWindowNotFoundError",
+	ingestRuleNotFound: "@maple/http/errors/IngestRuleNotFoundError",
+	attributeMappingNotFound: "@maple/http/errors/IngestAttributeMappingNotFoundError",
+	sourceNotFound: "@maple/http/errors/SourceNotFoundError",
+	scrapeTargetNotFound: "@maple/http/errors/ScrapeTargetNotFoundError",
 	statusPageConflict: "@maple/http/errors/StatusPageConflictError",
 } as const satisfies Record<string, MapleHttpErrorTag>
 
@@ -126,6 +134,12 @@ export class MapleAlertRuleTagsError extends Schema.TaggedError<MapleAlertRuleTa
 export class MapleDashboardIdentityError extends Schema.TaggedError<MapleDashboardIdentityError>()(
 	"@maple/alchemy/errors/DashboardIdentityError",
 	{ message: Schema.String, dashboardId: Schema.String, requestedId: Schema.String },
+) {}
+
+/** The ID a resource adopts is not the one it manages, or the change would need a new object. */
+export class MapleResourceIdentityError extends Schema.TaggedError<MapleResourceIdentityError>()(
+	"@maple/alchemy/errors/ResourceIdentityError",
+	{ message: Schema.String, resourceId: Schema.String, requestedId: Schema.String },
 ) {}
 
 /** A source map directory or its manifest could not be read before an upload. */
