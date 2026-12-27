@@ -186,6 +186,7 @@ The write tools here need the org admin or engineer role.
 | `get_dashboard`             | read   | One dashboard's full configuration, every widget included                                |
 | `describe_dashboard_schema` | read   | What a widget can be: panel types, data sources, units, aggregations and display options |
 | `inspect_chart_data`        | read   | Run a widget's query and report row counts, series statistics and a health verdict       |
+| `preview_dashboard`         | read   | Preview a proposed layout and its warnings without running queries or saving anything    |
 | `create_dashboard`          | write  | Create a dashboard from a template, simplified widget specs or full JSON                 |
 | `update_dashboard`          | write  | Change a dashboard's name, description or time range                                     |
 | `delete_dashboard`          | write  | Delete a dashboard with its widgets and versions                                         |
@@ -219,6 +220,8 @@ The write tools here need the org admin or engineer role.
 | `get_agent_session_transcript` | read   | One agent session step by step: prompts, replies, tool calls and results, sub-agents      |
 | `get_agent_tools_overview`     | read   | Calls, failures and latency per agent tool, compared with the previous window             |
 | `get_agent_tool_error`         | read   | One agent tool failure group with affected sessions and sample calls                      |
+| `list_mcp_servers`             | read   | Your MCP servers with tool calls, failure rate, P95 latency and top client                |
+| `get_mcp_server_overview`      | read   | One MCP server's tools, failure reasons, latency, clients and protocol methods            |
 | `list_evaluations`             | read   | LLM evaluators that scored your agent traffic, with score count, pass rate and mean score |
 | `get_evaluation_scores`        | read   | One evaluator's scores, failing first, with the graded trace and its agent session        |
 
