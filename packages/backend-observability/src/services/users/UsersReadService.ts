@@ -27,6 +27,7 @@ import {
 	readUsersFacets,
 	readUsersGroups,
 	readUsersList,
+	type UsersListOptions,
 } from "./users-reads"
 
 // The one entry point to the users reads (dashboard handler, v2 API, MCP tools): the warehouse and
@@ -40,7 +41,8 @@ const make = Effect.gen(function* () {
 			Effect.provideService(Database, database),
 		)
 	return {
-		list: (tenant: TenantContext, request: UsersListRequest) => provide(readUsersList(tenant, request)),
+		list: (tenant: TenantContext, request: UsersListRequest, options?: UsersListOptions) =>
+			provide(readUsersList(tenant, request, options)),
 		groups: (tenant: TenantContext, request: UsersGroupsRequest) =>
 			provide(readUsersGroups(tenant, request)),
 		facets: (tenant: TenantContext, request: UsersFacetsRequest) =>

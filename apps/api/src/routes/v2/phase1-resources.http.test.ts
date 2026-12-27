@@ -1847,6 +1847,15 @@ describe("v2 users over HTTP", () => {
 		const usersWarehouse = warehouseStubWith({
 			compiledQuery: (_tenant, compiled, options) => {
 				const query = compiledQueryOf(compiled)
+				if (options?.context === "usersRecentIds")
+					return query
+						.decodeRows(
+							Arr.map(fixture, ({ userId, lastSeenKey }) => ({
+								userId,
+								lastSeen: lastSeenKey,
+							})),
+						)
+						.pipe(Effect.orDie)
 				if (options?.context !== "usersList") return query.decodeRows([]).pipe(Effect.orDie)
 				const after = /signals\.lastSeen\) < '([^']+)'.*signals\.userId > '([^']+)'/s.exec(query.sql)
 				const limit = Number(/LIMIT\s+(\d+)/i.exec(query.sql)?.[1] ?? 200)
@@ -1934,6 +1943,7 @@ describe("v2 users wire mapping over HTTP", () => {
 	const rows = {
 		usersServiceNamespaces: [{ service: "web", namespace: "storefront", spans: 1 }],
 		mcpServices: [{ service: "maple-mcp", serverSpans: 1 }],
+		usersRecentIds: [{ userId: "u_ada", lastSeen: "2026-11-01 10:00:00.000000000" }],
 		usersList: [
 			{
 				userId: "u_ada",
