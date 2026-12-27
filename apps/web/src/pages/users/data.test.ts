@@ -1,7 +1,7 @@
 import { Array as Arr } from "effect"
 import { expect, it } from "vitest"
 import { completeRows, numberRepeats } from "../../queries/users"
-import { foldEvents, foldTraces, type UserEvent, type UserTrace } from "./data"
+import { foldEvents, foldTraces, titleAttributes, type UserEvent, type UserTrace } from "./data"
 
 const trace = (atMs: number, path: string, fields: Partial<UserTrace> = {}): UserTrace => ({
 	traceId: `t${atMs}`,
@@ -95,4 +95,13 @@ it("keeps back-to-back requests to one route on two hosts apart", () => {
 
 it("keeps events on two hosts apart", () => {
 	expect(foldEvents([event(2, { host: "a.example" }), event(1, { host: "b.example" })])).toHaveLength(2)
+})
+
+it("titles a request without its target's query, and folds repeats that differ only there", () => {
+	const target = (atMs: number, query: string) =>
+		trace(atMs, "", {
+			attributes: { "http.request.method": "GET", "http.target": `/checkout${query}` },
+		})
+	expect(titleAttributes(target(1, "?token=demo#pay").attributes)["http.target"]).toBe("/checkout")
+	expect(foldTraces([target(2, "?token=a"), target(1, "?token=b")])).toHaveLength(1)
 })

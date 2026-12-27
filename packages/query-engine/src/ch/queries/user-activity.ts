@@ -381,45 +381,58 @@ const ID_SEGMENT =
 /** Many SDKs name a span only `GET` or `HTTP GET`; the semantic conventions still carry its route. */
 const ROUTE_SQL = `if(${METHOD_SQL} = '', '', coalesce(nullIf(SpanAttributes['http.route'], ''), nullIf(SpanAttributes['url.template'], ''), arrayStringConcat(arrayMap(s -> if(match(s, '${ID_SEGMENT}'), ':id', s), splitByChar('/', ${PATH_SQL})), '/')))`
 
-/** Named only on an outgoing request, whose path alone does not say which service it called. */
-const HOST_SQL = `if(${METHOD_SQL} = '' OR SpanKind != 'Client', '', coalesce(nullIf(domain(${URL_SQL}), ''), ${firstAttribute("server.address", "net.peer.name")}))`
+/**
+ * Named only on an outgoing request, whose path alone does not say which service it called.
+ * `domainRFC`, as `domain` reads no host from a URL with credentials.
+ */
+const HOST_SQL = `if(${METHOD_SQL} = '' OR SpanKind != 'Client', '', coalesce(nullIf(domainRFC(${URL_SQL}), ''), ${firstAttribute("server.address", "net.peer.name")}))`
 
 /** One name per endpoint: a span name can carry the concrete path, which would split its ids into rows. */
 const ENDPOINT_NAME_SQL = `concat(${METHOD_SQL}, ' ', ${ROUTE_SQL})`
 
 /** The user's requests grouped by endpoint (service, method, host and route; else span name), busiest first. */
 export function userOperationsQuery(opts: UserRawReadOpts) {
-	return from(Datasources.traces)
-		.select(($) => ({
-			serviceName: $.ServiceName,
-			spanName: CH.if_(
-				CH.rawExpr<string>(ROUTE_SQL, T.string).eq(""),
-				displaySpanName($),
-				CH.rawExpr<string>(ENDPOINT_NAME_SQL, T.string),
-			),
-			method: CH.rawExpr<string>(METHOD_SQL, T.string),
-			host: CH.rawExpr<string>(HOST_SQL, T.string),
-			route: CH.rawExpr<string>(ROUTE_SQL, T.string),
-			requestCount: CH.count(),
-			errorCount: CH.countIf($.StatusCode.eq("Error")),
-			p50DurationMs: CH.quantile(0.5)($.Duration).div(1_000_000),
-			p95DurationMs: CH.quantile(0.95)($.Duration).div(1_000_000),
-			lastSeen: CH.max_($.Timestamp),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			servicesCondition($.ServiceName, opts.serviceNames),
-			$.Timestamp.gte(param.dateTime("startTime")),
-			$.Timestamp.lte(param.dateTime("endTime")),
-			stretchCondition($.Timestamp, opts.stretches),
-			namespaceCondition($.ResourceAttributes.get("service.namespace"), opts),
-			$.IsEntryPoint.eq(1),
-			traceUserCondition($, opts.userId),
-		])
-		.groupBy("serviceName", "spanName", "method", "host", "route")
-		.orderBy(["requestCount", "desc"], ["spanName", "asc"], ["route", "asc"])
-		.limit(opts.limit ?? 50)
-		.format("JSON")
+	return (
+		from(Datasources.traces)
+			.select(($) => ({
+				serviceName: $.ServiceName,
+				spanName: CH.if_(
+					CH.rawExpr<string>(ROUTE_SQL, T.string).eq(""),
+					displaySpanName($),
+					CH.rawExpr<string>(ENDPOINT_NAME_SQL, T.string),
+				),
+				method: CH.rawExpr<string>(METHOD_SQL, T.string),
+				host: CH.rawExpr<string>(HOST_SQL, T.string),
+				route: CH.rawExpr<string>(ROUTE_SQL, T.string),
+				requestCount: CH.count(),
+				errorCount: CH.countIf($.StatusCode.eq("Error")),
+				p50DurationMs: CH.quantile(0.5)($.Duration).div(1_000_000),
+				p95DurationMs: CH.quantile(0.95)($.Duration).div(1_000_000),
+				lastSeen: CH.max_($.Timestamp),
+			}))
+			.where(($) => [
+				$.OrgId.eq(orgIdParam),
+				servicesCondition($.ServiceName, opts.serviceNames),
+				$.Timestamp.gte(param.dateTime("startTime")),
+				$.Timestamp.lte(param.dateTime("endTime")),
+				stretchCondition($.Timestamp, opts.stretches),
+				namespaceCondition($.ResourceAttributes.get("service.namespace"), opts),
+				$.IsEntryPoint.eq(1),
+				traceUserCondition($, opts.userId),
+			])
+			.groupBy("serviceName", "spanName", "method", "host", "route")
+			// Every group key, so a tie at the limit keeps the same rows on each read.
+			.orderBy(
+				["requestCount", "desc"],
+				["spanName", "asc"],
+				["route", "asc"],
+				["serviceName", "asc"],
+				["method", "asc"],
+				["host", "asc"],
+			)
+			.limit(opts.limit ?? 50)
+			.format("JSON")
+	)
 }
 
 export interface UserLogOutput {
