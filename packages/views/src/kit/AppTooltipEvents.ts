@@ -72,13 +72,20 @@ const onDocument = <K extends keyof DocumentEventMap, A = AppTooltipMessage>(
 type Covered = Option.Option<HTMLElement>
 
 /** Enter and leave for triggers under a stretched row link, which gets the pointer in their place. */
-const coveredEvents: Stream.Stream<AppTooltipMessage> = Stream.merge(
-	onDocument("pointerover", (event) => Option.some(coveredTrigger(event))),
-	onDocument("pointermove", (event) =>
-		isOnRowLink(event.target) && isHoverPointer(event)
-			? Option.some(coveredTrigger(event))
-			: Option.none(),
-	),
+const coveredEvents: Stream.Stream<AppTooltipMessage> = Stream.mergeAll(
+	[
+		onDocument("pointerover", (event) => Option.some(coveredTrigger(event))),
+		// Out of the window: nothing else is entered, so nothing else would close it.
+		onDocument("pointerout", (event) =>
+			event.relatedTarget === null ? Option.some<Covered>(Option.none()) : Option.none(),
+		),
+		onDocument("pointermove", (event) =>
+			isOnRowLink(event.target) && isHoverPointer(event)
+				? Option.some(coveredTrigger(event))
+				: Option.none(),
+		),
+	],
+	{ concurrency: "unbounded" },
 ).pipe(
 	Stream.mapAccum(
 		(): Covered => Option.none(),

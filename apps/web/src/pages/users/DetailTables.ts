@@ -43,7 +43,13 @@ import { deviceMarks, deviceName } from "./DeviceMarks"
 export type Clock = Readonly<{ nowMs: number; timeZone: string }>
 
 /** Where a tab's list stands past the rows on screen; absent when they are all there is. */
-export type Paging<M> = Readonly<{ hasMore: boolean; isLoading: boolean; isFailed: boolean; onLoadMore: M }>
+export type Paging<M> = Readonly<{
+	hasMore: boolean
+	isLoading: boolean
+	isFailed: boolean
+	isCapped?: boolean
+	onLoadMore: M
+}>
 
 /** A tab with no rows in the window. */
 export const noRows = <M>(h: Html.H<M>, text: string) => EmptyMessage(h, { dashed: true }).children(text)
@@ -75,7 +81,7 @@ const pagedTable = <M>(
 		table,
 		ListFooter(h, {
 			shown: options.shown,
-			total: options.total,
+			total: options.paging?.isCapped === true ? undefined : options.total,
 			noun: options.noun,
 			...options.paging,
 			className: "border-t border-border-subtle",

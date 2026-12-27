@@ -1,6 +1,6 @@
 import { Array as Arr } from "effect"
 import { expect, it } from "vitest"
-import { completeRows } from "../../queries/users"
+import { completeRows, numberRepeats } from "../../queries/users"
 import { foldEvents, foldTraces, type UserEvent, type UserTrace } from "./data"
 
 const trace = (atMs: number, path: string, fields: Partial<UserTrace> = {}): UserTrace => ({
@@ -51,6 +51,16 @@ it("folds events only when they say the same thing", () => {
 		event(1, { pagePath: "/docs" }),
 	])
 	expect(Arr.map(runs, (run) => run.count)).toEqual([2, 1, 1])
+})
+
+it("keeps identical lines apart, so a page never loses one", () => {
+	const rows = [{ body: "a" }, { body: "a" }, { body: "b" }, { body: "a" }]
+	expect(numberRepeats(rows, (row) => row.body)).toEqual([
+		{ body: "a" },
+		{ body: "a", repeat: 1 },
+		{ body: "b" },
+		{ body: "a", repeat: 2 },
+	])
 })
 
 it("leaves the rows at the timeline's cut to the next stretch", () => {

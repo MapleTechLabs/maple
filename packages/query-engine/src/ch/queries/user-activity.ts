@@ -422,7 +422,13 @@ export function userLogsQuery(opts: UserRawReadOpts & { readonly minSeverity?: n
 				),
 			),
 		])
-		.orderBy(["timestamp", "desc"], ["spanId", "asc"], ["body", "asc"])
+		.orderBy(
+			["timestamp", "desc"],
+			["spanId", "asc"],
+			["body", "asc"],
+			["traceId", "asc"],
+			["serviceName", "asc"],
+		)
 		.limit(opts.limit ?? 200)
 		.offset(opts.offset ?? 0)
 		.format("JSON")

@@ -118,3 +118,12 @@ test("a time under a stretched row link still shows its date, and only there", a
 	moveTo("#plain")
 	await vi.waitFor(() => expect(popup()).toBeNull(), { timeout: 3000 })
 })
+
+test("a covered time closes when the pointer leaves the window", async () => {
+	start()
+	await ready()
+	moveTo("time.covered")
+	await vi.waitFor(() => expect(popup()).not.toBeNull(), { timeout: 3000 })
+	last?.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, pointerType: "mouse" }))
+	await vi.waitFor(() => expect(popup()).toBeNull(), { timeout: 3000 })
+})

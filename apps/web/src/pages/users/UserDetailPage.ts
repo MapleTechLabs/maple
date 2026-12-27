@@ -101,8 +101,8 @@ const UserDetailDef = Html.component({
 		/** Reload's count: the window re-reads up to now on each. */
 		refreshVersion: Schema.Number,
 		isReloading: Schema.Boolean,
-		/** Load more was asked of the timeline: the stretches before the overview's are read. */
-		showsOlder: Schema.Boolean,
+		/** The overview's `olderThan` when Load more was asked: another window's timeline starts over. */
+		olderFrom: Schema.NullOr(Schema.String),
 	}),
 	message: UserDetailMessage,
 	queries: {
@@ -126,23 +126,26 @@ const UserDetailDef = Html.component({
 		sessions: {
 			query: ListUserSessions,
 			args: ({ props, queries }) => pastOverview(props, queries, "sessions"),
+			dropPrevious: true,
 		},
 		events: {
 			query: ListUserEvents,
 			args: ({ props, queries }) => pastOverview(props, queries, "events"),
+			dropPrevious: true,
 		},
 		timeline: {
 			query: ListUserTimeline,
 			args: ({ props, model, queries }) => {
 				const args = readsOf(props, queries.window, null)?.overview
 				const olderThan = valueOf(queries.overview)?.activity.olderThan
-				return model.showsOlder &&
+				return model.olderFrom === olderThan &&
 					tabOf(usersSearch(props.search)) === "activity" &&
 					args !== undefined &&
 					olderThan !== undefined
-					? { ...args, endTime: olderThan }
+					? { ...args, before: olderThan }
 					: undefined
 			},
+			dropPrevious: true,
 		},
 		traces: {
 			query: ListUserTraces,
@@ -232,10 +235,13 @@ export const groupStatsOf = (
 					group === null || group.groupId === groupId ? group : "loading",
 			})
 
-type Model = Readonly<{ refreshVersion: number; isReloading: boolean; showsOlder: boolean }>
+type Model = Readonly<{ refreshVersion: number; isReloading: boolean; olderFrom: string | null }>
 
 type PagedRead = AsyncResult.AsyncResult<
-	Readonly<{ more: Readonly<{ _tag: "Available" | "Loading" | "Failed" | "End" }> }>,
+	Readonly<{
+		more: Readonly<{ _tag: "Available" | "Loading" | "Failed" | "End" }>
+		pages: ReadonlyArray<Readonly<{ hasMore: boolean }> | Readonly<{ before: string }>>
+	}>,
 	LoadFailure
 >
 
@@ -256,6 +262,10 @@ const pagingOf = (read: PagedRead): Paging<UserDetailMessage> =>
 				hasMore: read.value.more._tag !== "End",
 				isLoading: read.waiting || read.value.more._tag === "Loading",
 				isFailed: read.value.more._tag === "Failed",
+				// Rows remain, past the deepest page the API reads.
+				isCapped:
+					read.value.more._tag === "End" &&
+					Arr.some(Arr.takeRight(read.value.pages, 1), (page) => "hasMore" in page && page.hasMore),
 				onLoadMore: UserDetailMessage.ClickedLoadMore(),
 			}
 		: {
@@ -270,7 +280,7 @@ const tabPaging = (model: Model, queries: Queries, tab: UserTab): Paging<UserDet
 	const overview = valueOf(queries.overview)
 	if (tab === "activity") {
 		if (overview?.activity.olderThan === undefined) return undefined
-		return model.showsOlder
+		return model.olderFrom === overview.activity.olderThan
 			? pagingOf(queries.timeline)
 			: {
 					hasMore: true,
@@ -411,7 +421,7 @@ const navigateTo = (userId: string, search: Search) =>
 	Navigate.make({ url: userDetailHref(userId, search), isReplace: false })
 
 export const UserDetailPageNoDeps = UserDetailDef.make({
-	init: () => ({ refreshVersion: 0, isReloading: false, showsOlder: false }),
+	init: () => ({ refreshVersion: 0, isReloading: false, olderFrom: null }),
 	update: {
 		// The window re-reads up to now; a window that cannot move (a custom range) refetches its reads.
 		ClickedReload: ($) => {
@@ -434,7 +444,9 @@ export const UserDetailPageNoDeps = UserDetailDef.make({
 		ClickedRetry: ($) => $.run(RefreshUsers.make({})),
 		ClickedLoadMore: ($) => {
 			const tab = tabOf(usersSearch($.props.search))
-			if (tab === "activity" && !$.model.showsOlder) return $.evolve({ showsOlder: true })
+			const olderThan = valueOf($.queries.overview)?.activity.olderThan ?? null
+			if (tab === "activity" && $.model.olderFrom !== olderThan)
+				return $.evolve({ olderFrom: olderThan })
 			const paged = pagedOf(tab)
 			if (paged === undefined) return $.model
 			const { hasMore, isLoading } = pagingOf($.queries[paged])

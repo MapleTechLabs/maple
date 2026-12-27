@@ -186,6 +186,13 @@ export class UserDetailRequest extends Schema.Class<UserDetailRequest>("UserDeta
 	userId: EndUserId,
 }) {}
 
+/** A stretch of the timeline: `before` is the previous one's `olderThan`, absent for the newest. */
+export class UserActivityRequest extends Schema.Class<UserActivityRequest>("UserActivityRequest")({
+	...windowFields,
+	userId: EndUserId,
+	before: Schema.optionalKey(TinybirdDateTime),
+}) {}
+
 /** The deepest offset a user's rows page to. */
 export const USER_ROWS_MAX_OFFSET = 5_000
 
@@ -348,7 +355,7 @@ export class UserActivityResponse extends Schema.Class<UserActivityResponse>("Us
 	mcpSessions: Schema.Array(UserMcpSessionItem),
 	/** Sessions, events, MCP sessions, failed or slow requests and warnings merged, the latest first, capped. */
 	activity: Schema.Array(UserActivityItem),
-	/** Older rows exist: the window's new end to read them, absent once the timeline is complete. */
+	/** Older rows exist: the `before` that reads them, absent once the timeline is complete. */
 	olderThan: Schema.optionalKey(TinybirdDateTime),
 }) {}
 
@@ -629,7 +636,7 @@ export class UsersInternalApiGroup extends HttpApiGroup.make("usersInternal")
 	)
 	.add(
 		HttpApiEndpoint.post("activity", "/activity", {
-			payload: UserDetailRequest,
+			payload: UserActivityRequest,
 			success: UserActivityResponse,
 			// The issue reads resolve fingerprints to issues in Postgres.
 			error: [...warehouseReadHttpErrors, ErrorPersistenceError],

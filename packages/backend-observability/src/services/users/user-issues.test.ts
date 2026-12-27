@@ -7,6 +7,7 @@ import { ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
 import {
 	ErrorIssueId,
 	OrgId,
+	UserActivityRequest,
 	UserDetailRequest,
 	UserId,
 	WarehouseSchemaDriftError,
@@ -21,7 +22,7 @@ import {
 	makeWarehouseServiceStub,
 } from "@maple/backend-core/warehouse/warehouse-test-support"
 
-import { readUserIssues, readUserOverview } from "./users-reads"
+import { readUserActivity, readUserIssues, readUserOverview } from "./users-reads"
 import { userIssueTotals } from "./user-issues"
 
 const asRole = Schema.decodeSync(RoleName)
@@ -213,6 +214,20 @@ it.effect("readUserIssues", () =>
 					"ServiceName IN ('checkout')",
 				)
 			}).pipe(Effect.provide([noRollup, freshDb().layer]))
+		}
+		{
+			// an older stretch of the timeline keeps an issue out until it reaches its last hit, hits whole
+			const ran: Ran = []
+			yield* Effect.gen(function* () {
+				yield* seed
+				const issuesBefore = (before: string) =>
+					Effect.map(
+						readUserActivity(tenant, new UserActivityRequest({ ...request, before })),
+						(response) => Arr.filter(response.activity, (item) => item.kind === "error"),
+					)
+				assert.lengthOf(yield* issuesBefore("2026-11-05 08:30:00"), 0)
+				assert.lengthOf(yield* issuesBefore("2026-11-05 09:30:00"), 1)
+			}).pipe(Effect.provide([warehouse([row("111", 4, "2026-11-05 09:00:00")], ran), freshDb().layer]))
 		}
 		{
 			// surfaces any other schema drift

@@ -5,6 +5,7 @@ import {
 	EndUserId,
 	ServiceNamespace,
 	USER_ROWS_MAX_OFFSET,
+	UserActivityRequest,
 	UserDetailRequest,
 	UserRowsRequest,
 	UsersAnalyticsInterval,
@@ -146,11 +147,23 @@ export const getUserOverview = Effect.fn("Users.overview")(function* ({ data }: 
 	)
 })
 
-/** One user's timeline and lists over a window; the page reads older stretches of the timeline with it. */
-export const getUserActivity = Effect.fn("Users.activity")(function* ({ data }: { data: UserDetailInput }) {
-	const input = yield* decodeInput(UserDetailInput, data, "userActivity")
+const UserActivityInput = Schema.Struct({ ...UserDetailInput.fields, before: WarehouseDateTimeString })
+
+/** A stretch of one user's timeline that ends at `before`: what the overview's own did not hold. */
+export const getUserActivity = Effect.fn("Users.activity")(function* ({
+	data,
+}: {
+	data: typeof UserActivityInput.Encoded
+}) {
+	const input = yield* decodeInput(UserActivityInput, data, "userActivity")
 	return yield* runInternalHttp("userActivity", (client) =>
-		client.usersInternal.activity({ payload: detailRequest(input) }),
+		client.usersInternal.activity({
+			payload: new UserActivityRequest({
+				...windowOf(input),
+				userId: input.userId,
+				before: input.before,
+			}),
+		}),
 	)
 })
 

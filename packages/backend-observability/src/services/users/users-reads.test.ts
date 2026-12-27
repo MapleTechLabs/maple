@@ -12,6 +12,7 @@ import {
 	resolveUsersScope,
 	severityOf,
 	signalsOf,
+	nextStretch,
 	timelineFloor,
 } from "./users-reads"
 
@@ -201,6 +202,16 @@ describe("timelineFloor", () => {
 			.toBe(6)
 		expect.soft(timelineFloor(rows(9, 8), 5, [{ rows: rows(9, 8, 7, 6, 5), limit: 9 }])).toBe(8)
 	})
+})
+
+it("nextStretch reads the floor's second again, and steps past one that fills a source alone", () => {
+	const end = Date.UTC(2026, 10, 4, 12)
+	const start = Date.UTC(2026, 10, 4, 9)
+	expect.soft(nextStretch(end - 5_400, start, end)).toBe(end - 5_000)
+	// Every row read sits in the stretch's last second: asking for it again would never move.
+	expect.soft(nextStretch(end, start, end)).toBe(end - 1_000)
+	expect.soft(nextStretch(end - 300, start, end)).toBe(end - 1_000)
+	expect.soft(nextStretch(start, start, start)).toBeNull()
 })
 
 describe("mergeServices", () => {

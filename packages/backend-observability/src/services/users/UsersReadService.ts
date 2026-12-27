@@ -1,4 +1,5 @@
 import type {
+	UserActivityRequest,
 	UserDetailRequest,
 	UserRowsRequest,
 	UsersAnalyticsIntervalRequest,
@@ -52,7 +53,7 @@ const make = Effect.gen(function* () {
 			provide(readUserOverview(tenant, request)),
 		profile: (tenant: TenantContext, request: UserDetailRequest) =>
 			provide(readUserProfile(tenant, request)),
-		activity: (tenant: TenantContext, request: UserDetailRequest) =>
+		activity: (tenant: TenantContext, request: UserActivityRequest) =>
 			provide(readUserActivity(tenant, request)),
 		issues: (tenant: TenantContext, request: UserDetailRequest) =>
 			provide(readUserIssues(tenant, request)),

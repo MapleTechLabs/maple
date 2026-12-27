@@ -1181,7 +1181,14 @@ export function userEventsQuery(scope: UsersScope, limit = 200, offset = 0) {
 				propertyValues: $.propertyValues,
 			}))
 			// A total order, so a page at an offset neither repeats nor skips a tie.
-			.orderBy(["timestamp", "desc"], ["sessionId", "asc"], ["seq", "desc"], ["name", "asc"])
+			.orderBy(
+				["timestamp", "desc"],
+				["sessionId", "asc"],
+				["seq", "desc"],
+				["name", "asc"],
+				["traceId", "asc"],
+				["propertyValues", "asc"],
+			)
 			.limit(limit)
 			.offset(offset)
 			.format("JSON")

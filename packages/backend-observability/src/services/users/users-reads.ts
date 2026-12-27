@@ -14,6 +14,7 @@ import {
 	type UserActivityItem,
 	type UserCalendarDay,
 	type UserChannel,
+	type UserActivityRequest,
 	type UserDetailRequest,
 	type UserEventItem,
 	type UserIssueItem,
@@ -959,6 +960,16 @@ export const timelineFloor = (
 	return floors.length === 0 ? null : Num.ReducerMax.combineAll(floors)
 }
 
+/**
+ * The `before` of the next stretch: the floor rounded up to the second reads work in, so that second
+ * is read whole. A second that alone fills a source is stepped past, or the timeline would never move.
+ */
+export const nextStretch = (floorMs: number, startMs: number, endMs: number): number | null => {
+	const second = Num.multiply(Math.ceil(Num.divideUnsafe(floorMs, SECOND_MS)), SECOND_MS)
+	const next = second < endMs ? second : Num.subtract(endMs, SECOND_MS)
+	return next < startMs ? null : next
+}
+
 /** The issues the user hit; `None` where errors carry no user id. */
 type IssueItems = Option.Option<ReadonlyArray<UserIssueItem>>
 
@@ -1000,7 +1011,7 @@ export const readUserProfile = (tenant: TenantContext, payload: UserDetailReques
 	)
 
 /** One user's sessions, events, MCP sessions and timeline, resolving the scope first. */
-export const readUserActivity = (tenant: TenantContext, payload: UserDetailRequest) =>
+export const readUserActivity = (tenant: TenantContext, payload: UserActivityRequest) =>
 	Effect.flatMap(scopeAndIssues(tenant, payload), ([scope, issues]) =>
 		activityIn(tenant, payload, scope, issues),
 	)
@@ -1749,7 +1760,7 @@ const readNotable = Effect.fn("UsersReads.notable")(function* (
 
 const activityIn = Effect.fn("UsersReads.activity")(function* (
 	tenant: TenantContext,
-	payload: UserDetailRequest,
+	payload: UserActivityRequest,
 	scope: CH.UsersScope,
 	issues: IssueItems,
 ) {
@@ -1757,10 +1768,12 @@ const activityIn = Effect.fn("UsersReads.activity")(function* (
 	// A user page stitches sessions from at most this many servers, so its read stays bounded.
 	const servers = Arr.take(mcpServersInScope(scope), MCP_SESSION_SERVERS_LIMIT)
 	const window = { startTime: payload.startTime, endTime: payload.endTime }
+	const before = payload.before ?? payload.endTime
+	const stretch = { ...payload, endTime: before }
 	const [sessions, events, mcpSessions, [notableTraces, notableLogs]] = yield* Effect.all(
 		[
-			readSessionRows(tenant, payload, scope, { limit: USER_LIST_LIMIT, offset: 0 }),
-			readEventRows(tenant, payload, scope, { limit: USER_EVENTS_LIMIT, offset: 0 }),
+			readSessionRows(tenant, stretch, scope, { limit: USER_LIST_LIMIT, offset: 0 }),
+			readEventRows(tenant, stretch, scope, { limit: USER_EVENTS_LIMIT, offset: 0 }),
 			Effect.map(
 				readUserMcpSessions(tenant, window, {
 					services: servers,
@@ -1782,7 +1795,7 @@ const activityIn = Effect.fn("UsersReads.activity")(function* (
 					lastSeenMs: session.lastSeenMs,
 				})),
 			),
-			readNotable(tenant, payload),
+			readNotable(tenant, stretch),
 		],
 		{ concurrency: 4 },
 	)
@@ -1794,11 +1807,18 @@ const activityIn = Effect.fn("UsersReads.activity")(function* (
 		"maple.users.notable_requests": notableTraces.length,
 		"maple.users.notable_logs": notableLogs.length,
 	})
-	const issueRows = Option.getOrElse(issues, () => [])
+	// Issues and MCP sessions total the whole window, so each lands in one stretch with its full count.
+	const beforeMs = parseWarehouseDateTime(before)
+	const inStretch = (atMs: number) => payload.before === undefined || atMs <= beforeMs
+	const issueRows = Arr.filter(
+		Option.getOrElse(issues, () => []),
+		(issue) => inStretch(issue.lastSeenMs),
+	)
+	const mcpRows = Arr.filter(mcpSessions, (session) => inStretch(session.firstSeenMs))
 	const timeline = mergeActivity({
 		sessions,
 		events,
-		mcpSessions,
+		mcpSessions: mcpRows,
 		traces: notableTraces,
 		logs: notableLogs,
 		issues: issueRows,
@@ -1806,26 +1826,23 @@ const activityIn = Effect.fn("UsersReads.activity")(function* (
 	const sources = [
 		{ rows: Arr.map(sessions, (session) => ({ atMs: session.startedMs })), limit: USER_LIST_LIMIT },
 		{ rows: events, limit: USER_EVENTS_LIMIT },
-		{
-			rows: Arr.map(mcpSessions, (session) => ({ atMs: session.firstSeenMs })),
-			limit: USER_LIST_LIMIT,
-		},
 		{ rows: notableTraces, limit: NOTABLE_LIMIT },
 		{ rows: notableLogs, limit: NOTABLE_LIMIT },
 	]
-	const total = Num.sumAll([...Arr.map(sources, ({ rows }) => rows.length), issueRows.length])
+	const total = Num.sumAll([
+		...Arr.map(sources, ({ rows }) => rows.length),
+		issueRows.length,
+		mcpRows.length,
+	])
 	const floorMs = timelineFloor(timeline, total, sources)
+	const next =
+		floorMs === null ? null : nextStretch(floorMs, parseWarehouseDateTime(payload.startTime), beforeMs)
 	return new UserActivityResponse({
 		sessions,
 		events,
 		mcpSessions,
 		activity: timeline,
-		// Rounded up to the second the window is read in: the floor's own second is read again.
-		...(floorMs !== null && {
-			olderThan: formatWarehouseDateTime(
-				Num.multiply(Math.ceil(Num.divideUnsafe(floorMs, SECOND_MS)), SECOND_MS),
-			),
-		}),
+		...(next !== null && { olderThan: formatWarehouseDateTime(next) }),
 	})
 })
 
