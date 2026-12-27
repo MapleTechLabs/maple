@@ -10,7 +10,7 @@ import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { AsyncResult } from "effect/reactivity"
-import { uptimeTabHref } from "../../../kit/uptime/commands"
+import { MONITOR_NOT_FOUND_CODE, uptimeTabHref } from "../../../kit/uptime/commands"
 import { displayStatus, requestLine } from "../../../kit/uptime/derive"
 import { appRequestsLayer } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
@@ -120,8 +120,8 @@ export const uptimeMonitorImpl: Parameters<typeof UptimeMonitorDef.make>[0] = {
 			if (monitorIdOf(props) === null) return NotFound(h, props.monitorId)
 			const failure = failureOf(h.queries.monitor)
 			const monitor = monitorOf(props, h.queries.monitor)
-			if (failure !== null && (monitor === null || failure.code === "uptime_monitor_not_found"))
-				return failure.code === "uptime_monitor_not_found"
+			if (failure !== null && (monitor === null || failure.code === MONITOR_NOT_FOUND_CODE))
+				return failure.code === MONITOR_NOT_FOUND_CODE
 					? NotFound(h, props.monitorId)
 					: DashboardPage(h, {}, [
 							ErrorState(h, {

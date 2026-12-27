@@ -17,6 +17,7 @@ import {
 	SupportedTimeZones,
 } from "../../../queries/alerts"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { RefreshUptimeMonitor } from "../../../queries/uptime"
 import { ENTRY_MODEL, UptimeFormDef, type UptimeFormModel } from "./def"
 import { SaveUptimeDraft, TestUptimeDraft, TrackMonitorCreated } from "./messages"
 import { uptimeFormImpl } from "./UptimeFormPage"
@@ -48,6 +49,7 @@ const fixtureData = (answers: UptimeFormAnswers) =>
 		ReadSessionGrants.toLayer(() =>
 			answers.isSessionPending === true ? Effect.never : answer(answers.grants),
 		),
+		RefreshUptimeMonitor.toLayer(() => Effect.void),
 		SaveUptimeDraft.toLayer(() => Effect.never),
 		TestUptimeDraft.toLayer(() => Effect.never),
 		TrackMonitorCreated.toLayer(() => Effect.void),

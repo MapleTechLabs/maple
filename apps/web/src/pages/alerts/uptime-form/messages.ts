@@ -40,6 +40,7 @@ export const UptimeFormMessage = UiSchema.TaggedEnum({
 	RemovedDestination: { id: AlertDestinationId },
 	/** The "Add destination" menu picked one. */
 	PickedDestination: { id: Schema.String },
+	ClickedRetry: {},
 	ClickedTest: {},
 	SucceededTest: { result: V2UptimeMonitorTestResult },
 	FailedTest: { failure: LoadFailure },

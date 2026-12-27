@@ -21,6 +21,7 @@ export const SloFormMessage = UiSchema.TaggedEnum({
 	RemovedDestination: { tier: Tier, id: AlertDestinationId },
 	/** A tier's "Add destination" menu picked one. */
 	PickedDestination: { tier: Tier, id: Schema.String },
+	ClickedRetry: {},
 	ClickedRetryServices: {},
 	ClickedSave: {},
 	SucceededSave: { slo: V2Slo },
