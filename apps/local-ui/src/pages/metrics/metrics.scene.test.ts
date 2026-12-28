@@ -58,6 +58,22 @@ it("local metrics", async () => {
 		}),
 	)
 
+	// the datapoint total follows the type filter, then the search
+	await scene(
+		Effect.gen(function* () {
+			const s = yield* opened("type=gauge")
+			s.loaded("list", FIXTURE_METRICS_LIST).keepPending("sparklines")
+			s.loaded("summary", [
+				{ metricType: "gauge", metricCount: 1, dataPointCount: 700 },
+				{ metricType: "sum", metricCount: 4, dataPointCount: 88 },
+			])
+			s.expect(Locator.text("700")).toExist()
+			s.props(metricsProps("q=http"))
+			s.loaded("list", FIXTURE_METRICS_LIST)
+			s.expect(Locator.text("241")).toExist()
+		}),
+	)
+
 	// an empty catalog asks the root for the metrics presence
 	await scene(
 		Effect.gen(function* () {
