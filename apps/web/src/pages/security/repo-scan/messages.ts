@@ -98,12 +98,12 @@ export class RequestRepoScan extends Command.Service<RequestRepoScan>()("repoSca
 	)
 }
 
-/** Sets a finding's triage; the findings read again. */
+/** Sets a finding's triage; the findings and each repository's open count read again. */
 export class UpdateRepoScanFinding extends Command.Service<UpdateRepoScanFinding>()("repoScan/Triage", {
 	args: { findingId: RepoScanFindingId, status: RepoScanFindingTriageStatus, reason: Schema.String },
 	success: RepoScanFindingView,
 	error: LoadFailure,
-	invalidates: () => [RepoScanFindingsTag],
+	invalidates: () => [RepoScanRepositoriesTag, RepoScanFindingsTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(

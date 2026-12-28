@@ -9,7 +9,7 @@ import {
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { type RepoScanFindingKind, RepoScanId } from "@maple/domain/repo-scan"
-import { Component } from "effect/ui"
+import { Component, Query } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
@@ -31,6 +31,7 @@ import {
 } from "../../../lab/security-repo-scan-fixture"
 import { AppRoute, hrefOf } from "../../../route"
 import { ShowToast } from "../../../app-requests"
+import { ListRepoScanRepositories } from "../../../queries/security-repo-scan"
 import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
 import { fileHrefOf } from "./derive"
 import {
@@ -121,6 +122,15 @@ const storied = (answers: Answers = {}) =>
 const forbiddenFailure = toLoadFailure(new RepoScanForbiddenError({ message: "Missing security:manage" }))
 const repositories = HtmlLocator.role("table", { name: "Repositories" })
 const inRepositories = (locator: Locator.Locator) => Locator.inside(repositories, locator)
+
+it("setting a finding aside reads the repositories' open counts again", () => {
+	const triage = UpdateRepoScanFinding.make({
+		findingId: FINDING_IDS.awsKey,
+		status: "dismissed",
+		reason: "Test key",
+	})
+	expect(Query.invalidatesEntry(triage, ListRepoScanRepositories, { orgId: "org_acme" })).toBe(true)
+})
 
 describe("security repository scan pages", () => {
 	it("entering reads the repositories and the page's kind of findings", async () => {
