@@ -259,4 +259,12 @@ describe("dashboard template query specs", () => {
 			"tidx_read",
 		])
 	})
+
+	it("adds a consumer group's lag up over its topics", () => {
+		const [lag] = queriesOf("kafka-overview", "consumer-lag")
+		expect(buildTimeseriesQuerySpec(decodeQueryDraft(lag)).query).toMatchObject({
+			metric: "max",
+			spaceAggregation: "sum",
+		})
+	})
 })
