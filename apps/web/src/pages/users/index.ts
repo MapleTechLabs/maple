@@ -1,11 +1,20 @@
 import { defineNativePage, type NativePageSpec } from "../../island"
 import { DEFAULT_PRESET as DETAIL_DEFAULT_PRESET, detailInputs } from "./detail-search"
-import { DEFAULT_PRESET, facetsInputs, isGrouped, listInputs } from "./list-search"
+import {
+	DEFAULT_PRESET,
+	facetsInputs,
+	isGrouped,
+	isOverview,
+	listInputs,
+	OVERVIEW_PRESET,
+	overviewReads,
+	pageSearch,
+} from "./list-search"
 import { UserDetailPage, UserDetailProps } from "./UserDetailPage"
 import { UsersListPage, UsersListProps } from "./UsersListPage"
 import { resolveUsersWindow, usersSearch } from "./window"
 import { preloadQuery } from "../../queries/define"
-import { ListUsers } from "../../queries/users"
+import { GetUsersActivity, GetUsersLifecycle, ListUsers } from "../../queries/users"
 import { GetUsersFacets } from "../../queries/users"
 import { GetUserOverview } from "../../queries/users"
 
@@ -37,10 +46,18 @@ export const usersListPageSpec: NativePageSpec<"Users", typeof UsersListProps.Ty
 	propsSchema: UsersListProps,
 	props: (route, envelope) => ({ search: route.search, ...envelope }),
 	breadcrumbs: [{ label: "Users", isPageHeading: true }],
-	// A directory link warms the list (or nothing when grouped) and the facets.
+	// An overview link warms its stats and charts; a list's, the list (nothing when grouped) and the facets.
 	preload: (route, envelope, nowMs) => {
-		const search = usersSearch(route.search)
+		const search = pageSearch(route.search)
 		const { orgId, pinnedNamespace, timeZone } = envelope.context
+		if (isOverview(search)) {
+			const window = preloadWindow(search, OVERVIEW_PRESET, timeZone, nowMs)
+			const { activity, lifecycle } = overviewReads(search, window, orgId, pinnedNamespace)
+			return [
+				...(activity === undefined ? [] : [preloadQuery(GetUsersActivity, activity)]),
+				...(lifecycle === undefined ? [] : [preloadQuery(GetUsersLifecycle, lifecycle)]),
+			]
+		}
 		const window = preloadWindow(search, DEFAULT_PRESET, timeZone, nowMs)
 		return [
 			...(isGrouped(search)

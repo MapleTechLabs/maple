@@ -4344,7 +4344,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		sampleValues: { orgId: ORG_ID },
 	},
 
-	// User analytics (`/users?view=analytics`): each read once over every row and once narrowed to a
+	// User analytics (`/users`): each read once over every row and once narrowed to a
 	// namespace and a service, which splits the scope predicate by the row's origin.
 	{
 		module: "user-analytics",

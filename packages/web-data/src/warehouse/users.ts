@@ -207,7 +207,7 @@ export const getUserCalendar = Effect.fn("Users.calendar")(function* ({ data }: 
 	)
 })
 
-// The analytics view (`/users?view=analytics`).
+// The analytics view (`/users`).
 
 const UsersAnalyticsInput = Schema.Struct({
 	...UsersWindowInput.fields,

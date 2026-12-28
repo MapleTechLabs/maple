@@ -411,7 +411,7 @@ Query Insights per statement stays raw. `apps/cli/test/gcp-metrics-hourly.test.t
 and origin, where bit `n` of `Days` is day `n + 1` of `Month`. Its two views fold
 `user_activity_daily` (spans and logs, origin `telemetry`) and `product_events` (origin `events`) into
 it with `groupBitOr`, so a day written twice is the same day and a backfill chunk can split a month.
-Every read of the Users page's Analytics tab (`ch/queries/user-analytics.ts`) goes through it.
+Every read of the Users page's Overview tab (`ch/queries/user-analytics.ts`) goes through it.
 
 Lifecycle and retention look a year back to tell a user's first day. Read from the sources that is
 every `user_activity_daily` row and every product event of the year, grouped by user and day.

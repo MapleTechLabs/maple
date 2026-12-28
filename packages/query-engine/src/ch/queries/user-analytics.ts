@@ -1,4 +1,4 @@
-// Analytics over identified end users (`/users?view=analytics`): who was active each day, who
+// Analytics over identified end users (`/users`): who was active each day, who
 // came back, and who left.
 //
 // Every read is over `user_active_days`: one row per user, month, service and origin, whose `Days`

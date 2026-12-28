@@ -18,7 +18,6 @@ import { PinnedNamespaceNotice } from "@maple/views/kit/filters/PinnedNamespaceN
 import { Icon } from "@maple/views/kit/Icon"
 import { MiniBars } from "@maple/views/kit/MiniBars"
 import { SearchInput } from "@maple/views/kit/SearchInput"
-import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
@@ -38,7 +37,7 @@ import {
 import { channelSummary, groupLabel, perUserText, type UserRow } from "./data"
 import { SignalTags, signalLane, UserAvatar, UserNameBlock } from "./ViewKit"
 
-// `/users`: every end user the SDKs identified in the window, most recently seen first.
+// `/users?view=people` and `view=groups`: every end user the SDKs identified in the window, most recently seen first.
 
 /** The rail's state: the toggles and the facet picks (a pinned namespace overrides `namespaces`). */
 export type UsersFilters = Readonly<{
@@ -80,9 +79,6 @@ export type UsersGroupSummary = Readonly<{
 /** The strip's counts, or why it has none: still loading, or the facets read failed. */
 export type UsersSummaryState = UsersSummary | UsersGroupSummary | "loading" | "failed"
 
-/** What one directory row is: a user, or a group of them. */
-export type UsersGroupBy = "none" | "group"
-
 /** One group in the group view; `groupId` `null` is the users in none. */
 export type UsersGroupRow = Readonly<{
 	groupId: string | null
@@ -100,8 +96,6 @@ export type UsersListOptions<M> = Readonly<{
 	nowMs: number
 	timeZone: string
 	filters: UsersFilters
-	groupBy: UsersGroupBy
-	onGroupBy: (groupBy: UsersGroupBy) => M
 	/** The summary strip's scope: the org pin only, as the facets read it; empty is every namespace. */
 	scope: ReadonlyArray<string>
 	onSearch: (value: string) => M
@@ -278,26 +272,14 @@ const SummaryRail = <M>(h: Html.H<M>, summary: UsersSummaryState, scope: Readonl
 						),
 			)
 
-const GROUP_BY_OPTIONS = [
-	{ value: "none", label: "Users" },
-	{ value: "group", label: "Groups" },
-] as const
-
-/** The directory's search box and its row kind; they stay above the empty state a search with no matches shows. */
+/** The lists' search box; it stays above the empty state a search with no matches shows. */
 export const UsersToolbar = <M>(
 	h: Html.H<M>,
-	options: Pick<UsersListOptions<M>, "filters" | "onSearch" | "onClearSearch" | "groupBy" | "onGroupBy">,
+	options: Pick<UsersListOptions<M>, "filters" | "onSearch" | "onClearSearch">,
 ) =>
 	// The page scrolls edge to edge (the flush stat rail), so the toolbar pads to the gutter itself.
 	ListToolbar(h, {
 		className: "px-(--page-gutter) pt-3",
-		leading: SegmentedSelect(h, {
-			size: "sm",
-			ariaLabel: "Group by",
-			value: options.groupBy,
-			onChange: options.onGroupBy,
-			options: GROUP_BY_OPTIONS,
-		}),
 		trailing: [
 			SearchInput(h, {
 				id: "users-search",

@@ -498,7 +498,7 @@ export class UserCalendarResponse extends Schema.Class<UserCalendarResponse>("Us
 	indexed: Schema.Boolean,
 }) {}
 
-// --- analytics (`/users?view=analytics`) ----------------------------------------------------------
+// --- analytics (`/users`) ----------------------------------------------------------
 
 const serviceName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255))
 

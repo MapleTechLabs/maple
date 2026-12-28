@@ -838,23 +838,21 @@ export const ReplaysSearch = Schema.Struct({
 	...TimeRangeSearchFields,
 })
 
-/** `/users`: the directory's search, toggles and facet picks (a pinned namespace overrides `namespaces`). */
+/** `/users`: the tab, and the lists' search, toggles and facet picks (a pinned namespace overrides `namespaces`). */
 export const UsersSearch = Schema.Struct({
 	q: StringParam,
 	hasErrors: BooleanParam,
 	hasReplay: BooleanParam,
 	namespaces: OptionalStringArrayParam,
 	groups: OptionalStringArrayParam,
-	/** `group`: one row per `identify()` group instead of per user. */
+	/** An old link's spelling of `view=groups`; read, never written. */
 	groupBy: Schema.optional(Schema.Literal("group")),
-	/** The services the analytics view is narrowed to, under the namespaces in effect. */
+	/** The services the overview is narrowed to, under the namespaces in effect. */
 	services: OptionalStringArrayParam,
-	/** `analytics`: active users, retention and engagement instead of the directory. */
-	view: Schema.optional(Schema.Literal("analytics")),
-	/** The retention grid's cohort interval on the analytics view; absent is `week`. */
-	retention: Schema.optional(Schema.Literals(["day", "week", "month"])),
-	/** The lifecycle chart's bucket on the analytics view; absent is `day`. */
-	lifecycle: Schema.optional(Schema.Literals(["day", "week", "month"])),
+	/** The tab; absent is the overview, unless a filter only the lists have is set. `analytics`: an old link to the overview. */
+	view: Schema.optional(Schema.Literals(["overview", "people", "groups", "analytics"])),
+	/** The overview's bucket, for its stats, its chart and its cohorts; absent is `week`. */
+	interval: Schema.optional(Schema.Literals(["day", "week", "month"])),
 	...TimeRangeSearchFields,
 })
 

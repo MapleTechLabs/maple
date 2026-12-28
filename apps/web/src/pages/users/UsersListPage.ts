@@ -1,7 +1,6 @@
 /** `/users`: the end users the SDKs identified. One instance per org; search changes arrive as props. */
 import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { AREA_CHART_TOKENS } from "@maple/views/charts/area-chart"
 
@@ -15,8 +14,8 @@ import {
 	updateFilterSections,
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
-import { VStack } from "@maple/views/kit/Stack"
-import { Number as Num, Array as Arr, Option, Record as Rec, Schema, Stream } from "effect"
+import { HStack, VStack } from "@maple/views/kit/Stack"
+import { Number as Num, Array as Arr, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { docsUrl } from "../../kit/docs"
@@ -43,45 +42,51 @@ import {
 	LoadHighlighter,
 	ReadSignalPresence,
 	type ResolvedWindow,
+	type RetentionInterval,
+	type UsersActivityData,
 	ResolveUsersWindow,
 	type UsersFacetsData,
 } from "../../queries/users"
 import {
 	CompleteUsersReloadSpin,
 	DebounceUsersQuery,
+	OverviewMetric,
 	ReadUsersFilterSections,
 	RefreshUsers,
 	UsersListMessage,
 } from "./list-messages"
-import { ACTIVE_SERIES, countedThrough, hasNoActivity } from "./analytics"
-import { type Read, UsersAnalyticsBody, UsersAnalyticsRail } from "./AnalyticsView"
+import { countedThrough, DEFAULT_INTERVAL, hasNoActivity } from "./analytics"
+import { OverviewIntervalSelect, type Read, UsersAnalyticsRail, UsersOverviewBody } from "./AnalyticsView"
 import {
-	analyticsReads,
 	clearedFilters,
 	defaultPresetOf,
 	directoryReads,
 	groupUsersHref,
-	isAnalytics,
-	isScoped,
+	intervalOf,
 	isGrouped,
+	isOverview,
+	isScoped,
+	overviewReads,
+	pageSearch,
+	peopleFacetsInputs,
 	pickedGroup,
-	lifecycleIntervalOf,
 	pinScope,
-	retentionIntervalOf,
 	type Search,
 	serviceScope,
 	searchHref,
 	textValue,
 	toggled,
+	type UsersView,
+	USERS_VIEWS,
 	userHref,
 	viewHref,
+	viewOf,
 	WIDE_PRESET,
 } from "./list-search"
 import {
 	type UsersFacets,
 	UsersFilterRail,
 	type UsersFilters,
-	type UsersGroupBy,
 	UsersGroupsBody,
 	UsersListBody,
 	type UsersRailFacets,
@@ -89,15 +94,15 @@ import {
 	type UsersSummaryState,
 	UsersToolbar,
 } from "./ListView"
-import { NoUsersState, UsersLoading } from "./States"
-import { USERS_PRESETS, usersSearch } from "./window"
+import { NoActivityState, NoUsersState, UsersLoading } from "./States"
+import { USERS_PRESETS } from "./window"
 import { matchRead } from "../../queries/result"
 
 export const UsersListProps = nativePageProps({ search: UsersSearch })
 type UsersListProps = typeof UsersListProps.Type
 
 /** The warehouse keeps a year of days per user, so that is the widest cohort window. */
-const ANALYTICS_MAX_RANGE_SECONDS = Num.multiply(Num.multiply(366, 24), 3600)
+const OVERVIEW_MAX_RANGE_SECONDS = Num.multiply(Num.multiply(366, 24), 3600)
 
 const DESCRIPTION =
 	"People your SDKs identified with identify() or a user.id attribute: their sessions, errors, requests and events."
@@ -110,37 +115,53 @@ const UsersListModel = Schema.Struct({
 	/** Reload's count: the window re-reads up to now on each. */
 	refreshVersion: Schema.Number,
 	isReloading: Schema.Boolean,
-	/** The analytics view's plots. */
-	activeChart: Chart.Model,
-	lifecycleChart: Chart.Model,
+	/** The overview's picked stat, and the chart that draws it. */
+	metric: OverviewMetric,
+	chart: Chart.Model,
 })
 type Model = typeof UsersListModel.Type
 
-/** The colours the active users chart's series resolve to, plus the chart's own. */
-const THEME_TOKENS: ReadonlyArray<string> = [
-	...new Set([...AREA_CHART_TOKENS, ...resolveSeriesColors(Rec.values(ACTIVE_SERIES)).values()]),
-]
-
-/** The directory's reads once the window resolved; none before, none on the analytics view. */
+/** The directory's reads once the window resolved; none before, none on the overview. */
 const readsOf = (props: UsersListProps, window: AsyncResult.AsyncResult<ResolvedWindow>) =>
-	AsyncResult.isSuccess(window) && !isAnalytics(props.search)
+	AsyncResult.isSuccess(window) && !isOverview(props.search)
 		? directoryReads(
-				usersSearch(props.search),
+				pageSearch(props.search),
 				window.value.window,
 				props.context.orgId,
 				props.context.pinnedNamespace,
 			)
 		: undefined
 
-/** The analytics view's reads once the window resolved; none before, none on the directory. */
-const analyticsReadsOf = (props: UsersListProps, window: AsyncResult.AsyncResult<ResolvedWindow>) =>
+/** The overview's reads once the window resolved; none before, none on the lists. */
+const overviewReadsOf = (props: UsersListProps, window: AsyncResult.AsyncResult<ResolvedWindow>) =>
 	AsyncResult.isSuccess(window)
-		? analyticsReads(
-				usersSearch(props.search),
+		? overviewReads(
+				pageSearch(props.search),
 				window.value.window,
 				props.context.orgId,
 				props.context.pinnedNamespace,
 			)
+		: undefined
+
+/** The People tab's facets, read when an unscoped overview comes back empty; else none. */
+const emptyCheckOf = (
+	props: UsersListProps,
+	window: AsyncResult.AsyncResult<ResolvedWindow>,
+	activity: AsyncResult.AsyncResult<UsersActivityData, LoadFailure>,
+) =>
+	isOverview(props.search) &&
+	!isScoped(props.search) &&
+	AsyncResult.isSuccess(window) &&
+	AsyncResult.isSuccess(activity) &&
+	hasNoActivity(activity.value)
+		? {
+				orgId: props.context.orgId,
+				...peopleFacetsInputs(
+					window.value.nowMs,
+					props.context.timeZone,
+					props.context.pinnedNamespace,
+				),
+			}
 		: undefined
 
 const UsersListDef = Html.component({
@@ -152,7 +173,7 @@ const UsersListDef = Html.component({
 		window: {
 			query: ResolveUsersWindow,
 			args: ({ props, model }) => {
-				const search = usersSearch(props.search)
+				const search = pageSearch(props.search)
 				return {
 					startTime: search.startTime,
 					endTime: search.endTime,
@@ -167,37 +188,39 @@ const UsersListDef = Html.component({
 			query: ListUserGroups,
 			args: ({ props, queries }) => readsOf(props, queries.window)?.groups,
 		},
-		facets: {
-			query: GetUsersFacets,
-			args: ({ props, queries }) => readsOf(props, queries.window)?.facets,
-		},
 		presence: { query: ReadSignalPresence, args: ({ props }) => ({ orgId: props.context.orgId }) },
 		// The empty directory's code sample is coloured once the highlighter loads.
 		highlighter: { query: LoadHighlighter, args: () => ({}) },
 		activity: {
 			query: GetUsersActivity,
-			args: ({ props, queries }) => analyticsReadsOf(props, queries.window)?.activity,
+			args: ({ props, queries }) => overviewReadsOf(props, queries.window)?.activity,
+		},
+		facets: {
+			query: GetUsersFacets,
+			args: ({ props, queries }) =>
+				readsOf(props, queries.window)?.facets ??
+				emptyCheckOf(props, queries.window, queries.activity),
 		},
 		retention: {
 			query: GetUsersRetention,
-			args: ({ props, queries }) => analyticsReadsOf(props, queries.window)?.retention,
+			args: ({ props, queries }) => overviewReadsOf(props, queries.window)?.retention,
 		},
 		scopes: {
 			query: GetUsersScopes,
-			args: ({ props, queries }) => analyticsReadsOf(props, queries.window)?.scopes,
+			args: ({ props, queries }) => overviewReadsOf(props, queries.window)?.scopes,
 		},
 		lifecycle: {
 			query: GetUsersLifecycle,
-			args: ({ props, queries }) => analyticsReadsOf(props, queries.window)?.lifecycle,
+			args: ({ props, queries }) => overviewReadsOf(props, queries.window)?.lifecycle,
 		},
 		// The charts' host and colours load only where there are charts.
 		chartRuntime: {
 			query: LoadChartRuntime,
-			args: ({ props }) => (isAnalytics(props.search) ? {} : undefined),
+			args: ({ props }) => (isOverview(props.search) ? {} : undefined),
 		},
 		themeColors: {
 			query: ReadThemeColors,
-			args: ({ props }) => (isAnalytics(props.search) ? { tokens: THEME_TOKENS } : undefined),
+			args: ({ props }) => (isOverview(props.search) ? { tokens: AREA_CHART_TOKENS } : undefined),
 		},
 	},
 })
@@ -305,15 +328,10 @@ const hasNoTelemetry = (presence: Queries["presence"]): boolean =>
 const isWidestWindow = (search: Search): boolean =>
 	search.startTime !== undefined || search.timePreset === WIDE_PRESET
 
-const groupByOf = (search: Search): UsersGroupBy => (isGrouped(search) ? "group" : "none")
-
 const searchOptions = (search: Search, model: Model) => ({
 	filters: filtersOf(search, model.query),
 	onSearch: (value: string) => UsersListMessage.ChangedQuery({ value }),
 	onClearSearch: UsersListMessage.ClickedClearQuery(),
-	groupBy: groupByOf(search),
-	onGroupBy: (groupBy: UsersGroupBy) =>
-		UsersListMessage.ClickedGroupBy({ groupBy: groupBy === "none" ? null : groupBy }),
 })
 
 type H = Html.H<UsersListMessage>
@@ -355,9 +373,9 @@ const OnRamp = (h: H, state: BodyState) =>
 		? SignalEmpty(h, state, { isFiltered: false, onClearFilters: UsersListMessage.ClickedClearFilters() })
 		: NoUsersState(h, {
 				docsHref: docsUrl("identifyingUsers"),
-				// The analytics view opens on a quarter, which the month this offers would only narrow.
+				// The overview opens on a quarter, which the month this offers would only narrow.
 				onWidenRange:
-					isAnalytics(state.search) || isWidestWindow(state.search)
+					isOverview(state.search) || isWidestWindow(state.search)
 						? undefined
 						: UsersListMessage.ClickedWidenRange(),
 			})
@@ -414,7 +432,7 @@ const ListBody = (h: H, state: BodyState) =>
 					}),
 	})
 
-/** A read as the analytics view takes it. */
+/** A read as the overview takes it. */
 const readOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): Read<A> =>
 	matchRead<A, Read<A>>(result, {
 		onEmpty: () => "loading",
@@ -422,8 +440,36 @@ const readOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): Read<A> =>
 		onData: (value) => value,
 	})
 
-const AnalyticsBody = (h: H, state: BodyState) => {
+/** A read of the interval on screen: the last one's numbers never show under the new one's labels. */
+const readAt = <A extends Readonly<{ interval: RetentionInterval }>>(
+	result: AsyncResult.AsyncResult<A, LoadFailure>,
+	interval: RetentionInterval,
+): Read<A> =>
+	matchRead<A, Read<A>>(result, {
+		onEmpty: () => "loading",
+		onFailure: (failure) => ({ failure }),
+		onData: (value) => (value.interval === interval ? value : "loading"),
+	})
+
+/** Nothing to chart: the on-ramp, unless the People tab does list somebody (session replays alone). */
+const EmptyOverview = (h: H, state: BodyState) =>
+	matchRead(state.queries.facets, {
+		onEmpty: () => UsersLoading(h),
+		onFailure: (failure) =>
+			ErrorState(h, {
+				failure,
+				title: "Couldn't load users",
+				onRetry: UsersListMessage.ClickedRetry(),
+			}),
+		onData: (facets) =>
+			facets.identified > 0
+				? NoActivityState(h, { peopleHref: viewHref("people", state.search) })
+				: OnRamp(h, state),
+	})
+
+const OverviewBody = (h: H, state: BodyState) => {
 	const activity = readOf(state.queries.activity)
+	const interval = intervalOf(state.search)
 	// Nobody identified yet: the same on-ramp the empty directory shows, not a page of zeros.
 	if (typeof activity === "object" && "days" in activity && hasNoActivity(activity))
 		// A scope nobody was active in says so and offers to clear it; no scope is the on-ramp. The
@@ -433,45 +479,45 @@ const AnalyticsBody = (h: H, state: BodyState) => {
 					isFiltered: true,
 					onClearFilters: UsersListMessage.ClickedClearFilters(),
 				})
-			: OnRamp(h, state)
+			: EmptyOverview(h, state)
 	const theme =
 		AsyncResult.isSuccess(state.queries.chartRuntime) && AsyncResult.isSuccess(state.queries.themeColors)
 			? state.queries.themeColors.value
 			: null
-	return UsersAnalyticsBody(h, {
+	return UsersOverviewBody(h, {
 		activity,
-		retention: readOf(state.queries.retention),
-		lifecycle: readOf(state.queries.lifecycle),
-		lifecycleInterval: lifecycleIntervalOf(state.search),
-		onLifecycleInterval: (interval) => UsersListMessage.PickedLifecycleInterval({ interval }),
-		interval: retentionIntervalOf(state.search),
+		retention: readAt(state.queries.retention, interval),
+		lifecycle: readAt(state.queries.lifecycle, interval),
+		interval,
+		metric: state.model.metric,
+		onMetric: (metric) => UsersListMessage.PickedMetric({ metric }),
 		env: theme === null ? null : { theme },
 		throughMs: AsyncResult.isSuccess(state.queries.window)
 			? countedThrough(state.nowMs, toEpochMs(state.queries.window.value.window.endTime))
 			: state.nowMs,
-		charts: { active: state.model.activeChart, lifecycle: state.model.lifecycleChart },
-		onChart: (chart, message) => UsersListMessage.GotChartMessage({ chart, message }),
-		onInterval: (interval) => UsersListMessage.PickedRetentionInterval({ interval }),
+		chart: state.model.chart,
+		onChart: (message) => UsersListMessage.GotChartMessage({ message }),
 		onRetry: UsersListMessage.ClickedRetry(),
 	})
 }
 
-const VIEW_TABS = [
-	{ key: "directory", label: "Directory" },
-	{ key: "analytics", label: "Analytics" },
-] as const
+const VIEW_LABEL = {
+	overview: "Overview",
+	people: "People",
+	groups: "Groups",
+} as const satisfies Record<UsersView, string>
 
 const ViewTabs = (h: H, search: Search) => {
-	const active = isAnalytics(search) ? "analytics" : "directory"
+	const active = viewOf(search)
 	return LinkTabStrip(
 		h,
 		"Users views",
-		Arr.map(VIEW_TABS, (tab) => ({
-			key: tab.key,
-			href: viewHref(tab.key, search),
-			label: tab.label,
-			isCurrent: tab.key === active,
-			isRouteActive: tab.key === active,
+		Arr.map(USERS_VIEWS, (view) => ({
+			key: view,
+			href: viewHref(view, search),
+			label: VIEW_LABEL[view],
+			isCurrent: view === active,
+			isRouteActive: view === active,
 		})),
 	)
 }
@@ -482,6 +528,13 @@ const ViewTabs = (h: H, search: Search) => {
  */
 const navigateTo = (search: Search, query: string, isReplace = false) =>
 	Navigate.make({ url: searchHref({ ...search, q: textValue(query) }), isReplace })
+
+/** A chart with nothing read, pinned or hidden; the measured box stays, as its mount is not re-run. */
+const resetChart = (chart: Chart.Model): Chart.Model => ({
+	...Chart.init(),
+	containerWidth: chart.containerWidth,
+	containerHeight: chart.containerHeight,
+})
 
 /** A new debounce run for the typed query: an earlier one that lands later commits nothing. */
 const typed = ($: { readonly model: Model }, query: string) => {
@@ -500,8 +553,8 @@ export const UsersListPageNoDeps = UsersListDef.make({
 			filterSections: initFilterSections(),
 			refreshVersion: 0,
 			isReloading: false,
-			activeChart: Chart.init(),
-			lifecycleChart: Chart.init(),
+			metric: "active",
+			chart: Chart.init(),
 		}).run(ReadUsersFilterSections()),
 	update: {
 		ChangedQuery: ($, { value }) => {
@@ -516,16 +569,12 @@ export const UsersListPageNoDeps = UsersListDef.make({
 			textValue($.model.query) === textValue(q) ? $.model : $.evolve({ query: q }),
 		CompletedQueryDebounce: ($, { generation }) => {
 			if (generation !== $.model.queryGeneration) return $.model
-			const search = usersSearch($.props.search)
+			const search = pageSearch($.props.search)
 			const q = textValue($.model.query)
 			return q === search.q ? $.model : $.run(navigateTo(search, $.model.query, true))
 		},
-		ClickedGroupBy: ($, { groupBy }) =>
-			$.run(
-				navigateTo({ ...usersSearch($.props.search), groupBy: groupBy ?? undefined }, $.model.query),
-			),
 		ToggledErrors: ($) => {
-			const search = usersSearch($.props.search)
+			const search = pageSearch($.props.search)
 			return $.run(
 				navigateTo(
 					{ ...search, hasErrors: search.hasErrors === true ? undefined : true },
@@ -534,7 +583,7 @@ export const UsersListPageNoDeps = UsersListDef.make({
 			)
 		},
 		ToggledReplay: ($) => {
-			const search = usersSearch($.props.search)
+			const search = pageSearch($.props.search)
 			return $.run(
 				navigateTo(
 					{ ...search, hasReplay: search.hasReplay === true ? undefined : true },
@@ -543,31 +592,31 @@ export const UsersListPageNoDeps = UsersListDef.make({
 			)
 		},
 		ToggledNamespace: ($, { name }) => {
-			const search = usersSearch($.props.search)
+			const search = pageSearch($.props.search)
 			return $.run(
 				navigateTo({ ...search, namespaces: toggled(search.namespaces, name) }, $.model.query),
 			)
 		},
 		ToggledService: ($, { name }) => {
-			const search = usersSearch($.props.search)
+			const search = pageSearch($.props.search)
 			return $.run(navigateTo({ ...search, services: toggled(search.services, name) }, $.model.query))
 		},
 		ToggledGroup: ($, { name }) => {
-			const search = usersSearch($.props.search)
+			const search = pageSearch($.props.search)
 			return $.run(navigateTo({ ...search, groups: toggled(search.groups, name) }, $.model.query))
 		},
 		ClickedClearFilters: ($) =>
-			$.run(navigateTo(clearedFilters(usersSearch($.props.search)), $.model.query)),
+			$.run(navigateTo(clearedFilters(pageSearch($.props.search)), $.model.query)),
 		ClickedClearSearchAndFilters: ($) =>
 			$.evolve({ query: "", queryGeneration: Num.increment($.model.queryGeneration) }).run(
-				navigateTo(clearedFilters(usersSearch($.props.search)), ""),
+				navigateTo(clearedFilters(pageSearch($.props.search)), ""),
 			),
 		ClickedClearNamespacePin: ($) => $.run(PinNamespace.make({ maybeNamespace: Option.none() })),
 		ClickedResetTimeRange: ($) =>
 			$.run(
 				navigateTo(
 					{
-						...usersSearch($.props.search),
+						...pageSearch($.props.search),
 						startTime: undefined,
 						endTime: undefined,
 						timePreset: defaultPresetOf($.props.search),
@@ -579,7 +628,7 @@ export const UsersListPageNoDeps = UsersListDef.make({
 			$.run(
 				navigateTo(
 					{
-						...usersSearch($.props.search),
+						...pageSearch($.props.search),
 						startTime: undefined,
 						endTime: undefined,
 						timePreset: WIDE_PRESET,
@@ -598,7 +647,7 @@ export const UsersListPageNoDeps = UsersListDef.make({
 			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
 		ClickedRetry: ($) => $.run(RefreshUsers.make({})),
 		PickedTimeRange: ($, { patch }) =>
-			$.run(navigateTo({ ...usersSearch($.props.search), ...patch }, $.model.query)),
+			$.run(navigateTo({ ...pageSearch($.props.search), ...patch }, $.model.query)),
 		RejectedTimeRange: ($, { maxRangeSeconds }) =>
 			$.run(
 				ShowToast.make({
@@ -614,26 +663,16 @@ export const UsersListPageNoDeps = UsersListDef.make({
 		ReadRememberedSections: ($, { remembered }) =>
 			$.evolve({ filterSections: withRemembered($.model.filterSections, remembered) }),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
-		GotChartMessage: ($, { chart, message }) =>
-			chart === "active"
-				? $.evolve({ activeChart: Chart.update($.model.activeChart, message) })
-				: $.evolve({ lifecycleChart: Chart.update($.model.lifecycleChart, message) }),
-		PickedLifecycleInterval: ($, { interval }) =>
-			$.run(
+		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
+		// Another stat draws another chart, so what was hovered or pinned goes with the old one.
+		PickedMetric: ($, { metric }) =>
+			metric === $.model.metric ? $.model : $.evolve({ metric, chart: resetChart($.model.chart) }),
+		PickedInterval: ($, { interval }) =>
+			$.evolve({ chart: resetChart($.model.chart) }).run(
 				navigateTo(
 					{
-						...usersSearch($.props.search),
-						lifecycle: interval === "day" ? undefined : interval,
-					},
-					$.model.query,
-				),
-			),
-		PickedRetentionInterval: ($, { interval }) =>
-			$.run(
-				navigateTo(
-					{
-						...usersSearch($.props.search),
-						retention: interval === "week" ? undefined : interval,
+						...pageSearch($.props.search),
+						interval: interval === DEFAULT_INTERVAL ? undefined : interval,
 					},
 					$.model.query,
 				),
@@ -647,9 +686,9 @@ export const UsersListPageNoDeps = UsersListDef.make({
 	],
 	view: (h, model) => {
 		const props = h.props
-		const search = usersSearch(props.search)
+		const search = pageSearch(props.search)
 		const queries = h.queries
-		const analytics = isAnalytics(search)
+		const overview = isOverview(search)
 		const defaultPreset = defaultPresetOf(search)
 		const window = AsyncResult.isSuccess(queries.window) ? queries.window.value.window : null
 		const state: BodyState = {
@@ -666,7 +705,7 @@ export const UsersListPageNoDeps = UsersListDef.make({
 				title: "Users",
 				description: DESCRIPTION,
 				tabs: ViewTabs(h, search),
-				filters: analytics
+				filters: overview
 					? UsersAnalyticsRail(h, {
 							scopes: readOf(queries.scopes),
 							namespaces: search.namespaces ?? [],
@@ -694,41 +733,48 @@ export const UsersListPageNoDeps = UsersListDef.make({
 							onClearNamespacePin: UsersListMessage.ClickedClearNamespacePin(),
 							onClearAll: UsersListMessage.ClickedClearFilters(),
 						}),
-				actions: TimeControls(h, {
-					search,
-					defaultPreset,
-					window,
-					timeZone: props.context.timeZone,
-					onReset: UsersListMessage.ClickedResetTimeRange(),
-					onReload: UsersListMessage.ClickedReload(),
-					isReloading: model.isReloading,
-					trigger: (label) =>
-						TimeRangePicker(h, {
-							props: {
-								id: "users-time-range",
-								label,
-								selectedPreset:
-									search.timePreset ??
-									(search.startTime === undefined ? defaultPreset : undefined),
-								presets: analytics ? DAY_RANGE_PRESET_VALUES : USERS_PRESETS,
-								startTime: search.startTime,
-								endTime: search.endTime,
-								maxRangeSeconds: analytics ? ANALYTICS_MAX_RANGE_SECONDS : undefined,
-							},
-							onEmit: (event) =>
-								TimeRangePickerEvents.match(event, {
-									PickedRange: ({ patch }) => UsersListMessage.PickedTimeRange({ patch }),
-									RejectedRange: ({ maxRangeSeconds }) =>
-										UsersListMessage.RejectedTimeRange({ maxRangeSeconds }),
-								}),
-						}),
-				}),
+				actions: HStack(h, { gap: "2", wrap: true }).children(
+					overview &&
+						OverviewIntervalSelect(h, intervalOf(search), (interval) =>
+							UsersListMessage.PickedInterval({ interval }),
+						),
+					TimeControls(h, {
+						search,
+						defaultPreset,
+						window,
+						timeZone: props.context.timeZone,
+						onReset: UsersListMessage.ClickedResetTimeRange(),
+						onReload: UsersListMessage.ClickedReload(),
+						isReloading: model.isReloading,
+						trigger: (label) =>
+							TimeRangePicker(h, {
+								props: {
+									id: "users-time-range",
+									label,
+									selectedPreset:
+										search.timePreset ??
+										(search.startTime === undefined ? defaultPreset : undefined),
+									presets: overview ? DAY_RANGE_PRESET_VALUES : USERS_PRESETS,
+									startTime: search.startTime,
+									endTime: search.endTime,
+									maxRangeSeconds: overview ? OVERVIEW_MAX_RANGE_SECONDS : undefined,
+								},
+								onEmit: (event) =>
+									TimeRangePickerEvents.match(event, {
+										PickedRange: ({ patch }) =>
+											UsersListMessage.PickedTimeRange({ patch }),
+										RejectedRange: ({ maxRangeSeconds }) =>
+											UsersListMessage.RejectedTimeRange({ maxRangeSeconds }),
+									}),
+							}),
+					}),
+				),
 				scrollClassName: "p-0",
 				rails: railSheetsOf(props, UsersListMessage.ClosedRailSheet()),
 			},
 			[
-				analytics
-					? AnalyticsBody(h, state)
+				overview
+					? OverviewBody(h, state)
 					: isGrouped(search)
 						? GroupsBody(h, state)
 						: ListBody(h, state),

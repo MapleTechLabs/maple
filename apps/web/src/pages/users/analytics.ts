@@ -1,6 +1,6 @@
 /**
- * `/users?view=analytics`: what the page draws from its two reads. The stat tiles, the chart rows,
- * the retention grid's rows and the engagement spread, all in UTC days like the reads themselves.
+ * `/users`' overview: what the page draws from its reads. The stat tiles, the chart's columns and
+ * lines, the retention grid's rows and the engagement spread, all in UTC days like the reads.
  */
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { formatNumber } from "@maple/ui/lib/format"
@@ -42,21 +42,6 @@ const monthLabel = (ms: number): string => {
 /** A tile's number and the same number one period earlier; `null` when the window does not reach it. */
 export type Figure = Readonly<{ value: number; previous: number | null }>
 
-export type ActiveStats = Readonly<{
-	/** The last whole UTC day the numbers are read on, `YYYY-MM-DD`. */
-	asOf: string
-	daily: Figure
-	weekly: Figure
-	monthly: Figure
-	/** The week's average daily actives over the monthly actives, 0..1; `null` with no monthly actives. */
-	stickiness: Readonly<{ value: number | null; previous: number | null }>
-	spark: Readonly<{
-		daily: ReadonlyArray<number>
-		weekly: ReadonlyArray<number>
-		monthly: ReadonlyArray<number>
-	}>
-}>
-
 /** A range picked to a day's last minute still holds the whole day. */
 const END_SLACK_MS = 60_000
 
@@ -91,30 +76,24 @@ const stickinessAt = (days: ReadonlyArray<UsersActiveDay>, index: number): numbe
 	return Num.divideUnsafe(mean(week), day.monthly)
 }
 
-/** The tiles' numbers, or `null` for a window that holds no whole day to read them on. */
-export const activeStats = (days: ReadonlyArray<UsersActiveDay>, throughMs: number): ActiveStats | null => {
-	const index = Option.getOrNull(lastWholeDay(days, throughMs))
-	const day = index === null ? undefined : days[index]
-	if (index === null || day === undefined) return null
-	const weekEarlier = days[Num.subtract(index, 7)]
-	const monthEarlier = days[Num.subtract(index, 28)]
-	const whole = days.slice(0, Num.increment(index))
-	return {
-		asOf: day.day,
-		daily: { value: day.daily, previous: weekEarlier?.daily ?? null },
-		weekly: { value: day.weekly, previous: weekEarlier?.weekly ?? null },
-		monthly: { value: day.monthly, previous: monthEarlier?.monthly ?? null },
-		stickiness: {
+/** A share, 0..1, and the same share one period earlier; `null` where there was nobody to divide by. */
+export type Share = Readonly<{ value: number | null; previous: number | null }>
+
+/** Stickiness on the last whole day and a week before it, as its numerator is a week's average. */
+export const stickiness = (days: ReadonlyArray<UsersActiveDay>, throughMs: number): Share =>
+	Option.match(lastWholeDay(days, throughMs), {
+		onNone: () => ({ value: null, previous: null }),
+		onSome: (index) => ({
 			value: stickinessAt(days, index),
-			// Its numerator is a week's average, so it is compared with the week before.
 			previous: stickinessAt(days, Num.subtract(index, 7)),
-		},
-		spark: {
-			daily: Arr.map(whole, (each) => each.daily),
-			weekly: Arr.map(whole, (each) => each.weekly),
-			monthly: Arr.map(whole, (each) => each.monthly),
-		},
-	}
+		}),
+	})
+
+/** Percentage points between a share and the one before it: `+3 pts`. */
+export const pointsText = ({ value, previous }: Share): string | undefined => {
+	if (value === null || previous === null) return undefined
+	const points = Num.round(Num.multiply(Num.subtract(value, previous), 100), 0)
+	return `${points > 0 ? "+" : ""}${points} pts`
 }
 
 /** `+12%` or `-4%` against the earlier number; nothing when there is none to compare with. */
@@ -141,22 +120,31 @@ export const hasNoActivity = (data: UsersActivityData): boolean =>
 
 // --- the charts -----------------------------------------------------------------------------------
 
-export const ACTIVE_SERIES = { daily: "Daily", weekly: "Weekly", monthly: "Monthly" } as const
+/** The lines the shares draw, by their legend name. */
+export const SHARE_SERIES = { retained: "Retained", stickiness: "Stickiness" } as const
 
 type ChartRow = Readonly<Record<string, string | number>>
 
-/** One row per day, a bucket and the three active counts, as the area chart reads them. */
-export const activeChartRows = (days: ReadonlyArray<UsersActiveDay>): ReadonlyArray<ChartRow> =>
-	Arr.map(days, (day) => ({
-		bucket: DateTime.formatIso(DateTime.makeUnsafe(dayStartMs(day.day))),
-		[ACTIVE_SERIES.daily]: day.daily,
-		[ACTIVE_SERIES.weekly]: day.weekly,
-		[ACTIVE_SERIES.monthly]: day.monthly,
-	}))
+const bucketAt = (day: string): string => DateTime.formatIso(DateTime.makeUnsafe(dayStartMs(day)))
+
+/** One row per whole day with a week behind it: that day's stickiness. */
+export const stickinessRows = (
+	days: ReadonlyArray<UsersActiveDay>,
+	throughMs: number,
+): ReadonlyArray<ChartRow> =>
+	Option.match(lastWholeDay(days, throughMs), {
+		onNone: () => [],
+		onSome: (last) =>
+			Arr.flatMap(Arr.take(days, Num.increment(last)), (day, index) => {
+				const share = stickinessAt(days, index)
+				return share === null ? [] : [{ bucket: bucketAt(day.day), [SHARE_SERIES.stickiness]: share }]
+			}),
+	})
 
 // --- lifecycle ------------------------------------------------------------------------------------
 
-export const DEFAULT_LIFECYCLE_INTERVAL: RetentionInterval = "day"
+/** The overview's bucket when the URL names none: a day is mostly weekday, a month too slow to act on. */
+export const DEFAULT_INTERVAL: RetentionInterval = "week"
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
@@ -177,6 +165,15 @@ const bucketAxisLabel = (interval: RetentionInterval, startMs: number): string =
 		? (MONTHS[DateTime.toDateUtc(DateTime.makeUnsafe(startMs)).getUTCMonth()] ?? "")
 		: dayLabel(startMs)
 
+/** The days the reads look back for who was here before. */
+const HISTORY_DAYS = 366
+
+/** The buckets the history covers whole; one that began before it reads low, and all of it as new. */
+const knownBuckets = (data: UsersLifecycleData, throughMs: number): ReadonlyArray<UsersLifecycleBucket> => {
+	const historyStartMs = Num.subtract(throughMs, Num.multiply(HISTORY_DAYS, DAY_MS))
+	return Arr.filter(data.buckets, (bucket) => dayStartMs(bucket.bucket) >= historyStartMs)
+}
+
 /** Whether the bucket starting at `startMs` was cut short of its end by `throughMs`. */
 const isRunning = (interval: RetentionInterval, startMs: number, throughMs: number): boolean =>
 	!hasEnded(intervalAfter(interval, startMs, 1), throughMs)
@@ -188,21 +185,21 @@ export const churnedIn = (bucket: UsersLifecycleBucket): number =>
 	Num.sum(Num.sum(bucket.churnedNew, bucket.churnedReactivated), bucket.churnedRetained)
 
 /**
- * One column per bucket for the diverging chart. Both stacks run from the zero line outward:
- * retained, reactivated, new above it, and the same three as they churned under it.
+ * One column per bucket for the diverging chart: retained, reactivated and new from the zero line
+ * up, and everyone who churned under it.
  */
 export const lifecycleColumns = (
 	data: UsersLifecycleData,
 	throughMs: number,
 ): ReadonlyArray<DivergingColumn> =>
-	Arr.map(data.buckets, (bucket) => {
+	Arr.map(knownBuckets(data, throughMs), (bucket) => {
 		const startMs = dayStartMs(bucket.bucket)
 		return {
 			key: bucket.bucket,
 			label: bucketLabel(data.interval, startMs),
 			axisLabel: bucketAxisLabel(data.interval, startMs),
 			up: [bucket.retained, bucket.reactivated, bucket.newUsers],
-			down: [bucket.churnedRetained, bucket.churnedReactivated, bucket.churnedNew],
+			down: [churnedIn(bucket)],
 			isPartial: isRunning(data.interval, startMs, throughMs),
 		}
 	})
@@ -223,34 +220,60 @@ export const lifecycleSummary = (
 	]
 }
 
-export type LifecycleLatest = Readonly<{
+/** The columns' new users alone, for the chart of who joined. */
+export const newUserColumns = (data: UsersLifecycleData, throughMs: number): ReadonlyArray<DivergingColumn> =>
+	Arr.map(lifecycleColumns(data, throughMs), (column) => ({
+		...column,
+		up: [column.up[2] ?? 0],
+		down: [],
+	}))
+
+const wholeBuckets = (data: UsersLifecycleData, throughMs: number): ReadonlyArray<UsersLifecycleBucket> =>
+	Arr.filter(
+		knownBuckets(data, throughMs),
+		(bucket) => !isRunning(data.interval, dayStartMs(bucket.bucket), throughMs),
+	)
+
+/** Of the users active the bucket before, the share active in this one too; `null` when none were. */
+const retainedShare = (bucket: UsersLifecycleBucket): number | null => {
+	const before = Num.sum(bucket.retained, churnedIn(bucket))
+	return before === 0 ? null : Num.divideUnsafe(bucket.retained, before)
+}
+
+/** One row per whole bucket that had users before it: the share of them who stayed. */
+export const retainedRows = (data: UsersLifecycleData, throughMs: number): ReadonlyArray<ChartRow> =>
+	Arr.flatMap(wholeBuckets(data, throughMs), (bucket) => {
+		const share = retainedShare(bucket)
+		return share === null ? [] : [{ bucket: bucketAt(bucket.bucket), [SHARE_SERIES.retained]: share }]
+	})
+
+export type LifecycleStats = Readonly<{
 	/** The last bucket that has ended, as the tooltip names it. */
 	label: string
-	active: number
-	newUsers: number
-	reactivated: number
-	retained: number
-	churned: number
+	active: Figure
+	newUsers: Figure
+	retained: Share
 }>
 
-/** The last whole bucket's numbers, for the figures over the chart; `null` when none has ended. */
-export const lifecycleLatest = (data: UsersLifecycleData, throughMs: number): LifecycleLatest | null =>
-	Option.getOrNull(
-		Option.map(
-			Arr.findLast(
-				data.buckets,
-				(bucket) => !isRunning(data.interval, dayStartMs(bucket.bucket), throughMs),
-			),
-			(bucket) => ({
-				label: bucketLabel(data.interval, dayStartMs(bucket.bucket)),
-				active: activeIn(bucket),
-				newUsers: bucket.newUsers,
-				reactivated: bucket.reactivated,
-				retained: bucket.retained,
-				churned: churnedIn(bucket),
-			}),
-		),
-	)
+/** A day is compared with the same weekday, since weekends differ; a week or month with the one before. */
+const COMPARED_BACK = { day: 7, week: 1, month: 1 } as const satisfies Record<RetentionInterval, number>
+
+/** The last whole bucket's numbers for the stat tiles; `null` when none has ended. */
+export const lifecycleStats = (data: UsersLifecycleData, throughMs: number): LifecycleStats | null => {
+	const whole = wholeBuckets(data, throughMs)
+	const latest = whole[Num.decrement(whole.length)]
+	if (latest === undefined) return null
+	const earlier = whole[Num.subtract(Num.decrement(whole.length), COMPARED_BACK[data.interval])]
+	return {
+		label: bucketLabel(data.interval, dayStartMs(latest.bucket)),
+		active: { value: activeIn(latest), previous: earlier === undefined ? null : activeIn(earlier) },
+		newUsers: { value: latest.newUsers, previous: earlier?.newUsers ?? null },
+		retained: {
+			value: retainedShare(latest),
+			previous: earlier === undefined ? null : retainedShare(earlier),
+		},
+	}
+}
 
 // --- engagement -----------------------------------------------------------------------------------
 
@@ -311,8 +334,6 @@ export const medianActiveDays = (buckets: ReadonlyArray<UsersEngagementBucket>):
 }
 
 // --- retention ------------------------------------------------------------------------------------
-
-export const DEFAULT_RETENTION_INTERVAL: RetentionInterval = "week"
 
 /** The most periods the grid shows per interval; a wider window adds cohorts, not columns. */
 export const RETENTION_PERIODS = { day: 14, week: 12, month: 12 } as const satisfies Record<

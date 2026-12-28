@@ -14,7 +14,7 @@ import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/quer
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { isMissingUserActiveDays } from "@maple/backend-core/warehouse/missing-table"
 
-// The analytics view's reads (`/users?view=analytics`): active users, lifecycle, retention and the
+// The analytics view's reads (`/users`): active users, lifecycle, retention and the
 // rail's scopes, over `ch/queries/user-analytics.ts`. Everything is counted in UTC days. A user is
 // "new" the first time Maple ever saw them, which reaches back as far as `user_active_days` keeps.
 

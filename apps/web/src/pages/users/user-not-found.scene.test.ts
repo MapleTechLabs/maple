@@ -36,8 +36,8 @@ it("a user missing from one namespace can be looked up in all of them", async ()
 	await expect(
 		wayOut("Look in every namespace", "/users/ada", { namespace: "checkout" }),
 	).resolves.toBeUndefined()
-	await expect(wayOut("All users", "/users", {})).resolves.toBeUndefined()
-	await expect(wayOut("All users", "/users", {}, "checkout")).resolves.toBeUndefined()
+	await expect(wayOut("All users", "/users?view=people", {})).resolves.toBeUndefined()
+	await expect(wayOut("All users", "/users?view=people", {}, "checkout")).resolves.toBeUndefined()
 })
 
 it("an empty timeline that stopped early still offers the older hours", async () => {
