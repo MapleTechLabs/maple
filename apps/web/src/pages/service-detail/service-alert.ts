@@ -8,9 +8,8 @@ import type { Search } from "./state"
 
 /** `/alerts/new` on the error rate the page shows: its environments and the peeked endpoint. */
 export const serviceAlertHref = (serviceName: string, search: Search, spanName?: string): string => {
-	const environments = environmentsOf(search) ?? []
 	// Spans that name no environment have no where clause a rule can hold.
-	const scoped = Arr.contains(environments, "unknown") ? [] : environments
+	const scoped = Arr.filter(environmentsOf(search) ?? [], (environment) => environment !== "unknown")
 	const service = AppRoute.AlertsCreate({ search: { serviceName } })
 	if (spanName === undefined && scoped.length === 0) return hrefOf(service)
 	const draft: typeof TracesQueryDraftSchema.Type = {

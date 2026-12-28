@@ -27,6 +27,14 @@ it("keeps the environment and the endpoint the page is on", () => {
 	})
 })
 
+it("keeps the named environments beside spans that name none", () => {
+	const { form } = prefillOf(serviceAlertHref("checkout", { environments: ["production", "unknown"] }))
+	expect(form.name).toBe("Alert - Error rate of checkout in production")
+	expect(buildTimeseriesQuerySpec(form.queryBuilderDraft).query).toMatchObject({
+		filters: { serviceName: "checkout", environments: ["production"] },
+	})
+})
+
 it("starts the plain service rule when every environment is shown", () => {
 	expect(paramsOf(serviceAlertHref("checkout", {})).get("serviceName")).toBe("checkout")
 	expect(paramsOf(serviceAlertHref("checkout", { environments: ["unknown"] })).has("chart")).toBe(false)
