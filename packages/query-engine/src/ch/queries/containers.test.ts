@@ -61,7 +61,8 @@ describe("containerFacetsQuery", () => {
 })
 
 it("a container's uptime is its newest reading, not the longest one from before a restart", () => {
-	const uptime = /argMaxIf\([^()]*Value, [^()]*TimeUnix, [^()]*'container\.uptime'\) AS uptimeSeconds/
+	const uptime =
+		/ifNull\(ifNotFinite\(argMaxIf\([^()]*Value, [^()]*TimeUnix, [^()]*'container\.uptime'\), 0\), 0\) AS uptimeSeconds/
 	expect(compileUnsafe(listContainersQuery({}), baseParams).sql).toMatch(uptime)
 	expect(compileUnsafe(containerDetailSummaryQuery({ containerName: "c1" }), baseParams).sql).toMatch(
 		uptime,

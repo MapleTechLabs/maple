@@ -273,7 +273,9 @@ describe("nodeFacetsQuery", () => {
 describe("nodeDetailSummaryQuery", () => {
 	it("reads the newest uptime, not the longest one from before a reboot", () => {
 		const { sql } = compileUnsafe(nodeDetailSummaryQuery({ nodeName: "worker-1" }), baseParams)
-		expect(sql).toMatch(/argMaxIf\([^()]*Value, [^()]*TimeUnix, [^()]*'k8s\.node\.uptime'\) AS uptime/)
+		expect(sql).toMatch(
+			/ifNull\(ifNotFinite\(argMaxIf\([^()]*Value, [^()]*TimeUnix, [^()]*'k8s\.node\.uptime'\), 0\), 0\) AS uptime/,
+		)
 	})
 
 	it("groups by nodeName and clusterName and scopes to clusterName when provided", () => {

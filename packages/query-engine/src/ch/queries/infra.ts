@@ -1593,7 +1593,7 @@ const nodeCapacityColumns = ($: InfraPoint) => {
 		memoryAllocatable,
 		memoryUtilization: ratioOrZero(memoryUsage, memoryAllocatable),
 		// The newest reading: the highest one is from before a reboot.
-		uptime: argMaxIf($.Value, $.TimeUnix, $.MetricName.eq("k8s.node.uptime")),
+		uptime: finiteOrZero(argMaxIf($.Value, $.TimeUnix, $.MetricName.eq("k8s.node.uptime"))),
 	}
 }
 
