@@ -121,7 +121,7 @@ export const MigrationItemReport = Schema.Struct({
 	),
 	state: MigrationItemState.annotate({
 		description:
-			"found: it exists in the tool. created: you made its equal in Maple; needs maple_id. cannot_move: Maple has no equal; needs a reason. stays: it belongs to a product Maple does not have, so it stays in the tool; needs a reason. skipped: left out on purpose.",
+			"found: it exists in the tool. created: you made its equal in Maple, or built it into another object; a dashboard, alert, SLO or monitor needs maple_id. cannot_move: Maple has no equal; needs a reason. stays: it belongs to a product Maple does not have, so it stays in the tool; needs a reason. skipped: left out on purpose.",
 	}),
 	reason: optional(text(MIGRATION_NOTE_MAX, "Why it can't move or stays, for the person to read.")),
 	maple_id: optional(

@@ -109,6 +109,11 @@ export interface AlertEvaluateRequest {
 	readonly reducer: QueryEngineAlertReducer
 	/** Null for raw SQL, whose sample counts come from the `samples` column. */
 	readonly sampleCountStrategy: QueryEngineEvaluateRequest["sampleCountStrategy"] | null
+	/**
+	 * `evaluateSeries` of raw SQL only: evaluate the rule's own window at every check this far apart,
+	 * instead of once over the range.
+	 */
+	readonly checksEveryMs?: number
 }
 
 /**

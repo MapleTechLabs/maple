@@ -95,9 +95,20 @@ const ALERT_TEST_DELIVERY_CONCURRENCY = 5
  */
 const MAX_PREVIEW_BUCKETS = 1500
 
+/** The most checks of raw SQL one replay evaluates: 2 days of a check a minute. */
+const MAX_REPLAYED_CHECKS = 3000
+
 // Previews of raw SQL run under the longest interval's limit: they read many windows at
 // once, and say whether one check fits the rule's own limit through `queryTiming`.
 const PREVIEW_RAW_INTERVAL_MINUTES = 60
+
+export interface AlertPreviewOptions {
+	/**
+	 * Evaluate raw SQL at every check, as the scheduler does, instead of once over the range. It works
+	 * without a time bucket and says exactly when the rule would have fired, but is much heavier.
+	 */
+	readonly replayChecks?: boolean
+}
 
 /** The rule as it would judge an empty window with alert-on-no-data off: a skipped check. */
 const skippingNoData = (rule: NormalizedRule): NormalizedRule => ({
@@ -372,12 +383,14 @@ export const makeAlertRuleOperations = (options: {
 	 *
 	 * Fidelity caveat: the live scheduler slides its window every check
 	 * (`alertRuleIntervalMinutes`) while the preview uses tumbling
-	 * windows, so `wouldFire` spans are approximate between bucket boundaries.
+	 * windows, so `wouldFire` spans are approximate between bucket boundaries. `replayChecks`
+	 * evaluates raw SQL at the checks themselves.
 	 */
 	const previewRule = Effect.fn("AlertsService.previewRule")(function* (
 		orgId: OrgId,
 		permissions: Policy.Grants,
 		request: AlertRulePreviewRequest,
+		{ replayChecks = false }: AlertPreviewOptions = {},
 	): Effect.fn.Return<
 		AlertRulePreviewResponse,
 		| AlertValidationError
@@ -456,7 +469,30 @@ export const makeAlertRuleOperations = (options: {
 		// epoch-aligned bucket starting at endMs, so the series query just extends.
 		const hasPartialBucket = Num.subtract(requestedEndMs, endMs) >= 60_000
 		const queryEndMs = hasPartialBucket ? requestedEndMs : endMs
-		const pointBuckets = hasPartialBucket ? Arr.append(bucketStarts, endMs) : bucketStarts
+		// A replay walks the rule's own checks instead, each over its whole window.
+		const replaysChecks = replayChecks && plan.kind === "raw_sql"
+		const checkMs = Num.multiply(alertRuleIntervalMinutes(normalized), 60_000)
+		const checkFrom = (ms: number) => Num.multiply(Math.ceil(Num.divideUnsafe(ms, checkMs)), checkMs)
+		const firstCheckMs = Num.max(
+			checkFrom(requestedStartMs),
+			checkFrom(Num.subtract(requestedEndMs, Num.multiply(MAX_REPLAYED_CHECKS, checkMs))),
+		)
+		const pointMs = replaysChecks ? checkMs : windowMs
+		const pointBuckets = replaysChecks
+			? Arr.makeBy(
+					Num.increment(
+						Math.floor(Num.divideUnsafe(Num.subtract(requestedEndMs, firstCheckMs), checkMs)),
+					),
+					(index) => Num.sum(firstCheckMs, Num.multiply(index, checkMs)),
+				)
+			: hasPartialBucket
+				? Arr.append(bucketStarts, endMs)
+				: bucketStarts
+		const truncation = !replaysChecks
+			? truncatedToStart
+			: firstCheckMs > checkFrom(requestedStartMs)
+				? decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(firstCheckMs)))
+				: null
 
 		yield* Effect.annotateCurrentSpan({
 			orgId,
@@ -464,6 +500,7 @@ export const makeAlertRuleOperations = (options: {
 			"maple.alert.window_minutes": normalized.windowMinutes,
 			"maple.alert.preview.buckets": pointBuckets.length,
 			"maple.alert.preview.has_partial_bucket": hasPartialBucket,
+			"maple.alert.preview.replays_checks": replaysChecks,
 		})
 
 		// Raw per-(group, bucket) observations; buckets missing here are
@@ -521,11 +558,12 @@ export const makeAlertRuleOperations = (options: {
 			)
 			const charted = yield* queryEngine
 				.evaluateSeries(systemTenant(orgId, ALERTING_SYSTEM_USER_ID), {
-					startTime: formatWarehouseDateTime(startMs),
-					endTime: formatWarehouseDateTime(queryEndMs),
+					startTime: formatWarehouseDateTime(replaysChecks ? firstCheckMs : startMs),
+					endTime: formatWarehouseDateTime(replaysChecks ? requestedEndMs : queryEndMs),
 					source,
 					reducer: plan.reducer,
 					sampleCountStrategy: plan.sampleCountStrategy,
+					...(replaysChecks ? { checksEveryMs: checkMs } : undefined),
 				})
 				.pipe(
 					// A query without a time bucket answers once for the whole range, so it has no
@@ -538,7 +576,10 @@ export const makeAlertRuleOperations = (options: {
 					})),
 					// A raw query too heavy to chart the whole range still gets its one-check timing back.
 					Effect.catchIf(
-						(error) => plan.kind === "raw_sql" && isQueryLimitFailure(evaluationErrorKind(error)),
+						(error) =>
+							plan.kind === "raw_sql" &&
+							(isQueryLimitFailure(evaluationErrorKind(error)) ||
+								(replaysChecks && isQueryEngineTimeout(error))),
 						(error) =>
 							Effect.succeed({
 								observations: [],
@@ -558,7 +599,7 @@ export const makeAlertRuleOperations = (options: {
 					thresholdUpper: normalized.thresholdUpper,
 					thresholds: normalized.thresholds,
 					comparator: normalized.comparator,
-					truncatedToStart,
+					truncatedToStart: truncation,
 					series: [],
 					wouldFire: [],
 					seriesFailure: charted.failure,
@@ -661,7 +702,7 @@ export const makeAlertRuleOperations = (options: {
 								bucketMs,
 								evaluation,
 								sampleCount: obs.sampleCount,
-								provisional: hasPartialBucket && bucketMs === endMs,
+								provisional: hasPartialBucket && !replaysChecks && bucketMs === endMs,
 								forgotten,
 							},
 						] as const
@@ -689,7 +730,7 @@ export const makeAlertRuleOperations = (options: {
 
 				// The would-fire shading is the scheduler's own state machine replayed
 				// over the series — not a second implementation of it.
-				const spans = yield* simulateFiringSpans(evaluations, normalized, windowMs)
+				const spans = yield* simulateFiringSpans(evaluations, normalized, pointMs)
 				return {
 					series: groupSeries,
 					wouldFire: Arr.map(
@@ -715,13 +756,13 @@ export const makeAlertRuleOperations = (options: {
 
 		const timing = yield* Fiber.join(queryTiming)
 		return new AlertRulePreviewResponse({
-			bucketSeconds: Num.divideUnsafe(windowMs, 1000),
+			bucketSeconds: Num.divideUnsafe(pointMs, 1000),
 			windowMinutes: normalized.windowMinutes,
 			threshold: normalized.threshold,
 			thresholdUpper: normalized.thresholdUpper,
 			thresholds: normalized.thresholds,
 			comparator: normalized.comparator,
-			truncatedToStart,
+			truncatedToStart: truncation,
 			series,
 			wouldFire,
 			...Option.match(Option.fromUndefinedOr(timing), {

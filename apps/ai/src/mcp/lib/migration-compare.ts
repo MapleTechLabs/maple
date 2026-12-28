@@ -15,15 +15,22 @@ import {
 	type MigrationHistorySignal,
 } from "@maple/domain/migration/model"
 import type { MigrationExpectedValue } from "@maple/domain/migration/reports"
-import type { UptimeMonitorConfig } from "@maple/domain/uptime"
+import { heartbeatIntervalSeconds, type UptimeMonitorConfig } from "@maple/domain/uptime"
 import { SloId, UptimeMonitorId } from "@maple/primitives"
-import { warehouseDateTime } from "@maple/query-engine"
-import { dataSourceQuerySet, dataSourceTransform } from "@maple/widgets/dashboard"
+import { interpolateWidgetParams, warehouseDateTime } from "@maple/query-engine"
+import {
+	type DashboardVariable,
+	dataSourcePromql,
+	dataSourceQuerySet,
+	dataSourceTransform,
+	type PromqlDataSource,
+} from "@maple/widgets/dashboard"
 import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
 import { AlertsService } from "@maple/backend-alerting/AlertsService"
 import { SlosService } from "@maple/backend-alerting/slos/SlosService"
 import { UptimeMonitorsService } from "@maple/backend-alerting/uptime/UptimeMonitorsService"
 import type { MigrationItemToCheck } from "@maple/backend-core/migration/migration-check"
+import { PromqlQueryService, type PromqlWidgetResult } from "@maple/backend-core/promql/PromqlQueryService"
 import {
 	Array as Arr,
 	Clock,
@@ -49,7 +56,12 @@ import {
 } from "./inspect-widget"
 import { toMcpHttpError } from "./map-http-error"
 import { signalsOfRule, signalsOfWidgets } from "./migration-signals"
-import { makeVariableOptionsLister } from "./widget-variables"
+import {
+	makeVariableOptionsLister,
+	resolveWidgetVariables,
+	type VariableOptionsLister,
+	type WidgetVariables,
+} from "./widget-variables"
 
 const TOOL = "compare_migration_item"
 
@@ -200,7 +212,10 @@ const TOO_MANY_ROWS = "Maple can't compare one number worked out from this many 
 
 export const valueOfRows = (
 	widget: DashboardWidget,
-	data: Extract<InspectionOutcome, { readonly kind: "raw_sql" }>["data"],
+	data: Pick<
+		Extract<InspectionOutcome, { readonly kind: "raw_sql" }>["data"],
+		"status" | "error" | "rows" | "rowCount" | "columns" | "truncated"
+	>,
 ): Outcome => {
 	if (data.status === "error") return { failed: `Failed in Maple: ${data.error ?? "unknown error"}` }
 	const unit = widget.display.unit
@@ -250,11 +265,73 @@ export const valueOfRows = (
 		: { value: shownRows(data.rowCount, transform), note: "Rows", isRowCount: true }
 }
 
-export const outcomeOfWidget = (widget: DashboardWidget, inspection: InspectionOutcome): Outcome => {
-	const [unlisted] = "variables" in inspection ? inspection.variables.unlisted : []
-	if (unlisted !== undefined) {
-		return { failed: `Failed in Maple: the options of $${unlisted} could not be listed` }
+const LINE_CHARTS: ReadonlySet<string> = new Set(["line", "area", "bar"])
+
+/** A line of PromQL does not say whether it adds up, so one line is always its average. */
+export const valueOfPromql = (
+	widget: DashboardWidget,
+	result: Pick<PromqlWidgetResult, "rows" | "seriesCount" | "stepSeconds">,
+): Outcome => {
+	const transform = dataSourceTransform(widget.dataSource)
+	const displayType = dataSourcePromql(widget.dataSource)?.displayType ?? "line"
+	const isLineChart = LINE_CHARTS.has(displayType) && transform?.reduceToValue === undefined
+	if (!isLineChart || combinesRows(transform)) {
+		return valueOfRows(widget, {
+			status: "ok",
+			rows: result.rows,
+			rowCount: result.rows.length,
+			columns: Arr.dedupe(Arr.flatMap(result.rows, Rec.keys)),
+			truncated: false,
+		})
 	}
+	const unit = widget.display.unit
+	if (result.seriesCount > 1) return { value: result.seriesCount, note: "Lines", isRowCount: true }
+	const points = Arr.flatMap(result.rows, (row) =>
+		Arr.flatMap(Rec.toEntries(row), ([column, value]) =>
+			column !== "bucket" && typeof value === "number" ? [value] : [],
+		),
+	)
+	return points.length === 0
+		? { value: null, unit }
+		: {
+				value: aggregateValues(points, "avg").value,
+				unit,
+				note: `Average of its points, ${result.stepSeconds} seconds apart`,
+			}
+}
+
+const unlistedOptions = ({ unlisted: [name] }: WidgetVariables): Option.Option<Outcome> =>
+	name === undefined
+		? Option.none()
+		: Option.some({ failed: `Failed in Maple: the options of $${name} could not be listed` })
+
+/** Runs a PromQL widget as its dashboard does. */
+const outcomeOfPromql = Effect.fnUntraced(function* (
+	widget: DashboardWidget,
+	source: PromqlDataSource,
+	input: {
+		readonly variables: ReadonlyArray<DashboardVariable>
+		readonly timeRange: { readonly startTime: string; readonly endTime: string }
+		readonly listOptions: VariableOptionsLister
+	},
+) {
+	const tenant = yield* CurrentMcpTenant
+	const variables = yield* resolveWidgetVariables({ ...input, widget, overrides: {} })
+	const unlisted = unlistedOptions(variables)
+	if (Option.isSome(unlisted)) return unlisted.value
+	// Under the key `promql`, values are written into the query as PromQL needs them.
+	const { promql: query } = interpolateWidgetParams({ promql: source.query }, variables.values)
+	return yield* (yield* PromqlQueryService)
+		.widget(tenant, { ...source, ...input.timeRange, query: String(query) })
+		.pipe(
+			Effect.map((result) => valueOfPromql(widget, result)),
+			Effect.catch((error) => Effect.succeed<Outcome>({ failed: `Failed in Maple: ${error.message}` })),
+		)
+})
+
+export const outcomeOfWidget = (widget: DashboardWidget, inspection: InspectionOutcome): Outcome => {
+	const unlisted = "variables" in inspection ? unlistedOptions(inspection.variables) : Option.none()
+	if (Option.isSome(unlisted)) return unlisted.value
 	switch (inspection.kind) {
 		case "supported":
 			return valueOfQueries(widget, inspection.data)
@@ -340,24 +417,33 @@ const compareDashboard = Effect.fnUntraced(function* <E>(
 				const outcomeOver = Effect.fnUntraced(function* ({ fromMs, toMs }: ComparisonPeriod) {
 					const now = yield* Clock.currentTimeMillis
 					const left = Num.max(0, Num.subtract(deadline, now))
-					const inspection = yield* inspectWidget({
-						tenant,
-						dashboardName: dashboard.name,
-						widget,
-						timeRange: {
-							startTime: warehouseDateTime(fromMs),
-							endTime: warehouseDateTime(toMs),
-							source: "override",
-						},
-						variables: dashboard.variables,
-						listVariableOptions,
-					}).pipe(Effect.timeoutOption(left))
-					return Option.match(inspection, {
-						onNone: (): Outcome => ({
-							failed: "Maple ran out of time. Compare it over a shorter period",
-						}),
-						onSome: (done) => outcomeOfWidget(widget, done),
+					const timeRange = {
+						startTime: warehouseDateTime(fromMs),
+						endTime: warehouseDateTime(toMs),
+					}
+					const outcome = Effect.gen(function* () {
+						const promql = dataSourcePromql(widget.dataSource)
+						if (promql !== null) {
+							return yield* outcomeOfPromql(widget, promql, {
+								variables: dashboard.variables ?? [],
+								timeRange,
+								listOptions: listVariableOptions,
+							})
+						}
+						const inspection = yield* inspectWidget({
+							tenant,
+							dashboardName: dashboard.name,
+							widget,
+							timeRange: { ...timeRange, source: "override" },
+							variables: dashboard.variables,
+							listVariableOptions,
+						})
+						return outcomeOfWidget(widget, inspection)
 					})
+					const inTime = yield* Effect.timeoutOption(outcome, left)
+					return Option.getOrElse(inTime, (): Outcome => ({
+						failed: "Maple ran out of time. Compare it over a shorter period",
+					}))
 				})
 				const valueIn = (sent: typeof values) => Option.fromUndefinedOr(sent.get(widget.id))
 				const outcome = yield* outcomeOver(period)
@@ -455,7 +541,7 @@ const compareAlert = Effect.fnUntraced(function* <E>(
 		),
 	)
 	const preview = yield* (yield* AlertsService)
-		.previewRule(tenant.orgId, tenant.permissions, request)
+		.previewRule(tenant.orgId, tenant.permissions, request, { replayChecks: true })
 		.pipe(Effect.mapError(toMcpHttpError(TOOL)))
 	if (preview.truncatedToStart !== null) {
 		return yield* invalid(
@@ -466,7 +552,7 @@ const compareAlert = Effect.fnUntraced(function* <E>(
 	if (preview.seriesFailure !== undefined) {
 		return [
 			partOf("fired", sent("fired"), {
-				failed: `The alert's query can't be replayed: ${Str.replaceAll("_", " ")(preview.seriesFailure)}`,
+				failed: `The alert's query can't be replayed: ${Str.replaceAll("_", " ")(preview.seriesFailure)}. Compare it over a shorter period`,
 			}),
 		]
 	}
@@ -541,23 +627,23 @@ const targetOf = (config: UptimeMonitorConfig): string => {
 		case "dns":
 			return `Checks the ${config.recordType} record of ${config.hostname}`
 		case "heartbeat":
-			return "Waits for a heartbeat"
+			return config.schedule._tag === "interval"
+				? "Waits for a heartbeat"
+				: `Waits for a heartbeat at ${config.schedule.expression}, ${config.schedule.timezone}`
 	}
 }
 const withoutQuery = (url: string) => Str.replace(/[?#].*$/, "")(url)
 
-const compareMonitor = Effect.fnUntraced(function* (id: string, expected: Expected) {
+const compareMonitor = Effect.fnUntraced(function* <E>(id: string, { period, expected }: Comparison<E>) {
 	const tenant = yield* requireScope("uptime_monitors")
 	const sent = yield* valuesNamed("a monitor", ["interval_seconds"], expected)
 	const { config, intervalSeconds } = yield* (yield* UptimeMonitorsService)
 		.get(tenant.orgId, monitorIdOf(id))
 		.pipe(Effect.mapError(toMcpHttpError(TOOL)))
 	const value =
-		config._tag !== "heartbeat"
-			? intervalSeconds
-			: config.schedule._tag === "interval"
-				? config.schedule.seconds
-				: null
+		config._tag === "heartbeat"
+			? Option.getOrNull(heartbeatIntervalSeconds(config.schedule, period.toMs))
+			: intervalSeconds
 	return [
 		partOf("interval_seconds", sent("interval_seconds"), {
 			value,
@@ -581,7 +667,7 @@ export const compareItem = Effect.fn("McpMigration.compareItem")(function* <E>(
 			case "slo":
 				return compareSlo(item.mapleId, comparison)
 			case "monitor":
-				return compareMonitor(item.mapleId, comparison.expected)
+				return compareMonitor(item.mapleId, comparison)
 		}
 	}
 	const parts: ReadonlyArray<MigrationCheckPart> = yield* compare()

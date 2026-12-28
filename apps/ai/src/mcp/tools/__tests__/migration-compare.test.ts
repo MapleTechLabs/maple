@@ -22,6 +22,7 @@ import { SlosService } from "@maple/backend-alerting/slos/SlosService"
 import { UptimeMonitorsService } from "@maple/backend-alerting/uptime/UptimeMonitorsService"
 import { MigrationService } from "@maple/backend-core/migration/MigrationService"
 import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
+import { PromqlBadQueryError, PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
 import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
@@ -210,6 +211,7 @@ interface Maple {
 	/** The requests of a single hour. */
 	readonly requestsInHour?: number
 	readonly rule?: AlertRuleDocument
+	readonly board?: DashboardDocument
 	/** The traces of the days before the live data are imported. */
 	readonly hasHistory?: boolean
 }
@@ -266,7 +268,19 @@ const layer = (db: TestDb, maple: Maple) =>
 			...(maple.scopes && { scopes: maple.scopes }),
 		}),
 		Layer.mock(DashboardPersistenceService)({
-			get: () => Effect.succeed({ document: board, version: 1 }),
+			get: () => Effect.succeed({ document: maple.board ?? board, version: 1 }),
+		}),
+		Layer.mock(PromqlQueryService)({
+			widget: (_, { query }) =>
+				query.includes('service="checkout"')
+					? Effect.succeed({
+							rows: [{ bucket: "a", up: 7 }],
+							resultType: "matrix",
+							seriesCount: 1,
+							stepSeconds: 60,
+							warnings: [],
+						})
+					: Effect.fail(new PromqlBadQueryError({ message: `unexpected ${query}` })),
 		}),
 		// These widgets go through the query engine.
 		Layer.mock(WarehouseQueryService)({
@@ -481,6 +495,40 @@ describe("compare_migration_item", () => {
 			}),
 		),
 	)
+
+	it.effect("runs PromQL widgets with the dashboard's variables", () => {
+		const promql = (id: string, query: string) => ({
+			id,
+			visualization: "chart",
+			display: { title: id },
+			layout: LAYOUT,
+			dataSource: { kind: "promql", query, displayType: "line" },
+		})
+		return withItems(
+			() =>
+				Effect.gen(function* () {
+					const { parts } = yield* compare("dashboard", [
+						{ name: "Up", value: 7 },
+						{ name: "Broken", value: 7 },
+					])
+					expect(parts).toMatchObject([
+						{ actual: 7, matches: true },
+						{ actual: null, matches: false, note: "Failed in Maple: unexpected down" },
+					])
+				}),
+			{
+				board: Schema.decodeUnknownSync(DashboardDocument)({
+					id: DASHBOARD,
+					name: "Checkout overview",
+					timeRange: { type: "relative", value: "12h" },
+					createdAt: CREATED_AT,
+					updatedAt: CREATED_AT,
+					variables: [{ name: "service", type: "textbox", defaultValue: "checkout" }],
+					widgets: [promql("Up", 'up{service="$service"}'), promql("Broken", "down")],
+				}),
+			},
+		)
+	})
 
 	it.effect("matches once the widget is repaired", () =>
 		withItems(

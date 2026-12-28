@@ -24,6 +24,12 @@ export const itemsWith = (
 ): ReadonlyArray<V2MigrationItem> =>
 	Arr.filter(items, (item) => isSameDifference(differenceOf(item), difference))
 
+/** "3 alerts", or the name of the only one. */
+export const itemsLabel = (items: ReadonlyArray<V2MigrationItem>, kind: Difference["kind"]): string => {
+	const [only, another] = items
+	return only !== undefined && another === undefined ? only.name : kindCount(items.length, kind)
+}
+
 const RowButton = (h: H, label: string, name: string, message: MigrationMessage) =>
 	Button(h, { variant: "outline", size: "sm" }, [label])
 		.attr("aria-label", `${label}: ${name}`)
@@ -63,7 +69,7 @@ export const ReviewRows = (h: H, migration: V2Migration, read: MigrationQueries[
 	const later = page == null || page.nextCursor === null ? 0 : Num.subtract(differing, shown.length)
 	return RowList(h, [
 		...Arr.map(Arr.dedupeWith(Arr.map(shown, differenceOf), isSameDifference), (difference) => {
-			const title = kindCount(itemsWith(shown, difference).length, difference.kind)
+			const title = itemsLabel(itemsWith(shown, difference), difference.kind)
 			return LineRow(h, {
 				mark: KindIcon(h, difference.kind),
 				title,

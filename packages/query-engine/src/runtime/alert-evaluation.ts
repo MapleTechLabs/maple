@@ -7,6 +7,7 @@ import { computeAlertBuckets } from "./alert-buckets"
 import { memoizeAlertBuckets } from "./alert-evaluation-scope"
 import { reduceAlertBuckets } from "./alert-reducer"
 import type { AlertEvaluateRequest, BucketGroupObs, QueryEngineWarehouse, QueryTenant } from "./ports"
+import { computeRawSqlChecks } from "./raw-sql-alerts"
 import { validateEvaluate } from "./validation"
 
 /**
@@ -123,12 +124,16 @@ export const makeQueryEngineEvaluateSeries = <T extends QueryTenant>(warehouse: 
 		yield* Effect.annotateCurrentSpan("orgId", tenant.orgId)
 		const bucketSeconds = yield* prepareAlertEvaluation(request)
 
-		const series = yield* computeAlertBuckets(
-			warehouse,
-			tenant,
-			{ source: request.source, startTime: request.startTime, endTime: request.endTime },
-			bucketSeconds,
-		)
+		const { source, checksEveryMs } = request
+		const series =
+			source.kind === "raw_sql" && checksEveryMs !== undefined
+				? yield* computeRawSqlChecks(warehouse, tenant, source, request, checksEveryMs)
+				: yield* computeAlertBuckets(
+						warehouse,
+						tenant,
+						{ source, startTime: request.startTime, endTime: request.endTime },
+						bucketSeconds,
+					)
 		yield* Effect.annotateCurrentSpan("result.pointCount", series.length)
 		return series
 	})

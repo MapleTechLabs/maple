@@ -156,6 +156,7 @@ You can start while the pull request waits. Work from the files in `.maple-migra
 - Alerts: `create_alert_rule` with `"enabled":false`. Keep threshold, window, grouping and severity. Each needs a destination. `list_alert_destinations` shows them. The person connects Slack, PagerDuty and the like in Maple: if one is missing, ask for it in the message with the pull request, and create the alerts when it is there. One that sends email you can create with `manage_alert_destination`.
 - SLOs: `manage_slo` with `"alerting_enabled":false`, or its burn-rate alert is on at once. Uptime checks and cron monitors: `manage_uptime_monitor`. A cron monitor is a heartbeat the job has to call, which is a change for the pull request: until that is deployed, pause it with the action `update` and `enabled` false.
 - Several old items that become one in Maple are all linked to it.
+- What you built into another object is `created` too, such as a recording rule whose query is now in a widget, a template in the alert text, or a route in the destinations of the alerts. `cannot_move` is only for what the person loses.
 
 Link each one as you finish it, up to 100 per call. Write `.maple-migration/items.json`:
 
@@ -214,9 +215,9 @@ node .maple-migration/run.mjs tool compare_migration_item @.maple-migration/comp
 
 - When both tools hold less than 7 days of the item's data, Maple refuses the period and says from when to compare. When only the history moves, take its last 7 days.
 - `expected_last_hour`, for a dashboard whose period begins in the imported history: the same numbers for the last hour before `to` alone, so from 11:00 to 12:00 here. It shows whether the live data is right.
-- Dashboard: every widget by its title in Maple, or its id when two share a title. A single number: that number. A chart with one line: the total of the period when it counts something, else the average, also for a line worked out from other queries. A table or a chart with several lines: how many rows or lines, or `null` to only check that it runs. `null` anywhere else means the old tool shows no data.
-- Alert: how often it fired, `{"name":"fired","value":0}`, and `last_value` if the old tool shows one.
-- SLO: `attainment`, in percent. Monitor: `interval_seconds`. Both in the same form.
+- Dashboard: every widget by its title in Maple, or its id when two share a title. A single number: that number. A chart with one line: the total of the period when it counts something, else the average, also for a line worked out from other queries. A PromQL chart with one line: always the average of its points. A table or a chart with several lines: how many rows or lines, or `null` to only check that it runs. `null` anywhere else means the old tool shows no data.
+- Alert: how often it fired, `{"name":"fired","value":0}`, and `last_value` if the old tool shows one. One that goes from warning to critical while it is open counts once. Maple replays an SQL alert check by check, about 2 days of one check a minute: for a longer period it names the `from` to use, so count again from there.
+- SLO: `attainment`, in percent. Monitor: `interval_seconds`, for a cron schedule the seconds between its next two runs. Both in the same form.
 - Use the unit of the Maple widget. The answer shows it.
 
 Send what the old tool shows, also when it looks wrong, and never adjust a number to make it fit. When one differs, the answer lists the likely causes in order: repair the object in Maple and compare it again. If a difference is right, or you can't repair it, compare once more with a `note` saying why in one line, such as `"Maple leaves out health checks"`. Use the very same words for every item with the same cause: the Migration page shows them as one line, and the person decides about them at once. Only they can accept it.

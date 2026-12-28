@@ -2,7 +2,7 @@ import { DashboardWidgetSchema } from "@maple/domain/http"
 import { Array as Arr, Record as Rec, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import type { RawSqlInspectionData } from "./inspect-widget"
-import { outcomeOfWidget, valueOfQueries, valueOfRows } from "./migration-compare"
+import { outcomeOfWidget, valueOfPromql, valueOfQueries, valueOfRows } from "./migration-compare"
 import { NO_WIDGET_VARIABLES } from "./widget-variables"
 
 const widgetOf = (
@@ -38,6 +38,44 @@ const ROWS = [
 	{ service: "api", amount: 5 },
 	{ service: "web", amount: "7" },
 ]
+
+it("the number of a PromQL widget", () => {
+	const widget = (displayType: string, transform = {}) =>
+		Schema.decodeUnknownSync(DashboardWidgetSchema)({
+			...widgetOf(),
+			visualization: displayType === "line" ? "chart" : displayType,
+			dataSource: { kind: "promql", query: "up", displayType, transform },
+		})
+	const at = (bucket: string) => ({ bucket })
+	const line = [{ ...at("a"), up: 2 }, at("b"), { ...at("c"), up: 4 }]
+	const result = { rows: line, seriesCount: 1, stepSeconds: 60 }
+	expect(valueOfPromql(widget("line"), result)).toMatchObject({
+		value: 3,
+		note: "Average of its points, 60 seconds apart",
+	})
+	expect(valueOfPromql(widget("line"), { ...result, seriesCount: 3 })).toMatchObject({
+		value: 3,
+		note: "Lines",
+		isRowCount: true,
+	})
+	expect(valueOfPromql(widget("line"), { ...result, rows: [], seriesCount: 0 })).toMatchObject({
+		value: null,
+	})
+	// A stat's rows come newest first.
+	const newest = [
+		{ ...at("c"), value: 4 },
+		{ ...at("a"), value: 2 },
+	]
+	expect(
+		valueOfPromql(widget("stat", { reduceToValue: { field: "value", aggregate: "first" } }), {
+			...result,
+			rows: newest,
+		}),
+	).toMatchObject({ value: 4 })
+	expect(
+		valueOfPromql(widget("table"), { ...result, rows: [{ name: "a", value: 1 }], seriesCount: 1 }),
+	).toMatchObject({ value: 1, note: "Rows" })
+})
 
 describe("the number of an SQL widget", () => {
 	it("is the one it shows", () => {

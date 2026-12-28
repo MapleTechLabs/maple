@@ -1,9 +1,10 @@
-import { Exit, Record as Rec, Result, Schema, String as Str, Array as Arr } from "effect"
+import { Exit, Option, Record as Rec, Result, Schema, String as Str, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import {
 	applyUptimeCheck,
 	describeCertificateExpiry,
 	extractVariables,
+	heartbeatIntervalSeconds,
 	interpolate,
 	interpolateWithin,
 	multiStepConfigProblem,
@@ -147,6 +148,19 @@ describe("isMapleService", () => {
 			),
 		).toEqual([true, true, false, false, false])
 	})
+})
+
+it("says how far apart the runs of a cron heartbeat are", () => {
+	const cron = (expression: string) =>
+		Option.getOrNull(
+			heartbeatIntervalSeconds(
+				{ _tag: "cron", expression, timezone: "Europe/Berlin" },
+				Date.UTC(2026, 11, 20, 12),
+			),
+		)
+	expect(cron("*/5 * * * *")).toBe(300)
+	expect(cron("0 6 1 * *")).toBe(31 * 86_400)
+	expect(cron("0 0 30 2 *")).toBeNull()
 })
 
 describe("describeStaleProbe", () => {

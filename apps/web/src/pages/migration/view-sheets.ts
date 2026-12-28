@@ -13,11 +13,11 @@ import { Array as Arr, Option, String as Str } from "effect"
 import { latestValueOf } from "../../queries/result"
 import type { MigrationQueries, MigrationSheet, PageState } from "./def"
 import { isOpen } from "./derive"
-import { KIND_NOUN, kindCount, toolNameOf } from "./format"
+import { KIND_NOUN, toolNameOf } from "./format"
 import { MigrationMessage } from "./messages"
 import { promptSentence } from "./prompt"
 import { isReading, itemsOf, nextCursorOf, readFailure } from "./reads"
-import { itemsWith } from "./view-check"
+import { itemsLabel, itemsWith } from "./view-check"
 import { ComparisonTable, itemComparison, toolHeadOf } from "./view-comparison"
 import { ChangeButton, CopyPromptButton, type H, KindIcon, RowList } from "./view-parts"
 
@@ -32,7 +32,7 @@ const DifferenceSheet = (
 	if (items.length === 0) return null
 	const isAlert = difference.kind === "alert"
 	const seen = Arr.map(items, (item) => ({ id: item.id, checked_at: item.check?.checked_at ?? "" }))
-	const count = kindCount(items.length, difference.kind)
+	const count = itemsLabel(items, difference.kind)
 	return SidePanelSheet(h, {
 		id: "migration-sheet",
 		open: true,

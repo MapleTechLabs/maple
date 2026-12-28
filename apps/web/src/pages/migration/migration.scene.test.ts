@@ -451,6 +451,8 @@ it("says how many differing items follow the listed ones", async () => {
 			Effect.gen(function* () {
 				const s = yield* showing(MIGRATION_AT.review_check)
 				s.loaded("differing", { data: Arr.take(differing, 1), nextCursor: "next" })
+				// The only item of a reason goes by its name.
+				s.expect(button("Review: Error rate over 2% on checkout")).toExist()
 				s.expect(Locator.text(`${Num.decrement(differing.length)} more`)).toExist()
 				s.expect(Locator.text("Listed once these are decided")).toExist()
 			}),
