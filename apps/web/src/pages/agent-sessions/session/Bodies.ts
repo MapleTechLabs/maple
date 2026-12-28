@@ -229,7 +229,7 @@ export const ViewSwitch = (
 	ToggleGroup(h, {
 		label: "Body view",
 		values: [options.isRaw ? "raw" : "rendered"],
-		highlightedIndex: 0,
+		highlightedIndex: null,
 		onClick: (value) => Msg.PressedBodyView({ key: options.rawKey, isRaw: value === "raw" }),
 		onArrow: () => Msg.Ignored(),
 		items: [

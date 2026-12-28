@@ -49,7 +49,8 @@ export type ToggleGroupConfig<M> = Readonly<{
 	label: string
 	isMultiple?: boolean | undefined
 	values: ReadonlyArray<string>
-	highlightedIndex: number
+	/** The one tab stop; null keeps every item one, for an owner that does not move focus on arrows. */
+	highlightedIndex: number | null
 	onClick: (value: string, index: number) => M
 	onArrow: (index: number) => M
 	items: ReadonlyArray<ToggleGroupItem<M>>
@@ -101,7 +102,8 @@ export const ToggleGroup = <M>(h: Html.H<M>, config: ToggleGroupConfig<M>) => {
 							config.itemClassName,
 						),
 						slot: "toggle",
-						tabIndex: index === config.highlightedIndex ? 0 : -1,
+						tabIndex:
+							config.highlightedIndex === null || index === config.highlightedIndex ? 0 : -1,
 					},
 					item.children ?? [item.label],
 				)
