@@ -905,6 +905,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 								tenant.orgId,
 								query.projectId,
 								query.limit ?? 20,
+								query.target,
 							),
 						})
 					}),

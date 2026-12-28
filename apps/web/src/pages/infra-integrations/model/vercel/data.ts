@@ -1,3 +1,4 @@
+import type { VercelDeploymentSummary } from "@maple/domain/http"
 import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import type { TimeWindow } from "../../../../data/time-range"
 import type { TimeSearch } from "../../../../kit/view-tabs"
@@ -105,4 +106,17 @@ export const FunctionSeriesInput = Schema.Struct({
 
 export type FunctionSeriesInput = typeof FunctionSeriesInput.Type
 
+/** How many deployments the lists show. */
 export const DEPLOYMENTS_LIMIT = 20
+
+/** `newest`, then the production deployments older than all of it. */
+export const withOlderProduction = (
+	newest: ReadonlyArray<VercelDeploymentSummary>,
+	production: ReadonlyArray<VercelDeploymentSummary>,
+): ReadonlyArray<VercelDeploymentSummary> => {
+	const seen = new Set(Arr.map(newest, (deployment) => deployment.id))
+	return Arr.appendAll(
+		newest,
+		Arr.filter(production, (deployment) => !seen.has(deployment.id)),
+	)
+}
