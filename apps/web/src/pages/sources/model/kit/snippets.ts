@@ -1,6 +1,5 @@
 import type { SourcePlatform } from "@maple/primitives"
 import {
-	type FrameworkId,
 	fillSnippet,
 	HTTP_PROTOCOL_LINE,
 	RESOURCE_ATTRIBUTES_LINE,
@@ -91,15 +90,8 @@ const collectorSnippets = (token: string): ReadonlyArray<SourceSnippet> => [
 
 // Reuses the quick-start SDK setups for the languages that have one: install, then run. They read
 // the env snippet above.
-const sdkFramework = (platform: SourcePlatform): FrameworkId | null =>
-	platform === "nodejs" || platform === "python" || platform === "go" ? platform : null
-
-const sdkOf = (platform: SourcePlatform): SdkSnippet | null => {
-	const framework = sdkFramework(platform)
-	return framework === null
-		? null
-		: Option.getOrNull(Arr.findFirst(sdkSnippets, (entry) => entry.language === framework))
-}
+const sdkOf = (platform: SourcePlatform): SdkSnippet | null =>
+	Option.getOrNull(Arr.findFirst(sdkSnippets, (entry) => entry.language === platform))
 
 const setupSnippets = (snippet: SdkSnippet, token: string): ReadonlyArray<SourceSnippet> => [
 	{
@@ -143,6 +135,17 @@ const claudeCodeSnippet = (token: string): SourceSnippet => ({
 	),
 })
 
+// The gateway has no environment to set: its settings take the full traces URL and one header.
+const aiGatewaySnippets = (token: string): ReadonlyArray<SourceSnippet> => [
+	{ id: "ai-gateway-url", label: "Exporter URL", language: "text", code: `${ingestUrl}/v1/traces` },
+	{
+		id: "ai-gateway-header",
+		label: "Exporter header",
+		language: "text",
+		code: `Authorization: Bearer ${token}`,
+	},
+]
+
 /** The service name the env snippet suggests: the source name, slugged. */
 const serviceNameOf = (name: string): string =>
 	Str.replace(/^-|-$/g, "")(Str.replace(/[^a-z0-9]+/g, "-")(Str.toLowerCase(Str.trim(name)))) ||
@@ -167,8 +170,9 @@ export const sourceSnippets = (
 			return [browserSnippet(token, serviceName)]
 		case "claude_code":
 			return [claudeCodeSnippet(token)]
-		case "opentelemetry":
 		case "cloudflare_ai_gateway":
+			return aiGatewaySnippets(token)
+		case "opentelemetry":
 			return [envSnippet(token, serviceName), ...collectorSnippets(token)]
 		default: {
 			const sdk = sdkOf(platform)
