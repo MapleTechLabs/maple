@@ -36,6 +36,7 @@ import {
 	type DigestScope,
 	type DigestService as DigestServiceRow,
 	type WeeklyDigestProps,
+	worstServiceOf,
 } from "@maple/email/weekly-digest-core"
 import { renderWeeklyDigest } from "@maple/email/weekly-digest"
 import { Database } from "@maple/backend-platform/DatabaseLive"
@@ -175,6 +176,16 @@ const serviceKey = (row: { serviceName: string; environment: string }): string =
 /** Rows in the service-health table, applied at the (service, environment)
  * grain the table actually renders. */
 const DIGEST_SERVICE_LIMIT = 10
+
+/**
+ * The busiest services and the worst one, which sets the status, unhealthiest first. The sort is
+ * stable, so ties keep their request order.
+ */
+const listedServices = (byRequests: ReadonlyArray<DigestServiceRow>): Array<DigestServiceRow> =>
+	Arr.dedupe([
+		...Arr.take(byRequests, DIGEST_SERVICE_LIMIT),
+		...Option.toArray(worstServiceOf(byRequests)),
+	]).sort((a, b) => Num.subtract(b.errorRate, a.errorRate))
 
 /** Rows in each breakdown table. */
 const DIGEST_BREAKDOWN_LIMIT = 10
@@ -739,7 +750,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 				prevRequestsByService.set(serviceKey(s), s.estimatedSpanCount)
 			}
 
-			const services: Array<DigestServiceRow> = Arr.map(curOverviewData, (s) => {
+			const allServices: Array<DigestServiceRow> = Arr.map(curOverviewData, (s) => {
 				// `estimatedSpanCount` is the sample-weighted count, matching the
 				// summary cards and the rest of the product; `throughput` is the raw
 				// stored-row count and disagrees with both under any sampling.
@@ -754,12 +765,8 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 					p95Ms: s.p95LatencyMs,
 					requestsDelta: computeDelta(requests, prevRequestsByService.get(serviceKey(s)) ?? 0),
 				}
-			})
-				.sort((a, b) => Num.subtract(b.requests, a.requests))
-				.slice(0, DIGEST_SERVICE_LIMIT)
-				// Float the unhealthiest services to the top so problems surface
-				// first. Array.sort is stable, so ties keep their request order.
-				.sort((a, b) => Num.subtract(b.errorRate, a.errorRate))
+			}).sort((a, b) => Num.subtract(b.requests, a.requests))
+			const services = listedServices(allServices)
 
 			const environmentGroups = groupServicesByEnvironment(services, curOverviewData, prevOverviewData)
 			const breakdown = {

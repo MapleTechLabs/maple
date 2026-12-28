@@ -529,6 +529,30 @@ describe("DigestService.generateDigestData", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("lists a failing service that is not among the ten busiest", () => {
+		const { layer } = makeHarness({
+			...multiEnvFixture,
+			digestServiceOverviewCompare: [
+				...Arr.makeBy(12, (i) =>
+					overview({
+						serviceName: `busy-${i}`,
+						estimatedSpanCount: 10_000 - i,
+						estimatedErrorCount: 0,
+					}),
+				),
+				overview({ serviceName: "payments", estimatedSpanCount: 500, estimatedErrorCount: 300 }),
+			],
+		})
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TICK_MS)
+			const digest = yield* DigestService
+			const props = yield* digest.generateDigestData(ORG_ID)
+
+			assert.strictEqual(props.services.length, 11)
+			assert.strictEqual(props.services[0]?.name, "payments")
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("breaks totals down by environment and by namespace", () => {
 		const { layer } = makeHarness(multiEnvFixture)
 		return Effect.gen(function* () {
