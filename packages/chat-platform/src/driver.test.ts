@@ -48,11 +48,12 @@ interface Recorder {
 	readonly typing: Array<string>
 }
 
-/** `failingEdits` are the edits the platform refuses, counted from 1. */
+/** Counted from 1: `failingEdits` the platform refuses, `lostPosts` arrive but lose their answer. */
 const recorder = (
 	maxMessageChars = 500,
 	liveMessages = false,
 	failingEdits: ReadonlyArray<number> = [],
+	lostPosts: ReadonlyArray<number> = [],
 ): Recorder => {
 	let edits = 0
 	const calls: Recorder["calls"] = []
@@ -68,10 +69,18 @@ const recorder = (
 			requiredConfig: [],
 			transport: Effect.sync(() => ({
 				post: (postTarget, blocks, phase) =>
-					Effect.sync(() => {
+					Effect.suspend(() => {
 						const ref = { target: postTarget, messageId: `m${++posted}` }
 						calls.push({ verb: "post", ref, blocks, phase })
-						return ref
+						return lostPosts.includes(posted)
+							? Effect.fail(
+									new ChatOutboundError({
+										connectorId: TESTCHAT,
+										operation: "post",
+										message: "No answer",
+									}),
+								)
+							: Effect.succeed(ref)
 					}),
 				edit: (ref, blocks, phase) =>
 					Effect.suspend(() => {
@@ -196,6 +205,37 @@ describe("driveChatTurn", () => {
 				false,
 				true,
 			])
+		}),
+	)
+
+	it.effect("a post that lost its answer is not posted again by each update", () =>
+		Effect.gen(function* () {
+			const chat = recorder(40, false, [], [2, 3])
+			const text = (seq: number) =>
+				event(seq, { type: "text-delta", messageId: "a1", text: "\n\nAnother paragraph of text." })
+			const fiber = yield* Effect.forkChild(
+				driveChatTurn({
+					events: timeline([
+						[NOW, event(1, { type: "turn-start", messageId: "a1" })],
+						[NOW, event(2, { type: "text-delta", messageId: "a1", text: "First part." })],
+						[Duration.millis(1500), text(3)],
+						[Duration.seconds(2), text(4)],
+						[Duration.seconds(2), text(5)],
+						[
+							Duration.seconds(2),
+							event(6, { type: "turn-end", messageId: "a1", reason: "stop" }),
+						],
+					]),
+					messageId: "a1",
+					outbound: chat.outbound,
+					target,
+					context,
+				}).pipe(Effect.exit),
+			)
+			yield* TestClock.adjust("20 seconds")
+			yield* Fiber.join(fiber)
+			// The placeholder, the lost post, and the final write's one try.
+			expect(Arr.filter(chat.calls, (call) => call.verb === "post")).toHaveLength(3)
 		}),
 	)
 

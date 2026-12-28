@@ -151,11 +151,22 @@ export const driveChatTurn = Effect.fn("ChatPlatform.driveChatTurn")(function* <
 							// exception at the end: it shows as still being written until its final write.
 							if (sent[index] === rendered && (running || outbound.liveMessages !== true))
 								return
-							const write = transport.edit(existing, group, phase)
-							// Nothing follows the last write, so a passing failure there is tried again. A post is
-							// not: one that arrived without an answer would show twice.
-							yield* running || !mayPost ? write : Effect.retry(write, FINAL_EDIT_RETRY)
-							sent[index] = rendered
+							const write = transport
+								.edit(existing, group, phase)
+								.pipe(Effect.andThen(Effect.sync(() => void (sent[index] = rendered))))
+							// Mid-turn, the next update makes up for an edit that may pass; nothing follows the last
+							// write, so it is tried again. A post is neither: one that lost its answer would show twice.
+							yield* running
+								? write.pipe(
+										Effect.catchIf(mayPass, (error) =>
+											report("A turn's message could not be updated")(
+												Cause.fail(error),
+											),
+										),
+									)
+								: mayPost
+									? Effect.retry(write, FINAL_EDIT_RETRY)
+									: write
 						}),
 					{ discard: true },
 				)
@@ -191,11 +202,10 @@ export const driveChatTurn = Effect.fn("ChatPlatform.driveChatTurn")(function* <
 	yield* flush
 	const throttled = yield* Effect.forkChild(
 		Effect.repeat(
-			// Nothing joins this fiber, so a failed edit is logged here. One that may pass is left to
-			// the next update; any other ends the updates, and the final flush still reports.
+			// Nothing joins this fiber, so what ends its updates is logged here. The final flush still
+			// runs, and still reports.
 			Effect.flatMap(Ref.get(turn), (state) => (state.dirty ? flush : Effect.void)).pipe(
-				Effect.tapCause(report("A turn's message could not be updated")),
-				Effect.catchIf(mayPass, () => Effect.void),
+				Effect.tapCause(report("A turn's updates stopped")),
 			),
 			{ schedule: Schedule.spaced(outbound.limits.minEditInterval) },
 		),
