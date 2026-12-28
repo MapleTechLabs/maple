@@ -1,6 +1,6 @@
 import { HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Effect, type Scope } from "effect"
+import { Array as Arr, Effect, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { boundsForRange, snapToMinute } from "../../lib/time"
 
@@ -36,4 +36,24 @@ describe("local metric detail", () => {
 				assert.isUndefined(s.query(Locator.text("Metric not found")))
 			}),
 		))
+
+	it("says when the breakdown leaves services out", () => {
+		const saysCut = (services: number) =>
+			Effect.gen(function* () {
+				const s = yield* opened()
+				const names = Arr.makeBy(services, (index) => `service-${index}`)
+				s.loaded("entry", { ...ENTRY, serviceNames: names })
+				s.keepPending("timeseries")
+				s.loaded(
+					"breakdown",
+					Arr.map(Arr.take(names, 20), (name) => ({ name, avgValue: 1, sumValue: 1, count: 1 })),
+				)
+				return s.query(Locator.text("Only the first 20 services are shown.")) !== undefined
+			})
+		return scene(
+			Effect.gen(function* () {
+				assert.deepStrictEqual(yield* Effect.forEach([3, 20, 23], saysCut), [false, false, true])
+			}),
+		)
+	})
 })
