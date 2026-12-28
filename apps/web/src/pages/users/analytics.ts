@@ -143,8 +143,8 @@ export const stickinessRows = (
 
 // --- lifecycle ------------------------------------------------------------------------------------
 
-/** The overview's bucket when the URL names none: a day is mostly weekday, a month too slow to act on. */
-export const DEFAULT_INTERVAL: RetentionInterval = "week"
+/** The overview's bucket when the URL names none. */
+export const DEFAULT_INTERVAL: RetentionInterval = "day"
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
