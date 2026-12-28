@@ -102,6 +102,21 @@ const TraceItem = (h: H, trace: SessionTrace) =>
 		),
 	)
 
+const TraceList = (h: H, traces: ReadonlyArray<SessionTrace>, linked: number) =>
+	h.ul.class("space-y-1.5").children(
+		Arr.map(traces, (trace) => TraceItem(h, trace)),
+		missingTraces(h, Num.subtract(linked, traces.length)),
+	)
+
+/** The linked traces the list leaves out: their spans are not stored here (yet), or the list is full. */
+const missingTraces = (h: H, count: number) =>
+	count > 0 &&
+	h.li.children(
+		Typography(h, { size: "xs", tone: "muted" }).children(
+			`${countLabel(count, "more linked trace")} not shown.`,
+		),
+	)
+
 export const TracesCard = (
 	h: H,
 	traces: AsyncResult.AsyncResult<ReadonlyArray<SessionTrace>, LoadFailure>,
@@ -123,11 +138,10 @@ export const TracesCard = (
 							variant: "inline",
 							onRetry: LocalSessionDetailMessage.ClickedRetryDetail(),
 						})
-					: h.ul.class("space-y-1.5").children(
-							Arr.map(
-								Option.getOrElse(AsyncResult.value(traces), () => []),
-								(trace) => TraceItem(h, trace),
-							),
+					: TraceList(
+							h,
+							Option.getOrElse(AsyncResult.value(traces), () => []),
+							traceIds.length,
 						),
 	)
 

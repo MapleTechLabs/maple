@@ -13,6 +13,7 @@ import { TRANSCRIPT_LIMIT } from "./def"
 import {
 	ACTIVE_DETAIL,
 	FIXTURE_DETAIL,
+	FIXTURE_TRACES,
 	FIXTURE_TRANSCRIPT,
 	localSessionDetailFixtureLayer,
 	SESSION_ID,
@@ -108,6 +109,16 @@ it("local session detail", async () => {
 			assert.deepStrictEqual(s.pending[0]?.command.args, { text: SESSION_ID, generation: 1 })
 			s.resolve(WriteClipboard, CopyButtonMessage.SucceededWriteClipboard({ generation: 1 }))
 			s.resolve(WaitCopyStatus, CopyButtonMessage.CompletedWaitCopyStatus({ generation: 1 }))
+		}),
+	)
+
+	// linked traces the read did not return are counted under the list
+	await scene(
+		Effect.gen(function* () {
+			const s = yield* opened()
+			s.loaded("detail", FIXTURE_DETAIL).loaded("transcript", [])
+			s.loaded("traces", FIXTURE_TRACES.slice(0, 1))
+			s.expect(Locator.text("1 more linked trace not shown.")).toExist()
 		}),
 	)
 
