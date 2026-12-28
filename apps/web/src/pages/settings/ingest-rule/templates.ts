@@ -57,7 +57,11 @@ export const TEMPLATES = {
 			name: "Drop health-check spans",
 			signals: ["traces"],
 			conditions: [
-				condition(1, { field: "name", op: "regex", value: "(?i)health|readyz|livez" }),
+				condition(1, {
+					field: "name",
+					op: "regex",
+					value: "(?i)(?:^|[^a-z])(?:healthz?|health[-_]?checks?|readyz|livez)(?:[^a-z]|$)",
+				}),
 				condition(2, { field: "span_kind", op: "in", values: "server" }),
 			],
 			nextConditionId: 3,
