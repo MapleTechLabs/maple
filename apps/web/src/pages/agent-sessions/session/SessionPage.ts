@@ -146,7 +146,11 @@ export const SessionDef = Html.component({
 	model: SessionModel,
 	message: Msg,
 	queries: {
-		clock: { query: ResolveAgentSessionClock, args: ({ props }) => ({ sessionId: props.sessionId }) },
+		clock: {
+			query: ResolveAgentSessionClock,
+			args: ({ props }) => ({ sessionId: props.sessionId }),
+			onChange: (result) => (AsyncResult.isSuccess(result) ? Msg.LandedClock() : undefined),
+		},
 		first: {
 			query: GetAgentSessionFirstPage,
 			args: ({ props }) => argsOf(props),
@@ -337,7 +341,7 @@ const stamp = ($: Current, model: SessionModel) => {
 	const { startMs, endMs } = boundsOf(data, totals)
 	// A session still writing has no end yet: a stamped one would hide what comes next from a reload.
 	const { clock } = $.queries
-	if (AsyncResult.isSuccess(clock) && Num.subtract(clock.value.nowMs, endMs) < STILL_WRITING_MS)
+	if (!AsyncResult.isSuccess(clock) || Num.subtract(clock.value.nowMs, endMs) < STILL_WRITING_MS)
 		return model
 	const url = sessionHref($.props.sessionId, {
 		...$.props.search,
@@ -487,6 +491,7 @@ export const makeSessionPage = () =>
 			FailedMorePage: ($, { key, index, isTooLarge }) =>
 				stepDrain($, key, index, (more) => afterFailed(more, isTooLarge)),
 			LandedTotals: ($) => stamp($, $.model),
+			LandedClock: ($) => stamp($, $.model),
 			ClickedRetrySession: ($) => $.run(RefreshAgentSessions.make({})),
 			ClickedRetryLoad: ($) => $.evolve({ more: retried($.model.more) }),
 			ClickedRetryScores: ($) => $.evolve({ scoresAttempt: Num.increment($.model.scoresAttempt) }),

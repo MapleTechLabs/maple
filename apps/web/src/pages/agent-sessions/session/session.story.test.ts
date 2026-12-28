@@ -74,6 +74,17 @@ it("agent session reads", () => {
 		s.expectNone()
 		expect.soft(s.model.stamped).toBeNull()
 	}
+	{
+		// a first page that beats the clock waits for it: only the clock tells whether the session ended
+		const early = (nowMs: number) => {
+			const s = Story.start(SessionPageNoDeps, storyProps())
+			s.loaded("first", { data: STORY_SPANS, nextCursor: null })
+			expect.soft(s.model.stamped).toBeNull()
+			return s.loaded("clock", { ...CLOCK, nowMs })
+		}
+		expect.soft(early(Date.parse("2026-08-19T10:02:00Z")).model.stamped).toBeNull()
+		expect.soft(early(CLOCK.nowMs).model.stamped).toMatch(/end=/)
+	}
 })
 
 it("a failed session reads again on Try again", () => {
