@@ -59,6 +59,20 @@ test("a reply cut at the step limit offers to go on", async () => {
 	expect(viewer).not.toContain("Continue")
 })
 
+test("a message that was not sent offers a retry only to a viewer who may reply", async () => {
+	const unsent = {
+		...failed,
+		messages,
+		historyError: null,
+		historyReady: true,
+		failedSend: { message: "And the database?", error: "Offline" },
+	}
+	expect(await render(unsent)).toContain(">Try again</button>")
+	const viewer = await render(unsent, false)
+	expect(viewer).toContain("Message not sent: ")
+	expect(viewer).not.toContain("Try again")
+})
+
 test("viewers can refresh without being prompted to reply", async () => {
 	const html = await render({ ...failed, messages }, false)
 	expect(html).toMatch(/<div class="mx-auto w-full max-w-3xl shrink-0 px-4"><div[^<]*role="alert"/)

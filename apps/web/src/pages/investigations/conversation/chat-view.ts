@@ -216,10 +216,14 @@ const notices = <M>(
 		return [
 			FailureNotice(h, {
 				text: ["Message not sent: ", model.failedSend.error],
-				action: {
-					label: "Try again",
-					onClick: options.onChat(ChatMessage.ClickedRetrySend({ text: model.failedSend.message })),
-				},
+				action: canReply
+					? {
+							label: "Try again",
+							onClick: options.onChat(
+								ChatMessage.ClickedRetrySend({ text: model.failedSend.message }),
+							),
+						}
+					: undefined,
 				truncateTitle: `Message not sent: ${model.failedSend.error}`,
 			}),
 		]
