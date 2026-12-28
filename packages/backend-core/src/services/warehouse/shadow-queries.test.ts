@@ -26,7 +26,8 @@ describe("shadow aggregate contract", () => {
 					makeWarehouseServiceStub({
 						compiledQueryBounded: (_tenant, _query, options) => {
 							expect(options.requireOrgCredentials).toBe(true)
-							expect(options.profile).toBe("rawInteractive")
+							expect(options.profile).toBe("aggregation")
+							expect(options.settings).toEqual({ maxThreads: 2 })
 							expect(options.responseLimits).toEqual({ maxRows: 1000, maxBytes: 5_000_000 })
 							return Effect.fail(limit)
 						},
