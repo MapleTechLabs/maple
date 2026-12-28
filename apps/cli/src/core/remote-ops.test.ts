@@ -460,8 +460,9 @@ describe("remote-ops request shapes", () => {
 					group_by: null,
 					series: [],
 				}
+			if (Str.includes("cursor=page-3")(url)) return expect.unreachable("read past the exact name")
 			return Str.includes("cursor=")(url)
-				? listEnvelope([metric("queue")])
+				? { ...listEnvelope([metric("queue")]), has_more: true, next_cursor: "page-3" }
 				: {
 						...listEnvelope(Arr.makeBy(100, (i) => metric(`queue.depth.${i}`))),
 						has_more: true,
