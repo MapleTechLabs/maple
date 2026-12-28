@@ -1,4 +1,5 @@
 import { effectUiHtml } from "@maple/views/testing/render"
+import { String as Str } from "effect"
 import { describe, expect, test } from "vitest"
 import { ApprovalCard } from "./view-cards"
 
@@ -67,6 +68,17 @@ describe("dashboard approval summaries", () => {
 				onDeny: "deny",
 			}),
 		)
+
+	test("a long query or note is shown in full, not as a character count", async () => {
+		const sql = `SELECT ServiceName, count() FROM traces WHERE ${Str.repeat(10)("SpanName != 'health' AND ")}1 = 1`
+		const html = await card("create_alert_rule", {
+			name: "Errors",
+			raw_sql: sql,
+			filters_json: `[${Str.repeat(150)("1,")}1]`,
+		})
+		expect(html).toContain("1 = 1</div>")
+		expect(html).toContain("JSON · 303 chars")
+	})
 
 	test("a widget patch lists every key it changes", async () => {
 		const html = await card("update_dashboard_widget", {

@@ -28,6 +28,7 @@ const stringify = (input: unknown): string =>
 type Formatted =
 	| { readonly kind: "scalar"; readonly text: string }
 	| { readonly kind: "time"; readonly instant: string }
+	| { readonly kind: "prose"; readonly text: string }
 	| { readonly kind: "blob"; readonly chars: number }
 
 const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/
@@ -44,6 +45,10 @@ const argumentLabel = (key: string): string => {
 	return `${Str.toUpperCase(Str.slice(0, 1)(sentence))}${Str.slice(1)(sentence)}`
 }
 
+/** An object or array sent as text, such as a widget's `patch_json`. */
+const isJsonText = (value: string): boolean =>
+	Option.isSome(Schema.decodeOption(Schema.fromJsonString(Schema.Unknown))(value))
+
 const formatValue = (value: unknown): Formatted => {
 	if (value === null || value === undefined) return { kind: "scalar", text: EMPTY_VALUE }
 	if (typeof value === "boolean") return { kind: "scalar", text: value ? "true" : "false" }
@@ -51,7 +56,10 @@ const formatValue = (value: unknown): Formatted => {
 	if (typeof value === "string" && ISO_TIMESTAMP.test(value))
 		return { kind: "time", instant: asUtcInstant(value) }
 	const text = typeof value === "string" ? value : encodeJson(value)
-	return text.length > 200 ? { kind: "blob", chars: text.length } : { kind: "scalar", text }
+	if (text.length <= 200) return { kind: "scalar", text }
+	return typeof value === "string" && !isJsonText(value)
+		? { kind: "prose", text }
+		: { kind: "blob", chars: text.length }
 }
 
 const RAW_CLASS =
@@ -120,11 +128,13 @@ const approvalSummary = <M>(h: Html.H<M>, input: unknown, timeZone: string, tool
 											withYear: true,
 											className: "font-medium",
 										})
-									: Typography(h, { tone: "muted", className: "italic" }).children(
-											"JSON · ",
-											String(formatted.chars),
-											" chars",
-										),
+									: formatted.kind === "prose"
+										? h.div.class(RAW_CLASS).children(formatted.text)
+										: Typography(h, { tone: "muted", className: "italic" }).children(
+												"JSON · ",
+												String(formatted.chars),
+												" chars",
+											),
 					])
 				}),
 			)
