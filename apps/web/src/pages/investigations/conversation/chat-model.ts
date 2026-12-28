@@ -75,6 +75,8 @@ export const History = Schema.Struct({
 	running: Schema.Boolean,
 	/** Why the turn this device lost failed, if it did. */
 	failure: Schema.NullOr(Schema.String),
+	/** Whether that turn stopped at the step limit; null when this device lost no turn's end. */
+	isCutShort: Schema.NullOr(Schema.Boolean),
 })
 export type History = typeof History.Type
 

@@ -120,14 +120,16 @@ const lastTurnEnd = (
 				),
 			)
 
+const NOTHING_MISSED = { failure: null, isCutShort: null }
+
 /**
- * Why the thread's last turn failed, when it ended after `lastSeq`, the last event this device heard;
- * `null` when it did not. The saved thread does not say; the event log does. An unread log fails the
+ * How the thread's last turn ended, when that was after `lastSeq`, the last event this device heard:
+ * why it failed, and whether it stopped at the step limit. The saved thread does not say; the event log does. An unread log fails the
  * reload, so the reader can refresh rather than take a cut reply for a whole one.
  */
-export const missedFailure = (sessionId: string, lastSeq: number | null, history: ChatHistoryResponse) =>
+export const missedEnd = (sessionId: string, lastSeq: number | null, history: ChatHistoryResponse) =>
 	history.running || lastSeq === null
-		? Effect.succeed(null)
+		? Effect.succeed(NOTHING_MISSED)
 		: lastTurnEnd(sessionId, lastSeq, history.cursor).pipe(
 				Effect.timeoutOrElse({
 					duration: FAILURE_READ_TIMEOUT,
@@ -135,13 +137,19 @@ export const missedFailure = (sessionId: string, lastSeq: number | null, history
 				}),
 				Effect.map((read) => {
 					const end = Option.getOrUndefined(read)
-					if (end?.type !== "turn-end" || end.reason !== "error") return null
-					// A later reply settled the thread: the failure is no longer its state.
+					if (end?.type !== "turn-end") return NOTHING_MISSED
+					// A later reply settled the thread: how this one ended is no longer its state.
 					const isSettledSince = Option.exists(
 						Arr.last(history.messages),
 						(last) => last.role === "assistant" && last.id !== end.messageId,
 					)
-					return isSettledSince ? null : (end.error ?? TURN_FAILED_MESSAGE)
+					return {
+						failure:
+							isSettledSince || end.reason !== "error"
+								? null
+								: (end.error ?? TURN_FAILED_MESSAGE),
+						isCutShort: !isSettledSince && end.reason === "max-steps",
+					}
 				}),
 			)
 

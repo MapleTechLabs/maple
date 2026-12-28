@@ -44,7 +44,6 @@ const reload = (model: ChatModel, toast?: ChatToast): ChatStep => {
 			stream: null,
 			status: "ready",
 			error: null,
-			isCutShort: false,
 			historyReady: false,
 			historyError: null,
 			generation,
@@ -173,6 +172,12 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 				messages: history.messages,
 				lastSeq: history.cursor,
 				failedSend: wasDelivered(model.failedSend, history.messages) ? null : model.failedSend,
+				// No end was missed: what this device last heard still stands.
+				isCutShort:
+					!history.running &&
+					(history.isCutShort === null
+						? model.isCutShort
+						: history.isCutShort && !hasReported(history.messages)),
 			}
 			// A turn already running when this device connected: resume its tail.
 			return stepOf(

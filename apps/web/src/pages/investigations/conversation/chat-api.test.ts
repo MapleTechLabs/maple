@@ -5,7 +5,7 @@ import { HttpClient, HttpClientResponse } from "effect/http"
 import { expect } from "vitest"
 import { MapleSyncHttpClient } from "../../../platform/api-clients"
 import { ChatHistoryResponse, ChatMessage } from "@maple/domain/chat-session"
-import { FAILURE_READ_TIMEOUT, HISTORY_RETRY_DELAY, loadHistory, missedFailure, tailEvents } from "./chat-api"
+import { FAILURE_READ_TIMEOUT, HISTORY_RETRY_DELAY, loadHistory, missedEnd, tailEvents } from "./chat-api"
 
 // The live tail's reconnects: a server that closes cleanly must not be re-dialled in a hot loop.
 
@@ -74,13 +74,19 @@ describe("tailEvents", () => {
 	)
 })
 
-describe("missedFailure", () => {
+describe("missedEnd", () => {
 	const reply = (id: string) =>
 		new ChatMessage({ id, role: "assistant", text: "Hi", toolCalls: [], createdAt: 1, startSeq: 1 })
 	const end = (seq: number, messageId: string, error?: string) =>
 		error === undefined
 			? { type: "turn-end", seq, messageId, reason: "stop" }
 			: { type: "turn-end", seq, messageId, reason: "error", error }
+	const cut = (seq: number, messageId: string) => ({
+		type: "turn-end",
+		seq,
+		messageId,
+		reason: "max-steps",
+	})
 	const text = (seq: number) => ({ type: "text-delta", seq, messageId: "r", text: "Hi" })
 
 	/** The failure read off `log` by a device that heard up to `heard`, and the requests it took. */
@@ -104,7 +110,7 @@ describe("missedFailure", () => {
 					HttpClientResponse.fromWeb(request, new Response(body, { status: 200 })),
 				)
 			})
-			const failure = yield* missedFailure(
+			const end = yield* missedEnd(
 				"org_acme:default",
 				options.heard === undefined ? 4 : options.heard,
 				new ChatHistoryResponse({
@@ -113,28 +119,39 @@ describe("missedFailure", () => {
 					running: options.running ?? false,
 				}),
 			).pipe(Effect.provideService(MapleSyncHttpClient, client))
-			return [failure, yield* Ref.get(requests)]
+			return [end.failure, yield* Ref.get(requests), end.isCutShort]
 		})
 
 	it.live("says why the reply this device lost failed", () =>
 		Effect.gen(function* () {
-			expect(yield* read([text(5), end(6, "r", "Overloaded")])).toEqual(["Overloaded", 1])
-			expect(yield* read([text(5), end(6, "r")])).toEqual([null, 1])
+			expect(yield* read([text(5), end(6, "r", "Overloaded")])).toEqual(["Overloaded", 1, false])
+			expect(yield* read([text(5), end(6, "r")])).toEqual([null, 1, false])
 			// The first reply of a new thread, lost before its first event.
-			expect(yield* read([text(1), end(2, "r", "Overloaded")], { heard: 0 })).toEqual(["Overloaded", 1])
+			expect(yield* read([text(1), end(2, "r", "Overloaded")], { heard: 0 })).toEqual([
+				"Overloaded",
+				1,
+				false,
+			])
 			// Events up to the thread's cursor hold no end: it does not wait for one.
-			expect(yield* read([text(5), text(6)])).toEqual([null, 1])
+			expect(yield* read([text(5), text(6)])).toEqual([null, 1, null])
+		}),
+	)
+
+	it.live("says when the reply this device lost stopped at the step limit", () =>
+		Effect.gen(function* () {
+			expect(yield* read([text(5), cut(6, "r")])).toEqual([null, 1, true])
+			expect(yield* read([cut(6, "a"), text(7), end(8, "r")])).toEqual([null, 2, false])
 		}),
 	)
 
 	it.live("goes by the thread's last reply when several were missed", () =>
 		Effect.gen(function* () {
 			const failedLast = [end(6, "a"), text(7), end(8, "r", "Overloaded")]
-			expect(yield* read(failedLast)).toEqual(["Overloaded", 2])
-			expect(yield* read([end(6, "a", "Overloaded"), text(7), end(8, "r")])).toEqual([null, 2])
+			expect(yield* read(failedLast)).toEqual(["Overloaded", 2, false])
+			expect(yield* read([end(6, "a", "Overloaded"), text(7), end(8, "r")])).toEqual([null, 2, false])
 			// What follows the last end does not hide it.
-			expect(yield* read([end(6, "r", "Overloaded"), text(7)])).toEqual(["Overloaded", 2])
-			expect(yield* read([end(6, "a", "Overloaded"), text(7)])).toEqual([null, 2])
+			expect(yield* read([end(6, "r", "Overloaded"), text(7)])).toEqual(["Overloaded", 2, false])
+			expect(yield* read([end(6, "a", "Overloaded"), text(7)])).toEqual([null, 2, false])
 		}),
 	)
 
@@ -147,7 +164,7 @@ describe("missedFailure", () => {
 						cursor: 6,
 						running: false,
 					})
-					const fiber = yield* missedFailure("org_acme:default", 4, thread).pipe(
+					const fiber = yield* missedEnd("org_acme:default", 4, thread).pipe(
 						Effect.provideService(MapleSyncHttpClient, client),
 						Effect.flip,
 						Effect.forkChild,
@@ -166,9 +183,9 @@ describe("missedFailure", () => {
 	it.live("asks nothing when no reply was missed", () =>
 		Effect.gen(function* () {
 			const log = [end(6, "r", "Overloaded")]
-			expect(yield* read(log, { heard: null })).toEqual([null, 0])
-			expect(yield* read(log, { heard: 6 })).toEqual([null, 0])
-			expect(yield* read(log, { running: true })).toEqual([null, 0])
+			expect(yield* read(log, { heard: null })).toEqual([null, 0, null])
+			expect(yield* read(log, { heard: 6 })).toEqual([null, 0, null])
+			expect(yield* read(log, { running: true })).toEqual([null, 0, null])
 		}),
 	)
 })

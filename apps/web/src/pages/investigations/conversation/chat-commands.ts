@@ -8,7 +8,7 @@ import { Array as Arr, Effect, Schedule, Schema, String as Str } from "effect"
 import { parseMarkdownTexts } from "../../../kit/markdown"
 import { saveFile } from "../../../kit/save-file"
 import { MapleAiClient, MapleSyncHttpClient } from "../../../platform/api-clients"
-import { abortTurn, loadHistory, missedFailure, postMessage } from "./chat-api"
+import { abortTurn, loadHistory, missedEnd, postMessage } from "./chat-api"
 import { ChatMessage } from "./chat-model"
 import { highlightDocuments } from "./code-highlight"
 import { historyMessageToUIMessage } from "./fold"
@@ -25,21 +25,18 @@ export class LoadChatHistory extends Command.Service<LoadChatHistory>()("chat/Lo
 				({ sessionId, generation, lastSeq }) =>
 					loadHistory(sessionId).pipe(
 						Effect.flatMap((history) =>
-							Effect.map(missedFailure(sessionId, lastSeq, history), (failure) => ({
-								history,
-								failure,
-							})),
+							Effect.map(missedEnd(sessionId, lastSeq, history), (end) => ({ history, end })),
 						),
 						Effect.provideService(MapleSyncHttpClient, client),
 						Effect.match({
-							onSuccess: ({ history, failure }) =>
+							onSuccess: ({ history, end }) =>
 								ChatMessage.SucceededLoadHistory({
 									generation,
 									history: {
 										messages: Arr.map(history.messages, historyMessageToUIMessage),
 										cursor: history.cursor,
 										running: history.running,
-										failure,
+										...end,
 									},
 								}),
 							onFailure: (error) =>

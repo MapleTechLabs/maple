@@ -25,7 +25,8 @@ const history = (
 	running = false,
 	messages: ChatModel["messages"] = [],
 	failure: string | null = null,
-) => Message.SucceededLoadHistory({ generation, history: { messages, cursor, running, failure } })
+	isCutShort: boolean | null = null,
+) => Message.SucceededLoadHistory({ generation, history: { messages, cursor, running, failure, isCutShort } })
 
 /** History read, empty. */
 const ready = (): ChatModel => step(chatInit(SESSION).model, history(1)).model
@@ -429,6 +430,18 @@ test("a reply cut at the step limit says so until the next message", () => {
 	const next = step(cut, Message.ClickedContinue())
 	expect(names(next.commands)).toContain("chat/PostMessage")
 	expect(next.model.isCutShort).toBe(false)
+
+	// A lost connection reads the thread again: the notice follows how the missed turn ended.
+	const lost = step(
+		accepted,
+		Message.FailedChatStream({ generation: accepted.generation, message: "Lost" }),
+	)
+	const reread = (isCutShort: boolean | null, running = false, from = lost.model) =>
+		step(from, history(from.generation, 2, running, accepted.messages, null, isCutShort)).model.isCutShort
+	expect(reread(true)).toBe(true)
+	expect(reread(false)).toBe(false)
+	expect(reread(null, false, { ...lost.model, isCutShort: true })).toBe(true)
+	expect(reread(null, true, { ...lost.model, isCutShort: true })).toBe(false)
 })
 
 describe("chat fence colours", () => {
