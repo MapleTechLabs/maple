@@ -159,16 +159,26 @@ const RegionField = (h: H, dialogId: string, model: OrgSwitcherModel) => {
 	)
 }
 
+const nameIdsOf = (dialogId: string) => ({
+	control: `${dialogId}-name`,
+	label: `${dialogId}-name-label`,
+	error: `${dialogId}-name-error`,
+	description: `${dialogId}-name-description`,
+})
+
 /** The create dialog's fields: the name, the region with several regions, the API's error. */
 export const CreateFields = (h: H, dialogId: string, model: OrgSwitcherModel) => [
-	Input(h, { id: `${dialogId}-name`, isDisabled: model.isCreating })
-		.attrs({ maxlength: "100", placeholder: "Organization name", required: "" })
-		.value(model.name)
-		.on("input", ({ value }) => OrgSwitcherMessage.ChangedName({ value })),
+	Field(h, { className: "w-full items-stretch", state: NO_FIELD_STATE }).children(
+		FieldLabel(h, { ids: nameIdsOf(dialogId), state: NO_FIELD_STATE }).children("Name"),
+		Input(h, { id: nameIdsOf(dialogId).control, isDisabled: model.isCreating })
+			.attrs({ maxlength: "100", placeholder: "Organization name", required: "" })
+			.value(model.name)
+			.on("input", ({ value }) => OrgSwitcherMessage.ChangedName({ value })),
+	),
 	hasMultipleRegions && RegionField(h, dialogId, model),
 	model.errorMessage !== null &&
 		h.div
-			.attrs({ class: "text-destructive text-xs", "data-slot": "field-error" })
+			.attrs({ class: "text-destructive text-xs", "data-slot": "field-error", role: "alert" })
 			.children(model.errorMessage),
 ]
 
