@@ -11,12 +11,13 @@ import { SupabaseApiError } from "@maple/backend-integrations/supabase/api"
 import { VendorHttpError } from "@maple/backend-platform/vendor-http"
 import { isAnticipatedAlertingFailure } from "./expected-failures"
 
-const costFailure = (reason: "rate_limited" | "upstream" | "auth") => ({
+const costFailure = (reason: "rate_limited" | "upstream" | "auth" | "not_ready", reconnect?: boolean) => ({
 	_tag: "@maple/backend/cost/CostProviderError",
 	message: "m",
 	provider: "openai",
 	reason,
 	requests: 0,
+	reconnect,
 })
 
 it("isAnticipatedAlertingFailure", () => {
@@ -24,6 +25,21 @@ it("isAnticipatedAlertingFailure", () => {
 	expect.soft(isAnticipatedAlertingFailure(costFailure("rate_limited"))).toBe(true)
 	expect.soft(isAnticipatedAlertingFailure(costFailure("upstream"))).toBe(false)
 	expect.soft(isAnticipatedAlertingFailure(costFailure("auth"))).toBe(false)
+
+	// a cost source only its owner can fix is expected; another AWS denial may be Maple's role
+	expect.soft(isAnticipatedAlertingFailure(costFailure("not_ready"))).toBe(true)
+	expect.soft(isAnticipatedAlertingFailure(costFailure("auth", true))).toBe(true)
+	const planetScale = (kind: "no_connection" | "reconnect" | "other") => ({
+		_tag: "@maple/backend/cost/PlanetScaleCostReadError",
+		message: "m",
+		reason: "auth",
+		kind,
+	})
+	expect.soft(isAnticipatedAlertingFailure(planetScale("reconnect"))).toBe(true)
+	expect.soft(isAnticipatedAlertingFailure(planetScale("no_connection"))).toBe(false)
+	const denied = (message: string) => ({ _tag: "AccessDeniedException", message })
+	expect.soft(isAnticipatedAlertingFailure(denied("User not enabled for cost explorer access"))).toBe(true)
+	expect.soft(isAnticipatedAlertingFailure(denied("not authorized to perform sts:AssumeRole"))).toBe(false)
 
 	// keeps a destination's revoked credentials, deleted target and 5xx off error tracking
 	const fields = { message: "m", destinationType: "webhook" } as const

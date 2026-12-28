@@ -1,8 +1,8 @@
 import { MapleEffectUi } from "@maple-dev/effect-sdk/effect-ui"
-import { ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/domain/anticipated-errors"
+import { ANTICIPATED_ERROR_IDENTIFIERS, isAnticipatedErrorIdentifier } from "@maple/domain/anticipated-errors"
 import { selfIngestUrl } from "./ingest-url"
 import { WEB_SERVICE_NAME } from "./service-identity"
-import { Layer, Option, String as Str } from "effect"
+import { Layer, Option, Predicate, String as Str } from "effect"
 import { fromString } from "@/route/url"
 import { urlToAppRoute } from "../route"
 import { makeSelfTelemetryUrlSanitizer } from "./telemetry-url"
@@ -23,6 +23,12 @@ export const shouldEnableSelfTelemetry = (endpoint: string, ingestKey: string | 
 	const pathname = Str.replace(/\/+$/, "")(parsed.pathname)
 	return !(pathname === "" && HOSTED_INGEST_ORIGINS.has(parsed.origin))
 }
+
+/** A query failure kept as plain data, `{ tag }` (`CommitFailure`), whose API error is an expected 4xx. */
+export const isAnticipatedTagFailure = (error: unknown): boolean =>
+	Predicate.hasProperty(error, "tag") &&
+	typeof error.tag === "string" &&
+	isAnticipatedErrorIdentifier(error.tag)
 
 const isSelfTelemetryEnabled = () =>
 	shouldEnableSelfTelemetry(selfIngestUrl, import.meta.env.VITE_MAPLE_INGEST_KEY)
@@ -58,6 +64,7 @@ const makeSharedConfig = () => ({
 		...ANTICIPATED_ERROR_IDENTIFIERS,
 		"@maple/web/errors/WarehouseUnreachableError",
 	],
+	isAnticipatedError: isAnticipatedTagFailure,
 	routeName,
 	// Starts no child span, but it is the boot's longest step before the first data read.
 	keepCommands: ["LoadClerk"],
