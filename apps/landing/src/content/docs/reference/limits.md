@@ -115,6 +115,22 @@ See [SQL reference](/docs/reference/sql).
 | Webhook response time     | 15 seconds                                                                         |
 | Webhook delivery attempts | 5                                                                                  |
 
+## Items per organization
+
+At the limit, creating another is refused until you delete one.
+
+| Item                                                                | Limit                   |
+| ------------------------------------------------------------------- | ----------------------- |
+| [SLOs](/docs/alerting/slos)                                         | 50                      |
+| [On-call schedules](/docs/alerting/on-call-schedules)               | 50                      |
+| [Escalation chains](/docs/alerting/escalation-chains)               | 100                     |
+| Maintenance windows                                                 | 100 current or upcoming |
+| Silences                                                            | 200 active or scheduled |
+| [Audit log detections](/docs/alerting/audit-log-detections)         | 50                      |
+| [Error grouping rules](/docs/errors/grouping)                       | 100                     |
+| [Cost budgets](/docs/cost/overview)                                 | 50                      |
+| [Prometheus scrape targets](/docs/integrations/prometheus)          | 50                      |
+
 ## API and MCP rate limits
 
 | Surface                                    | Limit                               | Over the limit           |
