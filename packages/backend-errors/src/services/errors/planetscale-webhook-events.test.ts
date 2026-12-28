@@ -385,6 +385,8 @@ describe("upsertPlanetScaleIssue", () => {
 					const third = yield* upsertPlanetScaleIssue({
 						...base,
 						eventId: "event-3",
+						description: "Third restart.",
+						payload: { ...payload, organization: "third-org" },
 						timestamp: 3_000,
 					})
 					assert.strictEqual(third.action, "reopened")
@@ -420,9 +422,11 @@ describe("upsertPlanetScaleIssue", () => {
 							occurrence_count: number
 							seen: boolean
 							updated: boolean
+							exception_message: string
+							organization: string
 						}>(
 							testDb,
-							"SELECT workflow_state, occurrence_count, last_seen_at = to_timestamp(3) AS seen, updated_at = to_timestamp(3) AS updated FROM error_issues WHERE id = $1",
+							"SELECT workflow_state, occurrence_count, last_seen_at = to_timestamp(3) AS seen, updated_at = to_timestamp(3) AS updated, exception_message, source_ref_json->>'organization' AS organization FROM error_issues WHERE id = $1",
 							[first.issueId],
 						),
 					)
@@ -431,6 +435,8 @@ describe("upsertPlanetScaleIssue", () => {
 						occurrence_count: 4,
 						seen: true,
 						updated: true,
+						exception_message: "Third restart.",
+						organization: "third-org",
 					})
 				}).pipe(Effect.provide([testDb.layer, DetectedIssueWriterLive]))
 			}
