@@ -164,7 +164,7 @@ const SessionRow = <M>(h: Html.H<M>, row: McpSessionItem, options: SessionsBodyO
 					nowMs: options.nowMs,
 					timeZone: options.timeZone,
 				}),
-				"w-16 text-muted-foreground",
+				"w-24 text-muted-foreground",
 			),
 			LastSeenCell(h, row.lastSeenMs, options.nowMs, options.timeZone),
 			ArrowCell(h),
@@ -281,7 +281,7 @@ export const SessionsBody = <M>(h: Html.H<M>, data: SessionsData, options: Sessi
 							align: "right",
 							hidden: "hidden @min-[560px]/panel:flex",
 						}),
-						Th(h, { label: "Started", width: "w-16 shrink-0", align: "right" }),
+						Th(h, { label: "Started", width: "w-24 shrink-0", align: "right" }),
 						Th(h, {
 							label: "Last seen",
 							width: "w-24 shrink-0",
