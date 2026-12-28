@@ -3,7 +3,14 @@ import { Command, UiSchema } from "effect/ui"
 import { MapleRegion } from "@maple/domain/organization-regions"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../platform/api-clients"
-import { createOrganization, switchToOrganization } from "../root/shell/org-switcher"
+import { createOrganization, openOrganization } from "../root/shell/org-switcher"
+
+/** The switch Clerk refused, kept to try it again. */
+export const SwitchFailure = Schema.Struct({
+	orgId: Schema.String,
+	targetUrl: Schema.NullOr(Schema.String),
+	message: Schema.String,
+})
 
 export const OrgSwitcherMessage = UiSchema.TaggedEnum({
 	PickedMenuItem: { value: Schema.String },
@@ -15,6 +22,9 @@ export const OrgSwitcherMessage = UiSchema.TaggedEnum({
 	SucceededCreateOrganization: { orgId: Schema.String },
 	FailedCreateOrganization: { message: Schema.String },
 	CompletedSwitchOrganization: {},
+	FailedSwitchOrganization: SwitchFailure.fields,
+	ClosedSwitchFailure: {},
+	ClickedRetrySwitch: {},
 	CompletedFocusRegion: {},
 	/** The sidebar switcher's namespace search. */
 	ChangedNamespaceQuery: { value: Schema.String },
@@ -38,8 +48,13 @@ export class SwitchOrganization extends Command.Service<SwitchOrganization>()(
 	},
 ) {
 	static readonly layer = this.toLayer(({ orgId, targetUrl }) =>
-		switchToOrganization(orgId, targetUrl).pipe(
+		openOrganization(orgId, targetUrl).pipe(
 			Effect.as(OrgSwitcherMessage.CompletedSwitchOrganization()),
+			Effect.catch((error) =>
+				Effect.succeed(
+					OrgSwitcherMessage.FailedSwitchOrganization({ orgId, targetUrl, message: error.message }),
+				),
+			),
 		),
 	)
 }

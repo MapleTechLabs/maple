@@ -17,7 +17,7 @@ import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { CREATE_VALUE, ORG_PREFIX } from "../root/shell/org-switcher"
 import type { ClerkOrganization } from "../platform/clerk"
 import { currentRegion, hasMultipleRegions } from "../platform/region"
-import { OrgSwitcherMessage } from "./org-switcher-messages"
+import { OrgSwitcherMessage, SwitchFailure } from "./org-switcher-messages"
 
 export const OrgSwitcherModel = Schema.Struct({
 	isCreateOpen: Schema.Boolean,
@@ -26,6 +26,8 @@ export const OrgSwitcherModel = Schema.Struct({
 	region: MapleRegion,
 	isCreating: Schema.Boolean,
 	errorMessage: Schema.NullOr(Schema.String),
+	/** The switch Clerk refused, shown until it is closed or tried again. */
+	switchFailure: Schema.NullOr(SwitchFailure),
 	/** The namespace submenu's search (sidebar only); emptied each time the menu opens. */
 	namespaceQuery: Schema.String,
 })
@@ -37,6 +39,7 @@ export const initialOrgSwitcher: OrgSwitcherModel = {
 	region: currentRegion,
 	isCreating: false,
 	errorMessage: null,
+	switchFailure: null,
 	namespaceQuery: "",
 }
 
