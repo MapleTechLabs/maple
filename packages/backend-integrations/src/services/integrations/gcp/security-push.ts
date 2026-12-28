@@ -182,7 +182,7 @@ interface KeyCache {
 	readonly keys: GoogleKeys
 	/** When the keys were fetched; they are refreshed an hour later. */
 	readonly fetchedAt: number
-	/** The last fetch attempt, kept or not: fetches are at least a minute apart, even while Google fails. */
+	/** The last fetch attempt, kept or not: once one has ended, the next is at least a minute away. */
 	readonly attemptedAt: number
 }
 
@@ -198,7 +198,9 @@ export class GooglePushTokens extends Context.Service<GooglePushTokens, GooglePu
 			const refresh = Effect.fn("GooglePushTokens.refresh")(function* (now: number) {
 				const cached = yield* Ref.get(cache)
 				if (Num.subtract(now, cached.attemptedAt) < REFETCH_INTERVAL_MS) return cached.keys
-				yield* Ref.set(cache, { ...cached, attemptedAt: now })
+				// With no keys in hand a second push must not be refused while the first one's fetch runs. It
+				// fetches too, since a Worker request should not wait on another request's fetch.
+				if (cached.keys.size > 0) yield* Ref.set(cache, { ...cached, attemptedAt: now })
 				const fetched = yield* httpClient.get(GOOGLE_CERTS_URL).pipe(
 					Effect.flatMap(HttpClientResponse.filterStatusOk),
 					Effect.flatMap((response) => response.json),
@@ -208,7 +210,12 @@ export class GooglePushTokens extends Context.Service<GooglePushTokens, GooglePu
 				)
 				if (Option.isNone(fetched) || fetched.value.size === 0) {
 					yield* Effect.annotateCurrentSpan("maple.gcp_security.keys_unavailable", true)
-					return cached.keys
+					// Whatever is held now: another push may have fetched the keys meanwhile.
+					const held = yield* Ref.updateAndGet(cache, (current) => ({
+						...current,
+						attemptedAt: now,
+					}))
+					return held.keys
 				}
 				yield* Ref.set(cache, { keys: fetched.value, fetchedAt: now, attemptedAt: now })
 				return fetched.value
