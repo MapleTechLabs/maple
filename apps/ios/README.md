@@ -48,6 +48,10 @@ instance, so a `pk_test_` session against `api.maple.dev` is rejected.
 
 Xcode will ask once to trust the swift-openapi-generator build-tool plugin.
 
+`./scripts/typecheck.sh` typechecks the app and the widgets in seconds, without a build. It reads the
+packages' modules from an earlier simulator build, so build once first, and again after a change
+under `Packages/` or an Xcode update.
+
 ## Layout
 
 ```
