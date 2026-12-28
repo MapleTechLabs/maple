@@ -13,10 +13,11 @@ import {
 	type ChatEvent,
 	type ChatEventInput,
 } from "@maple/domain/chat-session"
-import { Duration, Effect, Fiber, Option, Stream, Array as Arr } from "effect"
+import { Duration, Effect, Fiber, Option, Stream, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { chatConnectorId } from "./connector"
 import { driveChatTurn } from "./driver"
+import { ChatOutboundError } from "./outbound"
 import type { ChatMessageRef, ChatOutbound, ChatTarget, ChatWritePhase } from "./outbound"
 import type { ChatBlock, ChatRenderContext } from "./render"
 
@@ -47,7 +48,13 @@ interface Recorder {
 	readonly typing: Array<string>
 }
 
-const recorder = (maxMessageChars = 500, liveMessages = false): Recorder => {
+/** `failingEdits` are the edits the platform refuses, counted from 1. */
+const recorder = (
+	maxMessageChars = 500,
+	liveMessages = false,
+	failingEdits: ReadonlyArray<number> = [],
+): Recorder => {
+	let edits = 0
 	const calls: Recorder["calls"] = []
 	const typing: Array<string> = []
 	let posted = 0
@@ -67,7 +74,18 @@ const recorder = (maxMessageChars = 500, liveMessages = false): Recorder => {
 						return ref
 					}),
 				edit: (ref, blocks, phase) =>
-					Effect.sync(() => void calls.push({ verb: "edit", ref, blocks, phase })),
+					Effect.suspend(() => {
+						if (failingEdits.includes(++edits))
+							return Effect.fail(
+								new ChatOutboundError({
+									connectorId: TESTCHAT,
+									operation: "edit",
+									message: "502",
+								}),
+							)
+						calls.push({ verb: "edit", ref, blocks, phase })
+						return Effect.void
+					}),
 				whisper: () => Effect.die("the driver answered a click"),
 				typing: (typingTarget) => Effect.sync(() => void typing.push(typingTarget.channelId)),
 				// A platform where a thread is just replies to a message opens one without any I/O.
@@ -141,6 +159,42 @@ describe("driveChatTurn", () => {
 					tone: "info",
 					text: "Still working on this. The full answer will replace this message when it is ready.",
 				},
+			])
+		}),
+	)
+
+	it.effect("a refused edit neither stops the updates nor leaves the answer unfinished", () =>
+		Effect.gen(function* () {
+			// The first update, then the first two tries at the finished answer.
+			const chat = recorder(500, false, [1, 3, 4])
+			const fiber = yield* Effect.forkChild(
+				driveChatTurn({
+					events: timeline([
+						[NOW, event(1, { type: "turn-start", messageId: "a1" })],
+						[NOW, event(2, { type: "text-delta", messageId: "a1", text: "One." })],
+						[
+							Duration.millis(1500),
+							event(3, { type: "text-delta", messageId: "a1", text: " Two." }),
+						],
+						[
+							Duration.millis(1000),
+							event(4, { type: "text-delta", messageId: "a1", text: " Three." }),
+						],
+						[NOW, event(5, { type: "turn-end", messageId: "a1", reason: "stop" })],
+					]),
+					messageId: "a1",
+					outbound: chat.outbound,
+					target,
+					context,
+				}),
+			)
+			yield* TestClock.adjust("20 seconds")
+			yield* Fiber.join(fiber)
+			const edits = Arr.filter(chat.calls, (call) => call.verb === "edit")
+			expect(Arr.map(edits, (call) => call.phase)).toEqual(["streaming", "final"])
+			expect(Arr.map(edits, (call) => Str.includes("Three.")(JSON.stringify(call.blocks)))).toEqual([
+				false,
+				true,
 			])
 		}),
 	)
