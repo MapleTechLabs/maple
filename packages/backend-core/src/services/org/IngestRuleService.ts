@@ -50,6 +50,8 @@ export interface IngestRuleCounts {
 	readonly dropped: number
 	readonly droppedBytes: number
 	readonly redactedValues: number
+	/** Logs in which a parse rule's step failed. */
+	readonly parseFailed: number
 }
 
 export interface IngestRuleStatsWindow {
@@ -66,13 +68,20 @@ export interface IngestRuleStatsWindow {
 	>
 }
 
-const ZERO_COUNTS: IngestRuleCounts = { matched: 0, dropped: 0, droppedBytes: 0, redactedValues: 0 }
+const ZERO_COUNTS: IngestRuleCounts = {
+	matched: 0,
+	dropped: 0,
+	droppedBytes: 0,
+	redactedValues: 0,
+	parseFailed: 0,
+}
 
 const addCounts = (left: IngestRuleCounts, right: IngestRuleCounts): IngestRuleCounts => ({
 	matched: Num.sum(left.matched, right.matched),
 	dropped: Num.sum(left.dropped, right.dropped),
 	droppedBytes: Num.sum(left.droppedBytes, right.droppedBytes),
 	redactedValues: Num.sum(left.redactedValues, right.redactedValues),
+	parseFailed: Num.sum(left.parseFailed, right.parseFailed),
 })
 
 export const HOURLY_MAX_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60), 1000)
@@ -341,11 +350,13 @@ export class IngestRuleService extends Context.Service<IngestRuleService>()(
 				readonly dropped: number | string | null
 				readonly droppedBytes: number | string | null
 				readonly redactedValues: number | string | null
+				readonly parseFailed: number | string | null
 			}): IngestRuleCounts => ({
 				matched: Number(row.matched ?? 0),
 				dropped: Number(row.dropped ?? 0),
 				droppedBytes: Number(row.droppedBytes ?? 0),
 				redactedValues: Number(row.redactedValues ?? 0),
+				parseFailed: Number(row.parseFailed ?? 0),
 			})
 
 			const stats = Effect.fn("IngestRuleService.stats")(function* (
@@ -369,6 +380,7 @@ export class IngestRuleService extends Context.Service<IngestRuleService>()(
 										dropped: PG.sum($.dropped),
 										droppedBytes: PG.sum($.droppedBytes),
 										redactedValues: PG.sum($.redactedValues),
+										parseFailed: PG.sum($.parseFailed),
 									}))
 									.where(($) => [
 										$.orgId.eq(orgId),
@@ -390,6 +402,7 @@ export class IngestRuleService extends Context.Service<IngestRuleService>()(
 												dropped: PG.sum($.dropped),
 												droppedBytes: PG.sum($.droppedBytes),
 												redactedValues: PG.sum($.redactedValues),
+												parseFailed: PG.sum($.parseFailed),
 											}))
 											.where(($) => [
 												$.orgId.eq(orgId),

@@ -33,6 +33,7 @@ const impactOf = (logs: number, traces: number) => {
 		dropped,
 		dropped_bytes: dropped * 1000,
 		redacted_values: 0,
+		parse_failed: 0,
 	})
 	const total = cell(logs + traces)
 	return Schema.decodeSync(V2IngestRuleStats)({
@@ -126,9 +127,24 @@ it("ingest rule impact", async () => {
 				dropped: 10,
 				dropped_bytes: 1000,
 				redacted_values: 50,
+				parse_failed: 0,
 				signals: [
-					{ signal: "logs", matched: 10, dropped: 10, dropped_bytes: 1000, redacted_values: 0 },
-					{ signal: "traces", matched: 150, dropped: 0, dropped_bytes: 0, redacted_values: 50 },
+					{
+						signal: "logs",
+						matched: 10,
+						dropped: 10,
+						dropped_bytes: 1000,
+						redacted_values: 0,
+						parse_failed: 0,
+					},
+					{
+						signal: "traces",
+						matched: 150,
+						dropped: 0,
+						dropped_bytes: 0,
+						redacted_values: 50,
+						parse_failed: 0,
+					},
 				],
 			},
 		],

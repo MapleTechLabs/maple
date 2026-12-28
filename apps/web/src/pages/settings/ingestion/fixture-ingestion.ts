@@ -79,6 +79,7 @@ export const ingestRuleStats = () =>
 				dropped: 1500,
 				dropped_bytes: 340_000_000,
 				redacted_values: 0,
+				parse_failed: 0,
 				signals: [
 					{
 						signal: "logs",
@@ -86,6 +87,7 @@ export const ingestRuleStats = () =>
 						dropped: 1500,
 						dropped_bytes: 340_000_000,
 						redacted_values: 0,
+						parse_failed: 0,
 					},
 				],
 			},

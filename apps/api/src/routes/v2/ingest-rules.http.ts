@@ -96,11 +96,13 @@ export const HttpV2IngestRulesLive = HttpApiBuilder.group(MapleApiV2, "ingestRul
 						dropped: number
 						droppedBytes: number
 						redactedValues: number
+						parseFailed: number
 					}) => ({
 						matched: row.matched,
 						dropped: row.dropped,
 						dropped_bytes: row.droppedBytes,
 						redacted_values: row.redactedValues,
+						parse_failed: row.parseFailed,
 					})
 					const knownSignals = (
 						rows: ReadonlyArray<Parameters<typeof counts>[0] & { readonly signal: string }>,

@@ -98,12 +98,19 @@ const dayLoad = (hour: number, seed: number) =>
 		Num.divideUnsafe(Num.remainder(Num.multiply(hour, seed), 7), 40),
 	)
 
-type Cell = { matched: number; dropped: number; dropped_bytes: number; redacted_values: number }
+type Cell = {
+	matched: number
+	dropped: number
+	dropped_bytes: number
+	redacted_values: number
+	parse_failed: number
+}
 const scale = (cell: Cell, by: number): Cell => ({
 	matched: Num.round(Num.multiply(cell.matched, by), 0),
 	dropped: Num.round(Num.multiply(cell.dropped, by), 0),
 	dropped_bytes: Num.round(Num.multiply(cell.dropped_bytes, by), 0),
 	redacted_values: Num.round(Num.multiply(cell.redacted_values, by), 0),
+	parse_failed: Num.round(Num.multiply(cell.parse_failed, by), 0),
 })
 
 /** Per hour at the peak, per signal. */
@@ -112,23 +119,41 @@ const PEAKS: ReadonlyArray<{ id: string; seed: number; signals: Record<string, C
 		id: DROP_DEBUG.id,
 		seed: 3,
 		signals: {
-			logs: { matched: 52_000, dropped: 52_000, dropped_bytes: 15_600_000, redacted_values: 0 },
+			logs: {
+				matched: 52_000,
+				dropped: 52_000,
+				dropped_bytes: 15_600_000,
+				redacted_values: 0,
+				parse_failed: 0,
+			},
 		},
 	},
 	{
 		id: SAMPLE_HEALTH.id,
 		seed: 5,
 		signals: {
-			traces: { matched: 9_000, dropped: 8_100, dropped_bytes: 3_900_000, redacted_values: 0 },
-			logs: { matched: 2_400, dropped: 2_160, dropped_bytes: 520_000, redacted_values: 0 },
+			traces: {
+				matched: 9_000,
+				dropped: 8_100,
+				dropped_bytes: 3_900_000,
+				redacted_values: 0,
+				parse_failed: 0,
+			},
+			logs: {
+				matched: 2_400,
+				dropped: 2_160,
+				dropped_bytes: 520_000,
+				redacted_values: 0,
+				parse_failed: 0,
+			},
 		},
 	},
 	{
 		id: REDACT_EMAILS.id,
 		seed: 2,
 		signals: {
-			logs: { matched: 1_800, dropped: 0, dropped_bytes: 0, redacted_values: 2_100 },
-			traces: { matched: 300, dropped: 0, dropped_bytes: 0, redacted_values: 310 },
+			logs: { matched: 1_800, dropped: 0, dropped_bytes: 0, redacted_values: 2_100, parse_failed: 0 },
+			traces: { matched: 300, dropped: 0, dropped_bytes: 0, redacted_values: 310, parse_failed: 0 },
 		},
 	},
 ]
@@ -173,12 +198,17 @@ export const statsFor = (hours: number): V2IngestRuleStats => {
 }
 
 const sum = (cells: ReadonlyArray<Cell>): Cell =>
-	Arr.reduce(cells, { matched: 0, dropped: 0, dropped_bytes: 0, redacted_values: 0 }, (a, b) => ({
-		matched: Num.sum(a.matched, b.matched),
-		dropped: Num.sum(a.dropped, b.dropped),
-		dropped_bytes: Num.sum(a.dropped_bytes, b.dropped_bytes),
-		redacted_values: Num.sum(a.redacted_values, b.redacted_values),
-	}))
+	Arr.reduce(
+		cells,
+		{ matched: 0, dropped: 0, dropped_bytes: 0, redacted_values: 0, parse_failed: 0 },
+		(a, b) => ({
+			matched: Num.sum(a.matched, b.matched),
+			dropped: Num.sum(a.dropped, b.dropped),
+			dropped_bytes: Num.sum(a.dropped_bytes, b.dropped_bytes),
+			redacted_values: Num.sum(a.redacted_values, b.redacted_values),
+			parse_failed: Num.sum(a.parse_failed, b.parse_failed),
+		}),
+	)
 
 const log = (serviceName: string, severityText: string, severityNumber: number, body: string): LogSample => ({
 	serviceName,

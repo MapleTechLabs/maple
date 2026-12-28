@@ -330,6 +330,10 @@ const countFields = {
 	dropped: Count.annotate({ description: "Records the rule dropped." }),
 	dropped_bytes: Count.annotate({ description: "Encoded bytes dropped; never metered or billed." }),
 	redacted_values: Count.annotate({ description: "Values masked, hashed or removed." }),
+	parse_failed: Count.annotate({
+		description:
+			"Logs in which a step of the parse rule failed; they are kept, with `maple.parse.error` set.",
+	}),
 }
 
 export const V2IngestRuleStatsQuery = Schema.Struct({
@@ -365,7 +369,8 @@ export const V2IngestRuleStats = Schema.Struct({
 }).annotate({
 	identifier: "IngestRuleStats",
 	title: "Ingest rule stats",
-	description: "What the gateway's rules matched, dropped and redacted. Counts lag by up to a minute.",
+	description:
+		"What the gateway's rules matched, dropped, redacted and failed to parse. Counts lag by up to a minute.",
 })
 export type V2IngestRuleStats = typeof V2IngestRuleStats.Type
 
