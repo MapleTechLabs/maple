@@ -151,7 +151,7 @@ export const V2IngestRuleAction = Schema.Union([
 			Schema.isBetween({ minimum: 0, maximum: 100 }),
 		).annotate({
 			description:
-				"Share of matching records kept, 0 to 100. Sampled on trace id, so a trace is kept or dropped whole.",
+				"Share of matching records kept, 0 to 100. Sampled on trace id: the matching records of a trace are kept or dropped together, and records the rule does not match stay.",
 			examples: [0],
 		}),
 	}).annotate({ identifier: "IngestRuleDropAction", title: "Drop" }),
@@ -564,7 +564,7 @@ export class V2IngestRulesApiGroup extends HttpApiGroup.make("ingestRules")
 				identifier: "reorderIngestRules",
 				summary: "Reorder ingest rules",
 				description:
-					"Sets every rule's position in one transaction, so the order is never half applied. Pass all of the organization's rule ids. Requires the `ingest_rules:write` scope and an admin role.",
+					"Sets every rule's position in one transaction, so the order is never half applied. Pass all of the organization's rule ids. Requires the `ingest_rules:write` scope and an admin or engineer role.",
 			}),
 		),
 	)
@@ -578,7 +578,7 @@ export class V2IngestRulesApiGroup extends HttpApiGroup.make("ingestRules")
 				identifier: "createIngestRule",
 				summary: "Create an ingest rule",
 				description:
-					"Creates a drop, parse or redact rule. Requires the `ingest_rules:write` scope and an admin role.",
+					"Creates a drop, parse or redact rule. Requires the `ingest_rules:write` scope and an admin or engineer role.",
 			}),
 		),
 	)
@@ -607,7 +607,7 @@ export class V2IngestRulesApiGroup extends HttpApiGroup.make("ingestRules")
 				identifier: "updateIngestRule",
 				summary: "Update an ingest rule",
 				description:
-					"Updates a rule; omitted fields are unchanged. Requires the `ingest_rules:write` scope and an admin role.",
+					"Updates a rule; omitted fields are unchanged. Requires the `ingest_rules:write` scope and an admin or engineer role.",
 			}),
 		),
 	)
@@ -621,7 +621,7 @@ export class V2IngestRulesApiGroup extends HttpApiGroup.make("ingestRules")
 				identifier: "deleteIngestRule",
 				summary: "Delete an ingest rule",
 				description:
-					"Deletes an ingest rule. Already-stored telemetry is unaffected. Requires the `ingest_rules:write` scope and an admin role.",
+					"Deletes an ingest rule. Already-stored telemetry is unaffected. Requires the `ingest_rules:write` scope and an admin or engineer role.",
 			}),
 		),
 	)

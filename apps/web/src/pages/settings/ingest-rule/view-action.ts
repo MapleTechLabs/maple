@@ -58,7 +58,7 @@ const dropControls = (h: H, v: V) => [
 			InputGroupAddon(h, { align: "inline-end" }).children(InputGroupText(h).children("%")),
 		),
 		Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-			"0 drops every match. Sampling follows the trace id, so traces stay whole.",
+			"0 drops every match. Sampling follows the trace id, so a trace's matches are kept or dropped together.",
 		),
 	),
 ]
@@ -160,7 +160,8 @@ const STEP_HINTS = {
 	json: "Flattens a JSON object into attributes with dotted keys (http.status).",
 	regex: "Named groups become attributes: (?<status>[0-9]+). Group names use letters, digits and _; a prefix like http. gives dotted keys.",
 	grok: "%{PATTERN:field} or %{PATTERN:field:int}. Library: INT, NUMBER, WORD, NOTSPACE, DATA, GREEDYDATA, QS, IP, HOSTNAME, URIPATHPARAM, UUID, LOGLEVEL, TIMESTAMP_ISO8601, HTTPDATE, COMBINEDAPACHELOG.",
-	severity: "A level name (warn, ERROR, notice) or a number from 1 to 24 sets the log severity.",
+	severity:
+		"A level name (warn, ERROR, notice) or an OpenTelemetry severity number (1 to 24) sets the log severity. A logger's own numbers, such as pino's 30, are not read.",
 	timestamp: "Sets the log timestamp.",
 } satisfies Record<StepKind, string>
 
