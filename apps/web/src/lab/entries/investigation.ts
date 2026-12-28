@@ -82,7 +82,12 @@ export const lab = nativeShellLab("Investigation", {
 					id: answers.id ?? route.id,
 					search: answers.search ?? route.search,
 					...envelope,
-					context: { ...envelope.context, aiCardGate: answers.aiCardGate ?? null },
+					context: {
+						...envelope.context,
+						aiCardGate: answers.aiCardGate ?? null,
+						// The grants come from the session, as with Clerk.
+						requiresSession: answers.grants !== undefined || envelope.context.requiresSession,
+					},
 				}),
 			},
 		)
