@@ -49,12 +49,15 @@ const InlineEditableText = (h: H, rename: Rename | null, options: EditableText) 
 			.on("blur", ViewMessage.SubmittedRename())
 			.on(
 				"keydown",
-				({ key }) =>
-					key === "Enter"
-						? ViewMessage.SubmittedRename()
-						: key === "Escape"
-							? ViewMessage.CancelledRename()
-							: undefined,
+				// Enter and Escape belong to the input method while it still holds the text.
+				({ key, composing }) =>
+					composing
+						? undefined
+						: key === "Enter"
+							? ViewMessage.SubmittedRename()
+							: key === "Escape"
+								? ViewMessage.CancelledRename()
+								: undefined,
 				{ preventDefault: true },
 			)
 	const start = ViewMessage.StartedRename({ sectionId: options.sectionId, tabId: options.tabId })
