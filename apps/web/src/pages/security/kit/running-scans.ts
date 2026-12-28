@@ -6,10 +6,8 @@ type Repository = Readonly<{
 	latestScan: Readonly<{ id: string; status: string; startedAt: number }> | null
 }>
 
-/**
- * The ids of the scans running at `nowMs`, as one key: it changes when one starts or settles. One
- * running past the server's own limit was lost with its worker, and is not waited for.
- */
+/** The ids of the scans running at `nowMs`, as one key: it changes when one starts or settles. One
+ *  running past the server's own limit was lost with its worker, and is not waited for. */
 export const runningKeyOf = (repositories: ReadonlyArray<Repository>, nowMs: number): string =>
 	Arr.join(
 		Arr.flatMap(repositories, ({ latestScan: scan }) =>

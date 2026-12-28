@@ -180,10 +180,8 @@ const DIGEST_SERVICE_LIMIT = 10
 /** Rows the service overview reads per week. A full one may miss services, so it proves none silent. */
 const DIGEST_OVERVIEW_LIMIT = 500
 
-/**
- * The busiest services and the worst one, which sets the status, unhealthiest first. The sort is
- * stable, so ties keep their request order.
- */
+/** The busiest services and the worst one, which sets the status, unhealthiest first. The sort is
+ *  stable, so ties keep their request order. */
 const listedServices = (byRequests: ReadonlyArray<DigestServiceRow>): Array<DigestServiceRow> =>
 	Arr.dedupe([
 		...Arr.take(byRequests, DIGEST_SERVICE_LIMIT),

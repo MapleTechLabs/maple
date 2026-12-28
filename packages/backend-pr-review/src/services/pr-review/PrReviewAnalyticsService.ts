@@ -152,10 +152,8 @@ const ranPullRequestCountOf = ($: Reviews) =>
 	PG.sql(
 		PG.int4,
 	)`(count(distinct ${$.repositoryId} || ':' || ${$.number}) filter (where ${ranCondition($)}))::int`
-/**
- * Reviews that ran a model: a superseded one started and was billed; a queued one, or one skipped
- * or failed before it began, did not.
- */
+/** Reviews that ran a model: a superseded one started and was billed; a queued one, or one skipped
+ *  or failed before it began, did not. */
 const ranCondition = ($: Reviews) =>
 	PG.or($.costMicrousd.isNotNull(), $.startedAt.isNotNull(), $.status.in_("running", "completed"))
 /** How far back a pull request's first review is looked for, as the team page does. */

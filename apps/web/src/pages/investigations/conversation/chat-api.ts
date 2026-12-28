@@ -122,11 +122,9 @@ const lastTurnEnd = (
 
 const NOTHING_MISSED = { failure: null, isCutShort: null }
 
-/**
- * How the thread's last turn ended, when that was after `lastSeq`, the last event this device heard:
- * why it failed, and whether it stopped at the step limit. The saved thread does not say; the event log does. An unread log fails the
- * reload, so the reader can refresh rather than take a cut reply for a whole one.
- */
+/** How the last turn ended, when that was after `lastSeq`, the last event this device heard: why it
+ *  failed, and whether it hit the step limit. Only the event log says; an unread one fails the
+ *  reload, so the reader refreshes rather than take a cut reply for a whole one. */
 export const missedEnd = (sessionId: string, lastSeq: number | null, history: ChatHistoryResponse) =>
 	history.running || lastSeq === null
 		? Effect.succeed(NOTHING_MISSED)

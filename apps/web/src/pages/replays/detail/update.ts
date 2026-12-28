@@ -172,10 +172,8 @@ const syncRange = (model: Model, context: Context, mode: Keyed.RequestMode = "Lo
 	})
 }
 
-/**
- * The opening range answered before the manifest named any chunk: its events are kept for the plan, and
- * an answer from before the first upload is asked for again.
- */
+/** The opening range answered before the manifest named any chunk: its events are kept for the plan, and
+ *  an answer from before the first upload is asked for again. */
 const reopenRange = (model: Model): Model => {
 	const { key, data } = model.loader.range
 	const settled = AsyncData.isSuccess(data) ? Option.some(data.data) : Option.none()

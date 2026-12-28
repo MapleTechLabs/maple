@@ -155,10 +155,8 @@ const sentenceCase = (label: string): string =>
 /** What denying a probe takes: less than approving one, which also reads what it captures. */
 const PROBE_DENY_PERMISSIONS: ReadonlyArray<Policy.Permission> = ["probes:manage", "ai:act"]
 
-/**
- * What a decision on a proposal takes, as the server checks it: analysts may build dashboards. A probe
- * takes several, so this is the first one the viewer lacks.
- */
+/** What a decision on a proposal takes, as the server checks it: analysts may build dashboards. A probe
+ *  takes several, so this is the first one the viewer lacks. */
 const decidePermission = (
 	toolName: string,
 	grants: Policy.Grants,

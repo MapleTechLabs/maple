@@ -47,10 +47,8 @@ const V2_LIST_MAX = 100
 
 const clampListLimit = (limit: number): number => Num.ReducerMin.combine(limit, V2_LIST_MAX)
 
-/**
- * Rows of a cursor-paged list until `wanted` of them, a page with the `isSought` row, or its end, so a
- * cut page never reads as the whole list.
- */
+/** Rows of a cursor-paged list until `wanted` of them, a page with the `isSought` row, or its end, so a
+ *  cut page never reads as the whole list. */
 const pagedRows = <A, E, R>(
 	wanted: number,
 	readPage: (query: {

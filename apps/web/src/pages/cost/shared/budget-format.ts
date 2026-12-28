@@ -67,10 +67,8 @@ export const scopeText = (filters: CostFilters, sources: ReadonlyArray<CostSourc
 	return dimensions.length === 0 ? ALL_SPEND : Arr.join(dimensions, " · ")
 }
 
-/**
- * Why a budget may read lower than what was spent: a source it covers failed or is held, or has not
- * read back to the period's start. Null when nothing is missing.
- */
+/** Why a budget may read lower than what was spent: a source it covers failed or is held, or has not
+ *  read back to the period's start. Null when nothing is missing. */
 export const missingCostText = (
 	filters: CostFilters,
 	periodStart: string,

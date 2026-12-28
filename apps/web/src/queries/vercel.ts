@@ -184,10 +184,8 @@ export class ReadVercelWebAnalytics extends Query.Service<ReadVercelWebAnalytics
 	)
 }
 
-/**
- * The newest deployments of one project, or of the whole team, newest first: `DEPLOYMENTS_LIMIT` of
- * any kind, then the older production ones, which previews would push out and the charts mark.
- */
+/** The newest deployments of one project, or of the whole team, newest first: `DEPLOYMENTS_LIMIT` of
+ *  any kind, then the older production ones, which previews would push out and the charts mark. */
 export class ReadVercelDeployments extends Query.Service<ReadVercelDeployments>()(
 	"maple/ReadVercelDeployments",
 	{

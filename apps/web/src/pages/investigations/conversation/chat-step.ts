@@ -158,10 +158,8 @@ const settleApproval = (model: ChatModel, toolCallId: string, outcome?: "applied
 		: { ...settled, resolvedApprovals: { ...settled.resolvedApprovals, [toolCallId]: outcome } }
 }
 
-/**
- * Reads the saved decision a card is still asking for. While a send has no answer yet, a reload would
- * drop its bubble or its reply: the next click reads it instead.
- */
+/** Reads the saved decision a card is still asking for. While a send has no answer yet, a reload would
+ *  drop its bubble or its reply: the next click reads it instead. */
 const reloadDecided = (model: ChatModel, toast: ChatToast): ChatStep =>
 	Arr.some(model.messages, (entry) => entry.id === localIdOf(model.sendGeneration))
 		? stepOf(model, { toast })

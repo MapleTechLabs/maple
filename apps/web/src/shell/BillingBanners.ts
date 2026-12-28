@@ -35,10 +35,8 @@ export interface BillingBannersInputs<M> {
 	readonly isQuotaApproachingDismissed: boolean
 	/** This org's "your data is flowing" ask was dismissed, for good. */
 	readonly isTrialOfferDismissed: boolean
-	/**
-	 * The viewer may add the card (`billing:manage`): only they get the ask that is not a warning,
-	 * and the others see the action locked with who can do it.
-	 */
+	/** The viewer may add the card (`billing:manage`): only they get the ask that is not a warning,
+	 *  and the others see the action locked with who can do it. */
 	readonly canManageBilling: boolean
 	readonly nowMs: number
 	readonly onDismissQuota: M
