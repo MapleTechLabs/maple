@@ -221,6 +221,7 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 							summary: summary.value,
 							hostName: props.hostName,
 							nowMs,
+							timeSearch: pickTimeSearch(props.search),
 							timeZone,
 							canWiden: canWidenTimeRange(props.search, DEFAULT_PRESET),
 							onWiden: Msg.ClickedWidenRange(),

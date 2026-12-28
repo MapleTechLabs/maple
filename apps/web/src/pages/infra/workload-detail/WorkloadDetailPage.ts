@@ -209,7 +209,12 @@ export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
 	},
 	subscriptions: ($) => [
 		reportBreadcrumbs(
-			kubernetesBreadcrumbs("workloads", $.props.search, [{ label: $.props.workloadName }]),
+			kubernetesBreadcrumbs(
+				"workloads",
+				$.props.search,
+				[{ label: $.props.workloadName }],
+				$.props.kind,
+			),
 		),
 		reportRails(CONTEXT_RAIL),
 		reportSource(idSource(valueOf($.queries.summary)?.sourceId ?? "")),
@@ -236,7 +241,7 @@ export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
 								["ns ", namespace],
 								hrefOf(
 									AppRoute.InfraKubernetesWorkloads({
-										search: { ...timeSearch, namespaces: [namespace] },
+										search: { ...timeSearch, kind: props.kind, namespaces: [namespace] },
 									}),
 								),
 							)

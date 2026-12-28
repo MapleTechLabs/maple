@@ -13,6 +13,7 @@ import { formatBusyCores, formatBytesUsedOfTotal, severityLevel } from "../kit/f
 import { AppRoute, hrefOf } from "../../../route"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
 import { HostStatusBadge, PlatformLabel } from "../../../kit/InfraRowParts"
+import type { TimeSearch } from "../../../kit/view-tabs"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
 import type { HostSummary } from "../../../queries/infra"
@@ -37,6 +38,7 @@ export type HeaderInputs<M> = Readonly<{
 	summary: HostSummary
 	hostName: string
 	nowMs: number
+	timeSearch: TimeSearch
 	timeZone: string
 	canWiden: boolean
 	onWiden: M
@@ -72,7 +74,7 @@ const NoData = <M>(h: Html.H<M>, inputs: HeaderInputs<M>): HostHeaderParts<M> =>
 							{
 								variant: "outline",
 								size: "sm",
-								href: hrefOf(AppRoute.InfraHosts({ search: {} })),
+								href: hrefOf(AppRoute.InfraHosts({ search: inputs.timeSearch })),
 							},
 							["Back to hosts"],
 						),
