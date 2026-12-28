@@ -245,6 +245,45 @@ describe("replay detail", () => {
 			expect.soft(names(uploaded.commands)).toContain(FetchReplayRange.key)
 			expect.soft(isAwaitingFrames(uploaded.model)).toBe(false)
 			expect.soft(isAwaitingFrames(loaded())).toBe(false)
+
+			// a first upload of one chunk names the range already answered: empty is asked again, events play
+			const firstUpload = (events: ReadonlyArray<unknown>) => {
+				const answered = pageUpdate(
+					polled.model,
+					Message.CompletedFetchRange({
+						key: polled.model.loader.range.key ?? "",
+						result: Result.succeed(preparedFor(polled.model, [{ chunk_seq: 0, events }])),
+					}),
+				).model
+				return pageUpdate(
+					answered,
+					Message.CompletedFetchManifest({
+						key: answered.manifest.key ?? "",
+						result: Result.succeed({ ...manifest, chunks: [chunk(0, true)] }),
+					}),
+				)
+			}
+			const empty = firstUpload([])
+			expect.soft(names(empty.commands)).toContain(FetchReplayRange.key)
+			const frames = [
+				{
+					type: 4,
+					timestamp: 1,
+					data: { width: 1280, height: 720, href: "https://shop.acme.test/" },
+				},
+				{ type: 2, timestamp: 2, data: {} },
+			]
+			const played = pageUpdate(
+				empty.model,
+				Message.CompletedFetchRange({
+					key: empty.model.loader.range.key ?? "",
+					result: Result.succeed(preparedFor(empty.model, [{ chunk_seq: 0, events: frames }])),
+				}),
+			).model
+			expect.soft(playerStatus(played, live).status).toBe("ready")
+			const early = firstUpload(frames)
+			expect.soft(names(early.commands)).not.toContain(FetchReplayRange.key)
+			expect.soft(playerStatus(early.model, live).status).toBe("ready")
 		}
 		{
 			// play, pause and a finished replay instruct the engine with fresh nonces
