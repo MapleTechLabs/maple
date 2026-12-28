@@ -82,7 +82,11 @@ export const TurnChapter = (
 	const { turn } = chapter
 	const detail = Arr.join(
 		Arr.filter(
-			[turn.agentName, countLabel(turn.traceIds.length, "trace"), `${chapter.aiSpanCount} agent spans`],
+			[
+				turn.agentName,
+				countLabel(turn.traceIds.length, "trace"),
+				countLabel(chapter.aiSpanCount, "agent span"),
+			],
 			(part) => part !== undefined,
 		),
 		" · ",
