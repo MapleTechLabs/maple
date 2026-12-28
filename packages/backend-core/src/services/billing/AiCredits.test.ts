@@ -70,6 +70,10 @@ describe("missingAiCredits", () => {
 			[Option.some(reset), Option.some(Date.UTC(2026, 10, 1))],
 		)
 		assert.deepStrictEqual(reasonOf(spent(reset)), Option.some("used_up"))
+		assert.include(
+			Option.getOrThrow(missingAiCredits(spent(reset), NOW)).message,
+			"An admin can add more under Settings > Billing.",
+		)
 	})
 
 	describe("with a spend limit on overage", () => {

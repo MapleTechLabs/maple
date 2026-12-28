@@ -116,7 +116,8 @@ export const missingAiCredits = (
 	if (balance.overageAllowed !== true) {
 		return Option.some(
 			new AiCreditsExhausted({
-				message: "This organization has used all of its AI credits for this billing period.",
+				message:
+					"This organization has used all of its AI credits for this billing period. An admin can add more under Settings > Billing.",
 				reason: "used_up",
 				resetsAt,
 			}),
