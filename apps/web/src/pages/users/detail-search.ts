@@ -90,9 +90,12 @@ export const calendarWindow = (nowMs: number) => {
 export const mcpSessionHref = (service: string, sessionId: string, search: Search): string =>
 	hrefOf(AppRoute.McpServerSession({ serviceName: service, sessionId, search: windowSearch(search) }))
 
+/** The people list, for a user no signal carries. */
+export const ALL_USERS_HREF = hrefOf(AppRoute.Users({ search: { view: "people" } }))
+
 /** The directory filtered to one group, over the user page's window. */
 export const groupUsersHref = (groupId: string, search: Search): string =>
-	hrefOf(AppRoute.Users({ search: { ...windowSearch(search), groups: [groupId] } }))
+	hrefOf(AppRoute.Users({ search: { ...windowSearch(search), view: "people", groups: [groupId] } }))
 
 /** A session's replay; `atMs` starts it at that moment. */
 export const replayHref = (sessionId: string, atMs?: number): string =>

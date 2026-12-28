@@ -34,6 +34,7 @@ import {
 import { type UserCalendar, type UserTab, userLabel } from "./data"
 import { CompleteUserReloadSpin, UserDetailMessage } from "./detail-messages"
 import {
+	ALL_USERS_HREF,
 	activeNamespace,
 	DEFAULT_PRESET,
 	groupUsersHref,
@@ -412,7 +413,7 @@ const NotFound = (h: H, props: UserDetailProps) => {
 		description: `No session, product event, span or log carried user.id ${props.userId} in this window${active === null ? "" : ` under the ${active} namespace${props.context.pinnedNamespace === null ? "" : " pinned in the organization menu"}`}. Widen the range, or check the id.`,
 		back:
 			active === null || props.context.pinnedNamespace !== null
-				? { href: "/users", label: "All users" }
+				? { href: ALL_USERS_HREF, label: "All users" }
 				: {
 						href: userDetailHref(props.userId, { ...props.search, namespace: undefined }),
 						label: "Look in every namespace",

@@ -19,15 +19,14 @@ import {
 	FilterSidebarLoading,
 } from "@maple/views/kit/filters/FilterSidebar"
 import { PinnedNamespaceNotice } from "@maple/views/kit/filters/PinnedNamespaceNotice"
-import { Grid } from "@maple/views/kit/Grid"
 import { Meter } from "@maple/views/kit/Meter"
 import { Panel, PanelBody, PanelHeader } from "@maple/views/kit/Panel"
 import { RetentionGrid } from "@maple/views/kit/RetentionGrid"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { Skeleton } from "@maple/views/kit/Skeleton"
-import { HStack, VStack } from "@maple/views/kit/Stack"
+import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { DateTime, Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { StatRail, StatRailItem, StatRailItemSkeleton } from "../../kit/StatRail"
 import type {
 	RetentionInterval,
@@ -37,23 +36,26 @@ import type {
 	UsersScopesData,
 } from "../../queries/users"
 import {
-	type ActiveStats,
-	activeChartRows,
-	activeStats,
 	changeText,
-	dayStartMs,
 	engagementBands,
-	type Figure,
 	lifecycleColumns,
-	lifecycleLatest,
+	lifecycleStats,
 	lifecycleSummary,
 	medianActiveDays,
+	newUserColumns,
+	pointsText,
+	retainedRows,
 	retentionGrid,
 	sampleNote,
+	SHARE_SERIES,
+	type Share,
+	stickiness,
+	stickinessRows,
 } from "./analytics"
+import type { OverviewMetric } from "./list-messages"
 
-// `/users?view=analytics`: how many identified users are active, whether they come back, and how
-// often. Days, weeks and months are UTC, as the reads count them.
+// `/users`' overview: how many identified users are active, whether they come back, and how often.
+// Days, weeks and months are UTC, as the reads count them.
 
 /** A read as the view takes it: its value, still out, or why it failed. */
 export type Read<A> = A | "loading" | Readonly<{ failure: LoadFailure }>
@@ -65,35 +67,25 @@ const isFailed = <A>(read: Read<A>): read is Readonly<{ failure: LoadFailure }> 
 /** What the charts draw with; `null` until the chart runtime and the theme are read. */
 export type ChartEnv = Readonly<{ theme: ThemeColors }>
 
-export type AnalyticsChart = "active" | "lifecycle"
-
-export type AnalyticsOptions<M> = Readonly<{
+export type OverviewOptions<M> = Readonly<{
 	activity: Read<UsersActivityData>
 	retention: Read<UsersRetentionData>
 	lifecycle: Read<UsersLifecycleData>
-	/** The lifecycle chart's bucket. */
-	lifecycleInterval: RetentionInterval
-	onLifecycleInterval: (interval: RetentionInterval) => M
-	/** The retention grid's cohort interval. */
+	/** The bucket the stats, the main chart and the cohorts share. */
 	interval: RetentionInterval
+	/** The picked stat: what the main chart draws. */
+	metric: OverviewMetric
+	onMetric: (metric: OverviewMetric) => M
 	env: ChartEnv | null
 	/**
 	 * The instant the reads were counted through (`countedThrough`): what "whole" is judged by, in
-	 * the tiles, the grid and both charts alike. The page clock plays no part.
+	 * the tiles, the grid and the chart alike. The page clock plays no part.
 	 */
 	throughMs: number
-	charts: Readonly<Record<AnalyticsChart, Chart.Model>>
-	onChart: (chart: AnalyticsChart, message: Chart.Message) => M
-	onInterval: (interval: RetentionInterval) => M
+	chart: Chart.Model
+	onChart: (message: Chart.Message) => M
 	onRetry: M
 }>
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-const dayLabel = (day: string): string => {
-	const date = DateTime.toDateUtc(DateTime.makeUnsafe(dayStartMs(day)))
-	return `${MONTHS[date.getUTCMonth()] ?? ""} ${date.getUTCDate()}`
-}
 
 // --- the filter rail ------------------------------------------------------------------------------
 
@@ -122,7 +114,7 @@ export const servicesInScope = (
 		? scopes.services
 		: Arr.filter(scopes.services, (service) => namespaces.includes(service.namespace))
 
-/** The analytics filter rail: Namespace (or the pin's notice), then the services under it. */
+/** The overview's filter rail: Namespace (or the pin's notice), then the services under it. */
 export const UsersAnalyticsRail = <M>(h: Html.H<M>, options: AnalyticsRailOptions<M>) => {
 	const { scopes } = options
 	if (isLoading(scopes)) return FilterSidebarLoading(h)
@@ -165,88 +157,73 @@ export const UsersAnalyticsRail = <M>(h: Html.H<M>, options: AnalyticsRailOption
 
 // --- the stat rail --------------------------------------------------------------------------------
 
-const TILES = ["Daily active", "Weekly active", "Monthly active", "Stickiness"]
+const METRICS = ["active", "new", "retained", "stickiness"] as const satisfies ReadonlyArray<OverviewMetric>
 
-const STICKINESS_HINT =
-	"Average daily active users over the last 7 days, as a share of monthly active users. Higher means people come back on more days."
+const METRIC_LABEL = {
+	active: "Active users",
+	new: "New users",
+	retained: "Retained",
+	stickiness: "Stickiness",
+} as const satisfies Record<OverviewMetric, string>
 
-type Tile = Readonly<{
-	eyebrow: string
-	value: string
-	delta: string | undefined
-	subline: string
-	spark: ReadonlyArray<number> | undefined
-	tooltip?: string
-}>
+const COMPARED_WITH = {
+	day: "a week earlier",
+	week: "prior week",
+	month: "prior month",
+} as const satisfies Record<RetentionInterval, string>
 
-const figureTile = (
-	eyebrow: string,
-	figure: Figure,
-	subline: string,
-	spark: ReadonlyArray<number>,
-): Tile => ({ eyebrow, value: formatNumber(figure.value), delta: changeText(figure), subline, spark })
+type Tile = Readonly<{ value: string; delta?: string | undefined; subline: string }>
 
-const stickinessDelta = (stats: ActiveStats): string | undefined => {
-	const { value, previous } = stats.stickiness
-	if (value === null || previous === null) return undefined
-	const points = Num.round(Num.multiply(Num.subtract(value, previous), 100), 0)
-	return points === 0 ? "0 pts" : `${points > 0 ? "+" : ""}${points} pts`
+const shareTile = (share: Share, subline: string): Tile => ({
+	value: share.value === null ? EMPTY_VALUE : formatPercent(share.value),
+	delta: pointsText(share),
+	subline,
+})
+
+/** A tile's number; `null` while its read is out. */
+const tileOf = <M>(metric: OverviewMetric, options: OverviewOptions<M>): Tile | null => {
+	const { activity, lifecycle, interval, throughMs } = options
+	const read = metric === "stickiness" ? activity : lifecycle
+	if (isLoading(read)) return null
+	if (isFailed(read)) return { value: EMPTY_VALUE, subline: "couldn't load the counts" }
+	if (metric === "stickiness")
+		return isLoading(activity) || isFailed(activity)
+			? null
+			: shareTile(stickiness(activity.days, throughMs), "daily over monthly actives")
+	const stats = isLoading(lifecycle) || isFailed(lifecycle) ? null : lifecycleStats(lifecycle, throughMs)
+	if (stats === null) return { value: EMPTY_VALUE, subline: `no whole ${interval} in this window` }
+	if (metric === "retained") return shareTile(stats.retained, `of the prior ${interval}'s users`)
+	const figure = metric === "active" ? stats.active : stats.newUsers
+	return {
+		value: formatNumber(figure.value),
+		delta: changeText(figure),
+		subline: `${stats.label}, vs ${COMPARED_WITH[interval]}`,
+	}
 }
 
-const tilesOf = (stats: ActiveStats): ReadonlyArray<Tile> => {
-	const day = dayLabel(stats.asOf)
-	return [
-		figureTile("Daily active", stats.daily, `on ${day}, vs a week earlier`, stats.spark.daily),
-		figureTile("Weekly active", stats.weekly, `7 days to ${day}, vs the 7 before`, stats.spark.weekly),
-		figureTile(
-			"Monthly active",
-			stats.monthly,
-			`28 days to ${day}, vs the 28 before`,
-			stats.spark.monthly,
-		),
-		{
-			eyebrow: "Stickiness",
-			value: stats.stickiness.value === null ? EMPTY_VALUE : formatPercent(stats.stickiness.value),
-			delta: stickinessDelta(stats),
-			subline: "daily over monthly actives",
-			spark: undefined,
-			tooltip: STICKINESS_HINT,
-		},
-	]
-}
-
-const AnalyticsStatRail = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
-	const { activity } = options
-	if (isLoading(activity))
-		return StatRail(h, { columns: 4, isFlush: true, isBusy: true, isOnPageGutter: true }).children(
-			Arr.map(TILES, () => StatRailItemSkeleton(h)),
-		)
-	const stats = isFailed(activity) ? null : activeStats(activity.days, options.throughMs)
-	return StatRail(h, { columns: 4, isFlush: true, isOnPageGutter: true }).children(
-		stats === null
-			? Arr.map(TILES, (eyebrow) =>
-					StatRailItem(h, {
-						eyebrow,
-						value: EMPTY_VALUE,
-						subline: isFailed(activity)
-							? "couldn't load the counts"
-							: "no whole day in this window",
-						compact: true,
-					}),
-				)
-			: Arr.map(tilesOf(stats), (tile) =>
-					StatRailItem(h, {
-						eyebrow: tile.eyebrow,
-						eyebrowTooltip: tile.tooltip,
+/** The stats, each a button that puts its history in the chart under them. */
+const OverviewStatRail = <M>(h: Html.H<M>, options: OverviewOptions<M>) =>
+	StatRail(h, {
+		columns: 4,
+		isFlush: true,
+		isOnPageGutter: true,
+		isBusy: isLoading(options.activity) || isLoading(options.lifecycle),
+	}).children(
+		Arr.map(METRICS, (metric) => {
+			const tile = tileOf(metric, options)
+			return tile === null
+				? StatRailItemSkeleton(h)
+				: StatRailItem(h, {
+						eyebrow: METRIC_LABEL[metric],
 						value: tile.value,
 						delta: tile.delta,
 						subline: tile.subline,
-						spark: tile.spark,
-						compact: tile.spark === undefined,
-					}),
-				),
+						compact: true,
+						onSelect: options.onMetric(metric),
+						isSelected: metric === options.metric,
+					})
+		}),
 	)
-}
 
 // --- the panels -----------------------------------------------------------------------------------
 
@@ -269,65 +246,18 @@ const Quiet = <M>(h: Html.H<M>, text: string, className = PLOT) =>
 		text,
 	)
 
-/** The chart's box: a skeleton until both the read and the chart runtime are in. */
-const Plot = <M>(
-	h: Html.H<M>,
-	options: AnalyticsOptions<M>,
-	skeleton: "line" | "bar",
-	isEmpty: (data: UsersActivityData) => boolean,
-	chart: (data: UsersActivityData, env: ChartEnv) => View.Content<M>,
-): View.Content<M> => {
-	const { activity, env } = options
-	if (isFailed(activity)) return Quiet(h, "Couldn't load this chart")
-	if (isLoading(activity) || env === null) return h.div.class(PLOT).children(ChartSkeleton(h, skeleton))
-	if (isEmpty(activity)) return Quiet(h, "Nothing in this window")
-	return h.div.class(PLOT).children(chart(activity, env))
-}
-
-const ActiveUsersPanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) =>
-	AnalyticsPanel(
-		h,
-		{
-			title: "Active users",
-			description:
-				"Identified users with any signal each UTC day, and over the 7 and 28 days ending on it.",
-		},
-		Plot(
-			h,
-			options,
-			"line",
-			(data) => data.days.length === 0,
-			(data, env) =>
-				AreaChart(h, {
-					model: options.charts.active,
-					onMessage: (message) => options.onChart("active", message),
-					chartId: "users-active",
-					ariaLabel: "Active users",
-					data: activeChartRows(data.days),
-					theme: env.theme,
-					// The chart dashes the day still running at this instant: the last one counted, not today.
-					nowMs: options.throughMs,
-					timeZone: "UTC",
-					mark: "line",
-					curveType: "monotone",
-					legend: "visible",
-					className: "h-full w-full",
-				}),
-		),
-	)
-
 const INTERVAL_OPTIONS = [
 	{ value: "day", label: "Day" },
 	{ value: "week", label: "Week" },
 	{ value: "month", label: "Month" },
 ] as const
 
-const INTERVAL_NOUN = { day: "day", week: "week", month: "month" } as const satisfies Record<
-	RetentionInterval,
-	string
->
-
-const neutral = (percent: number): string => `color-mix(in oklch, var(--foreground) ${percent}%, transparent)`
+/** The one switch for the stats, the main chart and the cohorts; it sits beside the time range. */
+export const OverviewIntervalSelect = <M>(
+	h: Html.H<M>,
+	value: RetentionInterval,
+	onChange: (interval: RetentionInterval) => M,
+) => SegmentedSelect(h, { size: "sm", ariaLabel: "Interval", value, onChange, options: INTERVAL_OPTIONS })
 
 /** Above the line, from it outward: the amber ramp, the newest users the furthest from the canvas. */
 const LIFECYCLE_UP: ReadonlyArray<DivergingSeries> = [
@@ -336,87 +266,137 @@ const LIFECYCLE_UP: ReadonlyArray<DivergingSeries> = [
 	{ key: "new", name: "New", color: "var(--heatmap-amber-4)" },
 ]
 
-/** Under the line, the same three as they left, in greys that step the same way. */
+/** Under the line, everyone who left, in one quiet grey. */
 const LIFECYCLE_DOWN: ReadonlyArray<DivergingSeries> = [
-	{ key: "churned-retained", name: "Retained churned", color: neutral(18) },
-	{ key: "churned-reactivated", name: "Reactivated churned", color: neutral(32) },
-	{ key: "churned-new", name: "New churned", color: neutral(48) },
+	{ key: "churned", name: "Churned", color: "color-mix(in oklch, var(--foreground) 28%, transparent)" },
 ]
 
-const LIFECYCLE_PLOT = "h-80 w-full"
+const NEW_USERS_UP: ReadonlyArray<DivergingSeries> = [
+	{ key: "new", name: "New", color: "var(--heatmap-amber-3)" },
+]
 
-const LatestFigure = <M>(h: Html.H<M>, label: string, value: string) =>
-	VStack(h, { gap: "0.5" }).children(
-		Typography(h, { size: "2xs", tone: "muted" }).children(label),
-		Typography(h, { size: "lg", weight: "medium", numeric: true }).children(value),
-	)
+const MAIN_PLOT = "h-80 w-full"
 
-const LifecyclePanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
-	const { lifecycle, lifecycleInterval } = options
-	const noun = INTERVAL_NOUN[lifecycleInterval]
-	const body = (): View.Content<M> => {
-		if (isFailed(lifecycle))
-			return ErrorState(h, {
-				failure: lifecycle.failure,
-				title: "Couldn't load the lifecycle chart",
-				onRetry: options.onRetry,
-				variant: "inline",
-			})
-		if (isLoading(lifecycle)) return h.div.class(LIFECYCLE_PLOT).children(ChartSkeleton(h, "bar"))
-		const latest = lifecycleLatest(lifecycle, options.throughMs)
-		return VStack(h, { gap: "4" }).children(
-			latest !== null &&
-				HStack(h, {
-					align: "end",
-					wrap: true,
-					className: "gap-x-8 gap-y-3 border-b border-border-subtle pb-4",
-				}).children(
-					LatestFigure(h, "Active", formatNumber(latest.active)),
-					LatestFigure(h, "New", formatNumber(latest.newUsers)),
-					LatestFigure(h, "Reactivated", formatNumber(latest.reactivated)),
-					LatestFigure(h, "Retained", formatNumber(latest.retained)),
-					LatestFigure(h, "Churned", formatNumber(latest.churned)),
-					Typography(h, { size: "2xs", tone: "muted", className: "ml-auto pb-0.5" }).children(
-						latest.label,
-					),
-				),
-			h.div.class(LIFECYCLE_PLOT).children(
+/** What each stat's chart says, by the interval in effect. */
+const METRIC_DESCRIPTION = {
+	active: (noun) =>
+		`Each ${noun}'s active users by what they were the ${noun} before. Under the line, the users active the ${noun} before who did not come back.`,
+	new: (noun) => `Users first seen in each ${noun}.`,
+	retained: (noun) => `Of the users active in one ${noun}, the share active in the next one too.`,
+	stickiness: () =>
+		"Average daily active users over 7 days, as a share of monthly active users. Higher means people come back on more days.",
+} as const satisfies Record<OverviewMetric, (noun: RetentionInterval) => string>
+
+const SHARE_COLORS = {
+	[SHARE_SERIES.retained]: "var(--chart-1)",
+	[SHARE_SERIES.stickiness]: "var(--chart-1)",
+}
+
+/** A share over time, as one line; a skeleton until the chart runtime and the theme are in. */
+const ShareLine = <M>(
+	h: Html.H<M>,
+	{ env, metric, chart, onChart }: OverviewOptions<M>,
+	rows: ReturnType<typeof stickinessRows>,
+): View.Content<M> => {
+	if (rows.length === 0) return Quiet(h, "Not enough history in this window", "h-full w-full")
+	if (env === null) return ChartSkeleton(h, "line")
+	return AreaChart(h, {
+		model: chart,
+		onMessage: onChart,
+		chartId: `users-${metric}`,
+		ariaLabel: METRIC_LABEL[metric],
+		data: rows,
+		theme: env.theme,
+		// Only whole buckets are drawn: at the end of time the chart finds no tail still running.
+		nowMs: Number.MAX_SAFE_INTEGER,
+		timeZone: "UTC",
+		unit: "percent",
+		seriesColors: SHARE_COLORS,
+		mark: "line",
+		curveType: "monotone",
+		legend: "hidden",
+		className: "h-full w-full",
+	})
+}
+
+/** One read's chart: its failure or a skeleton until it is in. */
+const readChart = <M, A>(
+	h: Html.H<M>,
+	read: Read<A>,
+	onRetry: M,
+	skeleton: "line" | "bar",
+	draw: (data: A) => View.Content<M>,
+): View.Content<M> => {
+	if (isFailed(read))
+		return ErrorState(h, {
+			failure: read.failure,
+			title: "Couldn't load this chart",
+			onRetry,
+			variant: "inline",
+		})
+	return h.div.class(MAIN_PLOT).children(isLoading(read) ? ChartSkeleton(h, skeleton) : draw(read))
+}
+
+const mainChart = <M>(h: Html.H<M>, options: OverviewOptions<M>): View.Content<M> => {
+	const { activity, lifecycle, interval, throughMs, onRetry } = options
+	switch (options.metric) {
+		case "active":
+			return readChart(h, lifecycle, onRetry, "bar", (data) =>
 				DivergingBarChart(h, {
-					model: options.charts.lifecycle,
-					onMessage: (message) => options.onChart("lifecycle", message),
-					ariaLabel: `Users gained and lost per ${noun}`,
-					columns: lifecycleColumns(lifecycle, options.throughMs),
+					model: options.chart,
+					onMessage: options.onChart,
+					ariaLabel: `Users gained and lost per ${interval}`,
+					columns: lifecycleColumns(data, throughMs),
 					up: LIFECYCLE_UP,
 					down: LIFECYCLE_DOWN,
 					summary: lifecycleSummary,
 				}),
-			),
-		)
+			)
+		case "new":
+			return readChart(h, lifecycle, onRetry, "bar", (data) =>
+				DivergingBarChart(h, {
+					model: options.chart,
+					onMessage: options.onChart,
+					ariaLabel: `New users per ${interval}`,
+					columns: newUserColumns(data, throughMs),
+					up: NEW_USERS_UP,
+					down: [],
+				}),
+			)
+		case "retained":
+			return readChart(h, lifecycle, onRetry, "line", (data) =>
+				ShareLine(h, options, retainedRows(data, throughMs)),
+			)
+		case "stickiness":
+			return readChart(h, activity, onRetry, "line", (data) =>
+				ShareLine(h, options, stickinessRows(data.days, throughMs)),
+			)
 	}
-	return AnalyticsPanel(
+}
+
+const MainPanel = <M>(h: Html.H<M>, options: OverviewOptions<M>) =>
+	AnalyticsPanel(
 		h,
 		{
-			title: "Lifecycle",
-			description: `Each ${noun}'s active users by what they were the ${noun} before. Under the line, the users active the ${noun} before who did not come back.`,
-			action: SegmentedSelect(h, {
-				size: "sm",
-				ariaLabel: "Lifecycle interval",
-				value: lifecycleInterval,
-				onChange: options.onLifecycleInterval,
-				options: INTERVAL_OPTIONS,
-			}),
+			title: METRIC_LABEL[options.metric],
+			description: METRIC_DESCRIPTION[options.metric](options.interval),
 		},
-		body(),
+		mainChart(h, options),
 	)
-}
 
 const ENGAGEMENT_ROW = "grid grid-cols-[6.5rem_minmax(0,1fr)_3.5rem_3rem] items-center gap-3"
 
-const EngagementPanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
+const EngagementPanel = <M>(h: Html.H<M>, options: OverviewOptions<M>) => {
 	const { activity } = options
 	const median = isLoading(activity) || isFailed(activity) ? null : medianActiveDays(activity.engagement)
 	const body = (): View.Content<M> => {
-		if (isFailed(activity)) return Quiet(h, "Couldn't load the spread")
+		if (isFailed(activity))
+			return ErrorState(h, {
+				failure: activity.failure,
+				title: "Couldn't load days active",
+				onRetry: options.onRetry,
+				variant: "inline",
+			})
 		if (isLoading(activity))
 			return VStack(h, { gap: "3", className: PLOT }).children(
 				Arr.makeBy(6, () => Skeleton(h, { className: "h-5 w-full" })),
@@ -467,7 +447,7 @@ const EngagementPanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
 	)
 }
 
-const RetentionPanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
+const RetentionPanel = <M>(h: Html.H<M>, options: OverviewOptions<M>) => {
 	const { retention, interval } = options
 	const body = (): View.Content<M> => {
 		if (isFailed(retention))
@@ -491,11 +471,11 @@ const RetentionPanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
 		if (grid.headings.length === 0)
 			return Quiet(
 				h,
-				`The first ${INTERVAL_NOUN[retention.interval]} after these cohorts has not started yet.`,
+				`The first ${retention.interval} after these cohorts has not started yet.`,
 				"h-32 w-full",
 			)
 		return RetentionGrid(h, {
-			ariaLabel: `Retention by ${INTERVAL_NOUN[retention.interval]}`,
+			ariaLabel: `Retention by ${retention.interval}`,
 			cohortHeading: "First seen",
 			sizeHeading: "Users",
 			periodHeadings: grid.headings,
@@ -506,14 +486,7 @@ const RetentionPanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
 		h,
 		{
 			title: "Retention",
-			description: `Users grouped by the ${INTERVAL_NOUN[interval]} they were first seen, and the share active again in each ${INTERVAL_NOUN[interval]} after.`,
-			action: SegmentedSelect(h, {
-				size: "sm",
-				ariaLabel: "Cohort interval",
-				value: interval,
-				onChange: options.onInterval,
-				options: INTERVAL_OPTIONS,
-			}),
+			description: `Users grouped by the ${interval} they were first seen, and the share active again in each ${interval} after.`,
 		},
 		body(),
 	)
@@ -530,22 +503,13 @@ const SampleNote = <M>(h: Html.H<M>, activity: Read<UsersActivityData>) => {
 }
 
 /** The whole view under the page's tabs: the stat rail edge to edge, the panels on the gutter. */
-export const UsersAnalyticsBody = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) =>
+export const UsersOverviewBody = <M>(h: Html.H<M>, options: OverviewOptions<M>) =>
 	VStack(h, { className: "min-w-0" }).children(
-		AnalyticsStatRail(h, options),
+		OverviewStatRail(h, options),
 		SampleNote(h, options.activity),
-		isFailed(options.activity)
-			? h.div.class("px-(--page-gutter) pt-4").children(
-					ErrorState(h, {
-						failure: options.activity.failure,
-						title: "Couldn't load user activity",
-						onRetry: options.onRetry,
-					}),
-				)
-			: false,
 		VStack(h, { gap: "4", className: "min-w-0 px-(--page-gutter) py-4" }).children(
-			LifecyclePanel(h, options),
+			MainPanel(h, options),
 			RetentionPanel(h, options),
-			Grid(h, { lg: 2, gap: "4" }).children(ActiveUsersPanel(h, options), EngagementPanel(h, options)),
+			EngagementPanel(h, options),
 		),
 	)

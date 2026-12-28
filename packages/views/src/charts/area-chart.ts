@@ -65,6 +65,8 @@ export interface AreaChartInputs {
 	readonly axis?: TimeseriesAxisSpec | undefined
 	/** Tooltip and legend names by series key; the colour and what a series hides by still follow the key. */
 	readonly seriesLabels?: Readonly<Record<string, string>> | undefined
+	/** A token from `AREA_CHART_TOKENS` by series key, for a chart whose series is not picked by name. */
+	readonly seriesColors?: Readonly<Record<string, string>> | undefined
 	/** Report the plot's geometry (`Chart.Model.plot`) for an overlay the page draws beside the chart. */
 	readonly reportPlot?: boolean
 }
@@ -83,7 +85,9 @@ export const areaChartParts = (model: Model, inputs: AreaChartInputs) => {
 			definition.chartKey,
 			resolveColor(
 				inputs.theme,
-				tokens.get(definition.chartKey) ?? SERIES_FALLBACK_COLOR,
+				inputs.seriesColors?.[definition.rawKey] ??
+					tokens.get(definition.chartKey) ??
+					SERIES_FALLBACK_COLOR,
 				SERIES_FALLBACK_COLOR,
 			),
 		]),

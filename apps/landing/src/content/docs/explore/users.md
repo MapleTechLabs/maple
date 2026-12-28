@@ -6,7 +6,7 @@ order: 6
 navLabel: "Users"
 ---
 
-The **Users** page lists everyone your telemetry names and gives each person a page with their sessions, requests, traces, logs, errors, product events and MCP sessions. It stays empty until your SDKs tell Maple who is signed in.
+The **Users** page shows how many people use your app and whether they come back, lists everyone your telemetry names, and gives each person a page with their sessions, requests, traces, logs, errors, product events and MCP sessions. It stays empty until your SDKs tell Maple who is signed in.
 
 ## Let your coding agent do it
 
@@ -50,7 +50,7 @@ MapleBrowser.identify({
 MapleBrowser.identify(null)
 ```
 
-`groupId` and `groupName` are what the page's **Group by** uses. See [Identifying users](/docs/session-replay/browser-sdk#identifying-users) in the Browser SDK docs for `traits` and the init-time form.
+`groupId` and `groupName` fill the page's **Groups** tab. See [Identifying users](/docs/session-replay/browser-sdk#identifying-users) in the Browser SDK docs for `traits` and the init-time form.
 
 With the Effect SDK, call `identify(user.id)` and `clearIdentity()` from `@maple-dev/effect-sdk/client`.
 
@@ -69,21 +69,37 @@ span?.setAttribute("user.name", user.name) // optional, shown as the user's name
 
 Any OpenTelemetry SDK works: the key is `user.id` in every language. Put the same attribute on your structured logs so log lines land on the user's page too.
 
-## Analytics
+## The tabs
 
-The **Analytics** tab counts the same people over time. A user is active on a day when a span, a log or a product event carried their id that day. Days, weeks and months are UTC, and a week starts on Monday.
+| Tab          | What it shows                                                        |
+| ------------ | -------------------------------------------------------------------- |
+| **Overview** | How many people were active, how many are new, and whether they stay |
+| **People**   | One row per person, with search and filters                          |
+| **Groups**   | One row per `groupId`, with its people, errors and requests          |
 
-| Panel        | What it shows                                                                                           |
-| ------------ | ------------------------------------------------------------------------------------------------------- |
-| Stat tiles   | Daily, weekly and monthly active users, and stickiness (average daily over monthly actives)             |
-| Lifecycle    | Each day, week or month: new, reactivated and retained users above the line, the ones who left below it |
-| Retention    | Users grouped by when they were first seen, and the share active again in each period after             |
-| Active users | The three active counts as lines over the range                                                         |
-| Days active  | How many of the last 28 days each active user showed up on                                              |
+## Overview
+
+A user is active on a day when a span, a log or a product event carried their id that day. Someone seen only in a session replay is on the **People** tab but not in these numbers. Days, weeks and months are UTC, and a week starts on Monday.
+
+**Day**, **Week** and **Month** at the top set the period for active users, new users, retained users and retention. Each of those stats is for the last full period. Select one to see its history in the chart below.
+
+| Stat         | What it counts                                                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| Active users | Everyone active in the period. The chart splits them into new, reactivated and retained, with the ones who left below the line |
+| New users    | People first seen in the period                                                                                                |
+| Retained     | Of the people active in the period before, the share active again                                                              |
+| Stickiness   | Average daily active users over 7 days, as a share of monthly active users                                                     |
+
+Weeks and months are compared with the one before, and days with the same day a week earlier. Stickiness ignores the period: it is always read on the last full day and compared with a week earlier.
+
+Under the chart:
+
+- **Retention** groups users by when they were first seen, with the share active again in each period after.
+- **Days active** shows how many of the last 28 days each active user showed up on.
 
 A user is **new** the first time Maple ever saw them, as far back as the data is kept (a year), not the first time in the selected range. **Retained** means active in a period and the one before, **reactivated** means back after a gap, and **churned** means active in the period before and not in this one. A period still running is drawn faded, and left out of the retention average.
 
-An org with millions of users is counted from a fixed share of them, each with all of their days, and every count is scaled up from that share. The page says so above the panels ("Estimated from 1 in 8 users"). Rates such as retention and stickiness are unaffected.
+An org with millions of users is counted from a fixed share of them, each with all of their days, and every count is scaled up from that share. The page says so above the chart ("Estimated from 1 in 8 users"). Rates such as retention and stickiness are unaffected.
 
 Use the **Namespace** and **Service** filters to look at one app. A service filter counts only activity that names the service: spans, logs and server-side events. Events sent straight from a browser name no service, so they count only when no filter is set.
 

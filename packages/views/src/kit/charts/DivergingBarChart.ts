@@ -390,7 +390,7 @@ const XAxis = <M>(h: Html.H<M>, columns: ReadonlyArray<DivergingColumn>, plotWid
 /** Every column's numbers as a table, off screen: what the bars say, for a screen reader. */
 const DataTable = <M>(h: Html.H<M>, options: DivergingBarChartInputs) => {
 	const series = [...Arr.reverse(options.up), ...options.down]
-	return h.table.class("sr-only").children(
+	const table = h.table.children(
 		h.caption.children(options.ariaLabel),
 		h.thead.children(
 			h.tr.children(
@@ -413,6 +413,8 @@ const DataTable = <M>(h: Html.H<M>, options: DivergingBarChartInputs) => {
 			),
 		),
 	)
+	// The box clips: a table keeps its content width under `sr-only` and would widen a phone page.
+	return h.div.class("sr-only").children(table)
 }
 
 export const DivergingBarChart = <M>(

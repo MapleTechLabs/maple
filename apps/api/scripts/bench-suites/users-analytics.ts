@@ -1,5 +1,5 @@
 /**
- * The Users page's Analytics tab: the five reads behind its panels, over the tab's default three
+ * The Users page's Overview tab: the five reads behind its panels, over the tab's default three
  * months, for a small, a mid-size and a large org. Edit the orgs and the end to a populated
  * snapshot (days are counted from 1970-01-01); lifecycle and retention look a year back whatever
  * the window.

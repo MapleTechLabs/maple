@@ -7,8 +7,9 @@ import { Effect, Schema } from "effect"
 import { TimeSearchPatch } from "../../kit/TimeRangePicker"
 import { RetentionInterval, UsersTag } from "../../queries/users"
 
-/** The analytics view's two plots, each with its own chart Model. */
-export const AnalyticsChartName = Schema.Literals(["active", "lifecycle"])
+/** The overview's stats; the picked one is what its main chart draws. */
+export const OverviewMetric = Schema.Literals(["active", "new", "retained", "stickiness"])
+export type OverviewMetric = typeof OverviewMetric.Type
 
 export const UsersListMessage = UiSchema.TaggedEnum({
 	ChangedQuery: { value: Schema.String },
@@ -16,8 +17,6 @@ export const UsersListMessage = UiSchema.TaggedEnum({
 	ReadUrlQuery: { q: Schema.String },
 	CompletedQueryDebounce: { generation: Schema.Number },
 	ClickedClearQuery: {},
-	/** `null` lists users, `group` one row per group. */
-	ClickedGroupBy: { groupBy: Schema.NullOr(Schema.Literal("group")) },
 	ToggledErrors: {},
 	ToggledReplay: {},
 	ToggledNamespace: { name: Schema.String },
@@ -39,9 +38,9 @@ export const UsersListMessage = UiSchema.TaggedEnum({
 	ReadRememberedSections: { remembered: Schema.Record(Schema.String, Schema.Boolean) },
 	/** The filter rail's sheet below `lg` asked to close. */
 	ClosedRailSheet: {},
-	GotChartMessage: { chart: AnalyticsChartName, message: Chart.Message },
-	PickedRetentionInterval: { interval: RetentionInterval },
-	PickedLifecycleInterval: { interval: RetentionInterval },
+	GotChartMessage: { message: Chart.Message },
+	PickedMetric: { metric: OverviewMetric },
+	PickedInterval: { interval: RetentionInterval },
 })
 export type UsersListMessage = typeof UsersListMessage.Type
 

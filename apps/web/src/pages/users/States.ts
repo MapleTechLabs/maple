@@ -83,6 +83,25 @@ const IdentifyExample = <M>(h: Html.H<M>) =>
 			),
 		)
 
+/** An overview with nothing to count while the People tab lists somebody, seen only in replays. */
+export const NoActivityState = <M>(h: Html.H<M>, options: Readonly<{ peopleHref: string }>) =>
+	h.div
+		.class("border-t border-border px-(--page-gutter) py-14")
+		.children(
+			Empty(h).children(
+				EmptyHeader(h).children(
+					EmptyMedia(h, { variant: "icon" }).children(Icon(h, "UsersIcon")),
+					EmptyTitle(h).children("No activity to chart in this window"),
+					EmptyDescription(h).children(
+						"These numbers count people whose id is on a trace, a log or a product event. Session replays alone put someone on the People tab, not here.",
+					),
+				),
+				EmptyContent(h).children(
+					TextLink(h, { href: options.peopleHref, size: "sm" }).children("Open People"),
+				),
+			),
+		)
+
 /** `/users` before any signal carries a user id: the integration on-ramp, never demo data. */
 export const NoUsersState = <M>(
 	h: Html.H<M>,

@@ -103,7 +103,8 @@ export const RetentionGrid = <M>(h: Html.H<M>, options: RetentionGridOptions) =>
 			)
 	}
 	return VStack(h, { gap: "3", className: cn("min-w-0", options.className) }).children(
-		h.div.class("-m-1 overflow-x-auto p-1").children(
+		// `relative`: the cells' screen reader text is absolute and would widen the page otherwise.
+		h.div.class("relative -m-1 overflow-x-auto p-1").children(
 			h.table
 				.attrs({ class: "w-full border-separate border-spacing-0", "aria-label": options.ariaLabel })
 				.children(
@@ -147,7 +148,7 @@ export const RetentionGrid = <M>(h: Html.H<M>, options: RetentionGridOptions) =>
 													weight: row.isSummary === true ? "medium" : "normal",
 													tone: row.isSummary === true ? "foreground" : "soft",
 												}),
-												"pr-4 text-left whitespace-nowrap",
+												"h-7.5 pr-4 text-left whitespace-nowrap",
 											),
 										})
 										.children(row.label),

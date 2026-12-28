@@ -1,4 +1,4 @@
-// User analytics (`/users?view=analytics`) against a real ClickHouse engine (chDB).
+// User analytics (`/users`) against a real ClickHouse engine (chDB).
 //
 // The rows go into `user_activity_daily` and `product_events`, and the schema's own views fold them
 // into `user_active_days`, which is all the queries read. Every expectation comes from the

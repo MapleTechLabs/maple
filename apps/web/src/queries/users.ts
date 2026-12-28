@@ -607,7 +607,7 @@ export type UsersActiveDay = typeof UsersActiveDay.Type
 export const UsersEngagementBucket = Schema.Struct({ days: Schema.Number, users: Schema.Number })
 export type UsersEngagementBucket = typeof UsersEngagementBucket.Type
 
-/** The analytics view's activity read: a day series and the engagement spread. */
+/** The overview's activity read: a day series and the engagement spread. */
 export const UsersActivityData = Schema.Struct({
 	days: Schema.Array(UsersActiveDay),
 	engagement: Schema.Array(UsersEngagementBucket),

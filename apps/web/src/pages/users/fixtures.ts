@@ -82,7 +82,7 @@ export type UsersListAnswers = Readonly<{
 	groups: Answer<ListUserGroupsArgs, UsersGroupsPage>
 	facets: Answer<Readonly<{ namespaces: ReadonlyArray<string> }>, UsersFacetsData>
 	presence: Answer<{ readonly orgId: string }, SignalPresences>
-	/** The analytics view's reads; still out when a state does not answer them. */
+	/** The overview's reads; still out when a state does not answer them. */
 	activity?: Answer<UsersActivityArgs, UsersActivityData> | undefined
 	retention?: Answer<UsersRetentionArgs, UsersRetentionData> | undefined
 	lifecycle?: Answer<UsersLifecycleArgs, UsersLifecycleData> | undefined
@@ -90,7 +90,7 @@ export type UsersListAnswers = Readonly<{
 }>
 
 /**
- * The directory's and the analytics view's reads, the refresh and the highlighter. `charts` loads
+ * The lists' and the overview's reads, the refresh and the highlighter. `charts` loads
  * the real chart host and theme (the lab, which draws the plots); a test keeps them out.
  */
 const listData = (answers: UsersListAnswers, charts: "fixture" | "real" = "fixture") =>

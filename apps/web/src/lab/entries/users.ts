@@ -20,10 +20,19 @@ import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
-// `/lab/users?item=<state>&data=worst`: the users directory (Effect UI) inside the real shell, one
+// `/lab/users?item=<state>&data=worst`: the users page (Effect UI) inside the real shell, one
 // state at a time, over a fixture week. The reads filter the week by what the page asks for.
 
 const ITEMS = [
+	"overview",
+	"overview-daily",
+	"overview-monthly",
+	"overview-scoped",
+	"overview-week",
+	"overview-empty",
+	"overview-replay-only",
+	"overview-loading",
+	"overview-failed",
 	"list",
 	"groups",
 	"one-group",
@@ -33,38 +42,30 @@ const ITEMS = [
 	"no-telemetry",
 	"loading",
 	"failed",
-	"analytics",
-	"analytics-daily",
-	"analytics-weekly",
-	"analytics-scoped",
-	"analytics-monthly",
-	"analytics-week",
-	"analytics-empty",
-	"analytics-loading",
-	"analytics-failed",
 ] as const
 type Item = (typeof ITEMS)[number]
 
 const SEARCH = {
-	list: {},
-	groups: { groupBy: "group" },
-	"one-group": { groups: ["grp_northwind"] },
-	filtered: { hasErrors: true, namespaces: ["storefront"] },
-	"filtered-empty": { q: "nobody-by-this-name" },
-	empty: {},
-	"no-telemetry": {},
-	loading: {},
-	failed: {},
-	analytics: { view: "analytics" },
-	"analytics-daily": { view: "analytics", retention: "day", timePreset: "30d" },
-	"analytics-weekly": { view: "analytics", lifecycle: "week", timePreset: "6mo" },
-	"analytics-scoped": { view: "analytics", namespaces: ["payments"], services: ["checkout-api"] },
-	"analytics-monthly": { view: "analytics", retention: "month", lifecycle: "month", timePreset: "12mo" },
+	list: { view: "people" },
+	groups: { view: "groups" },
+	"one-group": { view: "people", groups: ["grp_northwind"] },
+	filtered: { view: "people", hasErrors: true, namespaces: ["storefront"] },
+	"filtered-empty": { view: "people", q: "nobody-by-this-name" },
+	empty: { view: "people" },
+	"no-telemetry": { view: "people" },
+	loading: { view: "people" },
+	failed: { view: "people" },
+	overview: {},
+	"overview-daily": { interval: "day", timePreset: "30d" },
+	"overview-scoped": { namespaces: ["payments"], services: ["checkout-api"] },
+	"overview-monthly": { interval: "month", timePreset: "12mo" },
 	// A window too short for a weekly cohort to have come back in.
-	"analytics-week": { view: "analytics", timePreset: "1w" },
-	"analytics-empty": { view: "analytics" },
-	"analytics-loading": { view: "analytics" },
-	"analytics-failed": { view: "analytics" },
+	"overview-week": { timePreset: "1w" },
+	"overview-empty": {},
+	// Everyone here was seen in a session replay alone, which the overview does not count.
+	"overview-replay-only": {},
+	"overview-loading": {},
+	"overview-failed": {},
 } satisfies { readonly [K in Item]: Search }
 
 const present = { status: "present", lastSeenMs: Date.UTC(2026, 10, 4, 12) } as const
@@ -85,32 +86,32 @@ const answersOf = (item: Item, data: LabData): UsersListAnswers => {
 	const scale = data === "worst" ? WORST_SCALE : DEMO_SCALE
 	return {
 		activity:
-			item === "analytics-loading"
+			item === "overview-loading"
 				? pending()
-				: item === "analytics-failed"
+				: item === "overview-failed"
 					? () => Effect.fail(failure(data))
 					: (args) =>
 							Effect.succeed(
-								item === "analytics-empty"
+								item === "overview-empty" || item === "overview-replay-only"
 									? fixtureNoActivity(args)
 									: fixtureActivity(args, scale),
 							),
 		retention:
-			item === "analytics-loading"
+			item === "overview-loading"
 				? pending()
-				: item === "analytics-failed"
+				: item === "overview-failed"
 					? () => Effect.fail(failure(data))
 					: (args) => Effect.succeed(fixtureRetention(args, args.interval, scale)),
 		scopes:
-			item === "analytics-loading"
+			item === "overview-loading"
 				? pending()
-				: item === "analytics-failed"
+				: item === "overview-failed"
 					? () => Effect.fail(failure(data))
 					: (args) => Effect.succeed(fixtureScopes(args, scale)),
 		lifecycle:
-			item === "analytics-loading"
+			item === "overview-loading"
 				? pending()
-				: item === "analytics-failed"
+				: item === "overview-failed"
 					? () => Effect.fail(failure(data))
 					: (args) => Effect.succeed(fixtureLifecycle(args, args.interval, scale)),
 		users:
@@ -124,7 +125,13 @@ const answersOf = (item: Item, data: LabData): UsersListAnswers => {
 				? pending()
 				: (args) => Effect.succeed({ groups: fixtureGroups(args), truncated: false }),
 		facets:
-			item === "loading" ? pending() : ({ namespaces }) => Effect.succeed(fixtureFacets(namespaces)),
+			item === "loading"
+				? pending()
+				: ({ namespaces }) =>
+						Effect.succeed({
+							...fixtureFacets(namespaces),
+							...(item === "overview-empty" ? { identified: 0 } : undefined),
+						}),
 		presence: () =>
 			Effect.succeed(
 				item === "no-telemetry"
