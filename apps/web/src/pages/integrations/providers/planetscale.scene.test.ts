@@ -18,6 +18,7 @@ import {
 	PS_DATABASES,
 	PS_DEGRADED,
 	PS_EVENTS_OFF,
+	PS_INVENTORY_FAILING,
 	PS_LIVE,
 	PS_METRICS_OFF,
 	PS_ORGANIZATIONS,
@@ -133,6 +134,10 @@ it("PlanetScale card", async () => {
 				v.expect(text("Connected")).toExist()
 				v.expect(text("Needs attention")).toBeAbsent()
 				v.expect(text("Streaming branch metrics")).toBeAbsent()
+				// metrics can be healthy while the database list is refused, and the card says why
+				const w = yield* given({ ...LIVE, status: { ok: PS_INVENTORY_FAILING } })
+				w.expect(text("Connected")).toExist()
+				w.expect(text("PlanetScale answered 403")).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()

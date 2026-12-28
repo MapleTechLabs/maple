@@ -206,6 +206,15 @@ const Connected = (h: H, inputs: PlanetscaleViewInputs, status: V2PlanetScaleInt
 					),
 				],
 			),
+			// Anything but live prints this in its checklist.
+			isLive &&
+				status.last_inventory_error !== null &&
+				Strip(h, { kind: "block" }).children(
+					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+						"The database and branch list stopped refreshing. The last attempt failed:",
+					),
+					ErrorDetail(h, status.last_inventory_error),
+				),
 			isLive
 				? MetricsHealth(h, { nowMs, timeZone: props.timeZone, status })
 				: Strip(h, { kind: "block" }).children(
