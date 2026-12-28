@@ -66,24 +66,29 @@ const shadowQueries = (environment: ($: Span) => CH.Expr<string>) => {
 		environment($).eq("production"),
 	])
 
-	// DISTINCT ON preserves one parent per trace/span pair even after duplicate
-	// ingestion. Parents can finish later; only the child owns the completion minute.
+	// The join holds every span of the window; hashed ids take about half the memory of text ones.
+	// DISTINCT ON keeps one parent per span even after duplicate ingestion. Parents can finish later;
+	// only the child owns the completion minute.
 	const parents = scoped
-		.select(($) => ({ tid: $.TraceId, sid: $.SpanId, svc: $.ServiceName, code: $.StatusCode }))
-		.distinctOn("tid", "sid")
+		.select(($) => ({
+			sid: sql(T.uint64)`cityHash64(${$.TraceId}, ${$.SpanId})`,
+			svc: $.ServiceName,
+			code: $.StatusCode,
+		}))
+		.distinctOn("sid")
 	const children = scoped
 		.where(($) => [finish($).lt(sql(T.int64)`toInt64(toUnixTimestamp(${end})) * 1000000000`)])
 		.select(($) => ({
 			ts: minute($),
-			tid: $.TraceId,
-			parent: $.ParentSpanId,
+			tid: sql(T.uint64)`cityHash64(${$.TraceId})`,
+			parent: sql(T.uint64)`if(${$.ParentSpanId} = '', 0, cityHash64(${$.TraceId}, ${$.ParentSpanId}))`,
 			svc: $.ServiceName,
 			ns: $.Duration,
 			code: $.StatusCode,
 			opKey: sql(T.uint64)`cityHash64(${$.SpanName})`,
 		}))
 	const linked = fromQuery(children, "c")
-		.leftJoinQuery(parents, "p", (c, p) => c.tid.eq(p.tid).and(c.parent.eq(p.sid)))
+		.leftJoinQuery(parents, "p", (c, p) => c.parent.eq(p.sid))
 		.select(($) => ({
 			ts: $.ts,
 			tid: $.tid,
@@ -95,7 +100,7 @@ const shadowQueries = (environment: ($: Span) => CH.Expr<string>) => {
 			parentCode: sql(T.string)`ifNull(${$.p.code}, '')`,
 			entry: sql(
 				T.uint8,
-			)`toUInt8(${$.parent} = '' OR (ifNull(${$.p.sid}, '') != '' AND ${$.svc} != ${$.p.svc}))`,
+			)`toUInt8(${$.parent} = 0 OR (ifNull(${$.p.sid}, 0) != 0 AND ${$.svc} != ${$.p.svc}))`,
 		}))
 	const expanded = fromQuery(linked, "links").select(($) => ({
 		ts: $.ts,
@@ -244,8 +249,10 @@ export const makeShadowRead = (warehouse: WarehouseQueryServiceApi) =>
 				)
 			return warehouse
 				.compiledQueryBounded(input.tenant, compiled, {
-					// Preserve the benchmarked 10 s, 512 MB and two-thread budget.
-					profile: "rawInteractive",
+					// Memory grows with the spans in the window, and the worker cannot pass a minute it fails to
+					// read: one of 2.5 million spans needs about 1 GB. Two threads keep the usual read cheap.
+					profile: "aggregation",
+					settings: { maxThreads: 2 },
 					requireOrgCredentials: true,
 					// A single shard can hold thousands of tuples. Bound bytes before decoding.
 					responseLimits: { maxRows: MAX_RAW_SQL_RESULT_ROWS, maxBytes: MAX_RAW_SQL_RESULT_BYTES },

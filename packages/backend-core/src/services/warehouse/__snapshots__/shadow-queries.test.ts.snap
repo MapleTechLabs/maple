@@ -89,11 +89,11 @@ exports[`shadow aggregate contract > scopes every traces scan and preserves long
           c.opKey AS opKey,
           (ifNull(p.svc, '')) AS caller,
           (ifNull(p.code, '')) AS parentCode,
-          (toUInt8(c.parent = '' OR (ifNull(p.sid, '') != '' AND c.svc != p.svc))) AS entry
+          (toUInt8(c.parent = 0 OR (ifNull(p.sid, 0) != 0 AND c.svc != p.svc))) AS entry
         FROM (SELECT
           (intDiv((toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)), 60000000000) * 60) AS ts,
-          traces.TraceId AS tid,
-          traces.ParentSpanId AS parent,
+          (cityHash64(traces.TraceId)) AS tid,
+          (if(traces.ParentSpanId = '', 0, cityHash64(traces.TraceId, traces.ParentSpanId))) AS parent,
           traces.ServiceName AS svc,
           traces.Duration AS ns,
           traces.StatusCode AS code,
@@ -118,9 +118,8 @@ exports[`shadow aggregate contract > scopes every traces scan and preserves long
           AND traces.Timestamp < (toDateTime(('2026-01-01 10:00:00')))))
           AND traces.DeploymentEnv = 'production'
           AND (toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) < (toInt64(toUnixTimestamp((toDateTime(('2026-01-01 10:03:00'))))) * 1000000000)) AS c
-        LEFT JOIN (SELECT DISTINCT ON (tid, sid)
-          traces.TraceId AS tid,
-          traces.SpanId AS sid,
+        LEFT JOIN (SELECT DISTINCT ON (sid)
+          (cityHash64(traces.TraceId, traces.SpanId)) AS sid,
           traces.ServiceName AS svc,
           traces.StatusCode AS code
         FROM traces
@@ -141,7 +140,7 @@ exports[`shadow aggregate contract > scopes every traces scan and preserves long
           AND traces.Duration <= 3600000000000
           AND (toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) >= (toInt64(toUnixTimestamp((toDateTime(('2026-01-01 10:00:00'))))) * 1000000000)
           AND traces.Timestamp < (toDateTime(('2026-01-01 10:00:00')))))
-          AND traces.DeploymentEnv = 'production') AS p ON (c.tid = p.tid AND c.parent = p.sid)) AS links) AS e
+          AND traces.DeploymentEnv = 'production') AS p ON c.parent = p.sid) AS links) AS e
         GROUP BY ts, service, entry, op, peer) AS g
         GROUP BY shard
         FORMAT JSON"
