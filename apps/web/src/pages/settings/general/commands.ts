@@ -91,7 +91,10 @@ export class DeleteOrganization extends Command.Service<DeleteOrganization>()("g
 			(client) => () =>
 				client.organizations.delete().pipe(
 					Effect.match({
-						onSuccess: () => GeneralTabMessage.SucceededDelete(),
+						onSuccess: ({ incompleteTeardowns }) =>
+							GeneralTabMessage.SucceededDelete({
+								incompleteTeardowns: incompleteTeardowns ?? [],
+							}),
 						onFailure: (error) =>
 							GeneralTabMessage.FailedDelete({ failure: toLoadFailure(error) }),
 					}),

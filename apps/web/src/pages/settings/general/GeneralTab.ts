@@ -22,6 +22,7 @@ import {
 	GeneralTabModel,
 	GeneralTabProps,
 	leaveEligibilityOf,
+	leftAccessNote,
 	nameDraftOf,
 	orgOf,
 } from "./model"
@@ -133,9 +134,9 @@ const update: GeneralTabImpl["update"] = {
 		$.model.isDeleting || Str.trim($.model.confirmText) !== savedNameOf($.queries)
 			? $.model
 			: $.evolve({ isDeleting: true }).run(DeleteOrganization.make({})),
-	SucceededDelete: ($) => {
+	SucceededDelete: ($, { incompleteTeardowns }) => {
 		const closed = $.evolve({ isDeleteOpen: false, confirmText: "" }).run(
-			toast("success", "Organization deleted"),
+			toast("success", "Organization deleted", leftAccessNote(incompleteTeardowns)),
 		)
 		return Option.match(orgIdOf($.queries), {
 			onNone: () => closed,

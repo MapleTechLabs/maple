@@ -114,12 +114,35 @@ it("General tab", async () => {
 			s.send(Msg.ClickedConfirmDelete()).expectNone()
 			s.send(Msg.ChangedConfirmText({ value: "Acme Shop" }))
 			s.send(Msg.ClickedConfirmDelete()).expectExact(DeleteOrganization)
-			s.resolve(DeleteOrganization, Msg.SucceededDelete())
+			s.resolve(DeleteOrganization, Msg.SucceededDelete({ incompleteTeardowns: [] }))
 			assert.isFalse(s.model.isDeleteOpen)
 			expect(toastArgs(s)).toEqual({
 				type: "success",
 				title: "Organization deleted",
 				description: "",
+			})
+			s.resolve(ShowToast, Component.noop)
+			s.resolve(SwitchAwayFromOrganization, Msg.CompletedSwitchAway())
+			s.resolve(Navigate, Component.noop)
+		}),
+	)
+
+	// a vendor that refused the revocation is named, so the admin can end the access there
+	await story(
+		Effect.gen(function* () {
+			const s = yield* loaded()
+			s.send(Msg.ClickedDelete())
+			s.send(Msg.ChangedConfirmText({ value: "Acme Shop" }))
+			s.send(Msg.ClickedConfirmDelete()).expectExact(DeleteOrganization)
+			s.resolve(
+				DeleteOrganization,
+				Msg.SucceededDelete({ incompleteTeardowns: ["linear", "search_console", "chat"] }),
+			)
+			expect(toastArgs(s)).toEqual({
+				type: "success",
+				title: "Organization deleted",
+				description:
+					"Maple couldn't end its access at Linear, Google Search Console, your chat apps. Revoke it there.",
 			})
 			s.resolve(ShowToast, Component.noop)
 			s.resolve(SwitchAwayFromOrganization, Msg.CompletedSwitchAway())
