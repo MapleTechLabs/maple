@@ -1,12 +1,12 @@
-import { Command, Component, UiSchema } from "effect/ui"
-import { Html } from "effect/ui/html"
+import { Component, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { Input } from "@maple/views/kit/Input"
 import { calendarChevronStyles, calendarClassNames, calendarStyles } from "@maple/views/kit/calendar.styles"
 import { fieldLabelStyles, fieldStyles } from "@maple/views/kit/field.styles"
-import { Number as Num, Array as Arr, Effect, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import * as Calendar from "@maple/views/data/calendar-date"
 import {
 	addToRange,
@@ -150,25 +150,13 @@ const dayCellClass = (flags: DayFlags): string =>
 const isoOf = (date: CalendarDate): string =>
 	`${date.year}-${Str.padStart(2, "0")(String(date.month))}-${Str.padStart(2, "0")(String(date.day))}`
 
-/** Focus follows the arrow keys once the calendar shows the day. */
-export const FocusCalendarDay = Command.make(
-	"customRange/FocusDay",
-	{ args: { day: Schema.String }, mode: "switch" },
-	({ day }) =>
-		Effect.sync(() => {
-			document
-				.querySelector<HTMLElement>(
-					`[data-slot="calendar"] [data-day="${day}"]:not([data-outside]) button`,
-				)
-				?.focus()
-			return Component.noop
-		}),
-)
+/** A day's button in its own month, by ISO date: focus follows the arrow keys once it is drawn. */
+const DayRef = Html.ref("CustomRangeDay", "button")
 
 type H = Html.H<CustomRangeMessage>
 
 const DayCell = (h: H, model: RangeModel, date: CalendarDate, flags: DayFlags) => {
-	const dayButton = h.button
+	const plainButton = h.button
 		.attrs({
 			"aria-label": dayLabel(date, flags.isToday, flags.isSelected),
 			class: calendarClassNames.day_button,
@@ -177,6 +165,7 @@ const DayCell = (h: H, model: RangeModel, date: CalendarDate, flags: DayFlags) =
 		})
 		.disabled(flags.isDisabled)
 		.children(String(date.day))
+	const dayButton = flags.isOutside ? plainButton : plainButton.ref(DayRef.at(isoOf(date)))
 	return h.td
 		.attrs({
 			role: "gridcell",
@@ -345,7 +334,9 @@ export const CustomRange = CustomRangeDef.make({
 		ClickedDay: ($, { date }) =>
 			$.evolve({ ...addToRange($.model, date), maybeFocused: Option.some(date) }),
 		MovedToDay: ($, { date }) =>
-			$.evolve(focusedDay($.model, date)).run(FocusCalendarDay.make({ day: isoOf(date) })),
+			$.evolve(focusedDay($.model, date)).run(
+				HtmlCommand.focus(DayRef.at(isoOf(date)), () => Component.noop),
+			),
 		ChangedStartTime: ($, { value }) => $.evolve({ startInput: value }),
 		ChangedEndTime: ($, { value }) => $.evolve({ endInput: value }),
 		ClickedApply: ($) =>
