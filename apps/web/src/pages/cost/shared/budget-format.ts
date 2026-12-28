@@ -78,11 +78,11 @@ export const missingCostText = (
 ): string | null => {
 	const covers = (values: ReadonlyArray<string> | undefined, value: string) =>
 		values === undefined || values.length === 0 || Arr.contains(values, value)
-	// Google Cloud rows name their project, a source its billing account: a value no other source reads
+	// Google Cloud rows name their project, a source its billing account: a value that names no source
 	// may be one of its projects.
 	const mayBeProject = Arr.some(
 		filters.account ?? [],
-		(value) => !Arr.some(sources, (source) => source.provider !== "gcp" && source.accountId === value),
+		(value) => !Arr.some(sources, (source) => source.accountId === value),
 	)
 	const covered = Arr.filter(
 		sources,

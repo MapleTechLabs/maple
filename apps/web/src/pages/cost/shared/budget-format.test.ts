@@ -39,4 +39,13 @@ describe("missingCostText", () => {
 		expect(textOf(list, { account: ["123"] })).toBeNull()
 		expect(textOf(list, { provider: ["aws"], account: ["checkout-prod"] })).toBeNull()
 	})
+
+	it("leaves out a Google Cloud export when the budget names another one's billing account", () => {
+		const list = [
+			{ provider: "gcp", accountId: "01AB-CD" },
+			{ provider: "gcp", accountId: "02EF-GH", status: "error" },
+		] as const
+		expect(textOf(list, { account: ["01AB-CD"] })).toBeNull()
+		expect(textOf(list, { account: ["02EF-GH"] })).toBe("A cost source is not syncing")
+	})
 })
