@@ -156,7 +156,7 @@ describe("users tabs", () => {
 					const s = yield* directory({})
 					s.send(UsersListMessage.PickedInterval({ interval: "month" })).expectExact(Navigate)
 					assert.strictEqual(navigated(s).toString(), "interval=month")
-					s.send(UsersListMessage.PickedInterval({ interval: "week" })).expectExact(Navigate)
+					s.send(UsersListMessage.PickedInterval({ interval: "day" })).expectExact(Navigate)
 					assert.strictEqual(navigated(s).toString(), "")
 				}),
 			),

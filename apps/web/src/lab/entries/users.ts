@@ -25,7 +25,7 @@ import { nativeShellLab } from "../native-shell-lab"
 
 const ITEMS = [
 	"overview",
-	"overview-daily",
+	"overview-weekly",
 	"overview-monthly",
 	"overview-scoped",
 	"overview-week",
@@ -56,11 +56,11 @@ const SEARCH = {
 	loading: { view: "people" },
 	failed: { view: "people" },
 	overview: {},
-	"overview-daily": { interval: "day", timePreset: "30d" },
+	"overview-weekly": { interval: "week" },
 	"overview-scoped": { namespaces: ["payments"], services: ["checkout-api"] },
 	"overview-monthly": { interval: "month", timePreset: "12mo" },
 	// A window too short for a weekly cohort to have come back in.
-	"overview-week": { timePreset: "1w" },
+	"overview-week": { interval: "week", timePreset: "1w" },
 	"overview-empty": {},
 	// Everyone here was seen in a session replay alone, which the overview does not count.
 	"overview-replay-only": {},

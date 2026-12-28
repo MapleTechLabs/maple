@@ -738,7 +738,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/users",
 		title: "Users",
 		description:
-			"The `/users` tabs (Effect UI), the overview's charts and the lists over a fixture week: an id-only user, a backend-only service account, a very long email, no requests; one state at a time (`?item=overview|overview-daily|overview-empty|overview-replay-only|list|groups|one-group|filtered|filtered-empty|empty|no-telemetry|loading|failed`).",
+			"The `/users` tabs (Effect UI), the overview's charts and the lists over a fixture week: an id-only user, a backend-only service account, a very long email, no requests; one state at a time (`?item=overview|overview-weekly|overview-empty|overview-replay-only|list|groups|one-group|filtered|filtered-empty|empty|no-telemetry|loading|failed`).",
 		kind: "lab",
 		session: "none",
 	},
