@@ -20,6 +20,7 @@ import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
+import { countLabel } from "@maple/ui/lib/format"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { ParsedMarkdown } from "../../../kit/markdown"
@@ -81,11 +82,11 @@ const ReportLinks = (h: H, run: SecurityAuditRunDetail) =>
 			]
 
 const EmptyLine = (h: H, run: SecurityAuditRunDetail) => {
-	const waiting = countOf(run, "candidate")
+	const claimed = countOf(run, "candidate")
 	return EmptyMessage(h).children(
 		isLive(run)
-			? waiting > 0
-				? `Nothing verified yet. ${waiting} ${waiting === 1 ? "candidate is" : "candidates are"} waiting for a second model.`
+			? claimed > 0
+				? `Nothing verified yet. ${countLabel(claimed, "unit")} with claims; a second model checks each claim.`
 				: "Nothing reported yet. Findings appear here as they are verified."
 			: "This run reported no findings.",
 	)

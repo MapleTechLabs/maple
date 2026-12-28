@@ -4,7 +4,7 @@ import type { SecurityAuditRunDetail, SecurityAuditTarget, SecurityAuditUnit } f
 import * as Policy from "@maple/domain/policy"
 import { executionModeLine, securityAuditRanModelLabel } from "@maple/domain/security-audit"
 import type { Html } from "effect/ui/html"
-import { formatNumber } from "@maple/ui/lib/format"
+import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button, LinkButton } from "@maple/views/kit/Button"
@@ -318,7 +318,7 @@ export const RunStats = (
 	const closed = Num.subtract(run.unitTotal, gaps)
 	const tokens = `${formatNumber(run.inputTokens)} input · ${formatNumber(run.outputTokens)} output tokens`
 	const leads = verdicts === null ? null : Num.sum(verdicts.confirmed, verdicts.needsValidation)
-	const waiting = countOf(run, "candidate")
+	const claimed = countOf(run, "candidate")
 	return StatRail(h, { columns: 4 }).children(
 		StatRailItem(h, {
 			eyebrow: "Leads",
@@ -328,7 +328,7 @@ export const RunStats = (
 				verdicts === null
 					? undefined
 					: live
-						? `${leadsLine(verdicts.confirmed, verdicts.needsValidation)} · ${waiting} ${waiting === 1 ? "candidate" : "candidates"} waiting`
+						? `${leadsLine(verdicts.confirmed, verdicts.needsValidation)} · ${countLabel(claimed, "unit")} with claims`
 						: Arr.join(
 								[
 									leadsLine(verdicts.confirmed, verdicts.needsValidation),
