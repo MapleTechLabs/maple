@@ -62,7 +62,10 @@ export const refreshDetectedIssue = (db: MapleDb, id: ErrorIssueId, input: Occur
 	db.run(
 		PG.update(ErrorIssues)
 			.set(($) => ({
-				lastSeenAt: input.timestamp,
+				lastSeenAt: PG.greatest(
+					$.lastSeenAt,
+					PG.typedValue(ErrorIssues.columns.lastSeenAt, input.timestamp),
+				),
 				occurrenceCount: $.occurrenceCount.add(1),
 				exceptionMessage: input.description,
 				sourceRefJson: input.sourceRefJson,

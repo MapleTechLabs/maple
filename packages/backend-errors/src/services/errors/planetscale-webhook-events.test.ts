@@ -398,6 +398,30 @@ describe("upsertPlanetScaleIssue", () => {
 					)
 					assert.strictEqual(reopened?.workflow_state, "regressed")
 					assert.strictEqual(reopened?.occurrence_count, 3)
+
+					// An event from before the fix, delivered late, counts but reopens nothing.
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							"UPDATE error_issues SET workflow_state = 'done', resolved_at = to_timestamp(5) WHERE id = $1",
+							[first.issueId],
+						),
+					)
+					const late = yield* upsertPlanetScaleIssue({
+						...base,
+						eventId: "event-4",
+						timestamp: 2_500,
+					})
+					assert.strictEqual(late.action, "refreshed")
+
+					const kept = yield* Effect.promise(() =>
+						queryFirstRow<{ workflow_state: string; occurrence_count: number; seen: boolean }>(
+							testDb,
+							"SELECT workflow_state, occurrence_count, last_seen_at = to_timestamp(3) AS seen FROM error_issues WHERE id = $1",
+							[first.issueId],
+						),
+					)
+					assert.deepStrictEqual(kept, { workflow_state: "done", occurrence_count: 4, seen: true })
 				}).pipe(Effect.provide([testDb.layer, DetectedIssueWriterLive]))
 			}
 			{

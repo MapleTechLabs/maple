@@ -25,7 +25,7 @@ it("error issue system moves", () => {
 
 	// either keep a wontfix asleep or wake it, never both or neither, at every snooze boundary
 	Arr.forEach(SNOOZES, (snoozeUntil) => {
-		const issue = { workflowState: "wontfix" as const, snoozeUntil }
+		const issue = { workflowState: "wontfix" as const, snoozeUntil, resolvedAt: null }
 		const holds = snoozeHolds(issue, NOW)
 		const reopen = issueReopenFor(issue, NOW)
 		expect.soft(holds).toBe(reopen === null)
@@ -38,7 +38,7 @@ it("error issue system moves", () => {
 	const outcomes = Arr.flatMap(NOT_WONTFIX, (workflowState) =>
 		Arr.map(SNOOZES, (snoozeUntil) => ({
 			workflowState,
-			reopensAs: issueReopenFor({ workflowState, snoozeUntil }, NOW)?.toState ?? null,
+			reopensAs: issueReopenFor({ workflowState, snoozeUntil, resolvedAt: null }, NOW)?.toState ?? null,
 			asleep: snoozeHolds({ workflowState, snoozeUntil }, NOW),
 		})),
 	)
@@ -46,4 +46,9 @@ it("error issue system moves", () => {
 	expect
 		.soft(Arr.dedupe(Arr.map(outcomes, (o) => `${o.workflowState}:${o.reopensAs}`)))
 		.toEqual(Arr.map(NOT_WONTFIX, (state) => `${state}:${state === "done" ? "regressed" : null}`))
+
+	// an event from before the fix, reported late, leaves the issue resolved
+	const reopenAfter = (resolvedAt: number) =>
+		issueReopenFor({ workflowState: "done", snoozeUntil: null, resolvedAt }, NOW)?.toState ?? null
+	expect.soft(Arr.map([NOW - 1, NOW, NOW + 1], reopenAfter)).toEqual(["regressed", null, null])
 })
