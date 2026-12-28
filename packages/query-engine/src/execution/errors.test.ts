@@ -192,6 +192,10 @@ describe("mapWarehouseError", () => {
 				["SIZES_OF_ARRAYS_DONT_MATCH", "[Error] Arrays passed to arrayMap must have equal size."],
 				["UNSUPPORTED_METHOD", "[Error] Qualified matcher turns.* found a non-compound expression"],
 				["CANNOT_PARSE_NUMBER", "[Error] Cannot parse Float64 from String"],
+				[
+					"MULTIPLE_EXPRESSIONS_FOR_ALIAS",
+					"[Error] Duplicate aliases t for table expressions in FROM section are not allowed. Try to register traces. Already registered Timestamp AS t.",
+				],
 			] as const) {
 				expect
 					.soft(classify("rawSqlQuery", { message, type, status: 400 }, "caller"), String(type))
