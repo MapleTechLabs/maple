@@ -113,7 +113,7 @@ export const Composer = <M>(h: Html.H<M>, options: ComposerOptions<M>) =>
 			),
 		)
 
-/** What failed, and one way to try again. */
+/** What failed or stopped short, and one way to go on. */
 export const FailureNotice = <M>(
 	h: Html.H<M>,
 	options: Readonly<{
@@ -121,10 +121,11 @@ export const FailureNotice = <M>(
 		actionLabel: string
 		onAction: M
 		truncateTitle?: string
+		tone?: "crit" | "warn"
 	}>,
 ) =>
-	Alert(h, { variant: "crit", size: "sm", className: "mb-3 text-sm" }).children(
-		AlertDescription(h, cn("min-w-0", TONE_TEXT.crit))
+	Alert(h, { variant: options.tone ?? "crit", size: "sm", className: "mb-3 text-sm" }).children(
+		AlertDescription(h, cn("min-w-0", TONE_TEXT[options.tone ?? "crit"]))
 			.attr("title", options.truncateTitle)
 			.children(
 				options.truncateTitle === undefined

@@ -24,6 +24,7 @@ import {
 	without,
 } from "./chat-update"
 import { applyChatEvent, finalizeStreamingText, resumeStreamingText, taskOf } from "./fold"
+import { findDiagnosisMessageId } from "./transcript-rows"
 import { updateMinimap } from "./turn-minimap"
 import { TextPart, type UIMessage } from "./ui-message"
 import type { ReadOnly } from "./chat-model"
@@ -43,6 +44,7 @@ const reload = (model: ChatModel, toast?: ChatToast): ChatStep => {
 			stream: null,
 			status: "ready",
 			error: null,
+			isCutShort: false,
 			historyReady: false,
 			historyError: null,
 			generation,
@@ -92,6 +94,7 @@ const send = (model: ChatModel, text: string): ChatStep => {
 			],
 			status: "submitted",
 			error: null,
+			isCutShort: false,
 			failedSend: null,
 			generation,
 			sendGeneration: generation,
@@ -104,6 +107,11 @@ const send = (model: ChatModel, text: string): ChatStep => {
 	)
 }
 
+/** The turn on screen, everything since the last question, filed a diagnosis report. */
+const hasReported = (messages: ReadonlyArray<UIMessage>): boolean =>
+	findDiagnosisMessageId(Arr.takeWhile(Arr.reverse(messages), (entry) => entry.role !== "user")) !==
+	undefined
+
 /** Folds one event; a top-level `turn-start`/`turn-end` moves the composer status. */
 const foldEvent = (model: ChatModel, event: ChatEvent, nowMs: number): ChatModel => {
 	if (model.lastSeq !== null && event.seq <= model.lastSeq) return model
@@ -115,7 +123,14 @@ const foldEvent = (model: ChatModel, event: ChatEvent, nowMs: number): ChatModel
 	const messages = Arr.map(next.messages, finalizeStreamingText)
 	return event.reason === "error"
 		? { ...next, messages, status: "error", error: event.error ?? TURN_FAILED_MESSAGE, stream: null }
-		: { ...next, messages, status: "ready", stream: null }
+		: {
+				...next,
+				messages,
+				status: "ready",
+				stream: null,
+				// A pass that filed its report did what it was asked, however many steps it took.
+				isCutShort: event.reason === "max-steps" && !hasReported(messages),
+			}
 }
 
 const decide = (model: ChatModel, toolCallId: string, tool: string, decision: "approve" | "deny"): ChatStep =>

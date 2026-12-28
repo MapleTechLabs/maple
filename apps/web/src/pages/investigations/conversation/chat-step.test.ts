@@ -7,7 +7,7 @@ import { TURN_IN_FLIGHT_MESSAGE } from "./chat-api"
 import { ChatMessage as Message, type ChatModel } from "./chat-model"
 import { chatInit, chatUpdate } from "./chat-step"
 import { highlightKey } from "./code-highlight"
-import { TextPart } from "./ui-message"
+import { TextPart, ToolPart } from "./ui-message"
 import type { ChatStep } from "./chat-update"
 
 import { formatElapsed } from "./view-tool"
@@ -387,6 +387,48 @@ test("chat conversation", () => {
 		expect.soft(refused.commands).toEqual([])
 		expect.soft(refused.model.decidingApprovals).toEqual([])
 	}
+})
+
+test("a reply cut at the step limit says so until the next message", () => {
+	const sending = step(ready(), Message.ClickedSuggestion({ text: "Why?" })).model
+	const accepted = posted(sending, 0, "u")
+	const ended = (reason: string, from = accepted) =>
+		step(
+			from,
+			events(sending.generation, [
+				{ type: "text-delta", seq: 1, messageId: "r", text: "Looking" },
+				{ type: "turn-end", seq: 2, messageId: "r", reason },
+			]),
+		).model
+	expect(ended("stop").isCutShort).toBe(false)
+	const cut = ended("max-steps")
+	expect(cut.isCutShort).toBe(true)
+	// A pass that filed its report is done; a report from before the question does not count.
+	const report = ToolPart.make({
+		toolCallId: "d",
+		toolName: "submit_diagnosis",
+		state: "output-available",
+		input: {},
+		output: {
+			status: "diagnosis",
+			report: {
+				summary: "s",
+				suspectedCause: "c",
+				confidence: "high",
+				affectedScope: "a",
+				evidence: [],
+				suggestedActions: [],
+			},
+		},
+	})
+	const filed = { id: "report", role: "assistant" as const, parts: [report] }
+	expect(ended("max-steps", { ...accepted, messages: [...accepted.messages, filed] }).isCutShort).toBe(
+		false,
+	)
+	expect(ended("max-steps", { ...accepted, messages: [filed, ...accepted.messages] }).isCutShort).toBe(true)
+	const next = step(cut, Message.ClickedContinue())
+	expect(names(next.commands)).toContain("chat/PostMessage")
+	expect(next.model.isCutShort).toBe(false)
 })
 
 describe("chat fence colours", () => {

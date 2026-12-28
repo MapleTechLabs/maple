@@ -213,6 +213,15 @@ const notices = <M>(
 				truncateTitle: `Message not sent: ${model.failedSend.error}`,
 			}),
 		]
+	if (model.isCutShort)
+		return [
+			FailureNotice(h, {
+				text: ["Stopped at the step limit. Continue, or ask something narrower."],
+				actionLabel: "Continue",
+				onAction: options.onChat(ChatMessage.ClickedContinue()),
+				tone: "warn",
+			}),
+		]
 	return model.error === null
 		? []
 		: [

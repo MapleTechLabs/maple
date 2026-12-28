@@ -45,6 +45,14 @@ test("a failed refresh keeps the transcript and explains how to resume sending",
 	expect(recovered).not.toMatch(/<button[^>]*aria-label="Submit"[^>]* disabled=""/)
 })
 
+test("a reply cut at the step limit offers to go on", async () => {
+	const cut = { ...failed, messages, historyError: null, historyReady: true, isCutShort: true }
+	const html = await render(cut)
+	expect(html).toContain("Stopped at the step limit.")
+	expect(html).toContain(">Continue</button>")
+	expect(await render({ ...cut, isCutShort: false })).not.toContain("step limit")
+})
+
 test("viewers can refresh without being prompted to reply", async () => {
 	const html = await render({ ...failed, messages }, false)
 	expect(html).toMatch(/<div class="mx-auto w-full max-w-3xl shrink-0 px-4"><div[^<]*role="alert"/)

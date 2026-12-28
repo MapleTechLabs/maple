@@ -112,6 +112,7 @@ export const chatInitModel = (sessionId: string, readOnly: ReadOnly = null): Cha
 	messages: [],
 	status: "ready",
 	error: null,
+	isCutShort: false,
 	failedSend: null,
 	stream: null,
 	generation: 1,
