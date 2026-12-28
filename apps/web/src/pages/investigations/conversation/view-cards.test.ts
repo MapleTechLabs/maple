@@ -85,7 +85,19 @@ describe("dashboard approval summaries", () => {
 		expect(await lockedFor("org:admin")).toEqual([false, false, false])
 		// A custom role that manages probes but may not act through Maple AI: the server refuses it.
 		const withoutAct = Arr.filter(Policy.allPermissions, (permission) => permission !== "ai:act")
-		expect(await card("investigate_probe", {}, withoutAct)).toContain('data-slot="locked-control"')
+		// Whether Approve and Deny are disabled, in that order.
+		const disabled = (html: string) =>
+			Arr.map(
+				Arr.filter(Str.split("<button")(html), (part) =>
+					/^[^>]*>((?!<\/button>).)*(Approve|Deny)/s.test(part),
+				),
+				(part) => /^[^>]*\sdisabled[=\s>]/.test(part),
+			)
+		expect(disabled(await card("investigate_probe", {}))).toEqual([false, false])
+		expect(disabled(await card("investigate_probe", {}, withoutAct))).toEqual([true, true])
+		// Without reading probes only the approval is refused: the viewer may still deny.
+		const withoutRead = Arr.filter(Policy.allPermissions, (permission) => permission !== "probes:read")
+		expect(disabled(await card("investigate_probe", {}, withoutRead))).toEqual([true, false])
 	})
 
 	test("a long query or note is shown in full, not as a character count", async () => {

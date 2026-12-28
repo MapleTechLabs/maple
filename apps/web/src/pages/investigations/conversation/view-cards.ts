@@ -152,15 +152,22 @@ const sentenceCase = (label: string): string =>
 		" ",
 	)
 
+/** What denying a probe takes: less than approving one, which also reads what it captures. */
+const PROBE_DENY_PERMISSIONS: ReadonlyArray<Policy.Permission> = ["probes:manage", "ai:act"]
+
 /**
- * What deciding a proposal takes, as the server's `approvalPermission`: analysts may build dashboards. A
- * probe takes several, so this is the first one the viewer lacks.
+ * What a decision on a proposal takes, as the server checks it: analysts may build dashboards. A probe
+ * takes several, so this is the first one the viewer lacks.
  */
-const decidePermission = (toolName: string, grants: Policy.Grants): Policy.Permission =>
+const decidePermission = (
+	toolName: string,
+	grants: Policy.Grants,
+	decision: "approve" | "deny",
+): Policy.Permission =>
 	toolName === "investigate_probe"
 		? Option.getOrElse(
 				Arr.findFirst(
-					Policy.probeApprovalPermissions,
+					decision === "approve" ? Policy.probeApprovalPermissions : PROBE_DENY_PERMISSIONS,
 					(permission) => !Policy.can(grants, permission),
 				),
 				() => "probes:manage" as const,
@@ -238,12 +245,12 @@ export const ApprovalCard = <M>(h: Html.H<M>, options: ApprovalCardOptions<M>) =
 								"Denied",
 							)
 						: h.div.class("mt-3").children(
-								GatedControl(
-									h,
-									options,
-									decidePermission(options.toolName, options.grants),
-									(isLocked) =>
-										HStack(h, { gap: "2", align: "stretch" }).children(
+								HStack(h, { gap: "2", align: "stretch" }).children(
+									GatedControl(
+										h,
+										options,
+										decidePermission(options.toolName, options.grants, "approve"),
+										(isLocked) =>
 											Button(
 												h,
 												{
@@ -253,6 +260,12 @@ export const ApprovalCard = <M>(h: Html.H<M>, options: ApprovalCardOptions<M>) =
 												},
 												["Approve"],
 											).on("click", options.onApprove),
+									),
+									GatedControl(
+										h,
+										options,
+										decidePermission(options.toolName, options.grants, "deny"),
+										(isLocked) =>
 											Button(
 												h,
 												{
@@ -262,7 +275,7 @@ export const ApprovalCard = <M>(h: Html.H<M>, options: ApprovalCardOptions<M>) =
 												},
 												["Deny"],
 											).on("click", options.onDeny),
-										),
+									),
 								),
 							),
 			),
