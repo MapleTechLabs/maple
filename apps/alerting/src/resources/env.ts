@@ -30,6 +30,8 @@ export const alertingConfiguredEnv = (stage: MapleStage, region: MapleRegion, do
 		statusDomainsEnv(stage, region),
 		// "1" runs crons on a non-prod stage (which otherwise skips them).
 		optionalPlain("MAPLE_ALERTING_ALLOW_NONPROD"),
+		// The errors tick opens no issues for this org's own pull request previews.
+		optionalPlain("MAPLE_INTERNAL_ORG_ID"),
 		linearOAuthEnv,
 		// Signs the chart image URL in notifications; unset sends them text-only.
 		Secrets.ShareTokenHmacKey.optional,

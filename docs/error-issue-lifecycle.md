@@ -30,6 +30,10 @@ them shared was a bucket, so they open as their own issues and the bucket goes q
 SQL in `error_events_mv`
 (`packages/domain/src/tinybird/materializations.ts`) owns this precedence.
 
+Maple's own org (`MAPLE_INTERNAL_ORG_ID`) skips errors that only pull request previews (`pr-<n>`)
+saw: they open, reopen and count towards no issue. Every other org's previews are treated as any
+environment.
+
 **An incident is a flare-up. An issue is the bug.** An issue can flare up ten times; it gets
 fixed once.
 

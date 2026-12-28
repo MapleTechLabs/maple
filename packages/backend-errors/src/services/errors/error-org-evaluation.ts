@@ -57,6 +57,7 @@ import { toPgText } from "@maple/backend-platform/pg-text"
 import { SYSTEM_ERRORS_AGENT_NAME } from "@maple/domain/system-agents"
 import { InvestigationAlertHooks } from "@maple/backend-errors/investigation-alert-hooks"
 import { Database } from "@maple/backend-platform/DatabaseLive"
+import { Env } from "@maple/backend-platform/Env"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { StackSymbolicator } from "@maple/backend-errors/sourcemaps/StackSymbolicator"
 import { actorRowToDocument, ErrorActorsService } from "./ErrorActorsService"
@@ -99,11 +100,15 @@ const ARCHIVED_RETENTION_DAYS = 90
 export const NOTIFICATION_DELIVERY_PRUNE_BATCH = 1000
 const DAY_MS = Duration.toMillis(Duration.days(1))
 
+/** The deployment environment of Maple's own pull request previews. */
+const MAPLE_PREVIEW_ENV = /^pr-\d+$/
+
 /** How long a pre-bump issue may go unseen before retention retires it; the tick re-keys live ones. */
 const FINGERPRINT_BUMP_GRACE_MS = Num.multiply(7, DAY_MS)
 
 export const makeErrorOrgEvaluation = Effect.gen(function* () {
 	const database = yield* Database
+	const internalOrgId = Option.getOrUndefined((yield* Env).MAPLE_INTERNAL_ORG_ID)
 	const actorService = yield* ErrorActorsService
 	const workflow = yield* ErrorIssueWorkflowService
 	const policies = yield* ErrorPolicyService
@@ -730,11 +735,30 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 			}
 		}
 
+		// Maple's own previews report to its production org, where one broken pull request opened dozens
+		// of issues. Customers' previews still open theirs; so does an error whose environment is unknown.
+		const reportable =
+			orgId === internalOrgId
+				? Arr.filter(rows, (row) => {
+						const environments = environmentsByHash.get(row.fingerprintHash) ?? []
+						return (
+							environments.length === 0 ||
+							!Arr.every(environments, ({ deploymentEnv }) =>
+								MAPLE_PREVIEW_ENV.test(deploymentEnv),
+							)
+						)
+					})
+				: rows
+		yield* Effect.annotateCurrentSpan(
+			"maple.errors.preview_fingerprints_skipped",
+			Num.subtract(rows.length, reportable.length),
+		)
+
 		const persistence = yield* dbExecute((db) =>
 			persistErrorTickWindow(db, {
 				orgId,
 				actorId: systemActor.id,
-				rows: Arr.map(rows, (row) => ({
+				rows: Arr.map(reportable, (row) => ({
 					fingerprintHash: row.fingerprintHash,
 					previousFingerprintHashes: Arr.map(
 						previousByHash[row.fingerprintHash] ?? [],

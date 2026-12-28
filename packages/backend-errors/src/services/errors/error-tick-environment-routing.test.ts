@@ -18,6 +18,7 @@ import {
 	backdateResolution,
 	createdDbs,
 	loadIncidentsForIssue,
+	loadIssuesByFingerprint,
 	makeErrorsLayer,
 	ORG,
 	runTicksUntilCaughtUp,
@@ -80,6 +81,63 @@ const seedResolvedIssue = (
 		yield* setResolvedVersions(issueId, resolvedVersions)
 		return issueId
 	})
+
+describe("Error tick and Maple's own previews", () => {
+	const fpPreview = "20000000000000000001"
+	const fpBoth = "20000000000000000002"
+	const fpUnknown = "20000000000000000003"
+	const fpFixed = "20000000000000000004"
+	const all = [fpPreview, fpBoth, fpUnknown, fpFixed]
+	const rows = Arr.map(all, (fingerprintHash) => scanRow({ fingerprintHash, serviceVersions: ["v2"] }))
+	const seen = (fingerprintHash: string, deploymentEnv: string) => ({
+		fingerprintHash,
+		deploymentEnv,
+		serviceVersions: ["v2"],
+		count: 3,
+	})
+
+	const statesAfterTick = Effect.gen(function* () {
+		tickEnvironments.rows = [
+			seen(fpPreview, "pr-3646"),
+			seen(fpPreview, "pr-3712"),
+			seen(fpBoth, "pr-3646"),
+			seen(fpBoth, "production"),
+			seen(fpFixed, "pr-3646"),
+		]
+		const errors = yield* ErrorsService
+		yield* TestClock.setTime(TICK_MS)
+		yield* seedResolvedIssue(fpFixed)
+		yield* errors.runTick
+		return yield* Effect.forEach(all, (hash) =>
+			Effect.map(loadIssuesByFingerprint(hash), (issues) => issues[0]?.workflowState ?? "none"),
+		)
+	})
+
+	it.effect("opens and reopens no issue for an error only previews saw", () =>
+		Effect.gen(function* () {
+			assert.deepStrictEqual(yield* statesAfterTick, ["none", "triage", "triage", "done"])
+		}).pipe(
+			Effect.provide(
+				makeErrorsLayer(
+					() => rows,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					ORG,
+				),
+			),
+		),
+	)
+
+	it.effect("keeps opening them for every other org", () =>
+		Effect.gen(function* () {
+			assert.deepStrictEqual(yield* statesAfterTick, ["triage", "triage", "triage", "regressed"])
+		}).pipe(Effect.provide(makeErrorsLayer(() => rows))),
+	)
+})
 
 describe("Error tick environment routing", () => {
 	it.effect("routes QA, UAT, PROD regressions to matching destinations with [ENV] titles", () => {

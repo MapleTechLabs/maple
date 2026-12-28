@@ -69,7 +69,7 @@ const fixVerificationStub = Layer.mock(IssueFixVerificationService)({
 
 export const createdDbs: TestDb[] = []
 
-const testConfig = (readProvider?: string) =>
+const testConfig = (readProvider?: string, internalOrgId?: OrgId) =>
 	ConfigProvider.layer(
 		ConfigProvider.fromUnknown({
 			...(readProvider !== undefined && readProvider !== ""
@@ -79,6 +79,10 @@ const testConfig = (readProvider?: string) =>
 						CLICKHOUSE_PASSWORD: "independent-test-password",
 					}
 				: undefined),
+			...Option.match(Option.fromUndefinedOr(internalOrgId), {
+				onNone: () => undefined,
+				onSome: (internalOrgId) => ({ MAPLE_INTERNAL_ORG_ID: internalOrgId }),
+			}),
 			PORT: "3478",
 			MCP_PORT: "3479",
 			TINYBIRD_HOST: "https://api.tinybird.co",
@@ -184,9 +188,10 @@ export const makeErrorsLayer = (
 	lineageRows?: () => ReadonlyArray<Record<string, unknown>>,
 	// What the provider reports for a linked PR. Present, it also wires fix verification in.
 	pullRequest?: () => PullRequestSummary,
+	internalOrgId?: OrgId,
 ) => {
 	const testDb = createTestDb(createdDbs)
-	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig(undefined, internalOrgId)))
 	const databaseLive = testDb.layer
 	const errorActorsLive = ErrorActorsService.layer.pipe(Layer.provide(databaseLive))
 	const errorIssueWorkflowLive = Layer.effect(
