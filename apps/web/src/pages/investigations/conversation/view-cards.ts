@@ -152,10 +152,19 @@ const sentenceCase = (label: string): string =>
 		" ",
 	)
 
-/** What deciding a proposal takes, as the server's `approvalPermission`: analysts may build dashboards. */
-const decidePermission = (toolName: string): Policy.Permission =>
+/**
+ * What deciding a proposal takes, as the server's `approvalPermission`: analysts may build dashboards. A
+ * probe takes several, so this is the first one the viewer lacks.
+ */
+const decidePermission = (toolName: string, grants: Policy.Grants): Policy.Permission =>
 	toolName === "investigate_probe"
-		? "probes:manage"
+		? Option.getOrElse(
+				Arr.findFirst(
+					Policy.probeApprovalPermissions,
+					(permission) => !Policy.can(grants, permission),
+				),
+				() => "probes:manage" as const,
+			)
 		: Str.includes("dashboard")(toolName)
 			? "dashboards:edit"
 			: "ai:act"
@@ -229,27 +238,31 @@ export const ApprovalCard = <M>(h: Html.H<M>, options: ApprovalCardOptions<M>) =
 								"Denied",
 							)
 						: h.div.class("mt-3").children(
-								GatedControl(h, options, decidePermission(options.toolName), (isLocked) =>
-									HStack(h, { gap: "2", align: "stretch" }).children(
-										Button(
-											h,
-											{
-												size: "sm",
-												isLoading: options.isDeciding,
-												isDisabled: isLocked,
-											},
-											["Approve"],
-										).on("click", options.onApprove),
-										Button(
-											h,
-											{
-												size: "sm",
-												variant: "ghost",
-												isDisabled: options.isDeciding || isLocked,
-											},
-											["Deny"],
-										).on("click", options.onDeny),
-									),
+								GatedControl(
+									h,
+									options,
+									decidePermission(options.toolName, options.grants),
+									(isLocked) =>
+										HStack(h, { gap: "2", align: "stretch" }).children(
+											Button(
+												h,
+												{
+													size: "sm",
+													isLoading: options.isDeciding,
+													isDisabled: isLocked,
+												},
+												["Approve"],
+											).on("click", options.onApprove),
+											Button(
+												h,
+												{
+													size: "sm",
+													variant: "ghost",
+													isDisabled: options.isDeciding || isLocked,
+												},
+												["Deny"],
+											).on("click", options.onDeny),
+										),
 								),
 							),
 			),

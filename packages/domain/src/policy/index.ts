@@ -99,6 +99,16 @@ export const grantsOf = (roles: ReadonlyArray<string>, custom?: ReadonlyArray<Pe
 /** Whether the grants hold `permission`. */
 export const can = (grants: Grants, permission: Permission): boolean => Arr.contains(grants, permission)
 
+/** What approving a probe takes, all of it: the capture, reading what it found, and the follow-up turn. */
+export const probeApprovalPermissions: ReadonlyArray<Permission> = [
+	"probes:manage",
+	"telemetry:read",
+	"probes:read",
+	"ai:act",
+	"ai:ask",
+	"investigations:run",
+]
+
 /** Whether `pinned` holds something `current` does not: a credential pinned to it outlives `current`. */
 export const exceeds = (pinned: Grants, current: Grants): boolean =>
 	Arr.some(pinned, (permission) => !Arr.contains(current, permission))

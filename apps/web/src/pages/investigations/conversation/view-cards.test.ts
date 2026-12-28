@@ -83,6 +83,9 @@ describe("dashboard approval summaries", () => {
 		}
 		expect(await lockedFor("org:analyst")).toEqual([true, false, true])
 		expect(await lockedFor("org:admin")).toEqual([false, false, false])
+		// A custom role that manages probes but may not act through Maple AI: the server refuses it.
+		const withoutAct = Arr.filter(Policy.allPermissions, (permission) => permission !== "ai:act")
+		expect(await card("investigate_probe", {}, withoutAct)).toContain('data-slot="locked-control"')
 	})
 
 	test("a long query or note is shown in full, not as a character count", async () => {

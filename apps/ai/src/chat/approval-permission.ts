@@ -1,4 +1,4 @@
-import { can, denialFor, type Grants, type Permission } from "@maple/domain/policy"
+import { can, denialFor, type Grants, type Permission, probeApprovalPermissions } from "@maple/domain/policy"
 import { Array as Arr, Option } from "effect"
 import { MCP_TOOL_MODULES } from "../mcp/tool-modules.generated"
 
@@ -31,9 +31,6 @@ export const toolPermissionOf = (tool: string) => TOOL_PERMISSIONS.get(tool)
 // confine collection or the follow-up to a subset of service namespaces.
 export const probeApprovalDenial = (permissions: Grants, namespaces?: ReadonlyArray<string>) => {
 	if (namespaces !== undefined) return "Probe approvals require access to all service namespaces."
-	const missing = Arr.findFirst(
-		["probes:manage", "telemetry:read", "probes:read", "ai:act", "ai:ask", "investigations:run"] as const,
-		(permission) => !can(permissions, permission),
-	)
+	const missing = Arr.findFirst(probeApprovalPermissions, (permission) => !can(permissions, permission))
 	return Option.isSome(missing) ? denialFor(missing.value).message : undefined
 }
