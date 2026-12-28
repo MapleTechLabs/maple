@@ -59,17 +59,17 @@ fi
 sources_of() {
 	local path
 	awk -v target="    $1:" '$0 == target { on = 1; next } /^ ? ? ? ?[A-Za-z]/ { on = 0 } on && $1 == "-" && $2 == "path:" { print $3 }' project.yml |
-		while IFS= read -r path; do find "$path" -name '*.swift'; done
+		while IFS= read -r path; do find "$path" -name '*.swift' || exit 1; done
 }
 
 check() {
-	local target="$1" module="$2" files=() file
+	local target="$1" module="$2" files=() file list
 	shift 2
-	while IFS= read -r file; do files+=("$file"); done < <(sources_of "$target")
-	if [[ ${#files[@]} -eq 0 ]]; then
-		echo "No Swift sources for $target in project.yml." >&2
+	if ! list="$(sources_of "$target")" || [[ -z "$list" ]]; then
+		echo "Could not list the Swift sources of $target from project.yml." >&2
 		return 1
 	fi
+	while IFS= read -r file; do files+=("$file"); done <<<"$list"
 	xcrun swiftc "${common[@]}" "${flags[@]}" -module-name "$module" "$@" "${files[@]}"
 }
 
