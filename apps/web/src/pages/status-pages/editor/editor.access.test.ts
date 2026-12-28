@@ -86,6 +86,22 @@ describe("who can view", () => {
 
 	it("a taken address shows on the field; the hint gives the full link", () => {
 		const s = served()
+	it("a taken address is the one that was sent, not one typed since", () => {
+		const s = served()
+			.send(Msg.ChangedSetting({ field: "slug", value: "taken" }))
+			.send(Msg.ClickedSaveSettings())
+			.keepPending(SaveEditorSettings)
+			.send(Msg.ChangedSetting({ field: "slug", value: "free" }))
+			.resolve(
+				SaveEditorSettings,
+				Msg.FailedSaveSettings({
+					failure: toLoadFailure(new StatusPageSlugTakenError({ slug: "taken", message: "taken" })),
+					slug: "taken",
+				}),
+			)
+		expect(s.model.takenSlug).toBe("taken")
+	})
+
 			.send(Msg.ChangedSetting({ field: "slug", value: "taken" }))
 			.send(Msg.ClickedSaveSettings())
 			.resolve(
@@ -94,6 +110,7 @@ describe("who can view", () => {
 					failure: toLoadFailure(new StatusPageSlugTakenError({ slug: "taken", message: "taken" })),
 				}),
 			)
+					slug: "taken",
 		const refused = s.model
 		// Once the address is free and the save goes through, the field no longer calls it taken.
 		s.send(Msg.ClickedSaveSettings()).resolve(

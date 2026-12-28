@@ -156,10 +156,10 @@ export const savedSettings = (c: Ctx, page: V2StatusPage): Out => {
 }
 
 /** A taken address is the field's error, not the form's. */
-export const saveSettingsFailed = (c: Ctx, settingsFailure: LoadFailure): Out =>
+export const saveSettingsFailed = (c: Ctx, settingsFailure: LoadFailure, slug: string | undefined): Out =>
 	out(
-		settingsFailure.code === SLUG_TAKEN && c.model.settingsEdits !== null
-			? { ...c.model, isSavingSettings: false, takenSlug: c.model.settingsEdits.slug }
+		settingsFailure.code === SLUG_TAKEN && slug !== undefined
+			? { ...c.model, isSavingSettings: false, takenSlug: slug }
 			: { ...c.model, isSavingSettings: false, settingsFailure },
 	)
 

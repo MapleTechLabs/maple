@@ -217,9 +217,9 @@ const settingsHandlers = {
 			const access = A.saveAccess({ ...c, model: saved.model })
 			return { model: access.model, run: [...saved.run, ...access.run] }
 		}),
-	FailedSaveSettings: ($, { failure }) =>
+	FailedSaveSettings: ($, { failure, slug }) =>
 		stepWith($, (c) =>
-			S.saveSettingsFailed({ ...c, model: { ...c.model, savesAccessNext: false } }, failure),
+			S.saveSettingsFailed({ ...c, model: { ...c.model, savesAccessNext: false } }, failure, slug),
 		),
 	ClickedPublish: ($) => stepWith($, S.publish),
 	SucceededPublish: ($, { result }) => stepWith($, (c) => S.published(c, result)),

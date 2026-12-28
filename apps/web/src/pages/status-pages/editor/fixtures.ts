@@ -230,7 +230,8 @@ const stepOf = (c: Ctx, step: EditorStep): EditorModel => {
 			return S.changeSetting(c, step.field, step.value).model
 		case "SaveSettingsFailed": {
 			const saving = S.saveSettings(c).model
-			return S.saveSettingsFailed({ ...c, model: saving }, step.failure).model
+			return S.saveSettingsFailed({ ...c, model: saving }, step.failure, saving.settingsEdits?.slug)
+				.model
 		}
 		case "PickVisibility":
 			return A.pickVisibility(c, step.visibility).model
