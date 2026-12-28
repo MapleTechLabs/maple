@@ -5,18 +5,22 @@
 import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { encodeJson } from "@maple/views/data/request-key"
-import { Schema, Stream } from "effect"
+import { Duration, Schema, Stream } from "effect"
+import { pollTicks } from "../../../data/poll"
 import { ReplaySearch } from "../../../route/search"
 import { reportBreadcrumbs } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { replayDetailReadLayers } from "./commands"
 import { ReplayDetailView, replayBreadcrumbs } from "./DetailView"
+import { isAwaitingFrames } from "./derive"
 import { ReplayDetailMessage as Msg } from "./messages"
 import { Model } from "./model"
 import { init, type Return, update } from "./update"
 
 export const ReplayDetailProps = nativePageProps({ sessionId: Schema.String, search: ReplaySearch })
 export type ReplayDetailProps = typeof ReplayDetailProps.Type
+
+const LIVE_POLL = Duration.seconds(15)
 
 const ReplayDetailDef = Html.component({
 	name: "ReplayDetailPage",
@@ -39,6 +43,10 @@ export const ReplayDetailPageNoDeps = ReplayDetailDef.make({
 			Stream.make(Msg.ReadRoute({ search: $.props.search })),
 		),
 		reportBreadcrumbs(replayBreadcrumbs($.model)),
+		isAwaitingFrames($.model) &&
+			Subscription.make("replay-live", true, () =>
+				Stream.map(pollTicks(LIVE_POLL), () => Msg.TickedLivePoll()),
+			),
 	],
 	view: (h, model) => ReplayDetailView(h, model, h.props.context.timeZone),
 })

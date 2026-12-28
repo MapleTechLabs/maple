@@ -15,7 +15,7 @@ import {
 	FetchReplayTranscript,
 	ResolveReplayClock,
 } from "./detail/commands"
-import { clockWindowOf, playerStatus } from "./detail/derive"
+import { clockWindowOf, isAwaitingFrames, playerStatus } from "./detail/derive"
 import { subscribedRange } from "./detail/loader"
 import { ReplayDetailMessage as Message } from "./detail/messages"
 import type { EventRow, Manifest, Model, ReplayDetail } from "./detail/model"
@@ -210,6 +210,41 @@ describe("replay detail", () => {
 				windowStart: "2026-10-01 11:03:00",
 				windowEnd: "2026-10-01 11:37:00",
 			})
+		}
+		{
+			// a live session with no frames yet reads itself again until there are some
+			const start = init({ sessionId: SESSION, search: {} }, context).model
+			const live = { ...session, status: "active", durationMs: null }
+			const waiting = Arr.reduce(
+				[
+					Message.CompletedResolveClock({ nowMs: Date.parse("2026-10-01T11:22:30Z") }),
+					Message.CompletedFetchDetail({
+						key: start.detail.key ?? "",
+						result: Result.succeed(live),
+					}),
+					Message.CompletedFetchManifest({
+						key: start.manifest.key ?? "",
+						result: Result.succeed({ ...manifest, chunks: [] }),
+					}),
+				],
+				start,
+				(model, message) => pageUpdate(model, message).model,
+			)
+			expect.soft(isAwaitingFrames(waiting)).toBe(true)
+			const polled = pageUpdate(waiting, Message.TickedLivePoll())
+			expect
+				.soft(names(polled.commands))
+				.toEqual(expect.arrayContaining([ResolveReplayClock.make({}).name, FetchReplayManifest.key]))
+			const uploaded = pageUpdate(
+				polled.model,
+				Message.CompletedFetchManifest({
+					key: polled.model.manifest.key ?? "",
+					result: Result.succeed(manifest),
+				}),
+			)
+			expect.soft(names(uploaded.commands)).toContain(FetchReplayRange.key)
+			expect.soft(isAwaitingFrames(uploaded.model)).toBe(false)
+			expect.soft(isAwaitingFrames(loaded())).toBe(false)
 		}
 		{
 			// play, pause and a finished replay instruct the engine with fresh nonces

@@ -15,6 +15,8 @@ export const ReplayDetailMessage = UiSchema.TaggedEnum({
 	/** The URL's search now: a new `t` changes the partition window (and every key); `at` seeks the player. */
 	ReadRoute: { search: ReplaySearch },
 	CompletedResolveClock: { nowMs: Schema.Number },
+	/** A live session with nothing to play yet: its reads again, every 15 s. */
+	TickedLivePoll: {},
 	CompletedFetchDetail: result(Schema.NullOr(ReplayDetail)),
 	CompletedFetchManifest: result(Manifest),
 	CompletedFetchTranscript: result(Schema.Array(EventRow)),

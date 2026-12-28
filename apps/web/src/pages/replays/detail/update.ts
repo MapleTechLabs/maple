@@ -379,6 +379,10 @@ export const update = (model: Model, message: Message, context: Context): Return
 	Message.match(message, {
 		ReadRoute: ({ search }) => routeChanged(model, search, context),
 		CompletedResolveClock: ({ nowMs }) => ({ model: { ...model, nowMs } }),
+		TickedLivePoll: () => {
+			const entry = requestEntry(model, context, "Refresh")
+			return { model: entry.model, commands: [ResolveReplayClock.make({}), ...(entry.commands ?? [])] }
+		},
 		CompletedFetchDetail: ({ key, result }) =>
 			accept(context, { ...model, detail: Keyed.accept(model.detail, key, result) }),
 		CompletedFetchManifest: ({ key, result }) => {
