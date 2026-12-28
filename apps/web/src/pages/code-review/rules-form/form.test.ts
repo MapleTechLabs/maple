@@ -39,4 +39,17 @@ describe("review rules form", () => {
 			new PrReviewRepositoryConfig({ reviewExternalContributors: false }),
 		)
 	})
+
+	it("unsaved edits stay when the rules are read again, and saved ones follow what was read", () => {
+		const reread = new PrReviewRepositoryConfig({ dailyLimit: 40 })
+		const edited = step(org, Msg.ChangedText({ field: "instructions", value: "Check migrations" })).model
+		expect(viewOf(edited, reread, null).state.instructions).toBe("Check migrations")
+
+		const undone = step(edited, Msg.ChangedText({ field: "instructions", value: "" })).model
+		const elsewhere = new PrReviewRepositoryConfig({ dailyLimit: 40, instructions: "From a colleague" })
+		expect(viewOf(undone, elsewhere, null).state.instructions).toBe("From a colleague")
+
+		const saved = step(edited, Msg.ClickedSave()).model
+		expect(viewOf(saved, elsewhere, null).state.instructions).toBe("From a colleague")
+	})
 })
