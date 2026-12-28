@@ -261,6 +261,25 @@ describe("storage metering", () => {
 		}),
 	)
 
+	it.effect("bills nothing on a PR preview, and bills on any other environment", () =>
+		Effect.gen(function* () {
+			const db = freshDb()
+			yield* ledger(db, ORG, "logs", 1, 30, 30)
+			yield* TestClock.setTime(SETTLED)
+			const billedOn = (environment: string) =>
+				Effect.gen(function* () {
+					const tracked: Array<Tracked> = []
+					const env = { AUTUMN_SECRET_KEY: "am_sk_test", MAPLE_ENVIRONMENT: environment }
+					yield* runStorageMetering.pipe(
+						Effect.provide([db.layer, recordingAutumn(tracked, () => 200, env)]),
+					)
+					return tracked.length
+				})
+			assert.strictEqual(yield* billedOn("pr-3712"), 0)
+			assert.strictEqual(yield* billedOn("production"), 1)
+		}),
+	)
+
 	it.effect("prunes days past the longest period and bills only early in the UTC day", () =>
 		Effect.gen(function* () {
 			const db = freshDb()
