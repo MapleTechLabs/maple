@@ -82,10 +82,10 @@ const customRoleOf = ($: Dollar) =>
 			: Option.none(),
 	)
 
-/** An edit to the drafts, only for a viewer who may change this custom role. */
+/** An edit to the drafts, for a viewer who may change this custom role; a save under way would drop it. */
 const editDraft = ($: Dollar, edit: (draft: Draft) => Draft) => {
 	const ctx = ctxOf($)
-	if (!isEditable(ctx)) return $.model
+	if (!isEditable(ctx) || $.model.isSaving) return $.model
 	return $.evolve({
 		draft: edit(currentDraft(ctx)),
 		draftBase:
