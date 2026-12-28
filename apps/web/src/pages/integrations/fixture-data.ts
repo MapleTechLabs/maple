@@ -176,6 +176,17 @@ export const LINEAR_CONNECTED = Schema.decodeSync(LinearIntegrationStatus)({
 	revoked: false,
 })
 
+/** Linear with opening issues switched off. */
+export const LINEAR_ISSUES_OFF = Schema.decodeSync(LinearIntegrationStatus)({
+	...LINEAR_CONNECTED,
+	features: {
+		openIssuesEnabled: false,
+		updateCommentsEnabled: true,
+		reopenIssuesEnabled: true,
+		resolveCommentsEnabled: true,
+	},
+})
+
 export const PROMETHEUS_TARGET = Schema.decodeSync(V2ScrapeTarget)({
 	id: "scrp_YoxMqYdzUJ1tH4BqCWxPH3",
 	object: "scrape_target",

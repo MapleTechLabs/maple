@@ -21,6 +21,14 @@ import type { ProviderSummary } from "./provider"
 const workspacesOf = (response: V2ChatConnectorList, id: string) =>
 	Arr.findFirst(response.data, (entry) => chatIntegrationId(entry.id) === id)
 
+/** What the workspaces' switches leave on; one workspace with it on is enough. */
+const readyStat = (workspaces: V2ChatConnectorList["data"][number]["workspaces"]) => {
+	const hasAlerts = Arr.some(workspaces, (workspace) => workspace.alerts_enabled)
+	const hasAgent = Arr.some(workspaces, (workspace) => workspace.assistant_enabled)
+	if (hasAlerts) return hasAgent ? "Alerts & agent ready" : "Alerts ready, agent off"
+	return hasAgent ? "Agent ready, alerts off" : "Alerts & agent off"
+}
+
 export const CHAT_SUMMARY: ProviderSummary<V2ChatConnectorList> = {
 	id: "chat",
 	statusRead: CHAT_STATUS_READ,
@@ -64,7 +72,7 @@ export const CHAT_SUMMARY: ProviderSummary<V2ChatConnectorList> = {
 						workspaces.length === 1
 							? (workspaces[0]?.name ?? null)
 							: countLabel(workspaces.length, "workspace"),
-					stat: "Alerts & agent ready",
+					stat: readyStat(workspaces),
 					lastSync: null,
 					issue: null,
 				}

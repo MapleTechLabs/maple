@@ -9,14 +9,14 @@ const WORKSPACE_IDS = [
 	encodePublicId(PublicIdPrefixes.chatWorkspace, "8e3f5a71-2b4c-4d6e-9fa0-1b2c3d4e5f60"),
 ]
 
-const workspace = (id: string, name: string, externalId: string) => ({
+const workspace = (id: string, name: string, externalId: string, isAlerting: boolean) => ({
 	id,
 	object: "chat_workspace" as const,
 	connector: "hazel",
 	external_workspace_id: externalId,
 	name,
 	settings: {},
-	alerts_enabled: true,
+	alerts_enabled: isAlerting,
 	direct_messages_enabled: true,
 	assistant_enabled: true,
 	created_at: "2026-09-10T12:00:00.000Z",
@@ -27,6 +27,8 @@ type ListOptions = Readonly<{
 	supportsIdentity?: boolean
 	identity?: boolean
 	workspaces?: number
+	/** The workspaces' alerts switch (default on). */
+	isAlerting?: boolean
 }>
 
 /** The connector list with Hazel as `options` has it. */
@@ -49,8 +51,8 @@ export const chatList = (options: ListOptions = {}) =>
 				}),
 				workspaces: Arr.take(
 					[
-						workspace(WORKSPACE_IDS[0] ?? "", "Acme Shop", "T1"),
-						workspace(WORKSPACE_IDS[1] ?? "", "Acme Ops", "T2"),
+						workspace(WORKSPACE_IDS[0] ?? "", "Acme Shop", "T1", options.isAlerting ?? true),
+						workspace(WORKSPACE_IDS[1] ?? "", "Acme Ops", "T2", options.isAlerting ?? true),
 					],
 					options.workspaces ?? 0,
 				),
