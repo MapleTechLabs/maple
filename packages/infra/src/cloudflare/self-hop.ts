@@ -113,6 +113,7 @@ export const readBoundedFailureBody = (
 export type SelfHopUnavailableReason =
 	| "no-binding"
 	| "no-token"
+	| "not-started"
 	| "refused-400"
 	| "refused-401"
 	| "refused-404"
@@ -122,7 +123,14 @@ export class SelfHopUnavailable extends Schema.TaggedError<SelfHopUnavailable>()
 	"@maple/infra/SelfHopUnavailable",
 	{
 		message: Schema.String,
-		reason: Schema.Literals(["no-binding", "no-token", "refused-400", "refused-401", "refused-404"]),
+		reason: Schema.Literals([
+			"no-binding",
+			"no-token",
+			"not-started",
+			"refused-400",
+			"refused-401",
+			"refused-404",
+		]),
 	},
 ) {}
 
@@ -153,6 +161,9 @@ export interface DispatchSelfHopOptions {
 	 */
 	readonly refusedStatuses?: ReadonlyArray<400 | 401 | 404>
 }
+
+/** Cloudflare gave up while loading the callee's script, so no handler of it ran. */
+const NEVER_STARTED = /^Script startup exceeded CPU time limit/
 
 const DEFAULT_REFUSED_STATUSES: ReadonlyArray<400 | 401 | 404> = [400, 401, 404]
 
@@ -187,14 +198,12 @@ export const dispatchSelfHop = Effect.fnUntraced(function* ({
 	const client = Cloudflare.toHttpClient(Cloudflare.fromCloudflareFetcher(binding.value))
 	const response = yield* HttpClient.execute(HttpClientRequest.bearerToken(request, token.value)).pipe(
 		Effect.provideService(HttpClient.HttpClient, client),
-		Effect.mapError(
-			(cause) =>
-				new SelfHopTransportError({
-					message: "Placed self-hop request failed",
-					failure: thrownMessage(cause),
-					cause,
-				}),
-		),
+		Effect.mapError((cause) => {
+			const failure = thrownMessage(cause)
+			return NEVER_STARTED.test(failure)
+				? new SelfHopUnavailable({ message: failure, reason: "not-started" })
+				: new SelfHopTransportError({ message: "Placed self-hop request failed", failure, cause })
+		}),
 	)
 	const refused = Arr.findFirst(refusedStatuses, (status) => response.status === status)
 	if (Option.isSome(refused)) {
