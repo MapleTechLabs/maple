@@ -10,7 +10,8 @@ import {
 	VcsSyncQueueProducer,
 } from "@maple/backend-platform/bindings"
 import { ApiClusterWake } from "@maple/backend-platform/cluster-wake"
-import { Effect, Exit, Layer, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Exit, Fiber, Layer, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { TestClock } from "effect/testing"
 import {
 	REPO_SCAN_QUEUE,
 	VCS_BACKFILL_QUEUE,
@@ -31,18 +32,24 @@ const kindOf = (body: unknown): string | undefined =>
 
 // Fake producers for every queue that capture each chunk passed to `sendBatch`, and which queue
 // it went to. `reject` makes every call fail so the VcsQueueError path can be exercised.
-const fakeQueueEnv = (opts?: { reject?: boolean }) => {
+const fakeQueueEnv = (opts?: { reject?: boolean; failFirst?: number }) => {
+	let calls = 0
 	const chunks: CapturedMessage[][] = []
 	const sentTo: Array<{ readonly queue: VcsQueueName; readonly kinds: ReadonlyArray<string | undefined> }> =
 		[]
 	const producer = (queue: VcsQueueName): QueueProducer => ({
 		sendBatch: (messages) =>
-			opts?.reject
-				? Effect.fail(new QueueSendError({ message: "simulated queue outage", cause: undefined }))
-				: Effect.sync(() => {
-						chunks.push([...messages])
-						sentTo.push({ queue, kinds: Arr.map(messages, (m) => kindOf(m.body)) })
-					}),
+			Effect.suspend(() => {
+				calls += 1
+				if (opts?.reject || calls <= (opts?.failFirst ?? 0)) {
+					return Effect.fail(
+						new QueueSendError({ message: "simulated queue outage", cause: undefined }),
+					)
+				}
+				chunks.push([...messages])
+				sentTo.push({ queue, kinds: Arr.map(messages, (m) => kindOf(m.body)) })
+				return Effect.void
+			}),
 	})
 	const layer = Layer.mergeAll(
 		Layer.succeed(VcsSyncQueueProducer, producer(VCS_SYNC_QUEUE)),
@@ -50,7 +57,7 @@ const fakeQueueEnv = (opts?: { reject?: boolean }) => {
 		Layer.succeed(VcsCiQueueProducer, producer(VCS_CI_QUEUE)),
 		Layer.succeed(RepoScanQueueProducer, producer(REPO_SCAN_QUEUE)),
 	)
-	return { layer, chunks, sentTo }
+	return { layer, chunks, sentTo, calls: () => calls }
 }
 
 const installSyncJob = (i: number): Extract<VcsSyncJob, { readonly kind: "installation-sync" }> => ({
@@ -228,11 +235,42 @@ describe("VcsSyncQueue backfill cap", () => {
 })
 
 describe("VcsSyncQueue error paths", () => {
-	it.effect("maps a queue.sendBatch rejection to VcsQueueError", () => {
-		const { layer } = fakeQueueEnv({ reject: true })
+	it.effect(
+		"sends again after a passing queue error, without repeating the chunks that went through",
+		() => {
+			const { layer, sentTo } = fakeQueueEnv({ failFirst: 1 })
+			return Effect.gen(function* () {
+				const queue = yield* VcsSyncQueue
+				const sending = yield* Effect.forkChild(queue.sendBatch([pushJob(1, 10), workflowRunJob]))
+				yield* TestClock.adjust("5 seconds")
+				yield* Fiber.join(sending)
+				assert.deepStrictEqual(sentTo, [
+					{ queue: VCS_SYNC_QUEUE, kinds: ["push"] },
+					{ queue: VCS_CI_QUEUE, kinds: ["workflow-run"] },
+				])
+			}).pipe(provideQueue(layer))
+		},
+	)
+
+	it.effect("retries a single send too", () => {
+		const { layer, sentTo } = fakeQueueEnv({ failFirst: 2 })
 		return Effect.gen(function* () {
 			const queue = yield* VcsSyncQueue
-			const exit = yield* Effect.exit(queue.sendBatch([installSyncJob(1)]))
+			const sending = yield* Effect.forkChild(queue.send(workflowRunJob))
+			yield* TestClock.adjust("5 seconds")
+			yield* Fiber.join(sending)
+			assert.deepStrictEqual(sentTo, [{ queue: VCS_CI_QUEUE, kinds: ["workflow-run"] }])
+		}).pipe(provideQueue(layer))
+	})
+
+	it.effect("maps a queue.sendBatch rejection to VcsQueueError", () => {
+		const { layer, calls } = fakeQueueEnv({ reject: true })
+		return Effect.gen(function* () {
+			const queue = yield* VcsSyncQueue
+			const sending = yield* Effect.forkChild(Effect.exit(queue.sendBatch([installSyncJob(1)])))
+			yield* TestClock.adjust("5 seconds")
+			const exit = yield* Fiber.join(sending)
+			assert.strictEqual(calls(), 3)
 			assert.ok(Exit.isFailure(exit), "sendBatch surfaces the rejection")
 			const error = findError(exit)
 			assert.ok(Schema.is(VcsQueueError)(error))
