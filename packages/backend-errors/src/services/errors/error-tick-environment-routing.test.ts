@@ -113,9 +113,12 @@ describe("Error tick and Maple's own previews", () => {
 		)
 	})
 
-	it.effect("opens and reopens no issue for an error only previews saw", () =>
+	it.effect("opens no issue for an error only previews saw, and keeps existing issues up to date", () =>
 		Effect.gen(function* () {
-			assert.deepStrictEqual(yield* statesAfterTick, ["none", "triage", "triage", "done"])
+			assert.deepStrictEqual(yield* statesAfterTick, ["none", "triage", "triage", "regressed"])
+			// Its build is recorded, so the same preview is not read as a failed fix later.
+			const [existing] = yield* loadIssuesByFingerprint(fpFixed)
+			assert.include(existing?.seenVersionsJson ?? [], "v2")
 		}).pipe(
 			Effect.provide(
 				makeErrorsLayer(

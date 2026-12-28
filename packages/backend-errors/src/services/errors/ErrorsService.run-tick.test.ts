@@ -997,6 +997,7 @@ describe("ErrorsService.runTick", () => {
 						autoResolveMinutes: 30,
 						claimToken: "a-token-this-worker-no-longer-holds",
 						earlyPromotionsPerDay: 10,
+						holdPreviewErrors: false,
 						groupingDigest: "",
 						makeIssueId: () => asIssueId(randomUUID()),
 						makeIncidentId: () => asIncidentId(randomUUID()),

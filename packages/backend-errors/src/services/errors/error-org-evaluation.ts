@@ -100,9 +100,6 @@ const ARCHIVED_RETENTION_DAYS = 90
 export const NOTIFICATION_DELIVERY_PRUNE_BATCH = 1000
 const DAY_MS = Duration.toMillis(Duration.days(1))
 
-/** The deployment environment of Maple's own pull request previews. */
-const MAPLE_PREVIEW_ENV = /^pr-\d+$/
-
 /** How long a pre-bump issue may go unseen before retention retires it; the tick re-keys live ones. */
 const FINGERPRINT_BUMP_GRACE_MS = Num.multiply(7, DAY_MS)
 
@@ -735,30 +732,11 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 			}
 		}
 
-		// Maple's own previews report to its production org, where one broken pull request opened dozens
-		// of issues. Customers' previews still open theirs; so does an error whose environment is unknown.
-		const reportable =
-			orgId === internalOrgId
-				? Arr.filter(rows, (row) => {
-						const environments = environmentsByHash.get(row.fingerprintHash) ?? []
-						return (
-							environments.length === 0 ||
-							!Arr.every(environments, ({ deploymentEnv }) =>
-								MAPLE_PREVIEW_ENV.test(deploymentEnv),
-							)
-						)
-					})
-				: rows
-		yield* Effect.annotateCurrentSpan(
-			"maple.errors.preview_fingerprints_skipped",
-			Num.subtract(rows.length, reportable.length),
-		)
-
 		const persistence = yield* dbExecute((db) =>
 			persistErrorTickWindow(db, {
 				orgId,
 				actorId: systemActor.id,
-				rows: Arr.map(reportable, (row) => ({
+				rows: Arr.map(rows, (row) => ({
 					fingerprintHash: row.fingerprintHash,
 					previousFingerprintHashes: Arr.map(
 						previousByHash[row.fingerprintHash] ?? [],
@@ -784,6 +762,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 				autoResolveMinutes: ERROR_INCIDENT_AUTO_RESOLVE_MINUTES,
 				claimToken: tickWindow.claimToken,
 				earlyPromotionsPerDay,
+				holdPreviewErrors: orgId === internalOrgId,
 				groupingDigest: Option.isNone(orgGrouping) ? "" : orgGrouping.value.digest,
 				makeIssueId: newErrorIssueId,
 				makeIncidentId: newErrorIncidentId,

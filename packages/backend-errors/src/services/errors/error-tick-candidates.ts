@@ -35,6 +35,17 @@ export class EarlyPromotionsPerDay extends Context.Reference<number>(
 	{ defaultValue: () => 10 },
 ) {}
 
+/** The deployment environment of Maple's own pull request previews. */
+const MAPLE_PREVIEW_ENV = /^pr-\d+$/
+
+/**
+ * Whether every occurrence came from one of Maple's own previews. They report to its production org,
+ * where one broken pull request opened dozens of issues. An unknown environment does not count.
+ */
+export const seenOnlyInPreviews = ({ environmentObservations = [] }: ErrorTickScanRow): boolean =>
+	Arr.isReadonlyArrayNonEmpty(environmentObservations) &&
+	Arr.every(environmentObservations, ({ deploymentEnv }) => MAPLE_PREVIEW_ENV.test(deploymentEnv))
+
 const EARLY_PROMOTION_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /** A jsonb build set, as the `least`/`greatest`-style SET expressions below return it. */

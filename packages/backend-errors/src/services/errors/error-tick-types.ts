@@ -55,6 +55,8 @@ export interface PersistErrorTickWindowInput {
 	readonly claimToken: string
 	/** See `EarlyPromotionsPerDay`. */
 	readonly earlyPromotionsPerDay: number
+	/** Open no issue for an error only Maple's own previews saw (`seenOnlyInPreviews`). */
+	readonly holdPreviewErrors: boolean
 	/** The org's grouping rules the rows' grouping siblings were computed under. */
 	readonly groupingDigest: string
 	readonly makeIssueId: () => ErrorIssueId
