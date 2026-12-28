@@ -339,7 +339,7 @@ Error groups by fingerprint, with count, affected services and last seen. Flags:
 One error group in detail: sample traces and a timeseries.
 
 - **`<fingerprint-hash>`**: the fingerprint from `maple errors`
-- Flags: `--since` / `--start` / `--end`, `--service`, `--limit`
+- Flags: `--since` / `--start` / `--end`, `--service`, `--limit` (sample traces; remote mode returns at most 20)
 
 ### `maple sourcemaps inject <dir>`
 
@@ -638,14 +638,14 @@ maple deployments show depl_0123456789abcdef --all
 
 ### `maple timeseries`
 
-Time-bucketed trace metrics: count, latency quantiles, error rate and apdex per bucket.
+Time-bucketed trace metrics: count, latency quantiles and error rate per bucket. Local mode also returns apdex.
 
 | Flag                                                              | Default | Description                     |
 | ----------------------------------------------------------------- | ------- | ------------------------------- |
 | `--group-by <none\|service\|span_name\|status_code\|http_method>` | `none`  | Split the series by a dimension |
 | `--span-name <substr>`                                            |         | Filter by span name             |
 | `--errors`                                                        | `false` | Only errored spans              |
-| `--bucket <seconds>`                                              | `60`    | Bucket size                     |
+| `--bucket <seconds>`                                              | `60`    | Bucket size. In remote mode the default follows the window, aiming for about 100 buckets |
 
 Plus `--since` / `--start` / `--end`, `--service`, `--env`.
 
