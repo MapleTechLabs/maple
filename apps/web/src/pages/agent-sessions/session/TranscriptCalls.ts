@@ -61,7 +61,10 @@ const AssistantError = (h: H, host: BodyHost, assistant: AssistantRow) => {
 					className: "-my-1 shrink-0",
 				}),
 			),
-		Typography(h, { size: "xs", tone: "muted", as: "p" }).children("No reply was produced by this call"),
+		assistant.text === undefined &&
+			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+				"No reply was produced by this call",
+			),
 	)
 }
 
