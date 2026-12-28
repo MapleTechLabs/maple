@@ -76,6 +76,8 @@ export class CostProviderError extends Schema.TaggedError<CostProviderError>()(
 		]),
 		/** Billable requests made before it failed: they still count against the source. */
 		requests: Schema.Number,
+		/** The customer has to reconnect the provider; Maple can do nothing until then. */
+		reconnect: Schema.optionalKey(Schema.Boolean),
 	},
 ) {}
 

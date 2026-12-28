@@ -217,6 +217,7 @@ describe("PlanetScaleCostProvider", () => {
 						const error = yield* Effect.flip(pull(ORG, connectionRef))
 						assert.deepStrictEqual(reasonOf(error), ["auth", 0, "planetscale"])
 						assert.include(error.message, "Reconnect PlanetScale")
+						assert.isTrue(error.reconnect)
 						// No token is fetched and no invoice asked for.
 						assert.deepStrictEqual([world.urls, world.tokenRequests], [[], []])
 					}),
@@ -272,10 +273,15 @@ describe("PlanetScaleCostProvider", () => {
 						const reasons = yield* Effect.forEach([404, 429, 502], (status) =>
 							Effect.gen(function* () {
 								world.invoicesStatus = status
-								return (yield* Effect.flip(pull(ORG, connectionRef))).reason
+								const error = yield* Effect.flip(pull(ORG, connectionRef))
+								return [error.reason, error.reconnect]
 							}),
 						)
-						assert.deepStrictEqual(reasons, ["not_ready", "rate_limited", "upstream"])
+						assert.deepStrictEqual(reasons, [
+							["not_ready", true],
+							["rate_limited", false],
+							["upstream", false],
+						])
 						// A refusal on a month's line items fails the pull the same way: no part of it is kept.
 						world.invoicesStatus = 200
 						world.lineItemsStatus = 403

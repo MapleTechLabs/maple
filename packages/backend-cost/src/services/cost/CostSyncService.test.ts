@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest"
 import {
+	Cause,
 	DateTime,
 	Duration,
 	Effect,
+	Exit,
 	Fiber,
 	Layer,
 	Option,
@@ -19,6 +21,7 @@ import {
 	insertTestSource,
 	queryFirstRow,
 } from "@maple/backend-testing/test-pglite"
+import { makeRecordingTracer, spansNamed } from "@maple/backend-testing/recording-tracer"
 import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehouse-test-support"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { type CostProviderAdapter, CostProviderError, type CostPullRow } from "./CostProvider"
@@ -85,6 +88,8 @@ interface FakeProviderOptions {
 	/** Every pull fails with this reason, after `failRequests` billable requests. */
 	readonly failReason?: Reason
 	readonly failRequests?: number
+	/** Failed pulls say the customer has to reconnect the provider. */
+	readonly failReconnect?: boolean
 	/** Pulls of a window starting on one of these days fail as `upstream`; the rest succeed. */
 	readonly failWindowsFrom?: ReadonlyArray<string>
 	/** Days the provider answers no rows for. */
@@ -196,6 +201,7 @@ const harness = (options: FakeProviderOptions = {}) => {
 						provider,
 						reason: failReason,
 						requests: options.failRequests ?? 1,
+						reconnect: options.failReconnect ?? false,
 					})
 				}
 				return {
@@ -1330,6 +1336,32 @@ describe("CostSyncService failures", () => {
 			)
 		})
 	})
+
+	it.effect("marks the failed sync's span when the customer has to reconnect, and only then", () =>
+		Effect.forEach(
+			[true, false],
+			(failReconnect) => {
+				const h = harness({ failReason: "auth", failReconnect })
+				const { spans, tracer } = makeRecordingTracer()
+				return Effect.gen(function* () {
+					yield* connectA(h)
+					yield* poll
+					const failures = Arr.map(spansNamed(spans, "CostSyncService.syncFailed"), ({ status }) =>
+						status._tag === "Ended" && Exit.isFailure(status.exit)
+							? Cause.squash(status.exit.cause)
+							: undefined,
+					)
+					assert.strictEqual(failures.length, 1)
+					assert.include(failures[0], {
+						_tag: "@maple/backend/cost/CostSyncFailedError",
+						reason: "auth",
+						reconnect: failReconnect,
+					})
+				}).pipe(Effect.provide(h.layer), Effect.withTracer(tracer))
+			},
+			{ discard: true },
+		),
+	)
 
 	it.effect("keeps the steps before a failed one and records the failure", () => {
 		const h = harness({ failWindowsFrom: ["2026-09-01"] })

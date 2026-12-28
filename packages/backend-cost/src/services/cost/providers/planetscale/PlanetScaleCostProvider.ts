@@ -260,8 +260,14 @@ export class PlanetScaleCostProvider extends Context.Service<
 		const pull = (source: CostPullSource, window: CostPullWindow) =>
 			read(source, window).pipe(
 				Effect.mapError(
-					({ message, reason }) =>
-						new CostProviderError({ message, provider: "planetscale", reason, requests: 0 }),
+					({ kind, message, reason }) =>
+						new CostProviderError({
+							message,
+							provider: "planetscale",
+							reason,
+							requests: 0,
+							reconnect: kind === "reconnect",
+						}),
 				),
 			)
 

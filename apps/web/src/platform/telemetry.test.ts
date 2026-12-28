@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { shouldEnableSelfTelemetry } from "./telemetry"
+import { isAnticipatedTagFailure, shouldEnableSelfTelemetry } from "./telemetry"
+
+it("isAnticipatedTagFailure", () => {
+	expect(isAnticipatedTagFailure({ tag: "@maple/http/errors/VcsCommitNotFoundError" })).toBe(true)
+	expect(isAnticipatedTagFailure({ tag: "@maple/http/errors/WarehouseUpstreamError" })).toBe(false)
+	// an untagged failure keeps an empty tag
+	expect(isAnticipatedTagFailure({ tag: "" })).toBe(false)
+	expect(isAnticipatedTagFailure(new Error("boom"))).toBe(false)
+})
 
 describe("shouldEnableSelfTelemetry", () => {
 	it("disables keyless self-telemetry against hosted Maple ingest endpoints", () => {
