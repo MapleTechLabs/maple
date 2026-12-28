@@ -92,6 +92,7 @@ export const earlyPromotions = (
 /**
  * Accumulate not-yet-promoted fingerprints and return the ones that have now
  * earned an Issue, carrying their ACCUMULATED totals rather than this window's.
+ * A row only Maple's previews saw is counted but not promoted in this window.
  *
  * Promotion deletes the candidate row, so a fingerprint is counted once: the
  * Issue takes over from here and the next occurrence lands on it directly.
@@ -156,8 +157,15 @@ export const promoteCandidates = (
 			),
 		)
 
-		const earned = Arr.filter(upserted, (row) => row.occurrenceCount >= PROMOTION_MIN_OCCURRENCES)
-		const waiting = Arr.filter(upserted, (row) => row.occurrenceCount < PROMOTION_MIN_OCCURRENCES)
+		const held = new Set(
+			input.holdPreviewErrors
+				? Arr.map(Arr.filter(unknownRows, seenOnlyInPreviews), (row) => row.fingerprintHash)
+				: [],
+		)
+		yield* Effect.annotateCurrentSpan("maple.errors.preview_fingerprints_held", held.size)
+		const promotable = Arr.filter(upserted, (row) => !held.has(row.fingerprintHash))
+		const earned = Arr.filter(promotable, (row) => row.occurrenceCount >= PROMOTION_MIN_OCCURRENCES)
+		const waiting = Arr.filter(promotable, (row) => row.occurrenceCount < PROMOTION_MIN_OCCURRENCES)
 		const early = yield* earlyPromotions(tx, input, earned.length, waiting)
 		const ready = [...earned, ...early]
 		if (ready.length === 0) return []

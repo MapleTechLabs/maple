@@ -3,7 +3,11 @@ import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ErrorIssueFingerprints, ErrorNotificationPolicies } from "@maple/db/tables"
+import {
+	ErrorFingerprintCandidates,
+	ErrorIssueFingerprints,
+	ErrorNotificationPolicies,
+} from "@maple/db/tables"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import type {
 	NotificationDispatcher,
@@ -15,6 +19,7 @@ import { ErrorsService } from "./ErrorsService"
 import {
 	asDestinationId,
 	asIssueId,
+	asOrgId,
 	backdateResolution,
 	createdDbs,
 	loadIncidentsForIssue,
@@ -135,7 +140,73 @@ describe("Error tick and Maple's own previews", () => {
 		),
 	)
 
-	it.effect("keeps opening them for every other org", () =>
+	it.effect("keeps the occurrences an error had before a window only previews saw", () =>
+		Effect.gen(function* () {
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(ErrorFingerprintCandidates).values({
+						orgId: ORG,
+						fingerprintHash: fpPreview,
+						serviceName: "checkout-api",
+						exceptionType: "TypeError",
+						exceptionMessage: "boom",
+						errorLabel: "TypeError: boom",
+						topFrame: "",
+						serviceVersionsJson: ["v1"],
+						occurrenceCount: 2,
+						firstSeenAt: 0,
+						lastSeenAt: 0,
+						updatedAt: 0,
+					}),
+				),
+			)
+			assert.strictEqual((yield* statesAfterTick)[0], "none")
+			const [candidate] = yield* database.execute((db) =>
+				db.run(
+					PG.from(ErrorFingerprintCandidates)
+						.select()
+						.where(($) => [$.orgId.eq(ORG), $.fingerprintHash.eq(fpPreview)]),
+				),
+			)
+			assert.strictEqual(candidate?.occurrenceCount, 5)
+			assert.sameMembers([...(candidate?.serviceVersionsJson ?? [])], ["v1", "v2"])
+		}).pipe(
+			Effect.provide(
+				makeErrorsLayer(
+					() => rows,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					ORG,
+				),
+			),
+		),
+	)
+
+	it.effect("keeps opening them for an org that is not the internal one", () =>
+		Effect.gen(function* () {
+			assert.deepStrictEqual(yield* statesAfterTick, ["triage", "triage", "triage", "regressed"])
+		}).pipe(
+			Effect.provide(
+				makeErrorsLayer(
+					() => rows,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					asOrgId("org_internal"),
+				),
+			),
+		),
+	)
+
+	it.effect("keeps opening them when no internal org is set", () =>
 		Effect.gen(function* () {
 			assert.deepStrictEqual(yield* statesAfterTick, ["triage", "triage", "triage", "regressed"])
 		}).pipe(Effect.provide(makeErrorsLayer(() => rows))),

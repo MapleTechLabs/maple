@@ -23,12 +23,7 @@ import {
 	type PersistErrorTickWindowResult,
 } from "./error-tick-types"
 import { canonicalizeScanRows, mergeScanRows, withReportingService } from "./error-tick-canonicalize"
-import {
-	EarlyPromotionsPerDay,
-	PROMOTION_MIN_OCCURRENCES,
-	promoteCandidates,
-	seenOnlyInPreviews,
-} from "./error-tick-candidates"
+import { EarlyPromotionsPerDay, PROMOTION_MIN_OCCURRENCES, promoteCandidates } from "./error-tick-candidates"
 import {
 	applyRegressions,
 	incidentReasonFor,
@@ -37,7 +32,7 @@ import {
 	syncOpenIncidents,
 	type ObservedIssue,
 } from "./error-tick-incidents"
-import { Array as Arr, Effect, Number as Num, Schema } from "effect"
+import { Array as Arr, Effect, Schema } from "effect"
 
 export type {
 	ErrorTickScanRow,
@@ -141,14 +136,7 @@ export const persistErrorTickWindow = (
 			// Preview errors are held back only here: an existing issue still needs the builds they came
 			// from, which tell an old client from a fix that did not hold.
 			const unknown = Arr.filter(rows, (row) => !issueByFingerprint.has(row.fingerprintHash))
-			const promotable = input.holdPreviewErrors
-				? Arr.filter(unknown, (row) => !seenOnlyInPreviews(row))
-				: unknown
-			yield* Effect.annotateCurrentSpan(
-				"maple.errors.preview_fingerprints_held",
-				Num.subtract(unknown.length, promotable.length),
-			)
-			const promoted = yield* promoteCandidates(tx, input, promotable, windowEnd)
+			const promoted = yield* promoteCandidates(tx, input, unknown, windowEnd)
 			const promotedByFingerprint = new Map(Arr.map(promoted, (row) => [row.fingerprintHash, row]))
 
 			const applicable: Array<{
