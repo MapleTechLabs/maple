@@ -205,6 +205,16 @@ it("deriveDigestStatus", () => {
 	}
 })
 
+it("one failed request does not make the week critical", () => {
+	const status = deriveDigestStatus(
+		props({
+			services: [service({ name: "cron", requests: 1, errorRate: 100 }), service({ name: "api" })],
+		}),
+	)
+	expect.soft(status.level).toBe("healthy")
+	expect.soft(status.biggestMover).toBeNull()
+})
+
 it("a week too small for a percentage states its errors instead of calling them flat", () => {
 	const withErrors = (value: number) =>
 		deriveDigestStatus({

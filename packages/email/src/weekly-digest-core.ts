@@ -1,5 +1,5 @@
 import type { EmailBrand } from "./brand"
-import { Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 /**
  * Markup-free core of the weekly digest: prop types, formatters, and the
  * status/subject derivation. Split out of `weekly-digest.ts` so callers that
@@ -236,6 +236,16 @@ function serviceLabel(service: DigestService, multiEnv: boolean): string {
 	return multiEnv && service.environment !== "" ? `${service.name} (${service.environment})` : service.name
 }
 
+/** The highest error rate among services with enough requests for a rate to mean something. */
+export const worstServiceOf = <S extends Pick<DigestService, "requests" | "errorRate">>(
+	services: ReadonlyArray<S>,
+): Option.Option<S> =>
+	Arr.reduce(
+		Arr.filter(services, (s) => s.requests >= DELTA_MIN_BASE.count && s.errorRate > 0),
+		Option.none<S>(),
+		(worst, s) => (Option.exists(worst, (w) => w.errorRate >= s.errorRate) ? worst : Option.some(s)),
+	)
+
 /**
  * Pure, dependency-free derivation of the week's health verdict. Used both to
  * render the in-email banner and to build the email subject in DigestService,
@@ -250,9 +260,10 @@ export function deriveDigestStatus(props: WeeklyDigestProps): DigestStatus {
 	const p95Delta = summary.p95Latency.delta
 	const multiEnv = new Set(Arr.map(services, (s) => s.environment)).size > 1
 
-	const worstSvc = Arr.reduce(services, { label: "", rate: 0 }, (acc, s) =>
-		s.errorRate > acc.rate ? { label: serviceLabel(s, multiEnv), rate: s.errorRate } : acc,
-	)
+	const worstSvc = Option.match(worstServiceOf(services), {
+		onNone: () => ({ label: "", rate: 0 }),
+		onSome: (s) => ({ label: serviceLabel(s, multiEnv), rate: s.errorRate }),
+	})
 
 	const errorsUp = errorsDelta.kind === "pct" ? errorsDelta.value : 0
 	const p95Up = p95Delta.kind === "pct" ? p95Delta.value : 0
