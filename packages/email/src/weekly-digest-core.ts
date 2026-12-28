@@ -352,7 +352,7 @@ export function deriveDigestStatus(props: WeeklyDigestProps): DigestStatus {
 	// An org can send logs and metrics without traces, and requests come from traces.
 	const { ingestion } = props
 	const untraced =
-		reqs === 0 && Num.sum(ingestion.logs, ingestion.metrics) > 0
+		reqs === 0 && ingestion.traces === 0 && Num.sum(ingestion.logs, ingestion.metrics) > 0
 			? Arr.join(
 					[
 						...(ingestion.logs > 0 ? [`${fmtNum(ingestion.logs)} logs`] : []),

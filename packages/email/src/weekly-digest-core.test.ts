@@ -221,6 +221,10 @@ it("a week of logs and metrics without traces is not called quiet", () => {
 		deriveDigestStatus({ ...untraced, ingestion: { ...untraced.ingestion, logs, metrics } }).headline
 	expect.soft(only(1_200, 0)).toMatch(/^1\.2K logs arrived/)
 	expect.soft(only(0, 5_000)).toMatch(/^5\.0K metrics arrived/)
+
+	// Traces that hold no request still arrived.
+	const childSpansOnly = { ...untraced, ingestion: { ...untraced.ingestion, traces: 900 } }
+	expect.soft(deriveDigestStatus(childSpansOnly).headline).not.toContain("no traces")
 })
 
 it("one failed request does not make the week critical", () => {
