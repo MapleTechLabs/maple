@@ -22,7 +22,7 @@ import {
 	ReadIngestRuleSamples,
 	ReadIngestRuleServices,
 } from "../../../queries/settings-ingest-rule"
-import { RetryEstimate, RetryImpact, RetryPreview, SaveIngestRule } from "./commands"
+import { RetryEstimate, RetryImpact, RetryPreview, RetryRule, SaveIngestRule } from "./commands"
 import type { Draft } from "./form"
 import type { ImpactWindow } from "./impact"
 import { seededIngestRule } from "./IngestRulePage"
@@ -70,6 +70,7 @@ const fixtureData = (answers: IngestRuleAnswers) =>
 		ReadIngestRuleImpact.toLayer(({ window }) => read(answers.impact?.(window))),
 		ReadIngestRuleEstimate.toLayer(({ payload }) => read(answers.estimate?.(payload))),
 		SaveIngestRule.toLayer(() => Effect.never),
+		RetryRule.toLayer(() => Effect.void),
 		RetryPreview.toLayer(() => Effect.void),
 		RetryImpact.toLayer(() => Effect.void),
 		RetryEstimate.toLayer(() => Effect.void),

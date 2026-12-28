@@ -36,7 +36,7 @@ export type Given = Readonly<{
 	search?: typeof IngestRuleNewSearch.Type
 	/** `"pending"`: the session has not answered. */
 	grants?: ReadonlyArray<Policy.Permission> | "pending"
-	rule?: V2IngestRule
+	rule?: V2IngestRule | { readonly failed: LoadFailure }
 	samples?: Samples
 	impact?: V2IngestRuleStats | { readonly failed: LoadFailure }
 	estimate?: V2IngestRulePreview | { readonly failed: LoadFailure }
@@ -85,6 +85,7 @@ export const given = (options: Given = {}) =>
 		// In the order the reads turn on: the rule first, then what reads its draft.
 		if (isOn(s, "rule")) {
 			if (options.rule === undefined) s.keepPending("rule")
+			else if ("failed" in options.rule) s.loadFailed("rule", options.rule.failed)
 			else s.loaded("rule", options.rule)
 		}
 		if (isOn(s, "samples")) {
@@ -122,6 +123,7 @@ export const story = (options: Given = {}) =>
 		// In the order the reads turn on: the rule first, then what reads its draft.
 		if (isOn(s, "rule")) {
 			if (options.rule === undefined) s.keepPending("rule")
+			else if ("failed" in options.rule) s.loadFailed("rule", options.rule.failed)
 			else s.loaded("rule", options.rule)
 		}
 		if (isOn(s, "samples")) {

@@ -140,7 +140,11 @@ export const ingestRuleView = (h: H, ctx: Ctx) => {
 	const ruleFailure = failureOf(rule)
 	if (editingId !== null && ruleFailure !== null)
 		return DashboardPage(h, page, [
-			ErrorState(h, { failure: ruleFailure, title: "Couldn't load the rule" }),
+			ErrorState(h, {
+				failure: ruleFailure,
+				title: "Couldn't load the rule",
+				onRetry: Msg.ClickedRetryRule(),
+			}),
 			backLink(h),
 		])
 	if (editingId !== null && !AsyncResult.isSuccess(rule))

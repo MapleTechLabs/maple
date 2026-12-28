@@ -9,7 +9,7 @@ import { Effect, Schema, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { ReadIngestRule } from "../../../queries/settings-ingest-rule"
 import { IngestRulesTag } from "../../../queries/settings-ingestion"
-import { RetryImpact } from "./commands"
+import { RetryImpact, RetryRule } from "./commands"
 import { IngestRuleMessage as Msg, startingDraft } from "./model"
 import { button, combobox, edit, given, queryArgs, run, story, text, textbox } from "./scene"
 
@@ -210,6 +210,20 @@ it("ingest rule impact", async () => {
 				v.click(button("Try again"))
 				v.expectExact(RetryImpact)
 				v.resolve(RetryImpact, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("a rule that failed to load can be asked for again", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const v = yield* given({ ruleId: savedRule.id, rule: { failed: toLoadFailure("boom") } })
+				v.expect(text("Couldn't load the rule")).toExist()
+				v.click(button("Try again"))
+				v.expectExact(RetryRule)
+				v.resolve(RetryRule, Component.noop)
 			}),
 		),
 	).resolves.toBeUndefined()

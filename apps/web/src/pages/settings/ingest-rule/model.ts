@@ -83,6 +83,7 @@ export const IngestRuleMessage = UiSchema.TaggedEnum({
 	ChangedStepFormat: { id: Schema.Number, format: IngestTimestampFormat },
 	PickedPreviewSignal: { signal: PreviewSignal },
 	PickedPreviewService: { service: Schema.String },
+	ClickedRetryRule: {},
 	ClickedRetryPreview: {},
 	PickedImpactWindow: { window: ImpactWindow },
 	ClickedRetryImpact: {},

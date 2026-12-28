@@ -13,7 +13,7 @@ import {
 	ReadIngestRuleSamples,
 	ReadIngestRuleServices,
 } from "../../../queries/settings-ingest-rule"
-import { RetryEstimate, RetryImpact, RetryPreview, SaveIngestRule } from "./commands"
+import { RetryEstimate, RetryImpact, RetryPreview, RetryRule, SaveIngestRule } from "./commands"
 import {
 	addedCondition,
 	addedStep,
@@ -179,6 +179,7 @@ const update: Impl["update"] = {
 		signal === previewSignalOf(ctxOf($)) ? $.model : $.evolve({ previewSignal: signal }),
 	PickedPreviewService: ($, { service }) =>
 		service === $.model.previewService ? $.model : $.evolve({ previewService: service }),
+	ClickedRetryRule: ($) => $.run(RetryRule.make({})),
 	ClickedRetryPreview: ($) => $.run(RetryPreview.make({})),
 	PickedImpactWindow: ($, { window }) =>
 		window === $.model.impactWindow || editingIdOf($.props) === null
@@ -233,6 +234,7 @@ export const ingestRuleLayers = [
 	ReadIngestRuleImpact.layer,
 	ReadIngestRuleEstimate.layer,
 	SaveIngestRule.layer,
+	RetryRule.layer,
 	RetryPreview.layer,
 	RetryImpact.layer,
 	RetryEstimate.layer,
