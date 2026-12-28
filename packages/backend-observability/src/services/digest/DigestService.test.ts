@@ -571,6 +571,32 @@ describe("DigestService.generateDigestData", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("names silent services unless this week's list was cut short", () => {
+		const silentWith = (count: number) => {
+			const { layer } = makeHarness({
+				...multiEnvFixture,
+				digestServiceOverviewCompare: [
+					...Arr.flatMap(
+						Arr.makeBy(count, (i) => `svc-${i}`),
+						(serviceName) => [
+							overview({ serviceName }),
+							overview({ serviceName, period: "previous" }),
+						],
+					),
+					overview({ serviceName: "billing", estimatedSpanCount: 900, period: "previous" }),
+				],
+			})
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(TICK_MS)
+				return (yield* (yield* DigestService).generateDigestData(ORG_ID)).silentServices
+			}).pipe(Effect.provide(layer))
+		}
+		return Effect.gen(function* () {
+			assert.deepStrictEqual(yield* silentWith(300), ["billing"])
+			assert.deepStrictEqual(yield* silentWith(500), [])
+		})
+	})
+
 	it.effect("breaks totals down by environment and by namespace", () => {
 		const { layer } = makeHarness(multiEnvFixture)
 		return Effect.gen(function* () {

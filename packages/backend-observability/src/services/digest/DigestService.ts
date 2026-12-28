@@ -177,7 +177,7 @@ const serviceKey = (row: { serviceName: string; environment: string }): string =
 /** Rows in the service-health table, applied at the (service, environment)
  * grain the table actually renders. */
 const DIGEST_SERVICE_LIMIT = 10
-/** Rows the service overview reads. A full answer may miss services, so it proves none silent. */
+/** Rows the service overview reads per week. A full one may miss services, so it proves none silent. */
 const DIGEST_OVERVIEW_LIMIT = 500
 
 /**
@@ -777,7 +777,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 			}
 
 			const silentServices =
-				overviewRows.length >= DIGEST_OVERVIEW_LIMIT
+				curOverviewData.length >= DIGEST_OVERVIEW_LIMIT
 					? []
 					: silentServicesOf(prevOverviewData, curOverviewData)
 
