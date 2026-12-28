@@ -595,6 +595,8 @@ export type FailureStatus =
 	| { readonly kind: "ongoing"; readonly lastSeen: number }
 	/** Not called since it last failed — silence without traffic is not a fix. */
 	| { readonly kind: "quiet"; readonly since: number }
+	/** How many calls the window had is not known, so neither is whether it stopped. */
+	| { readonly kind: "unknown"; readonly lastSeen: number; readonly callsSince: number }
 
 /**
  * Failed calls a group would have repeated, at its own rate over the window, in
@@ -620,15 +622,15 @@ export function failureStatus(input: {
 	readonly callsSince: number
 	/** This group's failed calls in the window (every failure, for a tool). */
 	readonly failures: number
-	/** The tool's calls in the window. */
+	/** The tool's calls in the window; 0 when the filters keep failures alone. */
 	readonly calls: number
 	readonly nowMs: number
 }): FailureStatus {
 	if (Num.subtract(input.nowMs, input.lastSeen) < ONGOING_WITHIN_MS)
 		return { kind: "ongoing", lastSeen: input.lastSeen }
 	if (input.callsSince === 0) return { kind: "quiet", since: input.lastSeen }
-	const expected =
-		input.calls > 0 ? Num.divideUnsafe(Num.multiply(input.callsSince, input.failures), input.calls) : 0
+	if (input.calls === 0) return { kind: "unknown", lastSeen: input.lastSeen, callsSince: input.callsSince }
+	const expected = Num.divideUnsafe(Num.multiply(input.callsSince, input.failures), input.calls)
 	return expected >= STOPPED_EXPECTED_FAILURES
 		? { kind: "stopped", since: input.lastSeen, callsSince: input.callsSince }
 		: { kind: "ongoing", lastSeen: input.lastSeen }
