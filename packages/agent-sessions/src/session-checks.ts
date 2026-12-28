@@ -151,7 +151,15 @@ export function buildSessionChecks(
 		agentLimitCheck(of("agentLimit"), turns),
 		contextWindowCheck(of("contextExceeded"), llmCalls),
 		rateLimitCheck(of("rateLimited")),
-		providerCheck(of("providerError"), of("providerRetry"), summary.work.llmCalls),
+		providerCheck(
+			of("providerError"),
+			of("providerRetry"),
+			[
+				...Arr.filter(of("rateLimited"), (finding) => finding.tool === undefined),
+				...of("contextExceeded"),
+			],
+			summary.work.llmCalls,
+		),
 		refusalCheck(of("refusal")),
 		replyLengthCheck(of("truncation"), llmCalls),
 		structuredOutputCheck(of("invalidOutput")),
@@ -421,11 +429,28 @@ function rateLimitCheck(findings: readonly SessionFinding[]): SessionCheck {
 	const identity: CheckIdentity = { id: "rate-limits", name: "Rate limits", fixArea: "provider" }
 	const found = findings[0]
 	if (found === undefined) return check(identity, "passed", "No model call was rate-limited")
-	const n = total(findings)
+	const models = Arr.filter(findings, (finding) => finding.tool === undefined)
+	const tools = Arr.filter(findings, (finding) => finding.tool !== undefined)
+	const limited = (n: number, noun: string) => `${plural(n, noun)} ${n === 1 ? "was" : "were"} rate-limited`
+	const [firstModel] = models
+	const parts = [
+		...(firstModel === undefined
+			? []
+			: [`${limited(total(models), "model call")} on ${where(firstModel)}`]),
+		...(tools.length === 0
+			? []
+			: [
+					clauses(
+						tools,
+						(finding) =>
+							`${limited(finding.count, `${toolName(finding)} call`)} on ${where(finding)}`,
+					),
+				]),
+	]
 	return check(
 		identity,
 		foundStatus(findings),
-		`${plural(n, "model call")} ${n === 1 ? "was" : "were"} rate-limited on ${where(found)}${carriedOn(findings)}`,
+		`${Arr.join(parts, "; ")}${carriedOn(findings)}`,
 		"Add jittered backoff, or spread the load across API keys.",
 		findings,
 	)
@@ -434,6 +459,8 @@ function rateLimitCheck(findings: readonly SessionFinding[]): SessionCheck {
 function providerCheck(
 	failures: readonly SessionFinding[],
 	retries: readonly SessionFinding[],
+	/** Model calls that failed for a reason another check names. */
+	named: readonly SessionFinding[],
 	llmCalls: number,
 ): SessionCheck {
 	const identity: CheckIdentity = { id: "provider", name: "Provider errors", fixArea: "provider" }
@@ -444,9 +471,11 @@ function providerCheck(
 			"passed",
 			llmCalls === 0
 				? "No model calls"
-				: llmCalls === 1
-					? "The one model call was answered first time"
-					: `All ${plural(llmCalls, "model call")} were answered first time`,
+				: named.length > 0
+					? "No other model call failed at the provider"
+					: llmCalls === 1
+						? "The one model call was answered first time"
+						: `All ${plural(llmCalls, "model call")} were answered first time`,
 		)
 	}
 	const [firstFailure] = failures
