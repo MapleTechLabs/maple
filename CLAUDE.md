@@ -20,7 +20,8 @@ bun run alchemy:build-deps     # before tests or typechecks inside one package, 
 bun dev                        # full alchemy dev stack at https://[<worktree>.]<app>.localhost
 bun dev api web                # subset
 bun --filter=@maple/web dev   # single app, raw port
-bun run test                   # Vitest via turbo
+bun run test                   # each package's test script via turbo: Vitest, except apps/cli and
+                               # packages/local-server, which use Bun's runner (vitest fails there)
 bun typecheck
 bun run audit:effect --score --json        # architecture score, action signal and stopping rule
 bun run audit:effect --graph split --json  # ranked services near split thresholds
