@@ -147,6 +147,24 @@ it("org switcher", async () => {
 		),
 	).resolves.toBeUndefined()
 
+	// a switch refused while another org is being named keeps what was typed
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* typed("Initech")
+				s.childEmit(Menu, picked(`${ORG_PREFIX}${ORGS[1].id}`)).resolve(
+					SwitchOrganization,
+					OrgSwitcherMessage.FailedSwitchOrganization({
+						orgId: ORGS[1].id,
+						targetUrl: null,
+						message: "Reload the page and try again.",
+					}),
+				)
+				s.expect(nameField).toHaveValue("Initech")
+			}),
+		),
+	).resolves.toBeUndefined()
+
 	// a refused create shows the API's message and keeps the form
 	await expect(
 		scene(

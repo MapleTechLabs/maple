@@ -328,7 +328,11 @@ export const OrgSwitcherNoDeps = OrgSwitcherDef.make({
 		CompletedSwitchOrganization: ($) => $.model,
 		// After a create the org exists, so its form closes rather than offering to make a second one.
 		FailedSwitchOrganization: ($, { orgId, targetUrl, message }) =>
-			$.evolve({ ...closedCreate, isCreating: false, switchFailure: { orgId, targetUrl, message } }),
+			$.evolve({
+				...($.model.isCreating ? closedCreate : undefined),
+				isCreating: false,
+				switchFailure: { orgId, targetUrl, message },
+			}),
 		ClosedSwitchFailure: ($) => $.evolve({ switchFailure: null }),
 		ClickedRetrySwitch: ($) => {
 			const failure = $.model.switchFailure
