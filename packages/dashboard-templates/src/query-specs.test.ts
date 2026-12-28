@@ -249,4 +249,14 @@ describe("dashboard template query specs", () => {
 		)
 		expect(Arr.dedupe(where)).toEqual(['span.kind = "Server"'])
 	})
+
+	it("counts only the blocks Postgres read from disk", () => {
+		const where = queriesOf("postgres-overview", "blocks-read")[0]?.whereClause ?? ""
+		expect(Arr.map([...Str.matchAll(/"(\w+)"/g)(where)], ([, source]) => source)).toEqual([
+			"heap_read",
+			"idx_read",
+			"toast_read",
+			"tidx_read",
+		])
+	})
 })
