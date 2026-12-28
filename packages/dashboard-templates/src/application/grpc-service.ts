@@ -13,7 +13,8 @@ import {
 } from "@maple/dashboard-templates/helpers"
 import type { TemplateDefinition, WidgetDef } from "@maple/dashboard-templates/types"
 
-const GRPC_FILTER = `rpc.system.name = "grpc"`
+// Server spans only: a call traced on both sides has a client span too and would count twice.
+const GRPC_FILTER = `span.kind = "Server" AND rpc.system.name = "grpc"`
 
 function widgets(serviceName?: string): WidgetDef[] {
 	const where = combineWhere(GRPC_FILTER, serviceWhereClause(serviceName))
@@ -31,7 +32,7 @@ function widgets(serviceName?: string): WidgetDef[] {
 					groupBy: ["status.code"],
 				}),
 			]),
-			display: { title: "Requests by Status Code", ...CHART_DISPLAY_AREA, unit: "number" },
+			display: { title: "Requests by Span Status", ...CHART_DISPLAY_AREA, unit: "number" },
 			layout: { x: 0, y: 0, w: 6, h: 6 },
 		},
 		{

@@ -250,6 +250,12 @@ describe("dashboard template query specs", () => {
 		expect(Arr.dedupe(where)).toEqual(['span.kind = "Server"'])
 	})
 
+	it("counts a gRPC call once, on the server that answered it", () => {
+		expect(queriesOf("grpc-service", "top-methods")[0]?.whereClause).toBe(
+			'span.kind = "Server" AND rpc.system.name = "grpc"',
+		)
+	})
+
 	it("counts only the blocks Postgres read from disk", () => {
 		const where = queriesOf("postgres-overview", "blocks-read")[0]?.whereClause ?? ""
 		expect(Arr.map([...Str.matchAll(/"(\w+)"/g)(where)], ([, source]) => source)).toEqual([
