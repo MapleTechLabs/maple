@@ -38,6 +38,11 @@ See [Ingest API](/docs/reference/ingest) for status codes and retry guidance.
 | Values per condition                   | 100, up to 1,024 characters each |
 | Redacted keys per rule                 | 32                               |
 | Custom patterns per rule               | 10, up to 512 characters each    |
+| Steps per parse rule                   | 10                               |
+| Parse pattern                          | 1,024 characters                 |
+| Parse prefix                           | 64 characters                    |
+| JSON one parse step reads              | 64 KiB, 16 levels, 128 fields    |
+| Keys and values one parse step writes  | 64 KiB                           |
 | Rule name                              | 120 characters                   |
 | Bytes of one value a redact rule scans | 16 KiB                           |
 
