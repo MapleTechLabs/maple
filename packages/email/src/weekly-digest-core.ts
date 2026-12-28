@@ -328,12 +328,21 @@ export function deriveDigestStatus(props: WeeklyDigestProps): DigestStatus {
 							subject: `p95 latency up ${fmtDeltaAbs(p95Up)}`,
 						}
 
+	// An org can send logs and metrics without traces, and requests come from traces.
+	const { ingestion } = props
+	const untraced =
+		reqs === 0 && Num.sum(ingestion.logs, ingestion.metrics) > 0
+			? `${fmtNum(ingestion.logs)} logs and ${fmtNum(ingestion.metrics)} metrics`
+			: null
+
 	let headline: string
 	if (level === "healthy") {
 		headline =
-			reqs > 0
-				? `Smooth week — ${fmtNum(reqs)} requests, ${errDir}.`
-				: "Quiet week — not much traffic this period."
+			untraced !== null
+				? `${untraced} arrived, but no traces, so there are no requests to report.`
+				: reqs > 0
+					? `Smooth week — ${fmtNum(reqs)} requests, ${errDir}.`
+					: "Quiet week — not much traffic this period."
 	} else {
 		const lead = level === "watch" ? "Heads up" : "Action needed"
 		headline = `${lead} — ${cause.headline}.`
@@ -346,7 +355,7 @@ export function deriveDigestStatus(props: WeeklyDigestProps): DigestStatus {
 
 	let subject: string
 	if (level === "healthy") {
-		subject = `${brand} · ${fmtNum(reqs)} requests, ${errDir}`
+		subject = `${brand} · ${untraced ?? `${fmtNum(reqs)} requests, ${errDir}`}`
 	} else if (level === "watch") {
 		subject = `${brand} · Heads up: ${cause.subject}`
 	} else {

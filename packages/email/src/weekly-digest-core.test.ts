@@ -205,6 +205,19 @@ it("deriveDigestStatus", () => {
 	}
 })
 
+it("a week of logs and metrics without traces is not called quiet", () => {
+	const quiet = props({}).summary
+	const untraced = props({
+		summary: { ...quiet, requests: { value: 0, delta: { kind: "none" } } },
+		ingestion: { logs: 1_200_000, traces: 0, metrics: 5_000, totalBytes: 1_000, approximate: false },
+	})
+	const status = deriveDigestStatus(untraced)
+	expect
+		.soft(status.headline)
+		.toBe("1.2M logs and 5.0K metrics arrived, but no traces, so there are no requests to report.")
+	expect.soft(status.subject).toContain("Weekly digest · 1.2M logs and 5.0K metrics")
+})
+
 it("one failed request does not make the week critical", () => {
 	const status = deriveDigestStatus(
 		props({
