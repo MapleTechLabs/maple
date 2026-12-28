@@ -8,7 +8,7 @@ import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { isDialogOpen } from "@maple/ui/lib/keyboard"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { afterCopyStatusHold } from "@maple/views/kit/copy-button.helpers"
-import { Number as Num, Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Duration, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { RefreshAgentSessions } from "../Parts"
 import { detectionKey } from "../model/kit/detected-models"
@@ -325,6 +325,9 @@ export type Current = Parameters<
 	Extract<Impl["update"], { readonly LandedTotals: unknown }>["LandedTotals"]
 >[0]
 
+/** A session whose last span is this recent may still be writing. */
+const STILL_WRITING_MS = Duration.toMillis(Duration.minutes(10))
+
 /** The link's bounds stamped into the URL once the session's are known: a reload reads the same window. */
 const stamp = ($: Current, model: SessionModel) => {
 	const data = dataOf($.queries, model)
@@ -332,6 +335,10 @@ const stamp = ($: Current, model: SessionModel) => {
 	if (data === undefined || data.spans.length === 0 || $.props.search.t !== undefined) return model
 	if (data.progress !== undefined && totals === undefined) return model
 	const { startMs, endMs } = boundsOf(data, totals)
+	// A session still writing has no end yet: a stamped one would hide what comes next from a reload.
+	const { clock } = $.queries
+	if (AsyncResult.isSuccess(clock) && Num.subtract(clock.value.nowMs, endMs) < STILL_WRITING_MS)
+		return model
 	const url = sessionHref($.props.sessionId, {
 		...$.props.search,
 		t: formatWarehouseDateTime(startMs),
