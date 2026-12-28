@@ -132,6 +132,23 @@ describe("dashboard view: embedding a chart", () => {
 		))
 })
 
+it("embedding from a board whose link expired offers to share it again, without the expiry", () =>
+	expectSteps(
+		Effect.gen(function* () {
+			const expired = { ...BOARD_PUBLIC, expiresAt: "2020-01-01T00:00:00.000Z" }
+			const s = yield* withShares([expired])
+			openEmbed(s, "total-errors").expectExact(ReadShareOrigin)
+			s.resolve(ReadShareOrigin, ViewMessage.ReadShareOrigin({ origin: "https://app.maple.dev" }))
+			s.send(ViewMessage.ClickedMakePublic()).expectExact(WriteBoardShare)
+			assert.deepStrictEqual(writesOf(s), [{ _tag: "SetBoardExpiry", mode: "public", days: null }])
+			s.resolve(WriteBoardShare, ViewMessage.CompletedShareWrite({ error: null }))
+			assert.deepStrictEqual(writesOf(s), [{ _tag: "MintChart", widgetId: "total-errors" }])
+			s.keepPending("shares")
+			s.resolve(WriteBoardShare, ViewMessage.CompletedShareWrite({ error: null }))
+			s.loaded("shares", [BOARD_PUBLIC])
+		}),
+	))
+
 it("a share list that failed to load never reads as Not shared, and can be read again", () =>
 	expectSteps(
 		Effect.gen(function* () {
