@@ -1,6 +1,7 @@
 import { Array as Arr, Option } from "effect"
 import { assert, it } from "vitest"
 import { type HistogramChartInputs, histogramSpecOf } from "./histogram-chart"
+import { formatBound } from "./histogram-format"
 
 const binsOf = (values: ReadonlyArray<number>, inputs: Partial<HistogramChartInputs> = {}) => {
 	const { spec } = histogramSpecOf({
@@ -35,4 +36,10 @@ it("draws a chosen bucket width over the whole range", () => {
 		3,
 	)
 	assert.strictEqual(binsOf([0, 4, 10]).length, 30)
+})
+
+it("labels the bounds in the widget's unit", () => {
+	assert.strictEqual(formatBound(120, "duration_ms"), "120ms")
+	assert.strictEqual(formatBound(2048, "bytes"), "2.0 KB")
+	assert.strictEqual(formatBound(1200, null), "1.2K")
 })
