@@ -453,7 +453,7 @@ const kindHeading = (
 		? `${lead} ${noun}`
 		: maintenance === incidents.length
 			? `${lead} maintenance`
-			: `${lead} incidents and maintenance`
+			: `${lead} ${noun} and maintenance`
 }
 
 /** `We're experiencing a partial outage. Active incident: API errors.` */
@@ -463,7 +463,7 @@ const statusSummary = (
 ): string =>
 	active.length === 0
 		? `${HERO_SENTENCE[overall]}.`
-		: `${HERO_SENTENCE[overall]}. ${kindHeading("Active", active, active.length === 1 ? "incident" : "incidents")}: ${Arr.join(
+		: `${HERO_SENTENCE[overall]}. ${kindHeading("Active", active, Arr.filter(active, (incident) => incident.kind !== "maintenance").length === 1 ? "incident" : "incidents")}: ${Arr.join(
 				Arr.map(active, (incident) => incident.title),
 				", ",
 			)}.`
