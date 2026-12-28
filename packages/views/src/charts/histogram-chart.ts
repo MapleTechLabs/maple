@@ -66,7 +66,7 @@ const numericBins = (
 					MAX_BIN_COUNT,
 					Num.increment(Math.floor(Num.divideUnsafe(span, chosenWidth))),
 				)
-	const evenWidth = span > 0 ? Num.divideUnsafe(span, binCount) : 1
+	const evenWidth = span > 0 ? Num.divideUnsafe(span, binCount) : (chosenWidth ?? 1)
 	const width = chosenWidth === undefined ? evenWidth : Num.ReducerMax.combine(chosenWidth, evenWidth)
 	const counts = new Map<number, number>()
 	for (const value of values) {

@@ -43,3 +43,8 @@ it("labels the bounds in the widget's unit", () => {
 	assert.strictEqual(formatBound(2048, "bytes"), "2.0 KB")
 	assert.strictEqual(formatBound(1200, null), "1.2K")
 })
+
+it("keeps a chosen width below 1 when every value is the same", () => {
+	assert.deepStrictEqual(binsOf([5, 5], { bucketWidth: 0.25 }), [{ x1: 5, x2: 5.25, value: 2 }])
+	assert.deepStrictEqual(binsOf([5, 5], { bucketCount: 1 }), [{ x1: 5, x2: 6, value: 2 }])
+})
