@@ -177,6 +177,11 @@ it.effect("dispatchTick", () =>
 			expect(yield* unavailableReason({ ...ENV, [SELF_BINDING]: fakeBinding(404).binding })).toBe(
 				"refused-404",
 			)
+			// Cloudflare gave up loading the script, so no part of the tick ran
+			const neverStarted = {
+				fetch: () => Promise.reject(new Error("Script startup exceeded CPU time limit.")),
+			}
+			expect(yield* unavailableReason({ ...ENV, [SELF_BINDING]: neverStarted })).toBe("not-started")
 		}
 		{
 			// does not follow a redirect, so the bearer stays on the hop

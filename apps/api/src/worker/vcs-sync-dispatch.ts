@@ -83,7 +83,14 @@ export class VcsSyncDispatchUnavailable extends Schema.TaggedError<VcsSyncDispat
 	"@maple/api/errors/VcsSyncDispatchUnavailable",
 	{
 		message: Schema.String,
-		reason: Schema.Literals(["no-binding", "no-token", "refused-400", "refused-401", "refused-404"]),
+		reason: Schema.Literals([
+			"no-binding",
+			"no-token",
+			"not-started",
+			"refused-400",
+			"refused-401",
+			"refused-404",
+		]),
 	},
 ) {}
 

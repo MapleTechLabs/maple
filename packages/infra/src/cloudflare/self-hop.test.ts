@@ -96,6 +96,10 @@ describe("self-hop", () => {
 			expect(await reasonOf({ ...ENV, [BINDING]: fakeBinding(400).binding })).toBe("refused-400")
 			expect(await reasonOf({ ...ENV, [BINDING]: fakeBinding(401).binding })).toBe("refused-401")
 			expect(await reasonOf({ ...ENV, [BINDING]: fakeBinding(404).binding })).toBe("refused-404")
+			const neverStarted = {
+				fetch: () => Promise.reject(new Error("Script startup exceeded CPU time limit.")),
+			}
+			expect(await reasonOf({ ...ENV, [BINDING]: neverStarted })).toBe("not-started")
 		}
 		{
 			// surfaces the innermost thrown fetch message on transport errors
