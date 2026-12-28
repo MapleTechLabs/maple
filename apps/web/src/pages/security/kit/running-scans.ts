@@ -1,20 +1,21 @@
 /** Scans the lists show as running, whoever started them: polled until they settle. */
-import { Number as Num, Array as Arr, Duration, String as Str } from "effect"
+import { REPO_SCAN_ABANDONED_AFTER_MS } from "@maple/domain/repo-scan"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 type Repository = Readonly<{
 	latestScan: Readonly<{ id: string; status: string; startedAt: number }> | null
 }>
 
-/** Longer than any scan may take: past it a scan still marked running was lost. */
-const RUNNING_LIMIT = Duration.minutes(15)
-
-/** The ids of the scans running at `nowMs`, as one key: it changes when one starts or settles. */
+/**
+ * The ids of the scans running at `nowMs`, as one key: it changes when one starts or settles. One
+ * running past the server's own limit was lost with its worker, and is not waited for.
+ */
 export const runningKeyOf = (repositories: ReadonlyArray<Repository>, nowMs: number): string =>
 	Arr.join(
 		Arr.flatMap(repositories, ({ latestScan: scan }) =>
 			scan !== null &&
 			scan.status === "running" &&
-			Num.subtract(nowMs, scan.startedAt) < Duration.toMillis(RUNNING_LIMIT)
+			Num.subtract(nowMs, scan.startedAt) < REPO_SCAN_ABANDONED_AFTER_MS
 				? [scan.id]
 				: [],
 		),
