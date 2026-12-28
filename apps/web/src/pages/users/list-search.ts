@@ -3,14 +3,14 @@
  * org pin, the links a row opens, and the edits the rail and toolbar make to the search.
  */
 import { USERS_SEARCH_MAX_LENGTH } from "@maple/web-data/warehouse/users"
-import { Array as Arr, String as Str, Option, Record as Rec } from "effect"
+import { Array as Arr, String as Str, Option } from "effect"
 import type { TimeWindow } from "../../data/time-range"
-import { DAY_RANGE_PRESET_VALUES, PRESET_VALUES, type PresetValue } from "../../kit/time-controls"
+import { DAY_RANGE_PRESET_VALUES, type PresetValue } from "../../kit/time-controls"
 import { AppRoute, hrefOf } from "../../route"
 import type { UsersSearch } from "../../route/search"
 import type { RetentionInterval } from "../../queries/users"
 import { DEFAULT_INTERVAL } from "./analytics"
-import { resolveUsersWindow, usersSearch } from "./window"
+import { resolveUsersWindow, USERS_PRESETS, usersSearch } from "./window"
 
 export type Search = typeof UsersSearch.Type
 
@@ -20,27 +20,20 @@ export type UsersView = (typeof USERS_VIEWS)[number]
 
 export const DEFAULT_PRESET: PresetValue = "1w"
 /** The window the empty directory offers when the selected one holds no users. */
-export const WIDE_PRESET: PresetValue = "1mo"
+export const WIDE_PRESET: PresetValue = "30d"
 
 /** Retention needs weeks of cohorts, so the overview opens on a quarter. */
 export const OVERVIEW_PRESET: PresetValue = "3mo"
 
-/** A preset both the overview and the lists offer, as the overview spells it. */
-const OVERVIEW_SPELLING: Rec.ReadonlyRecord<string, PresetValue> = { "1w": "1w", "2w": "2w", "1mo": "30d" }
+const isOffered = (presets: ReadonlyArray<string>, preset: string): boolean => Arr.contains(presets, preset)
 
-/** The same presets, as the lists spell them. */
-const LIST_SPELLING: Rec.ReadonlyRecord<string, PresetValue> = { "1w": "1w", "2w": "2w", "30d": "1mo" }
-
-/** A preset the overview cannot count whole days or weeks in: `24h`, `3d`. */
+/** A preset too short for the overview, which counts whole days: `24h`, `3d`. */
 const isListPreset = (preset: string | undefined): boolean =>
-	preset !== undefined &&
-	Arr.some(PRESET_VALUES, (offered) => offered === preset) &&
-	Option.isNone(Rec.get(OVERVIEW_SPELLING, preset)) &&
-	!Arr.some(DAY_RANGE_PRESET_VALUES, (offered) => offered === preset)
+	preset !== undefined && isOffered(USERS_PRESETS, preset) && !isOffered(DAY_RANGE_PRESET_VALUES, preset)
 
 /** Whether the search holds a pick only the lists have: a link from before the overview led. */
 const hasListPicks = (search: Search): boolean =>
-	isListPreset(search.timePreset) ||
+	isListPreset(usersSearch(search).timePreset) ||
 	search.q !== undefined ||
 	search.hasErrors === true ||
 	search.hasReplay === true ||
@@ -62,23 +55,12 @@ export const viewOf = (search: Search): UsersView => {
 
 export const isOverview = (search: Search): boolean => viewOf(search) === "overview"
 
-/** The search's preset as the tab's picker spells it; one the tab does not know stays as it is. */
-const spelledPreset = (view: UsersView, preset: string | undefined): string | undefined =>
-	Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(preset), (named) =>
-			Option.getOrElse(
-				Rec.get(view === "overview" ? OVERVIEW_SPELLING : LIST_SPELLING, named),
-				() => named,
-			),
-		),
-	)
-
 /** The URL's search with its tab named, so an edit to a filter never changes the tab. */
-export const pageSearch = (raw: Search): Search => {
-	const search = usersSearch(raw)
-	const view = viewOf(search)
-	return { ...search, view, groupBy: undefined, timePreset: spelledPreset(view, search.timePreset) }
-}
+export const pageSearch = (search: Search): Search => ({
+	...usersSearch(search),
+	view: viewOf(search),
+	groupBy: undefined,
+})
 
 /** The range a tab opens on when the URL names none. */
 export const defaultPresetOf = (search: Search): PresetValue =>
@@ -104,11 +86,11 @@ export const facetsInputs = (window: TimeWindow, pinnedNamespace: string | null)
 	namespaces: pinScope(pinnedNamespace),
 })
 
-/** The facets the People tab opens on: what an empty overview asks before it says nobody is identified. */
+/** The facets of the People tab's widest range: what an empty overview asks before it says nobody is identified. */
 export const peopleFacetsInputs = (nowMs: number, timeZone: string, pinnedNamespace: string | null) =>
 	facetsInputs(
 		resolveUsersWindow(
-			{ startTime: undefined, endTime: undefined, preset: DEFAULT_PRESET, snap: true, timeZone },
+			{ startTime: undefined, endTime: undefined, preset: WIDE_PRESET, snap: true, timeZone },
 			nowMs,
 		),
 		pinnedNamespace,
@@ -249,8 +231,8 @@ const rangeFor = (view: UsersView, search: Search) => {
 		startTime: undefined,
 		endTime: undefined,
 		timePreset: Option.getOrUndefined(
-			Option.flatMap(Option.fromUndefinedOr(search.timePreset), (preset) =>
-				Rec.get(view === "overview" ? OVERVIEW_SPELLING : LIST_SPELLING, preset),
+			Option.filter(Option.fromUndefinedOr(search.timePreset), (preset) =>
+				isOffered(view === "overview" ? DAY_RANGE_PRESET_VALUES : USERS_PRESETS, preset),
 			),
 		),
 	}

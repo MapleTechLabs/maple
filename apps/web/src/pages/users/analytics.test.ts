@@ -64,6 +64,12 @@ describe("the overview's stats", () => {
 			buckets: [bucket("2025-11-01", 900, 0, 0, 0), bucket("2025-12-01", 10, 0, 0, 0)],
 		} as const
 		expect(Arr.map(newUserColumns(months, wednesday), (column) => column.up)).toEqual([[10]])
+		// December is whole, but its share would divide by the part of November that was read.
+		const kept = {
+			interval: "month",
+			buckets: [bucket("2025-12-01", 0, 0, 9, 1), bucket("2026-01-01", 0, 0, 8, 2)],
+		} as const
+		expect(retainedRows(kept, wednesday)).toMatchObject([{ Retained: 0.8 }])
 	})
 
 	test("say nothing when no bucket has ended or nobody came before", () => {

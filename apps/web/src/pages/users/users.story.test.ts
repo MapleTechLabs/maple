@@ -97,7 +97,7 @@ describe("users tabs", () => {
 	})
 
 	it("keeps every pick between tabs, and a range only where both tabs offer it", () => {
-		expect(viewHref("overview", { view: "people", timePreset: "1mo" })).toBe("/users?timePreset=30d")
+		expect(viewHref("overview", { view: "people", timePreset: "30d" })).toBe("/users?timePreset=30d")
 		expect(viewHref("people", { timePreset: "6mo" })).toBe("/users?view=people")
 		expect(viewHref("groups", { view: "people", timePreset: "24h" })).toBe(
 			"/users?view=groups&timePreset=24h",
@@ -107,9 +107,10 @@ describe("users tabs", () => {
 		expect(new URL(back, "https://app.test").searchParams.get("view")).toBe("overview")
 	})
 
-	it("spells a shared preset as the tab's picker does", () => {
+	it("reads a month as the same 30 days on every tab", () => {
 		expect(pageSearch({ timePreset: "1mo" }).timePreset).toBe("30d")
-		expect(pageSearch({ view: "people", timePreset: "30d" }).timePreset).toBe("1mo")
+		expect(pageSearch({ view: "people", timePreset: "1mo" }).timePreset).toBe("30d")
+		expect(viewHref("people", { timePreset: "30d" })).toBe("/users?view=people&timePreset=30d")
 		expect(pageSearch({ timePreset: "12mo" }).timePreset).toBe("12mo")
 	})
 

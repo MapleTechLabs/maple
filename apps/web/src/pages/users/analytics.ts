@@ -168,11 +168,14 @@ const bucketAxisLabel = (interval: RetentionInterval, startMs: number): string =
 /** The days the reads look back for who was here before. */
 const HISTORY_DAYS = 366
 
+/** Whether the history, which starts on a UTC day, reaches back to `startMs`. */
+const isKnown = (startMs: number, throughMs: number): boolean =>
+	startMs >=
+	Num.multiply(Num.subtract(Math.floor(Num.divideUnsafe(throughMs, DAY_MS)), HISTORY_DAYS), DAY_MS)
+
 /** The buckets the history covers whole; one that began before it reads low, and all of it as new. */
-const knownBuckets = (data: UsersLifecycleData, throughMs: number): ReadonlyArray<UsersLifecycleBucket> => {
-	const historyStartMs = Num.subtract(throughMs, Num.multiply(HISTORY_DAYS, DAY_MS))
-	return Arr.filter(data.buckets, (bucket) => dayStartMs(bucket.bucket) >= historyStartMs)
-}
+const knownBuckets = (data: UsersLifecycleData, throughMs: number): ReadonlyArray<UsersLifecycleBucket> =>
+	Arr.filter(data.buckets, (bucket) => isKnown(dayStartMs(bucket.bucket), throughMs))
 
 /** Whether the bucket starting at `startMs` was cut short of its end by `throughMs`. */
 const isRunning = (interval: RetentionInterval, startMs: number, throughMs: number): boolean =>
@@ -243,7 +246,9 @@ const retainedShare = (bucket: UsersLifecycleBucket): number | null => {
 /** One row per whole bucket that had users before it: the share of them who stayed. */
 export const retainedRows = (data: UsersLifecycleData, throughMs: number): ReadonlyArray<ChartRow> =>
 	Arr.flatMap(wholeBuckets(data, throughMs), (bucket) => {
-		const share = retainedShare(bucket)
+		// A share needs the whole bucket before it too: that is who it divides by.
+		const isComparable = isKnown(intervalAfter(data.interval, dayStartMs(bucket.bucket), -1), throughMs)
+		const share = isComparable ? retainedShare(bucket) : null
 		return share === null ? [] : [{ bucket: bucketAt(bucket.bucket), [SHARE_SERIES.retained]: share }]
 	})
 
