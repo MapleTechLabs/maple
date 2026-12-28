@@ -1,9 +1,22 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr, Deferred, Effect, Fiber, Option, Redacted, DateTime, String as Str } from "effect"
+import {
+	Array as Arr,
+	Deferred,
+	Effect,
+	Fiber,
+	Logger,
+	Option,
+	Redacted,
+	References,
+	DateTime,
+	String as Str,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import type { OrgId } from "@maple/domain/http"
 import { shadowDirectory, shadowEligible } from "@maple/backend-core/org/shadow-directory"
+import { WarehouseQuotaExceededError, WarehouseUpstreamError } from "@maple/domain/http"
+import { WarehouseResponseLimitError } from "@maple/query-engine/execution"
 import { compileShadow } from "@maple/backend-core/warehouse/shadow-queries"
 import { makeRecordingTracer } from "@maple/backend-testing/recording-tracer"
 import type { SmartAlertsShadowReport } from "@maple/backend-alerting/SmartAlertsShadowService"
@@ -88,6 +101,78 @@ const harness = (
 	}
 }
 describe("internal shadow aggregates", () => {
+	it.each([
+		{
+			failure: new WarehouseResponseLimitError({ kind: "bytes", message: "private query details" }),
+			logged: { error: "@maple/query-engine/execution/WarehouseResponseLimitError", limit: "bytes" },
+		},
+		{
+			failure: new WarehouseQuotaExceededError({
+				message: "private query details",
+				pipeName: "smart_alerts.shadow",
+				setting: "max_memory_usage",
+			}),
+			logged: {
+				error: "@maple/http/errors/WarehouseQuotaExceededError",
+				limit: "max_memory_usage",
+			},
+		},
+		{
+			failure: new WarehouseUpstreamError({
+				message: "private query details",
+				pipeName: "smart_alerts.shadow",
+			}),
+			logged: { error: "@maple/http/errors/WarehouseUpstreamError" },
+		},
+		{ failure: "private query details", logged: { error: "unknown" } },
+	])("logs whose read failed and why, without its message: $logged.error", async ({ failure, logged }) => {
+		const logs: Array<{
+			readonly message: string
+			readonly annotations: Readonly<Record<string, unknown>>
+		}> = []
+		const capture = Logger.layer([
+			Logger.make(({ fiber, message }) => {
+				logs.push({
+					message: String(message),
+					annotations: fiber.getRef(References.CurrentLogAnnotations),
+				})
+			}),
+		])
+		const handler = shadowHandler(
+			token,
+			{
+				page: () => Effect.succeed({ orgs: ["org_a"], next: null }),
+				allowed: () => Effect.succeed(true),
+			},
+			() => Effect.fail(failure),
+			() => Effect.succeed({ stored: 0 }),
+			() => Effect.succeed({ sent: 0, failed: 0, expired: 0 }),
+		)
+		const response = await handler(
+			HttpServerRequest.fromWeb(
+				new Request("https://api.localhost/api/internal/smart-alerts", {
+					method: "POST",
+					headers: { authorization: "Bearer " + token },
+					body: JSON.stringify(request),
+				}),
+			),
+		).pipe(Effect.provide(capture), Effect.runPromise)
+		expect(response.status).toBe(503)
+		expect(logs).toEqual([
+			{
+				message: "Smart Alerts shadow read failed",
+				annotations: {
+					kind: "traces",
+					orgId: "org_a",
+					start: request.start,
+					end: request.end,
+					...logged,
+				},
+			},
+			{ message: "Smart Alerts shadow request failed", annotations: { stage: "traces" } },
+		])
+		expect(JSON.stringify(logs)).not.toContain("private")
+	})
 	it("only builds a directory in managed US production with Clerk credentials", async () => {
 		{
 			const env = {
