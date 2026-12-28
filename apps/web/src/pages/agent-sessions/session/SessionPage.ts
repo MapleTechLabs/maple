@@ -329,8 +329,8 @@ export type Current = Parameters<
 	Extract<Impl["update"], { readonly LandedTotals: unknown }>["LandedTotals"]
 >[0]
 
-/** A session whose last span is this recent may still be writing. */
-const STILL_WRITING_MS = Duration.toMillis(Duration.minutes(10))
+/** A session whose last span is this recent may go on: nothing marks its end, and a turn can wait hours. */
+const STILL_WRITING_MS = Duration.toMillis(Duration.days(1))
 
 /** The link's bounds stamped into the URL once the session's are known: a reload reads the same window. */
 const stamp = ($: Current, model: SessionModel) => {

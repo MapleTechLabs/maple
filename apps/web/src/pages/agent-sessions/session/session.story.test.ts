@@ -83,6 +83,8 @@ it("agent session reads", () => {
 			return s.loaded("clock", { ...CLOCK, nowMs })
 		}
 		expect.soft(early(Date.parse("2026-08-19T10:02:00Z")).model.stamped).toBeNull()
+		// hours of quiet are a pause between turns, not an end
+		expect.soft(early(Date.parse("2026-08-19T18:00:00Z")).model.stamped).toBeNull()
 		expect.soft(early(CLOCK.nowMs).model.stamped).toMatch(/end=/)
 	}
 })
