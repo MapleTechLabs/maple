@@ -140,6 +140,8 @@ const WorkloadDetailDef = Html.component({
 					workloadKind: props.kind,
 					workloadName: props.workloadName,
 					namespaces: namespace ? [namespace] : undefined,
+					// The tile above counts every pod of the window, ended ones too.
+					lifecycle: "all" as const,
 					...queries.window.value.window,
 					limit: WORKLOAD_PODS_LIMIT,
 				}
