@@ -6,7 +6,7 @@ import { AsyncResult } from "effect/reactivity"
 import { failureOf, latestValueOf } from "../../queries/result"
 import type { MigrationQueries } from "./def"
 
-type Reads = MigrationQueries["cannotMove"]
+export type Reads = ReadonlyArray<MigrationQueries["cannotMove"][number]>
 
 export const itemsOf = (reads: Reads): ReadonlyArray<V2MigrationItem> =>
 	Arr.flatMap(reads, (entry) => latestValueOf(entry.result)?.data ?? [])

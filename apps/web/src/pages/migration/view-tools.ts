@@ -11,10 +11,9 @@ import { Icon } from "@maple/views/kit/Icon"
 import { ListFooter } from "@maple/views/kit/ListFooter"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { DividedList } from "@maple/views/kit/Rule"
-import { Pressable } from "@maple/views/kit/Pressable"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
-import { HStack, VStack } from "@maple/views/kit/Stack"
+import { VStack } from "@maple/views/kit/Stack"
 import {
 	Table,
 	TableBody,
@@ -34,7 +33,7 @@ import { MigrationMessage } from "./messages"
 import { FIRST_CELL, LAST_CELL, WIDE_CELL } from "./name-cell"
 import { isReading, itemsOf, nextCursorOf, readFailure } from "./reads"
 import { ToolMark } from "./ToolMark"
-import type { H, Part } from "./view-parts"
+import { type H, OpenRow, type Part, RowBox } from "./view-parts"
 
 const TOOL_STATE = {
 	found: { label: "Up next", variant: "muted" },
@@ -242,8 +241,7 @@ const TabBody = (
 					`Show all ${tab.count.toLocaleString("en-US")}`,
 				]).on("click", MigrationMessage.ClickedShowAll()),
 			)
-	const box = (...children: ReadonlyArray<Part | false | null>) =>
-		h.div.class("overflow-hidden rounded-lg border border-border bg-background").children(...children)
+	const box = (...children: ReadonlyArray<Part | false | null>) => RowBox(h).children(...children)
 	switch (tab._tag) {
 		case "Services":
 			return box(servicesTable(h, migration, tool, limit), showAll)
@@ -304,93 +302,47 @@ const ToolRow = (
 			() => Arr.head(tabs),
 		),
 	)
-	const isOpen = open !== null && tab !== undefined
 	const { label, variant } = TOOL_STATE[tool.state]
 	// While Maple asks the person for the access, the note stands there.
 	const note =
 		tool.state === "needs_access" && migration.next_step.code === "needs_access"
 			? null
 			: (tool.note ?? (tool.adapter === "written" ? "Script by your agent" : null))
-	const bodyId = `migration-tool-${tool.id}`
-	return h.li.key(tool.id).children(
-		Pressable(h, {
-			isDisabled: tab === undefined,
-			className:
-				"flex min-h-10.5 w-full items-center gap-3 px-4 py-1.5 text-left enabled:hover:bg-surface-sunken enabled:active:bg-surface-sunken disabled:opacity-100",
-		})
-			.attrs({
-				"aria-expanded": isOpen ? "true" : "false",
-				"aria-controls": isOpen ? bodyId : undefined,
-			})
-			.on("click", MigrationMessage.ToggledTool({ tool: tool.id }))
-			.children(
-				Icon(h, "ChevronRightIcon", {
-					size: 14,
-					className: cn(
-						"shrink-0 text-muted-foreground transition-transform",
-						isOpen && "rotate-90",
-						tab === undefined && "invisible",
-					),
-				}),
-				VStack(h, {
-					as: "span",
-					gap: "0.5",
-					grow: true,
-					shrink: true,
-					className: "@2xl/page:flex-row @2xl/page:items-center @2xl/page:gap-4",
-				}).children(
-					HStack(h, {
-						as: "span",
-						gap: "2",
-						className: "@2xl/page:w-60 @2xl/page:shrink-0",
-					}).children(
-						ToolMark(h, tool.id, tool.name),
-						VStack(h, { as: "span", gap: "0", shrink: true }).children(
-							Typography(h, {
-								as: "span",
-								size: "ui",
-								weight: "medium",
-								className: "wrap-anywhere",
-							}).children(tool.name),
-							note !== null &&
-								Typography(h, { as: "span", size: "xs", tone: "muted" }).children(note),
-						),
-					),
-					Typography(h, {
-						as: "span",
-						size: "ui",
-						tone: "muted",
-						className: "wrap-anywhere",
-					}).children(holdsLabel(migration, tool)),
-				),
-				Badge(h, { variant }).children(label),
-			),
-		open !== null &&
-			tab !== undefined &&
-			VStack(h, { gap: "3", align: "start", className: "px-4 pt-1 pb-4 @2xl/page:ps-10.5" })
-				.id(bodyId)
-				.children(
-					tabs.length > 1 &&
-						// The padding keeps a tab's focus ring inside the scrolling box.
-						h.div
-							.class(
-								"-m-1 max-w-[calc(100%+--spacing(2))] overflow-x-auto overflow-y-hidden scroll-fade-x p-1 [scrollbar-width:none]",
-							)
-							.children(
-								SegmentedSelect(h, {
-									size: "sm",
-									ariaLabel: `What ${tool.name} holds`,
-									value: tab.id,
-									options: Arr.map(tabs, ({ id, label: name, count }) => ({
-										value: id,
-										label: `${name} ${count.toLocaleString("en-US")}`,
-									})),
-									onChange: (id) => MigrationMessage.PickedToolTab({ tab: id }),
-								}),
-							),
-					h.div.class("w-full").children(TabBody(h, migration, tool, tab, open.isAll, reads)),
-				),
-	)
+	return OpenRow(h, {
+		id: `migration-tool-${tool.id}`,
+		isOpen: open !== null && tab !== undefined,
+		canOpen: tab !== undefined,
+		onToggle: MigrationMessage.ToggledTool({ tool: tool.id }),
+		mark: ToolMark(h, tool.id, tool.name),
+		title: tool.name,
+		note,
+		detail: holdsLabel(migration, tool),
+		trailing: Badge(h, { variant }).children(label),
+		body: () =>
+			open === null || tab === undefined
+				? []
+				: [
+						tabs.length > 1 &&
+							// The padding keeps a tab's focus ring inside the scrolling box.
+							h.div
+								.class(
+									"-m-1 max-w-[calc(100%+--spacing(2))] overflow-x-auto overflow-y-hidden scroll-fade-x p-1 [scrollbar-width:none]",
+								)
+								.children(
+									SegmentedSelect(h, {
+										size: "sm",
+										ariaLabel: `What ${tool.name} holds`,
+										value: tab.id,
+										options: Arr.map(tabs, ({ id, label: name, count }) => ({
+											value: id,
+											label: `${name} ${count.toLocaleString("en-US")}`,
+										})),
+										onChange: (id) => MigrationMessage.PickedToolTab({ tab: id }),
+									}),
+								),
+						h.div.class("w-full").children(TabBody(h, migration, tool, tab, open.isAll, reads)),
+					],
+	})
 }
 
 export const ToolsPanel = (

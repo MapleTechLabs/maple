@@ -91,6 +91,10 @@ export const hasImport = (migration: V2Migration): boolean =>
 	migration.import_approved_at !== null &&
 	(billedHistory(migration).length > 0 || issueRows(migration).length > 0)
 
+/** Some of the history is in Maple, so its days can be compared. */
+export const importedHistory = ({ history }: V2Migration): boolean =>
+	Arr.some(history, (row) => Num.sum(row.imported_records, row.cut_records) > 0)
+
 /** Nothing more is on its way. A service that goes live late can bring new days after the import was done. */
 export const isImportOver = ({ import_state, next_step }: V2Migration): boolean =>
 	import_state === "done" &&

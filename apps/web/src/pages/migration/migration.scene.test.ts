@@ -1,4 +1,10 @@
-import type { V2Migration, V2MigrationUpdateParams } from "@maple/domain/http/v2"
+import type {
+	V2Migration,
+	V2MigrationDay,
+	V2MigrationItem,
+	V2MigrationUpdateParams,
+} from "@maple/domain/http/v2"
+import type { MigrationItemKind } from "@maple/domain/migration/model"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Tabs, TabsEvents } from "@maple/views/kit/Tabs"
@@ -13,31 +19,79 @@ import {
 	ChangeMigration,
 	CopyMigrationPrompt,
 	GetMigration,
+	ListMigrationDays,
 	ListMigrationItemsPage,
 	PollMigration,
 	TurnOnDifferingAlerts,
 	TurnOnMigrationAlerts,
 } from "../../queries/migration"
 import type { MigrationModel } from "./def"
-import { MIGRATION_AT, MIGRATION_ID, MIGRATION_ITEMS, MIGRATION_NOW } from "./fixture-migration"
+import {
+	ALL_THE_SAME,
+	ALL_THE_SAME_DAYS,
+	ALL_THE_SAME_ITEMS,
+	MIGRATION_AT,
+	MIGRATION_DAYS,
+	MIGRATION_ID,
+	MIGRATION_ITEMS,
+	MIGRATION_NOW,
+} from "./fixture-migration"
 import { migrationFixtureProps, seededMigrationPage } from "./fixtures"
 import { type ChangeKind, MigrationMessage, WaitCopyStatus } from "./messages"
 import { promptSentence } from "./prompt"
+import { hasResults, kindResult, resultKinds } from "./results"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
 const ORG = "org_story"
 
+const EVERY_ITEM = {
+	tool: null,
+	kind: null,
+	kindName: null,
+	state: null,
+	checkState: null,
+	cursor: null,
+} as const
+
+const itemsRequest = (
+	narrowed: Readonly<{ tool?: string; kind?: MigrationItemKind; state?: "cannot_move" | "created" }>,
+) => ({
+	orgId: ORG,
+	id: MIGRATION_ID,
+	...EVERY_ITEM,
+	...narrowed,
+})
+
+const comparedKinds = (migration: V2Migration) =>
+	Arr.filter(resultKinds(migration), (kind) => kindResult(migration, kind).compared > 0)
+
+const pageOf = (items: ReadonlyArray<V2MigrationItem>, kind: MigrationItemKind) => ({
+	data: Arr.filter(items, (item) => item.kind === kind && item.state === "created"),
+	nextCursor: null,
+})
+
+type Compared = Readonly<{
+	items?: ReadonlyArray<V2MigrationItem>
+	days?: ReadonlyArray<V2MigrationDay>
+}>
+
 const showing = (
 	migration: V2Migration | null,
 	seed: Partial<MigrationModel> = {},
 	grants?: ReadonlyArray<Policy.Permission>,
+	{ items = MIGRATION_ITEMS, days = MIGRATION_DAYS }: Compared = {},
 ) =>
 	Effect.map(
 		HtmlScene.make(seededMigrationPage(seed), migrationFixtureProps(ORG, {}, grants !== undefined)),
 		(s) => {
 			s.loaded("migration", migration)
 			if (grants !== undefined) s.loaded("grants", grants)
+			if (migration !== null && hasResults(migration)) {
+				for (const kind of comparedKinds(migration))
+					s.loaded("compared", itemsRequest({ kind, state: "created" }), pageOf(items, kind))
+				s.loaded("days", days)
+			}
 			return s
 		},
 	)
@@ -210,24 +264,6 @@ it("keeps the prompt to copy by hand when the next one could not be made", async
 			}),
 		),
 	).resolves.toBeUndefined()
-})
-
-const EVERY_ITEM = {
-	tool: null,
-	kind: null,
-	kindName: null,
-	state: null,
-	checkState: null,
-	cursor: null,
-} as const
-
-const itemsRequest = (
-	narrowed: Readonly<{ tool?: string; kind?: "dashboard" | "slo"; state?: "cannot_move" }>,
-) => ({
-	orgId: ORG,
-	id: MIGRATION_ID,
-	...EVERY_ITEM,
-	...narrowed,
 })
 
 it("stops the migration once the question is answered", async () => {
@@ -495,7 +531,7 @@ it("repeats the reads of a list unless more pages of it are loaded", async () =>
 		[[], true],
 		[["next"], false],
 	] as const) {
-		const poll = PollMigration.make({ readsItems })
+		const poll = PollMigration.make({ readsItems, readsDays: false })
 		expect(Query.invalidatesEntry(poll, GetMigration, { orgId: ORG, id: null })).toBe(true)
 		expect(Query.invalidatesEntry(poll, ListMigrationItemsPage, itemsRequest({}))).toBe(readsItems)
 		await expect(
@@ -594,13 +630,159 @@ it("shows the past steps of a migration that is over, with what could not move",
 				s.childEmit(Tabs, "migration-steps", TabsEvents.Selected({ value: "history" }))
 				s.expect(HtmlLocator.role("heading", { name: "Your history is in Maple" })).toExist()
 				s.childEmit(Tabs, "migration-steps", TabsEvents.Selected({ value: "check" }))
-				s.expect(Locator.text("80 the same; 4 different, accepted")).toExist()
+				for (const kind of comparedKinds(MIGRATION_AT.finished))
+					s.loaded(
+						"compared",
+						itemsRequest({ kind, state: "created" }),
+						pageOf(MIGRATION_ITEMS, kind),
+					)
+				s.loaded("days", MIGRATION_DAYS)
+				s.expect(Locator.text("80 of 84, 4 different, accepted")).toExist()
 				s.click(button(/^See list/u))
 				s.loaded("cannotMove", itemsRequest({ state: "cannot_move" }), {
 					data: Arr.filter(MIGRATION_ITEMS, ({ state }) => state === "cannot_move"),
 					nextCursor: null,
 				})
 				s.expect(Locator.text("Host map, all regions")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("names the only alert to turn on, above what the check found", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(ALL_THE_SAME, {}, undefined, {
+					items: ALL_THE_SAME_ITEMS,
+					days: ALL_THE_SAME_DAYS,
+				})
+				s.expect(
+					HtmlLocator.role("heading", { name: "Turn on “Checkout error rate” in Maple" }),
+				).toExist()
+				s.expect(Locator.text("and would have fired 3 times in Maple")).toExist()
+				s.expect(button("Turn on alert")).toExist()
+				s.expect(
+					HtmlLocator.role("heading", { name: "Everything in Maple matches Datadog" }),
+				).toExist()
+				s.expect(HtmlLocator.role("table")).toHaveCount(0)
+				s.click(button(/^Dashboards/u))
+				s.expect(HtmlLocator.role("columnheader", { name: "Number furthest apart" })).toExist()
+				s.click(button(/^Dashboards/u))
+				s.expect(HtmlLocator.role("table")).toHaveCount(0)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("shows what is compared so far while the check runs, and opens only that", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.checking)
+				s.expect(Locator.text("Comparing")).toExist()
+				s.click(button(/^Imported history/u))
+				s.expect(Locator.text("29 of 30 the same, not ")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("offers to read the imported days again when that failed", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* Effect.map(
+					HtmlScene.make(seededMigrationPage({}), migrationFixtureProps(ORG)),
+					(scene) => {
+						scene.loaded("migration", ALL_THE_SAME)
+						for (const kind of comparedKinds(ALL_THE_SAME))
+							scene.loaded(
+								"compared",
+								itemsRequest({ kind, state: "created" }),
+								pageOf(ALL_THE_SAME_ITEMS, kind),
+							)
+						scene.loadFailed("days", toLoadFailure(new Error("down")))
+						return scene
+					},
+				)
+				// It does not claim that everything matches.
+				s.expect(
+					HtmlLocator.role("heading", { name: "7 of 7 dashboards and alerts match Datadog" }),
+				).toExist()
+				s.click(button(/^Imported history/u))
+				s.expect(Locator.text("Couldn't load the days")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("counts the days again only while Maple still counts one", () => {
+	for (const readsDays of [true, false]) {
+		const poll = PollMigration.make({ readsItems: true, readsDays })
+		expect(Query.invalidatesEntry(poll, ListMigrationDays, { orgId: ORG, id: MIGRATION_ID })).toBe(
+			readsDays,
+		)
+	}
+})
+
+it("asks for the days again after a failure, and until every day has its records", async () => {
+	const uncounted = Arr.map(ALL_THE_SAME_DAYS, (day) => ({ ...day, maple_records: null }))
+	for (const [days, readsDays] of [
+		[ALL_THE_SAME_DAYS, false],
+		[uncounted, true],
+		[null, true],
+	] as const) {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* Story.make(seededMigrationPage({}), migrationFixtureProps(ORG))
+					s.loaded("migration", ALL_THE_SAME)
+					for (const kind of comparedKinds(ALL_THE_SAME))
+						s.loaded(
+							"compared",
+							itemsRequest({ kind, state: "created" }),
+							pageOf(ALL_THE_SAME_ITEMS, kind),
+						)
+					if (days === null) s.loadFailed("days", toLoadFailure(new Error("down")))
+					else s.loaded("days", days)
+					s.send(MigrationMessage.Ticked({ nowMs: MIGRATION_NOW }))
+					s.expectHas(PollMigration.make({ readsItems: true, readsDays }))
+					s.resolve(PollMigration, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+	}
+})
+
+it("reaches compared items that are not on the first page, and has no numbers for uncounted days", async () => {
+	const uncounted = Arr.map(ALL_THE_SAME_DAYS, (day) => ({ ...day, maple_records: null }))
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* Effect.map(
+					HtmlScene.make(seededMigrationPage({}), migrationFixtureProps(ORG)),
+					(scene) => {
+						scene.loaded("migration", ALL_THE_SAME)
+						for (const kind of comparedKinds(ALL_THE_SAME))
+							scene.loaded("compared", itemsRequest({ kind, state: "created" }), {
+								data: [],
+								nextCursor: kind === "dashboard" ? "next" : null,
+							})
+						scene.loaded("days", uncounted)
+						return scene
+					},
+				)
+				s.click(button(/^Imported history/u))
+				s.expect(Locator.text("0 of 30 the same, 30 not counted yet")).toExist()
+				s.click(button(/^Dashboards/u))
+				s.click(button(/more/u))
+				s.loaded(
+					"compared",
+					{ ...itemsRequest({ kind: "dashboard", state: "created" }), cursor: "next" },
+					pageOf(ALL_THE_SAME_ITEMS, "dashboard"),
+				)
+				s.expect(HtmlLocator.role("table")).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()

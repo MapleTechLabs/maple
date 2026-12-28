@@ -232,8 +232,14 @@ export const BoxHead = (h: H, options: BoxHeadOptions) => {
 		)
 }
 
-/** `body`: what the step is about, in the same box. */
-export const NowBox = (h: H, state: PageState, migration: V2Migration, body: Part | false | null) => {
+/** `body`: what the step is about, in the same box. `detail`: more exact words than the step's own. */
+export const NowBox = (
+	h: H,
+	state: PageState,
+	migration: V2Migration,
+	body: Part | false | null,
+	detail: string | null,
+) => {
 	const next = migration.next_step
 	const text = nowText(next.code, migration, state.clock)
 	const turn = turnOf(next)
@@ -249,7 +255,7 @@ export const NowBox = (h: H, state: PageState, migration: V2Migration, body: Par
 				...turn,
 				note: text.note,
 				title: text.title,
-				detail: text.detail,
+				detail: detail ?? text.detail,
 				className: cn(edge === "live" && "bg-primary-a1", edge === "warn" && "bg-severity-warn-a1"),
 				actions:
 					text.main === null && text.others.length === 0

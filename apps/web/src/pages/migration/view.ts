@@ -21,12 +21,15 @@ import { FINISH_TAB, isOpen, openPrompt, openStepOf, type StepTab, stepTabs } fr
 import { HELP_ENTRIES } from "./help"
 import { type MigrationConfirm, MigrationMessage, TrailStep } from "./messages"
 import { CODE_NOTE, MIGRATION_GUIDE_URL, promptSentence } from "./prompt"
-import { CompareProgress, ReviewRows } from "./view-check"
+import { ReviewRows } from "./view-check"
+import { itemsOf } from "./reads"
 import { HistoryChoice, ImportProgress } from "./view-history"
 import { NowBox, PromptPreview } from "./view-now"
+import { hasResults, onlyAlertDetail } from "./results"
 import { CopyPromptButton, type H, type Part } from "./view-parts"
 import { PastStep } from "./view-past"
 import { OpenSheet } from "./view-sheets"
+import { ResultsPanel } from "./view-results"
 import { ToolsPanel } from "./view-tools"
 import { nowText } from "./words"
 
@@ -42,8 +45,6 @@ const bodyOf = (
 		case "choose_history":
 		case "add_card":
 			return HistoryChoice(h, state, migration)
-		case "checking":
-			return CompareProgress(h, migration)
 		case "review_check":
 			return ReviewRows(h, migration, queries.differing)
 		default:
@@ -301,7 +302,14 @@ export const FollowPage = (h: H, state: PageState, migration: V2Migration, queri
 			VStack(h, { gap: "6", className: "min-w-0" }).children(
 				...(open === null
 					? [
-							NowBox(h, state, migration, bodyOf(h, state, migration, queries)),
+							NowBox(
+								h,
+								state,
+								migration,
+								bodyOf(h, state, migration, queries),
+								onlyAlertDetail(migration, itemsOf(queries.compared), state.clock),
+							),
+							hasResults(migration) && ResultsPanel(h, state, migration, queries),
 							migration.next_step.step === "find" &&
 								migration.tools.length > 0 &&
 								ToolsPanel(h, state, migration, queries.toolItems),

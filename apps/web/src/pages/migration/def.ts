@@ -6,14 +6,15 @@ import { Html } from "effect/ui/html"
 import { Array as Arr, Schema } from "effect"
 import type { BreadcrumbEntry } from "../../breadcrumb"
 import { nativePageProps } from "../../context"
-import { GetMigration, ListMigrationItemsPage } from "../../queries/migration"
+import { GetMigration, ListMigrationDays, ListMigrationItemsPage } from "../../queries/migration"
 import { latestValueOf } from "../../queries/result"
 import { ReadSessionGrants } from "../../queries/session-grants"
 import { MigrationSearch } from "../../route/search"
 import { COPY_FIELDS, ENTRY_COPY } from "./copy-flow"
-import { toolTabs } from "./derive"
+import { importedHistory, openStepOf, toolTabs } from "./derive"
 import type { Clock } from "./format"
-import { ChangeKind, Difference, MigrationConfirm, MigrationMessage, TrailStep } from "./messages"
+import { ChangeKind, Difference, MigrationConfirm, MigrationMessage, ResultRow, TrailStep } from "./messages"
+import { hasResults, kindResult, resultKinds } from "./results"
 
 export const MigrationProps = nativePageProps({ search: MigrationSearch })
 export type MigrationProps = typeof MigrationProps.Type
@@ -38,6 +39,14 @@ export const OpenTool = Schema.Struct({
 })
 export type OpenTool = typeof OpenTool.Type
 
+/** The open row of what the check found. */
+export const OpenResult = Schema.Struct({
+	row: ResultRow,
+	isAll: Schema.Boolean,
+	cursors: Schema.Array(Schema.String),
+})
+export type OpenResult = typeof OpenResult.Type
+
 export const MigrationModel = Schema.Struct({
 	/** The clock, read on entry and on each poll; 0 until then. */
 	nowMs: Schema.Number,
@@ -50,6 +59,7 @@ export const MigrationModel = Schema.Struct({
 	/** The done step that is open in place of what happens now, of the migration it was opened for. */
 	openStep: Schema.NullOr(Schema.Struct({ migrationId: Schema.String, step: TrailStep })),
 	openTool: Schema.NullOr(OpenTool),
+	openResult: Schema.NullOr(OpenResult),
 	sheet: Schema.NullOr(MigrationSheet),
 	/** The open question, about the migration it was asked for. */
 	confirm: Schema.NullOr(Schema.Struct({ migrationId: Schema.String, question: MigrationConfirm })),
@@ -64,6 +74,7 @@ export const ENTRY_MODEL: MigrationModel = {
 	deciding: null,
 	openStep: null,
 	openTool: null,
+	openResult: null,
 	sheet: null,
 	confirm: null,
 }
@@ -108,6 +119,25 @@ const toolPages = (orgId: string, migration: V2Migration | null, open: OpenTool 
 			)
 }
 
+/** What the check found shows: during the check, and when its done step is opened again. */
+const showsResults = (migration: V2Migration, model: Pick<MigrationModel, "openStep">): boolean => {
+	const open = openStepOf(model, migration)
+	return open === null ? hasResults(migration) : open === "check"
+}
+
+/** The compared items of each kind: the first hundred, and what "Load more" asked for in the open row. */
+const comparedPages = (orgId: string, migration: V2Migration | null, model: MigrationModel) => {
+	if (migration === null || !showsResults(migration, model)) return []
+	const { openResult } = model
+	const kinds = Arr.filter(resultKinds(migration), (kind) => kindResult(migration, kind).compared > 0)
+	return Arr.flatMap(kinds, (kind) =>
+		pagesOf(
+			{ orgId, id: migration.id, ...EVERY_ITEM, kind, state: "created" as const },
+			openResult?.row === kind ? openResult.cursors : [],
+		),
+	)
+}
+
 export const MigrationDef = Html.component({
 	name: "MigrationPage",
 	props: MigrationProps,
@@ -124,6 +154,20 @@ export const MigrationDef = Html.component({
 			queryMany: ListMigrationItemsPage,
 			args: ({ props, model, queries }) =>
 				toolPages(props.context.orgId, latestValueOf(queries.migration), model.openTool),
+		},
+		compared: {
+			queryMany: ListMigrationItemsPage,
+			args: ({ props, model, queries }) =>
+				comparedPages(props.context.orgId, latestValueOf(queries.migration), model),
+		},
+		days: {
+			query: ListMigrationDays,
+			args: ({ props, model, queries }) => {
+				const migration = latestValueOf(queries.migration)
+				return migration === null || !showsResults(migration, model) || !importedHistory(migration)
+					? undefined
+					: { orgId: props.context.orgId, id: migration.id }
+			},
 		},
 		/** What the check left. A hundred at a time: the next ones follow once these are decided. */
 		differing: {

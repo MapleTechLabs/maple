@@ -2,6 +2,7 @@
 import { MigrationId } from "@maple/primitives"
 import {
 	V2Migration,
+	V2MigrationDay,
 	V2MigrationItem,
 	V2MigrationSummary,
 	V2MigrationUpdateParams,
@@ -122,10 +123,34 @@ export class ListMigrationItemsPage extends Query.Service<ListMigrationItemsPage
 	)
 }
 
-/** The poll: the migration, and the items the page lists while that is a single read. */
+/** Every imported day with the old tool's count and Maple's. */
+export class ListMigrationDays extends Query.Service<ListMigrationDays>()("maple/ListMigrationDays", {
+	args: { orgId: Schema.String, id: MigrationId },
+	success: Schema.Array(V2MigrationDay),
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [MigrationTag],
+}) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			MapleApiV2Client,
+			(client) =>
+				({ id }) =>
+					client.migrations
+						.listDays({ params: { id }, query: {} })
+						.pipe(Effect.mapBoth({ onSuccess: ({ data }) => data, onFailure: toLoadFailure })),
+		),
+	)
+}
+
+/** The poll: the migration, the items the page lists while that is a single read, and the days still being counted. */
 export class PollMigration extends Command.Service<PollMigration>()("migration/Poll", {
-	args: { readsItems: Schema.Boolean },
-	invalidates: ({ readsItems }) => (readsItems ? [GetMigration, ListMigrationItemsPage] : [GetMigration]),
+	args: { readsItems: Schema.Boolean, readsDays: Schema.Boolean },
+	invalidates: ({ readsItems, readsDays }) => [
+		GetMigration,
+		...(readsItems ? [ListMigrationItemsPage] : []),
+		...(readsDays ? [ListMigrationDays] : []),
+	],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }

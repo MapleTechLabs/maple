@@ -8,12 +8,13 @@ import {
 	TurnOnDifferingAlerts,
 	TurnOnMigrationAlerts,
 } from "../../queries/migration"
-import { latestValueOf } from "../../queries/result"
+import { failureOf, latestValueOf } from "../../queries/result"
 import { AppRoute, hrefOf } from "../../route"
 import { isSameDifference, openPrompt } from "./derive"
 import { lookupOf, type MigrationDef, type MigrationModel } from "./def"
 import { afterCopy, afterPrompt } from "./copy-flow"
 import { type ChangeKind, type CopySource, type MigrationConfirm, OpenHelp } from "./messages"
+import { isStillCounted } from "./results"
 
 type Impl = Parameters<typeof MigrationDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ClickedCopy: unknown }>
@@ -72,12 +73,18 @@ export const migrationUpdate: Update = {
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 	Ticked: ($, { nowMs }) => {
 		const migration = latestValueOf($.queries.migration)
-		const { sheet, openTool } = $.model
+		const { sheet, openTool, openResult } = $.model
 		// "Load more" adds a read per page, and those are not all repeated every few seconds.
 		const hasMore =
-			(sheet?._tag === "CannotMove" && sheet.cursors.length > 0) || (openTool?.cursors.length ?? 0) > 0
+			(sheet?._tag === "CannotMove" && sheet.cursors.length > 0) ||
+			(openTool?.cursors.length ?? 0) > 0 ||
+			(openResult?.cursors.length ?? 0) > 0
+		const days = latestValueOf($.queries.days)
 		const next = $.evolve({ nowMs, prompt: openPrompt($.model, migration) }).run(
-			PollMigration.make({ readsItems: !hasMore }),
+			PollMigration.make({
+				readsItems: !hasMore,
+				readsDays: failureOf($.queries.days) !== null || (days !== null && isStillCounted(days)),
+			}),
 		)
 		// Else the page would go back to the start once this migration is over.
 		return $.props.search.view === "start" && migration !== null && migration.next_step.turn !== "done"
@@ -92,6 +99,7 @@ export const migrationUpdate: Update = {
 			: $.evolve({
 					openStep: step === null ? null : { migrationId: migration.id, step },
 					openTool: null,
+					openResult: null,
 				})
 	},
 	ClickedCopy: ($, { source, sentence }) =>
@@ -199,6 +207,22 @@ export const migrationUpdate: Update = {
 		return openTool === null || openTool.cursors.includes(cursor)
 			? $.model
 			: $.evolve({ openTool: { ...openTool, cursors: [...openTool.cursors, cursor] } })
+	},
+	ToggledResult: ($, { row }) =>
+		$.evolve({
+			openResult: $.model.openResult?.row === row ? null : { row, isAll: false, cursors: [] },
+		}),
+	ClickedAllResults: ($) =>
+		$.model.openResult === null
+			? $.model
+			: $.evolve({ openResult: { ...$.model.openResult, isAll: true } }),
+	ClickedMoreResults: ($, { cursor }) => {
+		const { openResult } = $.model
+		return openResult === null || openResult.cursors.includes(cursor)
+			? $.model
+			: $.evolve({
+					openResult: { ...openResult, isAll: true, cursors: [...openResult.cursors, cursor] },
+				})
 	},
 	OpenedDifference: ($, { difference }) => {
 		const migration = latestValueOf($.queries.migration)

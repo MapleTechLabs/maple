@@ -20,10 +20,11 @@ import {
 	totalUsageLabel,
 } from "./format"
 import type { TrailStep } from "./messages"
-import { CheckResult } from "./view-check"
+import { cannotMoveRows } from "./view-check"
 import { ImportedHistory } from "./view-history"
 import { BoxHead } from "./view-now"
 import { type H, LineRow, type Part, RowList } from "./view-parts"
+import { ResultsPanel } from "./view-results"
 import { ToolsPanel } from "./view-tools"
 import { servicesLiveLabel } from "./words"
 
@@ -123,10 +124,11 @@ const pastOf = (h: H, { clock }: PageState, migration: V2Migration, step: TrailS
 		}
 		case "check": {
 			const finished = migration.check_finished_at
+			const cannotMove = cannotMoveRows(h, migration)
 			return {
 				title: "Your agent compared Maple with your old tools",
 				detail: finished === null ? null : `Finished ${timeLabel(finished, clock)}.`,
-				body: CheckResult(h, migration),
+				body: cannotMove.length === 0 ? null : RowList(h, cannotMove),
 			}
 		}
 	}
@@ -155,6 +157,7 @@ export const PastStep = (
 				}),
 				body,
 			),
+		step === "check" && ResultsPanel(h, state, migration, queries),
 		step === "find" && migration.tools.length > 0 && ToolsPanel(h, state, migration, queries.toolItems),
 	)
 }

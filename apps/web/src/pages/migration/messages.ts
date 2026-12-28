@@ -32,6 +32,10 @@ export type ChangeKind = typeof ChangeKind.Type
 export const TrailStep = Schema.Literals(["connect", "find", "live", "history", "check"])
 export type TrailStep = typeof TrailStep.Type
 
+/** A row of what the check found: a kind of item, or the imported history. */
+export const ResultRow = Schema.Union([MigrationItemKind, Schema.Literal("history")])
+export type ResultRow = typeof ResultRow.Type
+
 /** Items that differ for one reason: a person decides about them at once. */
 export const Difference = Schema.Struct({
 	kind: MigrationItemKind,
@@ -86,6 +90,11 @@ export const MigrationMessage = UiSchema.TaggedEnum({
 	/** All entries of the open tab, not only the first few. */
 	ClickedShowAll: {},
 	ClickedMoreToolItems: { cursor: Schema.String },
+	/** Opens a row of what the check found, or closes it. */
+	ToggledResult: { row: ResultRow },
+	/** All entries of the open row, not only the first few. */
+	ClickedAllResults: {},
+	ClickedMoreResults: { cursor: Schema.String },
 	/** Turns on the alerts of the open sheet although they fire differently. */
 	ClickedTurnOnDiffering: {
 		items: Schema.Array(Schema.Struct({ id: Schema.String, checked_at: Schema.String })),

@@ -10,6 +10,7 @@ import {
 	ChangeMigration,
 	CopyMigrationPrompt,
 	GetMigration,
+	ListMigrationDays,
 	ListMigrationItemsPage,
 	PollMigration,
 	RefreshMigration,
@@ -71,6 +72,7 @@ export const MigrationPageNoDeps = MigrationDef.make(migrationPageImpl)
 export const MigrationPage = MigrationPageNoDeps.pipe(
 	Component.provide([
 		GetMigration.layer,
+		ListMigrationDays.layer,
 		ListMigrationItemsPage.layer,
 		ReadSessionGrants.layer,
 		PollMigration.layer,
