@@ -1,10 +1,11 @@
+import { Array as Arr } from "effect"
 import { expect, it } from "vitest"
 import { promqlRowsForDisplay } from "./rows"
 
 it("a table shows the series the query returns now, a chart every series of the range", () => {
 	const series = (sku: string, ...times: ReadonlyArray<number>) => ({
 		labels: { sku },
-		points: times.map((t) => ({ t, v: t })),
+		points: Arr.map(times, (t) => ({ t, v: t })),
 	})
 	const result = {
 		resultType: "matrix" as const,
