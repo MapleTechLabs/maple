@@ -38,6 +38,8 @@ export type HeaderInputs<M> = Readonly<{
 	summary: HostSummary
 	hostName: string
 	nowMs: number
+	/** The window's end: a host is judged as of what the page shows, as the hosts list does. */
+	referenceTime: string
 	timeSearch: TimeSearch
 	timeZone: string
 	canWiden: boolean
@@ -120,7 +122,7 @@ export const HostDetailHeader = <M>(h: Html.H<M>, inputs: HeaderInputs<M>): Host
 		mono: true,
 		meta,
 		trailing: Arr.filter(
-			[HostStatusBadge(h, { lastSeen: summary.lastSeen, referenceMs: inputs.nowMs })],
+			[HostStatusBadge(h, { lastSeen: summary.lastSeen, referenceMs: inputs.referenceTime })],
 			Predicate.isNotNull,
 		),
 	})
