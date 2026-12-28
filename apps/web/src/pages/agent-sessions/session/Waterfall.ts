@@ -12,7 +12,7 @@ import {
 } from "@maple/agent-sessions"
 import type { AiSessionSpan } from "@maple/domain/http"
 import { shortId } from "@maple/ui/lib/ids"
-import { EMPTY_VALUE, formatDuration } from "@maple/ui/lib/format"
+import { EMPTY_VALUE, formatDuration, pluralize } from "@maple/ui/lib/format"
 import { formatSessionDuration } from "@maple/ui/lib/replay-format"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge, Separator } from "@maple/views/kit/Display"
@@ -86,8 +86,7 @@ const TurnToggle = (h: H, row: TurnRow, isCollapsed: boolean) =>
 			row.turn.failed && FailedBadge(h),
 			isCollapsed &&
 				Badge(h, { variant: "muted", pill: true, size: "xs", className: "tabular-nums" }).children(
-					String(row.visibleCount),
-					" spans",
+					`${row.visibleCount} ${pluralize(row.visibleCount, "span")}`,
 				),
 		)
 
