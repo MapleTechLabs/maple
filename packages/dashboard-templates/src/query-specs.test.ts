@@ -267,4 +267,11 @@ describe("dashboard template query specs", () => {
 			spaceAggregation: "sum",
 		})
 	})
+
+	it("draws one line per host and mount for filesystem use", () => {
+		expect(queriesOf("host-metrics", "filesystem")[0]?.groupBy).toEqual([
+			"resource.host.name",
+			"attr.mountpoint",
+		])
+	})
 })
