@@ -535,11 +535,16 @@ export class SupabaseConnectionService extends Context.Service<
 								error: summarizeCause(cause),
 							}).pipe(
 								Effect.andThen(
+									// Maple's own database failing keeps its error; only a defect gets this one.
 									Effect.fail(
-										new IntegrationsUpstreamError({
-											message:
-												"Couldn't sync the Supabase projects. Try again in a minute.",
-										}),
+										Option.getOrElse(
+											Cause.findErrorOption(cause),
+											() =>
+												new IntegrationsUpstreamError({
+													message:
+														"Couldn't sync the Supabase projects. Try again in a minute.",
+												}),
+										),
 									),
 								),
 							),

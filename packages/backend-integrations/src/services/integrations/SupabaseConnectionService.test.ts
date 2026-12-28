@@ -154,7 +154,7 @@ describe("SupabaseConnectionService", () => {
 				executeSql(testDb, "ALTER TABLE supabase_projects RENAME TO supabase_projects_gone"),
 			)
 			const failed = yield* Effect.flip((yield* SupabaseConnectionService).sync(ORG))
-			assert.include(failed.message, "Couldn't sync")
+			assert.strictEqual(failed._tag, "@maple/http/errors/IntegrationsPersistenceError")
 		}).pipe(Effect.provide(makeLayer(testDb, fake)))
 	})
 
