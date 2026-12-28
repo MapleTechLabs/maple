@@ -137,6 +137,15 @@ const settleApproval = (model: ChatModel, toolCallId: string, outcome?: "applied
 		: { ...settled, resolvedApprovals: { ...settled.resolvedApprovals, [toolCallId]: outcome } }
 }
 
+/**
+ * Reads the saved decision a card is still asking for. While a send has no answer yet, a reload would
+ * drop its bubble or its reply: the next click reads it instead.
+ */
+const reloadDecided = (model: ChatModel, toast: ChatToast): ChatStep =>
+	Arr.some(model.messages, (entry) => entry.id === localIdOf(model.sendGeneration))
+		? stepOf(model, { toast })
+		: reload(model, toast)
+
 const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 	switch (message._tag) {
 		case "SucceededLoadHistory": {
@@ -334,8 +343,9 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 						: { type: "success", title: "Probe approved. Checking for evidence." },
 				)
 			return message.isError
-				? stepOf(settleApproval(model, toolCallId), {
-						toast: { type: "error", title: message.content || `Couldn't apply ${tool}` },
+				? reloadDecided(settleApproval(model, toolCallId), {
+						type: "error",
+						title: message.content || `Couldn't apply ${tool}`,
 					})
 				: stepOf(settleApproval(model, toolCallId, "applied"), {
 						toast: { type: "success", title: "Change applied" },
@@ -351,13 +361,7 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 				description: message.reason,
 			}
 			const settled = settleApproval(model, message.toolCallId)
-			// The saved thread has the decision this card is still asking for. While a send has no answer
-			// yet, a reload would drop its bubble or its reply: the next click reads it instead.
-			const isSending = Arr.some(
-				model.messages,
-				(entry) => entry.id === localIdOf(model.sendGeneration),
-			)
-			return message.isOutdated && !isSending ? reload(settled, toast) : stepOf(settled, { toast })
+			return message.isOutdated ? reloadDecided(settled, toast) : stepOf(settled, { toast })
 		}
 	}
 }

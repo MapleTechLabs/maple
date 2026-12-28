@@ -355,6 +355,19 @@ test("chat conversation", () => {
 		)
 		expect.soft(applied.model.resolvedApprovals).toEqual({ c4: "applied" })
 		expect.soft(applied.toast).toEqual({ type: "success", title: "Change applied" })
+		// a change that ran and failed was decided: the saved thread takes the buttons away
+		const broke = step(
+			deciding.model,
+			Message.SucceededDecideApproval({
+				toolCallId: "c4",
+				tool: "update_alert_rule",
+				decision: "approve",
+				isError: true,
+				content: "No rule has that id",
+			}),
+		)
+		expect.soft(broke.toast).toEqual({ type: "error", title: "No rule has that id" })
+		expect.soft(names(broke.commands)).toEqual(["chat/LoadHistory"])
 		// a refusal says why, and one a colleague caused shows what they decided
 		const failed = {
 			toolCallId: "c4",
