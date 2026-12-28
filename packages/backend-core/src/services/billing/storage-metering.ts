@@ -8,12 +8,15 @@ import {
 	Number as Num,
 	Array as Arr,
 	Clock,
+	Config,
 	Context,
 	DateTime,
 	Effect,
+	Option,
 	Record as Rec,
 	Result,
 	Schema,
+	String as Str,
 	Tuple,
 } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
@@ -307,8 +310,18 @@ export const meterStorage = Effect.fn("StorageMetering.meter")(function* (nowMs:
 	return { charges: accepted.length, failed, unmetered, storedGb: storedGbTotal, pruned }
 })
 
+/** A PR preview's orgs do not exist in Autumn. Only a named preview is skipped, so an unset environment still bills. */
+const isPreviewDeployment = Config.option(Config.String("MAPLE_ENVIRONMENT")).pipe(
+	Effect.map(Option.exists(Str.startsWith("pr-"))),
+	Effect.orElseSucceed(() => false),
+)
+
 /** The hourly tick: bills for `METERING_HOURS` from `SETTLE_MS` past midnight UTC, else does nothing. */
 export const runStorageMetering = Effect.gen(function* () {
+	if (yield* isPreviewDeployment) {
+		yield* Effect.annotateCurrentSpan({ "maple.storage_metering.outcome": "preview" })
+		return
+	}
 	const nowMs = yield* Clock.currentTimeMillis
 	const sinceMidnightMs = Num.subtract(nowMs, utcDayStart(nowMs))
 	if (
