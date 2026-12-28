@@ -145,6 +145,19 @@ describe("SupabaseConnectionService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, fake)))
 	})
 
+	it.effect("a sync that broke on Maple's side does not blame a slow Supabase", () => {
+		const testDb = createTestDb(trackedDbs)
+		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
+		return Effect.gen(function* () {
+			yield* finalize(fake)
+			yield* Effect.promise(() =>
+				executeSql(testDb, "ALTER TABLE supabase_projects RENAME TO supabase_projects_gone"),
+			)
+			const failed = yield* Effect.flip((yield* SupabaseConnectionService).sync(ORG))
+			assert.include(failed.message, "Couldn't sync")
+		}).pipe(Effect.provide(makeLayer(testDb, fake)))
+	})
+
 	it.effect("connect binds the granted organization, creates its source and discovers its projects", () =>
 		Effect.gen(function* () {
 			{

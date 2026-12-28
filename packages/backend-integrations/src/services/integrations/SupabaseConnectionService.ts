@@ -523,7 +523,6 @@ export class SupabaseConnectionService extends Context.Service<
 			)
 		})
 
-		/** Best effort: a failed or slow discovery still leaves the connection for the cron. */
 		/** A discovery someone waits on, so one that listed nothing says why instead of looking done. */
 		const discoverNow = (orgId: OrgId) =>
 			discoverOrg(orgId).pipe(
@@ -534,7 +533,16 @@ export class SupabaseConnectionService extends Context.Service<
 						: Effect.logWarning("supabase on-demand discovery failed", {
 								orgId,
 								error: summarizeCause(cause),
-							}).pipe(Effect.as(Option.none<SupabaseDiscoverySummary>())),
+							}).pipe(
+								Effect.andThen(
+									Effect.fail(
+										new IntegrationsUpstreamError({
+											message:
+												"Couldn't sync the Supabase projects. Try again in a minute.",
+										}),
+									),
+								),
+							),
 				),
 				Effect.flatMap(
 					Option.match({
