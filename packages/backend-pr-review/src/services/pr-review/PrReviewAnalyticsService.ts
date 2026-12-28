@@ -361,7 +361,8 @@ export class PrReviewAnalyticsService extends Context.Service<
 								.where(($) => findingFilter(orgId, window, query)($, $.r.authorLogin)),
 						),
 					),
-					// Per pull request reviewed in the window: its first review ever to its merge.
+					// Per pull request reviewed in the window: its first review to its merge. One open longer
+					// than the lookback counts from its first review inside it.
 					dbExecute((db) =>
 						db.run(
 							PG.fromQuery(
