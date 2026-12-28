@@ -275,11 +275,13 @@ const UrlOptions = (h: H, options: EmbedDialogOptions) => {
 
 const EmbedContent = (h: H, options: EmbedDialogOptions) => {
 	const board = boardShareOf(options.shares)
-	const notPublic = isShareExpired(board, options.nowMs)
-		? "expired"
-		: board?.mode === "public"
-			? null
-			: (board?.mode ?? "off")
+	// A board shared with the organization keeps its expiry, which is not why embeds do not work.
+	const notPublic =
+		board?.mode !== "public"
+			? (board?.mode ?? "off")
+			: isShareExpired(board, options.nowMs)
+				? "expired"
+				: null
 	const share = chartShareOf(options.shares, options.widgetId)
 	const error = options.listError ?? options.error
 	const url = share === undefined ? "" : embedUrl(options.origin, share.token, options.link)
