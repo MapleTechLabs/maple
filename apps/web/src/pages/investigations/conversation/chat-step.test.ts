@@ -404,6 +404,9 @@ test("a reply cut at the step limit says so until the next message", () => {
 	expect(ended("stop").isCutShort).toBe(false)
 	const cut = ended("max-steps")
 	expect(cut.isCutShort).toBe(true)
+	// A later failure is what the notice must say.
+	const failed = ended("error", { ...accepted, isCutShort: true })
+	expect([failed.status, failed.isCutShort]).toEqual(["error", false])
 	// A pass that filed its report is done; a report from before the question does not count.
 	const report = ToolPart.make({
 		toolCallId: "d",

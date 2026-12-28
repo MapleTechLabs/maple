@@ -121,7 +121,14 @@ const foldEvent = (model: ChatModel, event: ChatEvent, nowMs: number): ChatModel
 	// Also the text a reload reopened that this turn never wrote to.
 	const messages = Arr.map(next.messages, finalizeStreamingText)
 	return event.reason === "error"
-		? { ...next, messages, status: "error", error: event.error ?? TURN_FAILED_MESSAGE, stream: null }
+		? {
+				...next,
+				messages,
+				status: "error",
+				error: event.error ?? TURN_FAILED_MESSAGE,
+				stream: null,
+				isCutShort: false,
+			}
 		: {
 				...next,
 				messages,
