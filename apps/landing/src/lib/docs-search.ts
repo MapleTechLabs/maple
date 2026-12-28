@@ -58,8 +58,6 @@ export interface SearchHit {
 	snippet: string
 }
 
-const SECTION_CHAR_CAP = 1500
-
 /**
  * Strip markdown/MDX syntax down to searchable plain text while KEEPING code
  * identifiers (env vars, function names, error strings) that users search for.
@@ -132,7 +130,7 @@ export function splitSections(
 		sections.push({
 			heading: current.heading,
 			anchor: current.anchor,
-			text: Str.slice(0, SECTION_CHAR_CAP)(stripMarkdown(Arr.join(current.lines, "\n"))),
+			text: stripMarkdown(Arr.join(current.lines, "\n")),
 		})
 	}
 
@@ -160,7 +158,7 @@ export function splitSections(
 	}
 	flush()
 
-	return { intro: Str.slice(0, SECTION_CHAR_CAP)(stripMarkdown(Arr.join(introLines, "\n"))), sections }
+	return { intro: stripMarkdown(Arr.join(introLines, "\n")), sections }
 }
 
 /** Flatten docs into page + section rows for matching. */
