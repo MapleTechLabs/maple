@@ -234,41 +234,41 @@ export const computeRawSqlChecks = Effect.fnUntraced(function* <T extends QueryT
 			}
 		},
 	)
-	const statements = yield* prepareRawSqlChecks(
-		{
-			sql: source.sql,
-			orgId: tenant.orgId,
-			granularitySeconds: alertWindowBucketSeconds(source.windowMinutes),
-		},
-		windows,
-	).pipe(
-		Effect.mapError(
-			(error) =>
-				new QueryEngineValidationError({
-					message: "Invalid raw SQL alert query",
-					details: [error.message],
-				}),
-		),
-	)
+	const invalidQuery = (error: RawSqlValidationError) =>
+		new QueryEngineValidationError({
+			message: "Invalid raw SQL alert query",
+			details: [error.message],
+		})
+	const { perStatement, statementOver } = yield* prepareRawSqlChecks({
+		sql: source.sql,
+		orgId: tenant.orgId,
+		granularitySeconds: alertWindowBucketSeconds(source.windowMinutes),
+	}).pipe(Effect.mapError(invalidQuery))
+	type Rows = ReadonlyArray<Record<string, unknown>>
+	/** Many groups pass the row cap for many windows at once, not for the one the scheduler reads. */
+	const rowsOver = (
+		over: ReadonlyArray<RawSqlCheckWindow>,
+	): Effect.Effect<Rows, QueryEngineValidationError | WarehouseQueryPathError> =>
+		warehouse
+			.rawSqlQuery(tenant, statementOver(over), {
+				profile: "rawAlert",
+				context: "alertRawChecks",
+				settings: alertQuerySettings(source.intervalMinutes),
+			})
+			.pipe(
+				Effect.catchTag("@maple/http/errors/RawSqlValidationError", (error) =>
+					error.message === RAW_SQL_ROW_CAP_MESSAGE && over.length > 1
+						? Effect.forEach(
+								Arr.chunksOf(over, Math.ceil(Num.divideUnsafe(over.length, 4))),
+								rowsOver,
+							).pipe(Effect.map(Arr.flatten))
+						: Effect.fail(invalidQuery(error)),
+				),
+			)
 	const observed = yield* Effect.forEach(
-		statements,
-		Effect.fnUntraced(function* (sql) {
-			const rows = yield* warehouse
-				.rawSqlQuery(tenant, sql, {
-					profile: "rawAlert",
-					context: "alertRawChecks",
-					settings: alertQuerySettings(source.intervalMinutes),
-				})
-				.pipe(
-					Effect.catchTag("@maple/http/errors/RawSqlValidationError", (error) =>
-						Effect.fail(
-							new QueryEngineValidationError({
-								message: "Invalid raw SQL alert query",
-								details: [error.message],
-							}),
-						),
-					),
-				)
+		Arr.chunksOf(windows, perStatement),
+		Effect.fnUntraced(function* (over) {
+			const rows = yield* rowsOver(over)
 			const byCheck = Arr.groupBy(rows, (row) => String(row["maple_check"]))
 			return yield* Effect.forEach(
 				Rec.toEntries(byCheck),

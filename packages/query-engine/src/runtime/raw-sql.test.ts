@@ -45,14 +45,15 @@ it.effect("asks one alert query over many windows, each for itself", () =>
 		}))
 		const sql = "SELECT count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)"
 		const { orgId, granularitySeconds } = baseInput
-		const [first, second, ...rest] = yield* prepareRawSqlChecks(
-			{ sql, orgId, granularitySeconds },
-			windows,
-		)
-		assert.lengthOf(rest, 0)
-		assert.lengthOf(Str.split("UNION ALL")(first ?? ""), 100)
-		assert.lengthOf(Str.split("UNION ALL")(second ?? ""), 50)
-		const last = Str.split("UNION ALL")(second ?? "")[49] ?? ""
+		const { perStatement, statementOver } = yield* prepareRawSqlChecks({
+			sql,
+			orgId,
+			granularitySeconds,
+		})
+		assert.strictEqual(perStatement, 100)
+		const branches = Str.split("UNION ALL")(statementOver(windows))
+		assert.lengthOf(branches, 150)
+		const last = branches[149] ?? ""
 		assert.include(last, "SELECT 149 AS maple_check, *")
 		assert.include(last, "toDateTime('start 149')")
 		assert.include(last, "toDateTime('end 149')")

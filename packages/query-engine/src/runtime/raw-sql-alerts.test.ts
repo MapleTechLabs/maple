@@ -1,10 +1,54 @@
 import { assert, it } from "@effect/vitest"
 import { MAX_RAW_SQL_ALERT_GROUPS, MAX_RAW_SQL_GROUP_KEY_LENGTH } from "@maple/domain/raw-sql"
 import { ENGINE_UNGROUPED_GROUP_KEY } from "@maple/query-client"
-import { Array as Arr, Result, String as Str } from "effect"
-import { rawSqlRowsToObs } from "./raw-sql-alerts"
+import { OrgId } from "@maple/domain"
+import { RawSqlValidationError } from "@maple/domain/http/query-engine"
+import { Array as Arr, Effect, Result, String as Str } from "effect"
+import { RAW_SQL_ROW_CAP_MESSAGE } from "./raw-sql"
+import { computeRawSqlChecks, rawSqlRowsToObs } from "./raw-sql-alerts"
 
 const start = "2026-01-01 00:00:00"
+
+it.effect("replays fewer checks at once when many groups pass the row cap", () =>
+	Effect.gen(function* () {
+		const asked: Array<number> = []
+		const observations = yield* computeRawSqlChecks(
+			{
+				rawSqlQuery: (_, sql) => {
+					const checks = Arr.fromIterable(Str.matchAll(/SELECT (\d+) AS maple_check/g)(sql))
+					asked.push(checks.length)
+					return checks.length > 3
+						? Effect.fail(
+								new RawSqlValidationError({
+									code: "ResourceLimit",
+									message: RAW_SQL_ROW_CAP_MESSAGE,
+								}),
+							)
+						: Effect.succeed(
+								Arr.map(checks, ([, at]) => ({
+									maple_check: Number(at),
+									group: "a",
+									value: 1,
+								})),
+							)
+				},
+				compiledQuery: () => Effect.die("unused"),
+				compiledQueryWithCapabilities: () => Effect.die("unused"),
+			},
+			{ orgId: OrgId.make("org_abc") },
+			{
+				kind: "raw_sql",
+				sql: "SELECT ServiceName AS group, count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp) GROUP BY group",
+				windowMinutes: 5,
+				intervalMinutes: 1,
+			},
+			{ startTime: start, endTime: "2026-01-01 00:09:00", reducer: "identity" },
+			60_000,
+		)
+		assert.deepStrictEqual(asked, [10, 3, 3, 3, 1])
+		assert.lengthOf(Arr.dedupe(Arr.map(observations, ({ bucket }) => bucket)), 10)
+	}),
+)
 
 it("raw SQL alert rows", () => {
 	{

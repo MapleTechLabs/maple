@@ -297,12 +297,11 @@ const CHECK_END = "maple_check_end"
 const CHECKS_PER_STATEMENT = 100
 
 /**
- * Statements that evaluate an alert query over many windows, each row naming its window in
- * `maple_check`. Every branch is the statement the scheduler would run for that window.
+ * Evaluates an alert query over up to `perStatement` windows in one statement, each row naming its
+ * window in `maple_check`. Every branch is the statement the scheduler would run for that window.
  */
 export const prepareRawSqlChecks = Effect.fn("RawSql.prepareChecks")(function* (
 	input: Pick<PrepareRawSqlInput, "sql" | "orgId" | "granularitySeconds">,
-	windows: ReadonlyArray<RawSqlCheckWindow>,
 ) {
 	const { sql } = yield* prepareRawSql({
 		...input,
@@ -315,10 +314,10 @@ export const prepareRawSqlChecks = Effect.fn("RawSql.prepareChecks")(function* (
 		minimum: 1,
 		maximum: CHECKS_PER_STATEMENT,
 	})
-	return Arr.map(Arr.chunksOf(windows, perStatement), (chunk) =>
+	const statementOver = (windows: ReadonlyArray<RawSqlCheckWindow>) =>
 		makePreparedRawSqlSql(
 			Arr.join(
-				Arr.map(chunk, ({ atSeconds, startTime, endTime }) => {
+				Arr.map(windows, ({ atSeconds, startTime, endTime }) => {
 					const statement = replaceAllLiteral(
 						replaceAllLiteral(sql, CHECK_START, startTime),
 						CHECK_END,
@@ -328,8 +327,8 @@ export const prepareRawSqlChecks = Effect.fn("RawSql.prepareChecks")(function* (
 				}),
 				"\nUNION ALL\n",
 			),
-		),
-	)
+		)
+	return { perStatement, statementOver }
 })
 
 const encodeJsonOption = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown))
