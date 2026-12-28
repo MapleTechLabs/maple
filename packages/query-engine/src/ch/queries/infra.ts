@@ -192,7 +192,7 @@ function filesystemUsedFractionPoints(hosts: HostFilter) {
 const STALE_MOUNT_SECONDS = 60
 
 /** `argMaxIf(value, orderBy, cond)`: the `value` on the row with the largest `orderBy` matching `cond`. */
-const argMaxIf = <T>(value: CH.Expr<T>, orderBy: CH.Expr<unknown>, cond: CH.Condition): CH.Expr<T> =>
+export const argMaxIf = <T>(value: CH.Expr<T>, orderBy: CH.Expr<unknown>, cond: CH.Condition): CH.Expr<T> =>
 	CH.compileTypedFnCall("argMaxIf", CH.schemaOf<T>(value), value, orderBy, cond)
 
 /**
@@ -1591,7 +1591,8 @@ const nodeCapacityColumns = ($: InfraPoint) => {
 		memoryUsage,
 		memoryAllocatable,
 		memoryUtilization: ratioOrZero(memoryUsage, memoryAllocatable),
-		uptime: maxIfOrZero($.Value, $.MetricName.eq("k8s.node.uptime")),
+		// The newest reading: the highest one is from before a reboot.
+		uptime: argMaxIf($.Value, $.TimeUnix, $.MetricName.eq("k8s.node.uptime")),
 	}
 }
 
