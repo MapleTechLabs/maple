@@ -567,6 +567,17 @@ describe("ScrapeTargetsService", () => {
 			)
 			assert.strictEqual(switched.authType, "planetscale_oauth")
 			assert.isFalse(switched.hasCredentials)
+
+			const refused = yield* service
+				.update(
+					asOrgId("org_1"),
+					switched.id,
+					new UpdateScrapeTargetRequest({ authCredentials: JSON.stringify({ token: "t" }) }),
+				)
+				.pipe(Effect.flip)
+			assert.include(refused.message, "takes no credentials")
+			// Not every type that takes credentials fits a PlanetScale target.
+			assert.notInclude(refused.message, "bearer")
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
