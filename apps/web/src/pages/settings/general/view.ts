@@ -38,11 +38,11 @@ type Ctx = Readonly<{ model: GeneralTabModel; props: GeneralTabProps; queries: G
 
 const NO_ORG = "Select or create an organization to manage its settings."
 
-/** What deleting an organization does, checked against `OrganizationDeletionService.delete`. */
+/** What deleting an organization does, checked against `OrganizationDeletionService.delete` and `queueOrgErasures`. */
 const DELETION_FACTS = [
 	{
 		key: "Deleted",
-		value: "Dashboards and share links, alert rules and destinations, API and ingest keys, MCP connections, integrations, error issues, scrape targets, code reviews and the data platform connection.",
+		value: "Telemetry, session replays and source maps stored by Maple, dashboards and share links, alert rules and destinations, API and ingest keys, MCP connections, integrations, error issues, investigations, scrape targets, code reviews and the data platform connection. Stored telemetry goes in the background after you delete.",
 		isDestructive: true,
 	},
 	{
@@ -50,10 +50,9 @@ const DELETION_FACTS = [
 		value: "Maple revokes its access where the vendor allows it (chat apps, OAuth connections, log drains and webhooks); the GitHub App stays installed until you remove it in GitHub.",
 		isDestructive: false,
 	},
-	{ key: "Ages out", value: "Telemetry already sent, under its retention.", isDestructive: false },
 	{
 		key: "Kept",
-		value: "The audit log, billing records, and some history and settings: investigations, anomaly history, AI triage and escalation settings, attribute mappings and sampling.",
+		value: "The audit log, billing records, and some history and settings: anomaly history, AI triage and escalation settings, attribute mappings and sampling.",
 		isDestructive: false,
 	},
 ] as const
