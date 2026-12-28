@@ -1,6 +1,7 @@
 import {
 	CHART_DISPLAY_LINE,
 	buildPortableDashboard,
+	combineWhere,
 	makeQueryBuilderBreakdownDataSource,
 	makeQueryBuilderTimeseriesDataSource,
 	makeQueryDraft,
@@ -13,7 +14,8 @@ import type { TemplateDefinition, WidgetDef } from "@maple/dashboard-templates/t
 import { makeRouteDataSource } from "@maple/widgets/dashboard"
 
 function widgets(serviceName?: string): WidgetDef[] {
-	const where = serviceWhereClause(serviceName)
+	// Without a kind, database calls and internal functions rank as endpoints.
+	const where = combineWhere('span.kind = "Server"', serviceWhereClause(serviceName))
 	return [
 		{
 			id: "top-endpoints-throughput",

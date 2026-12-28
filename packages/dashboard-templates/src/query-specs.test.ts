@@ -241,4 +241,12 @@ describe("dashboard template query specs", () => {
 			}),
 		)
 	})
+
+	it("ranks only server spans as HTTP endpoints", () => {
+		const where = Arr.map(
+			["top-endpoints-throughput", "slowest-endpoints", "endpoint-error-rate"],
+			(widget) => queriesOf("http-endpoints", widget)[0]?.whereClause,
+		)
+		expect(Arr.dedupe(where)).toEqual(['span.kind = "Server"'])
+	})
 })
