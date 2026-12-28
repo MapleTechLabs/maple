@@ -29,6 +29,14 @@ describe("costWindow", () => {
 		expect(shownDays(broken, "Asia/Tokyo")).toEqual(broken)
 	})
 
+	it("reads the preset's window for a link whose bounds do not parse", () => {
+		const preset = costWindow({ preset: "30d", snap: true }, NOW)
+		const link = (startTime: string, endTime: string) =>
+			costWindow({ preset: "30d", snap: true, startTime, endTime }, NOW)
+		expect(link("soon", "later")).toEqual(preset)
+		expect(link("", "2026-12-07 23:59:59")).toEqual(preset)
+	})
+
 	it("leaves a preset without bounds", () => {
 		expect(pickedDays({ startTime: undefined, endTime: undefined }, "Asia/Tokyo")).toEqual({
 			startTime: undefined,

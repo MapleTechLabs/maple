@@ -23,6 +23,7 @@ import {
 	getCostTimeseries,
 	getCostTotals,
 } from "@maple/web-data/warehouse/cost"
+import { explicitBounds } from "@maple/web-data/lib/time-range"
 import { Clock, Effect, Schema, Option, String as Str } from "effect"
 import { resolveWindow, TimeWindow, type WindowRequest } from "../data/time-range"
 import { readRecentServiceNames } from "../pages/alerts/model/shared/services"
@@ -39,7 +40,8 @@ export const CostLinksTag = Query.Tag("cost/links")
 /** The UTC days a range names, as cost is kept by UTC day: the same for every viewer of a link. */
 export const costWindow = (request: Omit<WindowRequest, "timeZone">, nowMs: number): TimeWindow => {
 	const window = resolveWindow({ ...request, timeZone: "UTC" }, nowMs)
-	return request.startTime === undefined || request.endTime === undefined
+	// Bounds that do not parse leave the preset's window, which ends now.
+	return Option.isNone(explicitBounds(request.startTime, request.endTime))
 		? window
 		: {
 				startTime: `${Str.slice(0, 10)(window.startTime)} 00:00:00`,
