@@ -133,12 +133,10 @@ export const persistErrorTickWindow = (
 			// otherwise once it clears PROMOTION_MIN_OCCURRENCES. Promotion returns the ACCUMULATED totals, so a
 			// newly promoted issue opens with the occurrences it earned rather than
 			// just the ones in this window.
-			const promoted = yield* promoteCandidates(
-				tx,
-				input,
-				Arr.filter(rows, (row) => !issueByFingerprint.has(row.fingerprintHash)),
-				windowEnd,
-			)
+			// Preview errors are held back only here: an existing issue still needs the builds they came
+			// from, which tell an old client from a fix that did not hold.
+			const unknown = Arr.filter(rows, (row) => !issueByFingerprint.has(row.fingerprintHash))
+			const promoted = yield* promoteCandidates(tx, input, unknown, windowEnd)
 			const promotedByFingerprint = new Map(Arr.map(promoted, (row) => [row.fingerprintHash, row]))
 
 			const applicable: Array<{

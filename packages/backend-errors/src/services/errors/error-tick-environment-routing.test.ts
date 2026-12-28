@@ -3,7 +3,11 @@ import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ErrorIssueFingerprints, ErrorNotificationPolicies } from "@maple/db/tables"
+import {
+	ErrorFingerprintCandidates,
+	ErrorIssueFingerprints,
+	ErrorNotificationPolicies,
+} from "@maple/db/tables"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import type {
 	NotificationDispatcher,
@@ -15,9 +19,11 @@ import { ErrorsService } from "./ErrorsService"
 import {
 	asDestinationId,
 	asIssueId,
+	asOrgId,
 	backdateResolution,
 	createdDbs,
 	loadIncidentsForIssue,
+	loadIssuesByFingerprint,
 	makeErrorsLayer,
 	ORG,
 	runTicksUntilCaughtUp,
@@ -80,6 +86,132 @@ const seedResolvedIssue = (
 		yield* setResolvedVersions(issueId, resolvedVersions)
 		return issueId
 	})
+
+describe("Error tick and Maple's own previews", () => {
+	const fpPreview = "20000000000000000001"
+	const fpBoth = "20000000000000000002"
+	const fpUnknown = "20000000000000000003"
+	const fpFixed = "20000000000000000004"
+	const all = [fpPreview, fpBoth, fpUnknown, fpFixed]
+	const rows = Arr.map(all, (fingerprintHash) => scanRow({ fingerprintHash, serviceVersions: ["v2"] }))
+	const seen = (fingerprintHash: string, deploymentEnv: string) => ({
+		fingerprintHash,
+		deploymentEnv,
+		serviceVersions: ["v2"],
+		count: 3,
+	})
+
+	const statesAfterTick = Effect.gen(function* () {
+		tickEnvironments.rows = [
+			seen(fpPreview, "pr-3646"),
+			seen(fpPreview, "pr-3712"),
+			seen(fpBoth, "pr-3646"),
+			seen(fpBoth, "production"),
+			seen(fpFixed, "pr-3646"),
+		]
+		const errors = yield* ErrorsService
+		yield* TestClock.setTime(TICK_MS)
+		yield* seedResolvedIssue(fpFixed)
+		yield* errors.runTick
+		return yield* Effect.forEach(all, (hash) =>
+			Effect.map(loadIssuesByFingerprint(hash), (issues) => issues[0]?.workflowState ?? "none"),
+		)
+	})
+
+	it.effect("opens no issue for an error only previews saw, and keeps existing issues up to date", () =>
+		Effect.gen(function* () {
+			assert.deepStrictEqual(yield* statesAfterTick, ["none", "triage", "triage", "regressed"])
+			// Its build is recorded, so the same preview is not read as a failed fix later.
+			const [existing] = yield* loadIssuesByFingerprint(fpFixed)
+			assert.include(existing?.seenVersionsJson ?? [], "v2")
+		}).pipe(
+			Effect.provide(
+				makeErrorsLayer(
+					() => rows,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					ORG,
+				),
+			),
+		),
+	)
+
+	it.effect("keeps the occurrences an error had before a window only previews saw", () =>
+		Effect.gen(function* () {
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(ErrorFingerprintCandidates).values({
+						orgId: ORG,
+						fingerprintHash: fpPreview,
+						serviceName: "checkout-api",
+						exceptionType: "TypeError",
+						exceptionMessage: "boom",
+						errorLabel: "TypeError: boom",
+						topFrame: "",
+						serviceVersionsJson: ["v1"],
+						occurrenceCount: 2,
+						firstSeenAt: 0,
+						lastSeenAt: 0,
+						updatedAt: 0,
+					}),
+				),
+			)
+			assert.strictEqual((yield* statesAfterTick)[0], "none")
+			const [candidate] = yield* database.execute((db) =>
+				db.run(
+					PG.from(ErrorFingerprintCandidates)
+						.select()
+						.where(($) => [$.orgId.eq(ORG), $.fingerprintHash.eq(fpPreview)]),
+				),
+			)
+			assert.strictEqual(candidate?.occurrenceCount, 5)
+			assert.sameMembers([...(candidate?.serviceVersionsJson ?? [])], ["v1", "v2"])
+		}).pipe(
+			Effect.provide(
+				makeErrorsLayer(
+					() => rows,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					ORG,
+				),
+			),
+		),
+	)
+
+	it.effect("keeps opening them for an org that is not the internal one", () =>
+		Effect.gen(function* () {
+			assert.deepStrictEqual(yield* statesAfterTick, ["triage", "triage", "triage", "regressed"])
+		}).pipe(
+			Effect.provide(
+				makeErrorsLayer(
+					() => rows,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					asOrgId("org_internal"),
+				),
+			),
+		),
+	)
+
+	it.effect("keeps opening them when no internal org is set", () =>
+		Effect.gen(function* () {
+			assert.deepStrictEqual(yield* statesAfterTick, ["triage", "triage", "triage", "regressed"])
+		}).pipe(Effect.provide(makeErrorsLayer(() => rows))),
+	)
+})
 
 describe("Error tick environment routing", () => {
 	it.effect("routes QA, UAT, PROD regressions to matching destinations with [ENV] titles", () => {

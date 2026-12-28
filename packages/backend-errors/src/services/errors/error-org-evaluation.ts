@@ -57,6 +57,7 @@ import { toPgText } from "@maple/backend-platform/pg-text"
 import { SYSTEM_ERRORS_AGENT_NAME } from "@maple/domain/system-agents"
 import { InvestigationAlertHooks } from "@maple/backend-errors/investigation-alert-hooks"
 import { Database } from "@maple/backend-platform/DatabaseLive"
+import { Env } from "@maple/backend-platform/Env"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { StackSymbolicator } from "@maple/backend-errors/sourcemaps/StackSymbolicator"
 import { actorRowToDocument, ErrorActorsService } from "./ErrorActorsService"
@@ -104,6 +105,7 @@ const FINGERPRINT_BUMP_GRACE_MS = Num.multiply(7, DAY_MS)
 
 export const makeErrorOrgEvaluation = Effect.gen(function* () {
 	const database = yield* Database
+	const internalOrgId = Option.getOrUndefined((yield* Env).MAPLE_INTERNAL_ORG_ID)
 	const actorService = yield* ErrorActorsService
 	const workflow = yield* ErrorIssueWorkflowService
 	const policies = yield* ErrorPolicyService
@@ -760,6 +762,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 				autoResolveMinutes: ERROR_INCIDENT_AUTO_RESOLVE_MINUTES,
 				claimToken: tickWindow.claimToken,
 				earlyPromotionsPerDay,
+				holdPreviewErrors: orgId === internalOrgId,
 				groupingDigest: Option.isNone(orgGrouping) ? "" : orgGrouping.value.digest,
 				makeIssueId: newErrorIssueId,
 				makeIncidentId: newErrorIncidentId,
