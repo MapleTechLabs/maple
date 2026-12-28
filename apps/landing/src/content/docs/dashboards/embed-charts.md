@@ -138,6 +138,7 @@ Older dashboards can hold charts built on data sources Maple no longer offers, s
 Pick the option that matches how permanent you want it to be:
 
 - **Turn off every embed on the dashboard, reversibly.** Set the dashboard back to **Not shared** (or **Anyone in this organization**) in its Share dialog. Every chart link on it stops working. Set it to **Anyone with the link** again and the same links, and the embeds using them, work again.
+- **Stop them at a set time.** Pick **Link expires** in the dashboard's Share dialog. When the dashboard's link expires, every chart embed on it stops with it, until you pick a new expiry.
 - **Kill one chart's link for good.** Open **Embed chart** on that chart and click **Replace**. The old link never works again, and the dialog shows a new one. Anyone still embedding the chart needs the new link.
 - **Remove one chart's link through the API, without replacing it.** Use a key that has `dashboards:write` (EU organizations use `https://api.eu.maple.dev`):
 

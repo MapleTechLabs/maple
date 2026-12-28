@@ -3,6 +3,7 @@
  * Vercel's API lists. The integration status is `VercelStatus` (`./integrations`), shared with the hub.
  */
 import {
+	VERCEL_DEPLOYMENTS_MAX_LIMIT,
 	VercelAiGatewayResponse,
 	VercelDeploymentSummary,
 	VercelInfraBreakdownRow,
@@ -31,10 +32,11 @@ import {
 	getVercelSpeedInsights,
 	getVercelWebAnalytics,
 } from "@maple/web-data/warehouse/vercel-infra"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Array as Arr, Effect, Option, Schema } from "effect"
 import {
 	BreakdownInput,
 	DEPLOYMENTS_LIMIT,
+	withOlderProduction,
 	FunctionSeriesInput,
 	ProjectInput,
 	SeriesInput,
@@ -182,7 +184,8 @@ export class ReadVercelWebAnalytics extends Query.Service<ReadVercelWebAnalytics
 	)
 }
 
-/** The newest deployments of one project, or of the whole team, from Vercel's API. */
+/** The newest deployments of one project, or of the whole team, newest first: `DEPLOYMENTS_LIMIT` of
+ *  any kind, then the older production ones, which previews would push out and the charts mark. */
 export class ReadVercelDeployments extends Query.Service<ReadVercelDeployments>()(
 	"maple/ReadVercelDeployments",
 	{
@@ -195,20 +198,33 @@ export class ReadVercelDeployments extends Query.Service<ReadVercelDeployments>(
 		Effect.map(
 			MapleInternalApiClient,
 			(client) =>
-				({ projectId }: { readonly projectId?: string | undefined }) =>
-					client.integrations
-						.vercelDeployments({
-							query:
-								projectId === undefined
-									? { limit: DEPLOYMENTS_LIMIT }
-									: { projectId, limit: DEPLOYMENTS_LIMIT },
-						})
-						.pipe(
-							Effect.mapBoth({
-								onSuccess: (response) => response.deployments,
-								onFailure: toLoadFailure,
+				({ projectId }: { readonly projectId?: string | undefined }) => {
+					const scope = Option.match(Option.fromUndefinedOr(projectId), {
+						onNone: () => undefined,
+						onSome: (value) => ({ projectId: value }),
+					})
+					return Effect.all(
+						[
+							client.integrations.vercelDeployments({
+								query: { ...scope, limit: DEPLOYMENTS_LIMIT },
 							}),
-						),
+							client.integrations.vercelDeployments({
+								query: {
+									...scope,
+									limit: VERCEL_DEPLOYMENTS_MAX_LIMIT,
+									target: "production",
+								},
+							}),
+						],
+						{ concurrency: 2 },
+					).pipe(
+						Effect.mapBoth({
+							onSuccess: ([newest, production]) =>
+								withOlderProduction(newest.deployments, production.deployments),
+							onFailure: toLoadFailure,
+						}),
+					)
+				},
 		),
 	)
 }

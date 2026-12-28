@@ -81,7 +81,7 @@ export const V2SloAlerting = Schema.Struct({
 		"Notified when the budget burns fast: 14.4x the sustainable rate over both 1 hour and 5 minutes (page).",
 	),
 	warning_destination_ids: destinationIdsField(
-		"Notified when the budget burns slowly: 6x over both 6 hours and 30 minutes (ticket). A critical incident notifies these too.",
+		"Notified when the budget burns slowly: 6x over both 6 hours and 30 minutes, or 3x over both 24 hours and 2 hours (ticket). A critical incident notifies these too.",
 	),
 }).annotate({
 	identifier: "SloAlerting",

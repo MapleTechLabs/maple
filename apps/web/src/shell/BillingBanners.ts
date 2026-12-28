@@ -8,6 +8,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/k
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
+import { LockedControl } from "@maple/views/kit/LockedControl"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { Array as Arr, Option, String as Str } from "effect"
 import {
@@ -21,6 +22,7 @@ import {
 	hasLapsedPlan,
 	type TrialNotice,
 } from "../kit/billing/plan-gating"
+import { denialReason } from "../kit/session-grants"
 import { AppRoute, hrefOf } from "../route"
 
 // The Clerk-mode billing banners above the page body (Effect UI), as `shell/billing-banners`:
@@ -33,7 +35,8 @@ export interface BillingBannersInputs<M> {
 	readonly isQuotaApproachingDismissed: boolean
 	/** This org's "your data is flowing" ask was dismissed, for good. */
 	readonly isTrialOfferDismissed: boolean
-	/** The viewer may add the card (`billing:manage`): only they get the ask that is not a warning. */
+	/** The viewer may add the card (`billing:manage`): only they get the ask that is not a warning,
+	 *  and the others see the action locked with who can do it. */
 	readonly canManageBilling: boolean
 	readonly nowMs: number
 	readonly onDismissQuota: M
@@ -63,7 +66,26 @@ const banner = <M>(
 const dismiss = <M>(h: Html.H<M>, message: M) =>
 	IconButton(h, { label: "Dismiss" }, [Icon(h, "XmarkIcon")]).on("click", message)
 
-const subscriptionEnded = <M>(h: Html.H<M>, customer: BillingCustomer): Banners<M> => {
+/** `action` for who may manage billing, else its label locked with the reason. */
+const managed = <M>(
+	h: Html.H<M>,
+	canManageBilling: boolean,
+	label: string,
+	action: (label: string) => View.Content<M>,
+): View.Content<M> =>
+	canManageBilling
+		? action(label)
+		: LockedControl(
+				h,
+				denialReason("billing:manage"),
+				Button(h, { size: "sm", isDisabled: true }, [label]),
+			)
+
+const subscriptionEnded = <M>(
+	h: Html.H<M>,
+	customer: BillingCustomer,
+	canManageBilling: boolean,
+): Banners<M> => {
 	if (!hasLapsedPlan(customer)) return []
 	const lapsed = getLapsedPlan(customer)
 	const isTrial = hasEndedNoCardTrial(customer)
@@ -77,9 +99,9 @@ const subscriptionEnded = <M>(h: Html.H<M>, customer: BillingCustomer): Banners<
 					: `${planName ? `Your ${planName} plan has ended.` : "Your plan has ended."} Your existing data is still here, but new telemetry is being rejected until you pick a plan.`,
 			),
 			AlertAction(h).children(
-				LinkButton(h, { size: "sm", href: SELECT_PLAN_HREF }, [
-					isTrial ? "Subscribe" : "Choose a plan",
-				]),
+				managed(h, canManageBilling, isTrial ? "Subscribe" : "Choose a plan", (label) =>
+					LinkButton(h, { size: "sm", href: SELECT_PLAN_HREF }, [label]),
+				),
 			),
 		]),
 	]
@@ -138,14 +160,16 @@ const trialBanner = <M>(h: Html.H<M>, notice: TrialNotice, inputs: BillingBanner
 			AlertTitle(h).children(copy.title),
 			AlertDescription(h).children(copy.body),
 			AlertAction(h, hstackClass({ gap: "2" })).children(
-				LinkButton(
-					h,
-					{
-						size: "sm",
-						variant: notice._tag === "Flowing" ? "outline" : "default",
-						href: BILLING_HREF,
-					},
-					["Add card"],
+				managed(h, inputs.canManageBilling, "Add card", (label) =>
+					LinkButton(
+						h,
+						{
+							size: "sm",
+							variant: notice._tag === "Flowing" ? "outline" : "default",
+							href: BILLING_HREF,
+						},
+						[label],
+					),
 				),
 				notice._tag === "Approaching" && dismiss(h, inputs.onDismissQuota),
 				notice._tag === "Flowing" && dismiss(h, inputs.onDismissTrialOffer),
@@ -154,7 +178,11 @@ const trialBanner = <M>(h: Html.H<M>, notice: TrialNotice, inputs: BillingBanner
 	]
 }
 
-const paymentFailed = <M>(h: Html.H<M>, customer: BillingCustomer, onUpdate: M): Banners<M> =>
+const paymentFailed = <M>(
+	h: Html.H<M>,
+	customer: BillingCustomer,
+	inputs: BillingBannersInputs<M>,
+): Banners<M> =>
 	getPastDueSubscription(customer) === null
 		? []
 		: [
@@ -164,7 +192,9 @@ const paymentFailed = <M>(h: Html.H<M>, customer: BillingCustomer, onUpdate: M):
 						"We couldn't process your most recent payment. Update your payment method to keep your data flowing.",
 					),
 					AlertAction(h).children(
-						Button(h, { size: "sm" }, ["Update payment method"]).on("click", onUpdate),
+						managed(h, inputs.canManageBilling, "Update payment method", (label) =>
+							Button(h, { size: "sm" }, [label]).on("click", inputs.onUpdatePaymentMethod),
+						),
 					),
 				]),
 			]
@@ -187,9 +217,11 @@ const quota = <M>(h: Html.H<M>, customer: BillingCustomer, inputs: BillingBanner
 					: "You're approaching the usage included in your plan. Upgrade for more headroom before you reach the limit.",
 			),
 			AlertAction(h, hstackClass({ gap: "2" })).children(
-				LinkButton(h, { size: "sm", variant: isOver ? "default" : "outline", href: BILLING_HREF }, [
-					isOver ? "Upgrade plan" : "View usage",
-				]),
+				isOver
+					? managed(h, inputs.canManageBilling, "Upgrade plan", (label) =>
+							LinkButton(h, { size: "sm", href: BILLING_HREF }, [label]),
+						)
+					: LinkButton(h, { size: "sm", variant: "outline", href: BILLING_HREF }, ["View usage"]),
 				!isOver && dismiss(h, inputs.onDismissQuota),
 			),
 		]),
@@ -202,8 +234,8 @@ export const BillingBanners = <M>(h: Html.H<M>, inputs: BillingBannersInputs<M>)
 	if (customer === null) return []
 	const notice = getTrialNotice(customer, inputs.nowMs)
 	return [
-		...subscriptionEnded(h, customer),
-		...paymentFailed(h, customer, inputs.onUpdatePaymentMethod),
+		...subscriptionEnded(h, customer, inputs.canManageBilling),
+		...paymentFailed(h, customer, inputs),
 		...(getNoCardTrial(customer, inputs.nowMs) !== null
 			? notice === null
 				? []

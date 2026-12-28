@@ -766,6 +766,8 @@ const HeaderActions = (h: H, model: TracesListModel, props: TracesListProps, que
 						label,
 						selectedPreset: searchPreset(search, DEFAULT_PRESET),
 						presets: PRESET_VALUES,
+						startTime: search.startTime,
+						endTime: search.endTime,
 					},
 					onEmit: (event) =>
 						TimeRangePickerEvents.match(event, {

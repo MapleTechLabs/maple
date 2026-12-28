@@ -1,4 +1,5 @@
 import { AppRoute, hrefOf } from "../route/index"
+import type { WorkloadKind } from "../queries/kubernetes"
 import type { TimeSearch } from "./time-controls"
 import { Array as Arr, Option } from "effect"
 
@@ -31,14 +32,14 @@ export type HostsView = "hosts" | "containers"
 
 export type KubernetesView = "pods" | "workloads" | "nodes" | "services"
 
-const kubernetesViews = (search: TimeSearch): ReadonlyArray<TabLink> => {
+const kubernetesViews = (search: TimeSearch, workloadKind?: WorkloadKind): ReadonlyArray<TabLink> => {
 	const window = pickTimeSearch(search)
 	return [
 		{ id: "pods", title: "Pods", href: hrefOf(AppRoute.InfraKubernetesPods({ search: window })) },
 		{
 			id: "workloads",
 			title: "Workloads",
-			href: hrefOf(AppRoute.InfraKubernetesWorkloads({ search: window })),
+			href: hrefOf(AppRoute.InfraKubernetesWorkloads({ search: { ...window, kind: workloadKind } })),
 		},
 		{ id: "nodes", title: "Nodes", href: hrefOf(AppRoute.InfraKubernetesNodes({ search: window })) },
 		{
@@ -58,14 +59,16 @@ export const kubernetesBreadcrumbs = (
 	view: KubernetesView,
 	search: TimeSearch,
 	trail: ReadonlyArray<Readonly<{ label: string; href?: string }>> = [],
+	/** The workload tab the crumb goes back to; the list opens on deployments without it. */
+	workloadKind?: WorkloadKind,
 ): ReadonlyArray<Readonly<{ label: string; href?: string }>> => {
-	const current = Arr.findFirst(kubernetesViews(search), (candidate) => candidate.id === view)
+	const current = Arr.findFirst(kubernetesViews(search, workloadKind), (candidate) => candidate.id === view)
 	const title = Option.getOrElse(
 		Option.flatMapNullishOr(current, (found) => found.title),
 		() => "",
 	)
 	return [
-		{ label: "Infrastructure", href: "/infra" },
+		{ label: "Infrastructure", href: hrefOf(AppRoute.Infra({ search: pickTimeSearch(search) })) },
 		{ label: "Kubernetes", href: hrefOf(AppRoute.InfraKubernetes({ search: pickTimeSearch(search) })) },
 		trail.length > 0 && Option.isSome(current)
 			? { label: title, href: current.value.href }

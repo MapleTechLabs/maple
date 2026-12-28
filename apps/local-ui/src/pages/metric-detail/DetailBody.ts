@@ -1,6 +1,6 @@
 /** The Local metric detail page's header row and body: the chart section and the per-service breakdown. */
 import type { Html } from "effect/ui/html"
-import { EMPTY_VALUE, formatNumber, formatValueByUnit } from "@maple/ui/lib/format"
+import { countLabel, EMPTY_VALUE, formatNumber, formatValueByUnit, pluralize } from "@maple/ui/lib/format"
 import type { ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Badge } from "@maple/views/kit/Display"
@@ -34,7 +34,7 @@ import { SeriesChart } from "../../kit/SeriesChart"
 import { RefreshButton, TimeRangeSelect } from "../../kit/Toolbar"
 import type { MetricEntry } from "../metrics/catalog"
 import { chartOf, type LocalMetricDetailModel, LocalMetricDetailMessage } from "./def"
-import type { BreakdownRow, SeriesPoint } from "./fetch"
+import { BREAKDOWN_LIMIT, type BreakdownRow, type SeriesPoint } from "./fetch"
 
 type H = Html.H<LocalMetricDetailMessage>
 type Read<A> = AsyncResult.AsyncResult<A, LoadFailure>
@@ -115,11 +115,12 @@ const ChartSection = (h: H, model: LocalMetricDetailModel, inputs: BodyInputs) =
 		HStack(h, { gap: "2", align: "baseline", justify: "between", wrap: true }).children(
 			Heading(h, { level: 3, variant: "subsection" }).children(title, " ", "by service"),
 			Typography(h, { size: "xs", tone: "muted" }).children(
-				entry.serviceNames.length.toLocaleString(),
-				" services ·",
-				" ",
+				countLabel(entry.serviceNames.length, "service"),
+				" · ",
 				formatNumber(entry.dataPointCount),
-				" datapoints · last seen",
+				" ",
+				pluralize(entry.dataPointCount, "datapoint"),
+				" · last seen",
 				" ",
 				Relative(
 					h,
@@ -203,6 +204,11 @@ const BreakdownSection = (h: H, inputs: BodyInputs) => {
 						Arr.map(rows, (row) => BreakdownTableRow(h, row, chartUnit, showSum)),
 					),
 				),
+				entry.serviceNames.length > rows.length &&
+					rows.length >= BREAKDOWN_LIMIT &&
+					Typography(h, { as: "p", size: "xs", tone: "muted", className: "border-t p-2" }).children(
+						`Only the first ${BREAKDOWN_LIMIT} services are shown.`,
+					),
 			)
 	}
 	return h.section

@@ -642,6 +642,8 @@ const HeaderActions = (
 					selectedPreset:
 						search.timePreset ?? (search.startTime === undefined ? preset : undefined),
 					presets: PRESET_VALUES,
+					startTime: search.startTime,
+					endTime: search.endTime,
 				},
 				onEmit: (event) =>
 					TimeRangePickerEvents.match(event, {

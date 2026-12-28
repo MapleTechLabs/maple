@@ -6,7 +6,7 @@ import { Number as Num, Array as Arr, DateTime, Option, Schema } from "effect"
 
 export type RuleCounts = Pick<
 	V2IngestRuleStats["rules"][number],
-	"matched" | "dropped" | "dropped_bytes" | "redacted_values"
+	"matched" | "dropped" | "dropped_bytes" | "redacted_values" | "parse_failed"
 >
 
 const HOUR_MS = 3_600_000
@@ -59,12 +59,18 @@ export const headline = (effect: Effect, counts: RuleCounts): string => {
 		: `${formatNumber(counts.dropped)} dropped`
 }
 
+/** A failed step keeps the log and names itself in maple.parse.error. */
+export const parseFailures = (counts: RuleCounts): string =>
+	counts.parse_failed === 0
+		? "No failed steps"
+		: `${formatNumber(counts.parse_failed)} ${pluralize(counts.parse_failed, "log")} with a failed step`
+
 /**
  * The line under the headline. Bytes are the dropped records' encoded size, which is not always
  * what metering discounts (a converted payload is metered by its original body).
  */
 export const detail = (effect: Effect, counts: RuleCounts): string => {
-	if (effect === "parse") return "Failed steps set maple.parse.error"
+	if (effect === "parse") return parseFailures(counts)
 	// A rule that changed action inside the window names the other effect too.
 	if (effect === "drop") {
 		const bytes = `${formatStorageBytes(counts.dropped_bytes)} dropped`

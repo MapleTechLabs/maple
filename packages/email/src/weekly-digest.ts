@@ -19,6 +19,7 @@ import {
 	fmtNum,
 	fmtScopeLabel,
 	fmtScopeValue,
+	fmtSilentServices,
 	type Delta,
 	type DigestBreakdownRow,
 	type DigestEnvironmentGroup,
@@ -323,10 +324,16 @@ export function renderWeeklyDigest(props: WeeklyDigestProps): string {
 			headline: status.headline,
 		},
 		{
-			biggestMover:
-				status.biggestMover != null
-					? fill(FRAGMENTS.biggestMover, { text: status.biggestMover })
-					: "",
+			biggestMover: Arr.join(
+				Arr.map(
+					Arr.filter(
+						[status.biggestMover, fmtSilentServices(props.silentServices ?? [])],
+						(text): text is string => text !== null,
+					),
+					(text) => fill(FRAGMENTS.biggestMover, { text }),
+				),
+				"",
+			),
 		},
 	)
 
@@ -402,8 +409,8 @@ export function renderWeeklyDigest(props: WeeklyDigestProps): string {
 			summaryRowOne: `${summaryCard("Requests", fmtNum(summary.requests.value), summary.requests.delta)}${summaryCard("Errors", fmtNum(summary.errors.value), summary.errors.delta, true)}`,
 			summaryRowTwo: `${summaryCard(
 				"P95 Latency",
-				fmtLatency(summary.p95Latency.valueMs),
-				summary.p95Latency.delta,
+				summary.requests.value === 0 ? "—" : fmtLatency(summary.p95Latency.valueMs),
+				summary.requests.value === 0 ? { kind: "none" } : summary.p95Latency.delta,
 				true,
 			)}${summaryCard("Data Volume", fmtBytes(summary.dataVolume.valueBytes), summary.dataVolume.delta)}`,
 			breakdownSections: `${breakdownTable("By environment", breakdown.environments)}${breakdownTable("By namespace", breakdown.namespaces)}`,

@@ -1,5 +1,5 @@
 import type { EmailBrand } from "./brand"
-import { Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 /**
  * Markup-free core of the weekly digest: prop types, formatters, and the
  * status/subject derivation. Split out of `weekly-digest.ts` so callers that
@@ -124,6 +124,8 @@ export interface WeeklyDigestProps {
 	series: Array<DigestSeriesPoint>
 	/** Flat list, unhealthiest first — drives the subject/status derivation. */
 	services: Array<DigestService>
+	/** Services with requests last week and none this week, busiest first. */
+	silentServices?: ReadonlyArray<string> | undefined
 	/** The same services, grouped by environment — drives the rendered table. */
 	environmentGroups: Array<DigestEnvironmentGroup>
 	breakdown: {
@@ -191,6 +193,15 @@ export function fmtScopeValue(value: string): string {
 	return value === "" ? "unspecified" : value
 }
 
+const MAX_SILENT_NAMES = 5
+
+/** The banner line naming services that stopped sending requests, or null. */
+export function fmtSilentServices(names: ReadonlyArray<string>): string | null {
+	if (names.length === 0) return null
+	const more = Num.subtract(names.length, MAX_SILENT_NAMES)
+	return `No requests this week from ${Arr.join(Arr.take(names, MAX_SILENT_NAMES), ", ")}${more > 0 ? ` and ${more} more` : ""}`
+}
+
 /** Absolute delta magnitude, clamped — the arrow carries the direction. */
 export function fmtDeltaAbs(delta: number): string {
 	const abs = Math.abs(delta)
@@ -236,6 +247,26 @@ function serviceLabel(service: DigestService, multiEnv: boolean): string {
 	return multiEnv && service.environment !== "" ? `${service.name} (${service.environment})` : service.name
 }
 
+/** This many failed requests are a problem at any traffic. */
+const MIN_FAILED_REQUESTS = 10
+
+/** The highest error rate among services with enough requests, or enough failures, for it to mean something. */
+export const worstServiceOf = <S extends Pick<DigestService, "requests" | "errorRate">>(
+	services: ReadonlyArray<S>,
+): Option.Option<S> =>
+	Arr.reduce(
+		Arr.filter(
+			services,
+			(s) =>
+				s.errorRate > 0 &&
+				(s.requests >= DELTA_MIN_BASE.count ||
+					Num.round(Num.divideUnsafe(Num.multiply(s.requests, s.errorRate), 100), 0) >=
+						MIN_FAILED_REQUESTS),
+		),
+		Option.none<S>(),
+		(worst, s) => (Option.exists(worst, (w) => w.errorRate >= s.errorRate) ? worst : Option.some(s)),
+	)
+
 /**
  * Pure, dependency-free derivation of the week's health verdict. Used both to
  * render the in-email banner and to build the email subject in DigestService,
@@ -250,9 +281,10 @@ export function deriveDigestStatus(props: WeeklyDigestProps): DigestStatus {
 	const p95Delta = summary.p95Latency.delta
 	const multiEnv = new Set(Arr.map(services, (s) => s.environment)).size > 1
 
-	const worstSvc = Arr.reduce(services, { label: "", rate: 0 }, (acc, s) =>
-		s.errorRate > acc.rate ? { label: serviceLabel(s, multiEnv), rate: s.errorRate } : acc,
-	)
+	const worstSvc = Option.match(worstServiceOf(services), {
+		onNone: () => ({ label: "", rate: 0 }),
+		onSome: (s) => ({ label: serviceLabel(s, multiEnv), rate: s.errorRate }),
+	})
 
 	const errorsUp = errorsDelta.kind === "pct" ? errorsDelta.value : 0
 	const p95Up = p95Delta.kind === "pct" ? p95Delta.value : 0
@@ -317,12 +349,27 @@ export function deriveDigestStatus(props: WeeklyDigestProps): DigestStatus {
 							subject: `p95 latency up ${fmtDeltaAbs(p95Up)}`,
 						}
 
+	// An org can send logs and metrics without traces, and requests come from traces.
+	const { ingestion } = props
+	const untraced =
+		reqs === 0 && ingestion.traces === 0 && Num.sum(ingestion.logs, ingestion.metrics) > 0
+			? Arr.join(
+					[
+						...(ingestion.logs > 0 ? [`${fmtNum(ingestion.logs)} logs`] : []),
+						...(ingestion.metrics > 0 ? [`${fmtNum(ingestion.metrics)} metrics`] : []),
+					],
+					" and ",
+				)
+			: null
+
 	let headline: string
 	if (level === "healthy") {
 		headline =
-			reqs > 0
-				? `Smooth week — ${fmtNum(reqs)} requests, ${errDir}.`
-				: "Quiet week — not much traffic this period."
+			untraced !== null
+				? `${untraced} arrived, but no traces, so there are no requests to report.`
+				: reqs > 0
+					? `Smooth week — ${fmtNum(reqs)} requests, ${errDir}.`
+					: "Quiet week — not much traffic this period."
 	} else {
 		const lead = level === "watch" ? "Heads up" : "Action needed"
 		headline = `${lead} — ${cause.headline}.`
@@ -335,7 +382,7 @@ export function deriveDigestStatus(props: WeeklyDigestProps): DigestStatus {
 
 	let subject: string
 	if (level === "healthy") {
-		subject = `${brand} · ${fmtNum(reqs)} requests, ${errDir}`
+		subject = `${brand} · ${untraced ?? `${fmtNum(reqs)} requests, ${errDir}`}`
 	} else if (level === "watch") {
 		subject = `${brand} · Heads up: ${cause.subject}`
 	} else {

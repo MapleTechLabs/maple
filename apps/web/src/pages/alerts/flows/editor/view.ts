@@ -98,7 +98,10 @@ const TitleOf = (h: H, v: EditorView) =>
 				.on("blur", Msg.FinishedRename())
 				.on(
 					"keydown",
-					({ key }) => (key === "Enter" || key === "Escape" ? Msg.FinishedRename() : undefined),
+					({ key, composing }) =>
+						!composing && (key === "Enter" || key === "Escape")
+							? Msg.FinishedRename()
+							: undefined,
 					{
 						preventDefault: true,
 					},

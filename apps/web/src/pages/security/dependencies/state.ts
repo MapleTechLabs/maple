@@ -1,8 +1,9 @@
 /** The Dependencies page's reads as the views see them: what to draw, the grants, the clock. */
 import * as Policy from "@maple/domain/policy"
-import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"
 import { AsyncResult } from "effect/reactivity"
+import { failureOf, valueOf } from "../kit/held"
 import {
 	routeOf,
 	type DependenciesModel,
@@ -32,6 +33,7 @@ export const initialModel: DependenciesModel = {
 	shownRows: PAGE_ROWS,
 	requestingScans: [],
 	pendingScans: [],
+	runningScans: "",
 	selectedId: null,
 	isSheetOpen: false,
 	reason: Field.init(),
@@ -39,17 +41,7 @@ export const initialModel: DependenciesModel = {
 	savingStatus: null,
 }
 
-const failureOf = <A>(result: Result<A>): LoadFailure | null =>
-	AsyncResult.matchWithError(result, {
-		onInitial: () => null,
-		onSuccess: () => null,
-		onError: (error): LoadFailure | null => error,
-		onDefect: (defect): LoadFailure | null => toLoadFailure(defect),
-	})
-
-const valueOf = <A>(result: Result<A>): A | null => (AsyncResult.isSuccess(result) ? result.value : null)
-
-/** Either read failing fails the tab; it shows once both are in. A refresh keeps the last answer. */
+/** A read with nothing to show fails the tab; it shows once both are in. A refresh keeps the last answer. */
 export const pageStateOf = (reads: Reads): PageState => {
 	const failure = failureOf(reads.repositories) ?? failureOf(reads.findings)
 	if (failure !== null) return { _tag: "Failed", failure }

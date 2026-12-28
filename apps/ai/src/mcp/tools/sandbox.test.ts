@@ -330,6 +330,18 @@ describe("the sandbox tools", () => {
 				assert.strictEqual(output.totalLines, 10)
 			}
 			{
+				// refuses a start past the file's last line, naming how long the file is
+				const past = yield* failure(
+					"sandbox_read_file",
+					{ repository: "octo/shop", path: "src/a.ts", start_line: 500 },
+					{ readFile: () => Effect.succeed(ok("__MAPLE_TOTAL_LINES__ 100\n")) },
+				)
+				assert.include(
+					invalidInput(past, "start_line"),
+					"start_line 500 is past the end of 'src/a.ts', which has 100 lines.",
+				)
+			}
+			{
 				// reports an inverted line range and an unreadable file against the parameter to fix
 				const never = () => Effect.die("the tool should have refused before calling the service")
 				const inverted = yield* failure(

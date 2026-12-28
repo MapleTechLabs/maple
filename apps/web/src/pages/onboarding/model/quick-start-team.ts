@@ -44,8 +44,7 @@ export const selfHostedTeam = (): Team =>
 
 export const loadingTeam = (): Team => ({ ...selfHostedTeam(), isLoaded: false, unavailableReason: null })
 
-export const ADMIN_ONLY =
-	"An organization admin can rename this workspace and invite teammates. You can continue with setup."
+export const ADMIN_ONLY = "An organization admin can invite teammates. You can continue with setup."
 
 export const TeamMessage = defineMessageUnion({
 	LoadedTeam: { name: Schema.String, canManage: Schema.Boolean, invitations: Schema.Array(Schema.String) },

@@ -162,8 +162,8 @@ const focusableOf = (props: ListProps, queries: Pick<Queries, "pages">) =>
 		? visibleOf(props.search, allOf(loadedPages(queries.pages)))
 		: []
 
-const navigate = (search: Search, patch: Partial<Search>) =>
-	Navigate.make({ url: searchHref({ ...search, ...patch }), isReplace: false })
+const navigate = (search: Search, patch: Partial<Search>, isReplace = false) =>
+	Navigate.make({ url: searchHref({ ...search, ...patch }), isReplace })
 
 const openRow = (id: string) =>
 	Navigate.make({ url: hrefOf(AppRoute.Investigation({ id, search: {} })), isReplace: false })
@@ -244,7 +244,8 @@ export const listPageImpl: ListImpl = {
 		},
 		ElapsedSearchDebounce: ($, { generation }) =>
 			generation === $.model.searchGeneration && draftQuery($.model.searchDraft) !== $.props.search.q
-				? $.run(navigate($.props.search, { q: draftQuery($.model.searchDraft) }))
+				? // Replaced, so Back leaves the list instead of stepping through half-typed searches.
+					$.run(navigate($.props.search, { q: draftQuery($.model.searchDraft) }, true))
 				: $.model,
 		ClickedClearFilters: ($) => $.run(navigate($.props.search, { kind: undefined, q: undefined })),
 		ClickedRow: ($, { id }) => $.run(openRow(id)),

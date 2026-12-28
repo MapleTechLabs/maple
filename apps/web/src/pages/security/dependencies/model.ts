@@ -50,6 +50,8 @@ export const DependenciesModel = Schema.Struct({
 	/** Repositories whose Scan now request is in flight. */
 	requestingScans: Schema.Array(VcsRepositoryId),
 	pendingScans: Schema.Array(PendingScan),
+	/** The scans last seen running, as `runningKeyOf` joins them. */
+	runningScans: Schema.String,
 	/** The finding the detail sheet shows; it stays while the sheet closes. */
 	selectedId: Schema.NullOr(DependencyFindingId),
 	isSheetOpen: Schema.Boolean,

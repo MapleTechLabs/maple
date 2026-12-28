@@ -529,6 +529,74 @@ describe("DigestService.generateDigestData", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("lists a failing service that is not among the ten busiest", () => {
+		const { layer } = makeHarness({
+			...multiEnvFixture,
+			digestServiceOverviewCompare: [
+				...Arr.makeBy(12, (i) =>
+					overview({
+						serviceName: `busy-${i}`,
+						estimatedSpanCount: 10_000 - i,
+						estimatedErrorCount: 0,
+					}),
+				),
+				overview({ serviceName: "payments", estimatedSpanCount: 500, estimatedErrorCount: 300 }),
+			],
+		})
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TICK_MS)
+			const digest = yield* DigestService
+			const props = yield* digest.generateDigestData(ORG_ID)
+
+			assert.strictEqual(props.services.length, 11)
+			assert.strictEqual(props.services[0]?.name, "payments")
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("names a service that had traffic last week and none this week", () => {
+		const { layer } = makeHarness({
+			...multiEnvFixture,
+			digestServiceOverviewCompare: [
+				...multiEnvFixture.digestServiceOverviewCompare,
+				overview({ serviceName: "billing", estimatedSpanCount: 900, period: "previous" }),
+				overview({ serviceName: "checkout", estimatedSpanCount: 5_000, period: "previous" }),
+				overview({ serviceName: "one-off", estimatedSpanCount: 3, period: "previous" }),
+			],
+		})
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TICK_MS)
+			const props = yield* (yield* DigestService).generateDigestData(ORG_ID)
+
+			assert.deepStrictEqual(props.silentServices, ["checkout", "billing"])
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("names silent services unless this week's list was cut short", () => {
+		const silentWith = (count: number) => {
+			const { layer } = makeHarness({
+				...multiEnvFixture,
+				digestServiceOverviewCompare: [
+					...Arr.flatMap(
+						Arr.makeBy(count, (i) => `svc-${i}`),
+						(serviceName) => [
+							overview({ serviceName }),
+							overview({ serviceName, period: "previous" }),
+						],
+					),
+					overview({ serviceName: "billing", estimatedSpanCount: 900, period: "previous" }),
+				],
+			})
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(TICK_MS)
+				return (yield* (yield* DigestService).generateDigestData(ORG_ID)).silentServices
+			}).pipe(Effect.provide(layer))
+		}
+		return Effect.gen(function* () {
+			assert.deepStrictEqual(yield* silentWith(300), ["billing"])
+			assert.deepStrictEqual(yield* silentWith(500), [])
+		})
+	})
+
 	it.effect("breaks totals down by environment and by namespace", () => {
 		const { layer } = makeHarness(multiEnvFixture)
 		return Effect.gen(function* () {

@@ -3,6 +3,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { AiCardGate } from "@maple/domain/billing"
 import type { AiTriageResult } from "@maple/domain/http"
+import type * as Policy from "@maple/domain/policy"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
@@ -48,6 +49,8 @@ export type ChatViewOptions<M> = Readonly<{
 	diagnosisCard?: (report: AiTriageResult) => View.Content<M>
 	/** False for a viewer who follows the thread without driving it: the composer is left out. */
 	canReply?: boolean
+	/** The viewer's permissions, which lock the approvals they may not decide. */
+	grants: ReadonlyArray<Policy.Permission>
 	/** Maple AI waits on a card: the composer gives way to the notice that asks for one. */
 	aiCardGate?: AiCardGate
 }>
@@ -80,6 +83,7 @@ const cardsOf = <M>(
 			return part.state !== "proposed"
 				? null
 				: ApprovalCard(h, {
+						grants: options.grants,
 						toolName: part.toolName,
 						input: part.input,
 						timeZone: options.timeZone,
@@ -203,14 +207,36 @@ const notices = <M>(
 	h: Html.H<M>,
 	model: ChatModel,
 	options: ChatViewOptions<M>,
+	canReply: boolean,
 ): ReadonlyArray<View.Content<M>> => {
+	const goOn = canReply
+		? { label: "Continue", onClick: options.onChat(ChatMessage.ClickedContinue()) }
+		: undefined
 	if (model.failedSend !== null)
 		return [
 			FailureNotice(h, {
 				text: ["Message not sent: ", model.failedSend.error],
-				actionLabel: "Try again",
-				onAction: options.onChat(ChatMessage.ClickedRetrySend({ text: model.failedSend.message })),
+				action: canReply
+					? {
+							label: "Try again",
+							onClick: options.onChat(
+								ChatMessage.ClickedRetrySend({ text: model.failedSend.message }),
+							),
+						}
+					: undefined,
 				truncateTitle: `Message not sent: ${model.failedSend.error}`,
+			}),
+		]
+	if (model.isCutShort)
+		return [
+			FailureNotice(h, {
+				text: [
+					canReply
+						? "Stopped at the step limit. Continue, or ask something narrower."
+						: "Stopped at the step limit.",
+				],
+				action: goOn,
+				tone: "warn",
 			}),
 		]
 	return model.error === null
@@ -218,8 +244,7 @@ const notices = <M>(
 		: [
 				FailureNotice(h, {
 					text: ["Response failed: ", model.error],
-					actionLabel: "Continue",
-					onAction: options.onChat(ChatMessage.ClickedContinue()),
+					action: goOn,
 				}),
 			]
 }
@@ -266,13 +291,15 @@ export const ChatView = <M>(h: Html.H<M>, model: ChatModel, options: ChatViewOpt
 								? "Couldn't load the latest messages. Refresh this conversation to reply."
 								: "Couldn't load the latest messages.",
 						],
-						actionLabel: "Refresh",
-						onAction: options.onChat(ChatMessage.ClickedRetryHistory()),
+						action: {
+							label: "Refresh",
+							onClick: options.onChat(ChatMessage.ClickedRetryHistory()),
+						},
 					}),
 				)
 			: null,
 		!canReply
-			? null
+			? h.div.class(FOOTER_COLUMN).children(notices(h, model, options, false))
 			: h.div.class(`${FOOTER_COLUMN} pb-[max(1rem,env(safe-area-inset-bottom))]`).children(
 					gate === undefined &&
 						model.historyReady &&
@@ -281,7 +308,7 @@ export const ChatView = <M>(h: Html.H<M>, model: ChatModel, options: ChatViewOpt
 						? SuggestionPills(h, options.suggestions, options.onChat)
 						: null,
 					// Their retry and continue would send a turn; the gate notice says why not.
-					gate === undefined ? notices(h, model, options) : [],
+					gate === undefined ? notices(h, model, options, true) : [],
 					gate !== undefined
 						? AiCardNotice(h, gate, { size: "sm" })
 						: ChatComposer(h, {

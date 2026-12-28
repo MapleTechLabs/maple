@@ -72,6 +72,8 @@ const withAdminSession = <A, E, R>(
 			return withPgExecutor(
 				{ connectionString: stripSslQueryParams(url), ssl: { rejectUnauthorized: true } },
 				use,
+				// A login made a moment ago can have its first connections dropped.
+				{ retryConnect: { while: () => true, times: 5, interval: "2 seconds" } },
 			)
 		},
 		(created) =>

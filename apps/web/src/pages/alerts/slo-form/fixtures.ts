@@ -10,6 +10,7 @@ import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { AlertDestinationRows, RecentServiceNames, RetrieveSlo } from "../../../queries/alerts"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { RefreshSlo } from "../../../queries/slo"
 import { RetryServices, SaveSlo, TrackSloCreated } from "./messages"
 import { ENTRY_MODEL, SloFormDef, type SloFormModel, sloFormImpl } from "./SloFormPage"
 
@@ -44,6 +45,7 @@ const fixtureData = (answers: SloFormAnswers) =>
 				? Effect.never
 				: Effect.succeed(answers.grants),
 		),
+		RefreshSlo.toLayer(() => Effect.void),
 		RetryServices.toLayer(() => Effect.void),
 		SaveSlo.toLayer(() => Effect.never),
 		TrackSloCreated.toLayer(() => Effect.void),

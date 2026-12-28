@@ -135,7 +135,11 @@ export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
 		? hrefOf(AppRoute.InfraKubernetesPods({ search: { ...timeSearch, namespaces: [namespace] } }))
 		: undefined
 	const namespaceWorkloadsHref = namespace
-		? hrefOf(AppRoute.InfraKubernetesWorkloads({ search: { ...timeSearch, namespaces: [namespace] } }))
+		? hrefOf(
+				AppRoute.InfraKubernetesWorkloads({
+					search: { ...timeSearch, kind: inputs.kind, namespaces: [namespace] },
+				}),
+			)
 		: undefined
 	const related = RailLinksGroup(h, "Related", [
 		namespacePodsHref !== undefined && namespace

@@ -106,7 +106,9 @@ const groupTitle = (h: H, row: Prepared) =>
 export type ErrorsTableInputs = Readonly<{
 	rows: ReadonlyArray<ToolErrorRow>
 	tool: string
+	/** Every call the filters match; 0 with Failing only on, where the failures are all there is. */
 	toolCalls: number
+	isFiltered: boolean
 	range: Range
 	selected: string | undefined
 	sort: SortState
@@ -442,7 +444,9 @@ export const ErrorsTable = (h: H, inputs: ErrorsTableInputs) => {
 							.children(
 								inputs.toolCalls > 0
 									? `All ${formatNumber(inputs.toolCalls)} ${inputs.tool} ${pluralize(inputs.toolCalls, "call")} in this window succeeded`
-									: `${inputs.tool} was not called in this window`,
+									: inputs.isFiltered
+										? `No ${inputs.tool} calls in this window match the filters`
+										: `${inputs.tool} was not called in this window`,
 							),
 					)
 				: ToolTable(h).children(

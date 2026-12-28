@@ -93,9 +93,10 @@ export const Composer = <M>(h: Html.H<M>, options: ComposerOptions<M>) =>
 					.on("input", ({ value }) => options.onInput(value))
 					.on(
 						"keydown",
-						({ key, shift }) =>
+						// Enter that confirms an input method's text is not a send.
+						({ key, shift, composing }) =>
 							Option.getOrUndefined(
-								key === "Enter" && !shift && !options.isDisabled
+								key === "Enter" && !shift && !composing && !options.isDisabled
 									? Option.some(options.onSubmit)
 									: Option.none(),
 							),
@@ -112,28 +113,31 @@ export const Composer = <M>(h: Html.H<M>, options: ComposerOptions<M>) =>
 			),
 		)
 
-/** What failed, and one way to try again. */
+/** What failed or stopped short, and one way to go on. */
 export const FailureNotice = <M>(
 	h: Html.H<M>,
 	options: Readonly<{
 		text: ReadonlyArray<string>
-		actionLabel: string
-		onAction: M
+		/** Left out for a viewer who cannot act on it. */
+		action?: Readonly<{ label: string; onClick: M }> | undefined
 		truncateTitle?: string
+		tone?: "crit" | "warn"
 	}>,
 ) =>
-	Alert(h, { variant: "crit", size: "sm", className: "mb-3 text-sm" }).children(
-		AlertDescription(h, cn("min-w-0", TONE_TEXT.crit))
+	Alert(h, { variant: options.tone ?? "crit", size: "sm", className: "mb-3 text-sm" }).children(
+		AlertDescription(h, cn("min-w-0", TONE_TEXT[options.tone ?? "crit"]))
 			.attr("title", options.truncateTitle)
 			.children(
 				options.truncateTitle === undefined
 					? options.text
 					: [h.span.class("line-clamp-2 [overflow-wrap:anywhere]").children(options.text)],
 			),
-		AlertAction(h).children(
-			Button(h, { size: "sm", variant: "outline" }, [options.actionLabel]).on(
-				"click",
-				options.onAction,
-			),
-		),
+		options.action === undefined
+			? null
+			: AlertAction(h).children(
+					Button(h, { size: "sm", variant: "outline" }, [options.action.label]).on(
+						"click",
+						options.action.onClick,
+					),
+				),
 	)

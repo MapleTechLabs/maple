@@ -6,6 +6,8 @@ import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { IconName } from "@maple/views/kit/Icon"
+import * as Policy from "@maple/domain/policy"
+import { GatedControl } from "../../../kit/GatedControl"
 import { toolLabel } from "./tool-metadata"
 import { inputRecord } from "./tool-output"
 import { DashboardSummary } from "./view-approval"
@@ -28,6 +30,7 @@ const stringify = (input: unknown): string =>
 type Formatted =
 	| { readonly kind: "scalar"; readonly text: string }
 	| { readonly kind: "time"; readonly instant: string }
+	| { readonly kind: "prose"; readonly text: string }
 	| { readonly kind: "blob"; readonly chars: number }
 
 const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/
@@ -44,6 +47,10 @@ const argumentLabel = (key: string): string => {
 	return `${Str.toUpperCase(Str.slice(0, 1)(sentence))}${Str.slice(1)(sentence)}`
 }
 
+/** An object or array sent as text, such as a widget's `patch_json`. */
+const isJsonText = (value: string): boolean =>
+	Option.isSome(Schema.decodeOption(Schema.fromJsonString(Schema.Unknown))(value))
+
 const formatValue = (value: unknown): Formatted => {
 	if (value === null || value === undefined) return { kind: "scalar", text: EMPTY_VALUE }
 	if (typeof value === "boolean") return { kind: "scalar", text: value ? "true" : "false" }
@@ -51,7 +58,10 @@ const formatValue = (value: unknown): Formatted => {
 	if (typeof value === "string" && ISO_TIMESTAMP.test(value))
 		return { kind: "time", instant: asUtcInstant(value) }
 	const text = typeof value === "string" ? value : encodeJson(value)
-	return text.length > 200 ? { kind: "blob", chars: text.length } : { kind: "scalar", text }
+	if (text.length <= 200) return { kind: "scalar", text }
+	return typeof value === "string" && !isJsonText(value)
+		? { kind: "prose", text }
+		: { kind: "blob", chars: text.length }
 }
 
 const RAW_CLASS =
@@ -120,11 +130,13 @@ const approvalSummary = <M>(h: Html.H<M>, input: unknown, timeZone: string, tool
 											withYear: true,
 											className: "font-medium",
 										})
-									: Typography(h, { tone: "muted", className: "italic" }).children(
-											"JSON · ",
-											String(formatted.chars),
-											" chars",
-										),
+									: formatted.kind === "prose"
+										? h.div.class(RAW_CLASS).children(formatted.text)
+										: Typography(h, { tone: "muted", className: "italic" }).children(
+												"JSON · ",
+												String(formatted.chars),
+												" chars",
+											),
 					])
 				}),
 			)
@@ -140,7 +152,31 @@ const sentenceCase = (label: string): string =>
 		" ",
 	)
 
+/** What denying a probe takes: less than approving one, which also reads what it captures. */
+const PROBE_DENY_PERMISSIONS: ReadonlyArray<Policy.Permission> = ["probes:manage", "ai:act"]
+
+/** What a decision on a proposal takes, as the server checks it: analysts may build dashboards. A probe
+ *  takes several, so this is the first one the viewer lacks. */
+const decidePermission = (
+	toolName: string,
+	grants: Policy.Grants,
+	decision: "approve" | "deny",
+): Policy.Permission =>
+	toolName === "investigate_probe"
+		? Option.getOrElse(
+				Arr.findFirst(
+					decision === "approve" ? Policy.probeApprovalPermissions : PROBE_DENY_PERMISSIONS,
+					(permission) => !Policy.can(grants, permission),
+				),
+				() => "probes:manage" as const,
+			)
+		: Str.includes("dashboard")(toolName)
+			? "dashboards:edit"
+			: "ai:act"
+
 export type ApprovalCardOptions<M> = Readonly<{
+	/** The viewer's permissions: without the one a decision takes, the buttons are locked. */
+	grants: ReadonlyArray<Policy.Permission>
 	toolName: string
 	input: unknown
 	timeZone: string
@@ -206,14 +242,39 @@ export const ApprovalCard = <M>(h: Html.H<M>, options: ApprovalCardOptions<M>) =
 								Icon(h, "CircleXmarkIcon", { className: "size-3.5 shrink-0" }),
 								"Denied",
 							)
-						: HStack(h, { gap: "2", align: "stretch", className: "mt-3" }).children(
-								Button(h, { size: "sm", isLoading: options.isDeciding }, ["Approve"]).on(
-									"click",
-									options.onApprove,
+						: h.div.class("mt-3").children(
+								HStack(h, { gap: "2", align: "stretch" }).children(
+									GatedControl(
+										h,
+										options,
+										decidePermission(options.toolName, options.grants, "approve"),
+										(isLocked) =>
+											Button(
+												h,
+												{
+													size: "sm",
+													isLoading: options.isDeciding,
+													isDisabled: isLocked,
+												},
+												["Approve"],
+											).on("click", options.onApprove),
+									),
+									GatedControl(
+										h,
+										options,
+										decidePermission(options.toolName, options.grants, "deny"),
+										(isLocked) =>
+											Button(
+												h,
+												{
+													size: "sm",
+													variant: "ghost",
+													isDisabled: options.isDeciding || isLocked,
+												},
+												["Deny"],
+											).on("click", options.onDeny),
+									),
 								),
-								Button(h, { size: "sm", variant: "ghost", isDisabled: options.isDeciding }, [
-									"Deny",
-								]).on("click", options.onDeny),
 							),
 			),
 		)

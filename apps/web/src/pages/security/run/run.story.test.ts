@@ -2,7 +2,7 @@
 // the event log's paging and gap filling, and the reads a finished run takes once more.
 import type { SecurityAuditEvent, SecurityAuditRunDetail, SecurityAuditRunPhase } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { SecurityAuditRunId } from "@maple/domain/security-audit"
+import { ORG_NO_AI_CREDITS, SecurityAuditRunId } from "@maple/domain/security-audit"
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
@@ -20,6 +20,7 @@ import {
 	unitsOf,
 } from "../../../lab/security-fixture"
 import { ShowToast } from "../../../app-requests"
+import { BILLING_HREF } from "../../../kit/billing/ai-card-gate"
 import { SECURITY_NOW_MS } from "../fixtures"
 import { eventLineOf, leftOutNoteOf, unresolvedText } from "../kit/outcome"
 import { nowOf } from "../kit/progress"
@@ -210,6 +211,24 @@ it("security run: how it ran", async () => {
 				s.expect(Locator.text("Stopped at the organization's monthly spend limit")).toExist()
 				s.expect(HtmlLocator.role("link", { name: "Raise the limit" })).toExist()
 				s.expect(Locator.text("Gaps")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// a run that used up the AI credits links to billing, where more are bought
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(makeRunPage(), runFixtureProps({ runId: RUN_IDS.billing }))
+				const answers = answersOf(RUN_IDS.billing)
+				s.given(
+					{ ...IDLE, isDetailsOpen: true },
+					{ ...answers, run: { ...answers.run, incompleteReason: ORG_NO_AI_CREDITS } },
+				)
+				s.expect(HtmlLocator.role("link", { name: "Add credits" })).toHaveAttribute(
+					"href",
+					BILLING_HREF,
+				)
 			}),
 		),
 	).resolves.toBeUndefined()

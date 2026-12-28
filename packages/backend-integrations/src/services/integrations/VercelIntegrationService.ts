@@ -267,11 +267,12 @@ export interface VercelIntegrationServiceApi {
 		{ readonly disconnected: boolean; readonly drainsRemoved: boolean },
 		IntegrationsPersistenceError
 	>
-	/** Newest first; the whole team's when `projectId` is undefined. */
+	/** Newest first; the whole team's when `projectId` is undefined, to every target without `target`. */
 	readonly deployments: (
 		orgId: OrgId,
 		projectId: string | undefined,
 		limit: number,
+		target?: string,
 	) => Effect.Effect<ReadonlyArray<VercelDeploymentSummary>, IntegrationsPersistenceError>
 	readonly pollOrg: (orgId: OrgId) => Effect.Effect<VercelPollOrgSummary, IntegrationsPersistenceError>
 	readonly pollAllOrgs: Effect.Effect<VercelPollAllOrgsSummary, IntegrationsPersistenceError>
@@ -889,6 +890,7 @@ export class VercelIntegrationService extends Context.Service<
 			orgId: OrgId,
 			projectId: string | undefined,
 			limit: number,
+			target?: string,
 		) {
 			const rows = yield* dbExecute((db) =>
 				db.run(
@@ -900,6 +902,9 @@ export class VercelIntegrationService extends Context.Service<
 								Option.map(Option.fromUndefinedOr(projectId), (projectId) =>
 									$.projectId.eq(projectId),
 								),
+							),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(target), (target) => $.target.eq(target)),
 							),
 						])
 						.orderBy(["createdAtVercel", "desc"])

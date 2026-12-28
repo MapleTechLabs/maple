@@ -162,6 +162,24 @@ describe("custom role editor", () => {
 			),
 		).resolves.toBeUndefined()
 
+		// nothing can be edited while the role saves: the saved role would replace the edit
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story(ON_CALL.id)
+					s.send(tick("uptime_monitors:manage")).send(Msg.ClickedSave())
+					s.keepPending(SaveRole).send(Msg.ChangedName({ value: "Responder" }))
+					const saving = s.model
+					expect(saving.draft?.name).toBe(ON_CALL.name)
+					s.resolve(SaveRole, Msg.FailedSave({ error: "Unavailable" }))
+					s.resolve(ShowToast, Component.noop)
+					const v = yield* given(ON_CALL.id, { model: saving })
+					v.expect(HtmlLocator.role("textbox", { name: "Name" })).toBeDisabled()
+					v.expect(checkbox(/^Read telemetry/u)).toHaveAttribute("aria-disabled", "true")
+				}),
+			),
+		).resolves.toBeUndefined()
+
 		// a failed save says why and keeps the drafts
 		await expect(
 			run(

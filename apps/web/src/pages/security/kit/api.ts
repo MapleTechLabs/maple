@@ -139,12 +139,11 @@ export const toStartFailure = (error: unknown): LoadFailure => {
 			...failure,
 			message: `${error.message} Change the plan under Settings, Billing, or add an OpenRouter key under Settings, AI.`,
 		}
-	if (isCreditsUsedUp(error) && error.capReached === true)
-		return { ...failure, message: `${error.message} It resets on ${resetDay(error.resetsAt)}.` }
+	// The message already says where an admin adds credits or raises the cap.
 	if (isCreditsUsedUp(error))
 		return {
 			...failure,
-			message: `${error.message} They reset on ${resetDay(error.resetsAt)}, or add credits under Settings, Billing.`,
+			message: `${error.message} ${error.capReached === true ? "It resets" : "They reset"} on ${resetDay(error.resetsAt)}.`,
 		}
 	return failure
 }

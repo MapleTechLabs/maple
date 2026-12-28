@@ -47,13 +47,15 @@ const V2_LIST_MAX = 100
 
 const clampListLimit = (limit: number): number => Num.ReducerMin.combine(limit, V2_LIST_MAX)
 
-/** Rows of a cursor-paged list until `wanted` of them or its end, so a cut page never reads as the whole list. */
+/** Rows of a cursor-paged list until `wanted` of them, a page with the `isSought` row, or its end, so a
+ *  cut page never reads as the whole list. */
 const pagedRows = <A, E, R>(
 	wanted: number,
 	readPage: (query: {
 		readonly limit: number
 		readonly cursor?: string
 	}) => Effect.Effect<{ readonly data: ReadonlyArray<A>; readonly next_cursor: string | null }, E, R>,
+	isSought: (row: A) => boolean = () => false,
 	rows: ReadonlyArray<A> = [],
 	cursor: Option.Option<string> = Option.none(),
 ): Effect.Effect<ReadonlyArray<A>, E, R> =>
@@ -64,9 +66,12 @@ const pagedRows = <A, E, R>(
 		}),
 		(page) => {
 			const read = [...rows, ...page.data]
-			return page.next_cursor === null || page.data.length === 0 || read.length >= wanted
+			return page.next_cursor === null ||
+				page.data.length === 0 ||
+				read.length >= wanted ||
+				Arr.some(page.data, isSought)
 				? Effect.succeed(read)
-				: pagedRows(wanted, readPage, read, Option.some(page.next_cursor))
+				: pagedRows(wanted, readPage, isSought, read, Option.some(page.next_cursor))
 		},
 	)
 
@@ -478,21 +483,29 @@ export const listMetrics = (
 		service: Option.Option<string>
 		search: Option.Option<string>
 		limit: number
+		/** Stop at the page that holds this exact name. */
+		untilName?: string
 	},
 ) =>
 	Effect.map(
-		pagedRows(p.limit, (page) =>
-			client.metrics.list({
-				query: {
-					...toV2Window(p.range),
-					...page,
-					...Option.match(p.service, {
-						onNone: () => undefined,
-						onSome: (service) => ({ service_name: serviceName(service) }),
-					}),
-					...Option.match(p.search, { onNone: () => undefined, onSome: (search) => ({ search }) }),
-				},
-			}),
+		pagedRows(
+			p.limit,
+			(page) =>
+				client.metrics.list({
+					query: {
+						...toV2Window(p.range),
+						...page,
+						...Option.match(p.service, {
+							onNone: () => undefined,
+							onSome: (service) => ({ service_name: serviceName(service) }),
+						}),
+						...Option.match(p.search, {
+							onNone: () => undefined,
+							onSome: (search) => ({ search }),
+						}),
+					},
+				}),
+			(metric) => metric.name === p.untilName,
 		),
 		(list) =>
 			Arr.map(list, (m): ListMetricsOutput => ({

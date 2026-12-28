@@ -9,7 +9,7 @@ import * as T from "@maple-dev/effect-orm/clickhouse"
 import { from, fromQuery, param, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { exactDateTime64, orgIdParam, utcSecondsParam } from "../tables"
-import { buildProjectedMapExpr, ROOT_SPAN_ATTR_KEYS, utcHourFloor } from "./query-helpers"
+import { buildProjectedMapExpr, ROOT_SPAN_ATTR_KEYS, utcHourCeil, utcHourFloor } from "./query-helpers"
 import { displaySpanName } from "./service-operations"
 
 /** The page's namespace scope: the org-global pin, else the rail's picks. Empty means all. */
@@ -36,7 +36,7 @@ const activityWindow = ($: ActivityColumns, scope: UserNamespaceScope) => [
 	$.OrgId.eq(orgIdParam),
 	namespaceCondition($.ServiceNamespace, scope),
 	$.Hour.gte(utcHourFloor("startTime")),
-	$.Hour.lte(utcHourFloor("endTime")),
+	$.Hour.lt(utcHourCeil("endTime")),
 ]
 
 /** Entry-point latency in ms; an empty digest merges to nan, so a row with no requests reads 0. */

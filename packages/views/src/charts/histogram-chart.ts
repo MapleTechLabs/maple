@@ -22,6 +22,8 @@ export interface HistogramChartInputs {
 }
 
 const DEFAULT_BIN_COUNT = 30
+/** Past this a chosen width is widened instead: thinner bars than a pixel read as nothing. */
+const MAX_BIN_COUNT = 200
 export const HISTOGRAM_BAR_TOKEN = "--chart-1"
 
 const isPrebucketed = (rows: ReadonlyArray<Record<string, unknown>>): boolean =>
@@ -41,11 +43,11 @@ const pickValueField = (rows: ReadonlyArray<Record<string, unknown>>): string =>
 	)
 }
 
-/** The `numeric` memo: raw observations into `binCount` equal-width bins. */
+/** Raw observations into equal-width bins: `bucketCount` of them, or as many as a chosen width needs. */
 const numericBins = (
 	source: ReadonlyArray<Record<string, unknown>>,
-	binCount: number,
-	binWidth: number | undefined,
+	bucketCount: number,
+	bucketWidth: number | undefined,
 ): ReadonlyArray<NumericBin> => {
 	const valueField = pickValueField(source)
 	const values = Arr.filter(
@@ -56,19 +58,27 @@ const numericBins = (
 	const min = Num.ReducerMin.combineAll(values)
 	const max = Num.ReducerMax.combineAll(values)
 	const span = Num.subtract(max, min)
-	const width = binWidth ?? (span > 0 ? Num.divideUnsafe(span, binCount) : 1)
-	const safeWidth = width > 0 ? width : 1
+	const chosenWidth = bucketWidth !== undefined && bucketWidth > 0 ? bucketWidth : undefined
+	const binCount =
+		chosenWidth === undefined
+			? bucketCount
+			: Num.ReducerMin.combine(
+					MAX_BIN_COUNT,
+					Num.increment(Math.floor(Num.divideUnsafe(span, chosenWidth))),
+				)
+	const evenWidth = span > 0 ? Num.divideUnsafe(span, binCount) : (chosenWidth ?? 1)
+	const width = chosenWidth === undefined ? evenWidth : Num.ReducerMax.combine(chosenWidth, evenWidth)
 	const counts = new Map<number, number>()
 	for (const value of values) {
 		const index = Num.ReducerMin.combine(
-			Math.floor(Num.divideUnsafe(Num.subtract(value, min), safeWidth)),
+			Math.floor(Num.divideUnsafe(Num.subtract(value, min), width)),
 			Num.decrement(binCount),
 		)
 		counts.set(index, Num.increment(counts.get(index) ?? 0))
 	}
 	return Array.from({ length: binCount }, (_, index) => {
-		const lower = Num.sum(min, Num.multiply(index, safeWidth))
-		return { x1: lower, x2: Num.sum(lower, safeWidth), value: counts.get(index) ?? 0 }
+		const lower = Num.sum(min, Num.multiply(index, width))
+		return { x1: lower, x2: Num.sum(lower, width), value: counts.get(index) ?? 0 }
 	})
 }
 

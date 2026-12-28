@@ -112,7 +112,8 @@ function widgets(hostName?: string): WidgetDef[] {
 				// The hostmetrics receiver sets no state; collectors that split by state
 				// would otherwise average used/free/reserved per mount.
 				whereClause: combineWhere(where, `(attr.state = "used" OR attr.state !exists)`),
-				groupBy: ["attr.mountpoint"],
+				// Averaged over hosts, one full disk among many disappears.
+				groupBy: ["resource.host.name", "attr.mountpoint"],
 			}),
 			display: { title: "Filesystem Utilization", ...CHART_DISPLAY_LINE, unit: "percent" },
 			layout: { x: 6, y: 12, w: 6, h: 6 },
@@ -123,7 +124,8 @@ function widgets(hostName?: string): WidgetDef[] {
 export const hostMetricsTemplate: TemplateDefinition = {
 	id: templateId("host-metrics"),
 	name: "Host Metrics",
-	description: "CPU, memory, disk I/O, network, load average, and filesystem usage per host.",
+	description:
+		"CPU, memory, disk I/O and network across your hosts, with load average and filesystem usage per host.",
 	category: "infrastructure",
 	tags: ["host", "infra"],
 	requirement: {
@@ -131,7 +133,7 @@ export const hostMetricsTemplate: TemplateDefinition = {
 		label: "OpenTelemetry hostmetricsreceiver",
 		collector: "the OpenTelemetry hostmetricsreceiver",
 		setupLabel: "the host metrics receiver",
-		hint: "Run it on each host and every widget fills in on its own.",
+		hint: "Run it on each host. CPU and filesystem utilization are off by default: enable system.cpu.utilization and system.filesystem.utilization.",
 	},
 	requiredMetricPrefixes: ["system."],
 	parameters: [

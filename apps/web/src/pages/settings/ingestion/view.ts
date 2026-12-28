@@ -190,7 +190,7 @@ const rollKeyDialog = (h: H, ctx: IngestionCtx) =>
 		open: ctx.model.isRollOpen,
 		onClose: Msg.ClosedRoll(),
 		title: `Roll the ${ctx.model.rollType} key?`,
-		description: `The current key stops working right away. Update your ${
+		description: `The current key stops working within a minute. Update your ${
 			ctx.model.rollType === "public" ? "client-side SDKs" : "server configurations"
 		} with the new one. This cannot be undone.`,
 		confirmLabel: "Roll key",

@@ -6,6 +6,7 @@ import {
 	DateTime,
 	Effect,
 	Exit,
+	Layer,
 	Option,
 	Schema,
 	Array as Arr,
@@ -16,9 +17,12 @@ import { FetchHttpClient } from "effect/http"
 import { encodePublicId, V2LogSearchParams, V2TelemetryWindowQuery } from "@maple/domain/http/v2"
 import { MAX_LIST_RANGE_SECONDS, timeWindowViolation } from "@maple/query-engine"
 import { CliNotFoundError } from "../lib/errors"
+import { Mode } from "./mode"
+import { metricSeries } from "./operations"
 import * as Remote from "./remote-ops"
 import { resolveRangeChecked } from "./time"
 import { makeV2Client, toV2Window } from "./v2-client"
+import { WarehouseExecutorFromMode } from "./warehouse"
 
 // These tests exist because the endpoint this replaced broke silently.
 //
@@ -430,6 +434,68 @@ describe("remote-ops request shapes", () => {
 			lastSeen: "2026-08-15T13:00:00.000Z",
 			isMonotonic: false,
 		})
+	})
+
+	it("metricSeries finds the exact name past the first page of longer ones", async () => {
+		const metric = (name: string) => ({
+			object: "metric",
+			name,
+			type: "gauge",
+			service_name: "api",
+			description: "",
+			unit: "",
+			is_monotonic: false,
+			data_point_count: 1,
+			first_seen: "2026-08-15T12:00:00.000Z",
+			last_seen: "2026-08-15T13:00:00.000Z",
+		})
+		stubV2((url) => {
+			if (Str.includes("/timeseries")(url))
+				return {
+					object: "metric_timeseries",
+					aggregation: "avg",
+					start_time: "2026-08-15T12:00:00.000Z",
+					end_time: "2026-08-15T13:00:00.000Z",
+					bucket_seconds: 60,
+					group_by: null,
+					series: [],
+				}
+			if (Str.includes("cursor=page-3")(url)) return expect.unreachable("read past the exact name")
+			return Str.includes("cursor=")(url)
+				? { ...listEnvelope([metric("queue")]), has_more: true, next_cursor: "page-3" }
+				: {
+						...listEnvelope(Arr.makeBy(100, (i) => metric(`queue.depth.${i}`))),
+						has_more: true,
+						next_cursor: "page-2",
+					}
+		})
+		const result = await Effect.runPromise(
+			metricSeries({
+				name: "queue",
+				range: RANGE,
+				bucketSeconds: 60,
+				service: Option.none(),
+				environment: Option.none(),
+			}).pipe(
+				Effect.provide(
+					WarehouseExecutorFromMode.pipe(
+						Layer.provideMerge(
+							Layer.succeed(Mode, {
+								resolve: Effect.succeed({
+									_tag: "remote" as const,
+									apiUrl: "https://api.example.com",
+									token: "maple_ak_test",
+									orgId: undefined,
+								}),
+							}),
+						),
+						Layer.provideMerge(FetchHttpClient.layer),
+						Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetchStub)),
+					),
+				),
+			),
+		)
+		expect(result._tag).toBe("found")
 	})
 
 	it("tracesTimeseries merges the per-aggregation series onto local mode's columns", async () => {

@@ -69,6 +69,7 @@ interface EscalationClaim {
 
 const decodePolicyRules = Schema.decodeUnknownOption(Schema.Array(IssueEscalationPolicyRule))
 const decodeSignalType = Schema.decodeUnknownOption(AlertSignalType)
+const ISSUE_ESCALATION_SIGNAL_DISPLAY = { label: "Issue escalation", unit: "count" } as const
 const decodeJsonRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))
 const decodeTriage = Schema.decodeUnknownOption(Schema.Struct({ summary: Schema.NonEmptyString }))
 /** Fits a chat card's summary line; the issue page has the rest. */
@@ -308,6 +309,7 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 				onNone: () => issue.exceptionMessage,
 				onSome: (triage) => triage.summary,
 			})
+			const signalType = decodeSignalType(sourceRef?.signalType)
 			const where = issue.serviceName === "" ? "" : ` in ${issue.serviceName}`
 			const request: NotificationRequest = {
 				// Stable across retries (no attempt suffix) so any downstream
@@ -316,10 +318,9 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 				ruleId: typeof sourceRef?.ruleId === "string" ? sourceRef.ruleId : issue.id,
 				ruleName: issue.exceptionType || "Issue escalation",
 				groupKey: null,
-				signalType: Option.getOrElse(
-					decodeSignalType(sourceRef?.signalType),
-					() => "error_rate" as const,
-				),
+				signalType: Option.getOrElse(signalType, () => "error_rate" as const),
+				// An issue no alert rule opened measured nothing: "Error Rate" would name it wrongly.
+				signalDisplay: Option.isNone(signalType) ? ISSUE_ESCALATION_SIGNAL_DISPLAY : null,
 				severity: chatSeverityFor(row.severity),
 				comparator: "gt",
 				threshold: 0,

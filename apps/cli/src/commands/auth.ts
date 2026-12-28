@@ -133,7 +133,7 @@ const requestJson = <A>(
 		return body
 	})
 
-const validateToken = (
+export const validateToken = (
 	apiUrl: string,
 	token: string,
 ): Effect.Effect<Session, CliAuthError | CliLoginRefusedError, HttpClient.HttpClient> =>
@@ -381,10 +381,20 @@ const statusHandler = Effect.fnUntraced(function* () {
 		yield* Console.error("Not logged in. Run `maple auth login`.")
 		return
 	}
-	const session = yield* validateToken(apiUrl, token).pipe(Effect.option)
+	const session = yield* validateToken(apiUrl, token).pipe(
+		Effect.asSome,
+		Effect.catchTags({
+			"@maple/cli/LoginRefusedError": (error) =>
+				Effect.as(Console.error(`${apiUrl} refused the login: ${error.message}`), Option.none()),
+			"@maple/cli/CliAuthError": (error) =>
+				Effect.as(
+					Console.error(`Could not check the login with ${apiUrl}: ${error.message}`),
+					Option.none(),
+				),
+		}),
+	)
 	if (Option.isNone(session)) {
 		process.exitCode = 1
-		yield* Console.error(`Authentication to ${apiUrl} is invalid or expired.`)
 		return
 	}
 	yield* Console.log(`✓ Logged in to ${apiUrl}`)

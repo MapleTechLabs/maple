@@ -381,12 +381,6 @@ export const clerkSnapshots: Stream.Stream<ClerkSnapshot> = Stream.callback<Cler
 	}),
 ).pipe(Stream.mapEffect(toSnapshot))
 
-/** `setActive({ organization })`, then reload. */
-export const setActiveOrganization = (orgId: string): Effect.Effect<void> =>
-	Effect.promise(() => window.Clerk?.setActive({ organization: orgId }) ?? Promise.resolve()).pipe(
-		Effect.catchDefect(() => Effect.void),
-	)
-
 /** `setActive({ organization })` that reports a refusal, for callers that must not move on without it. */
 export const activateOrganization = (orgId: string): Effect.Effect<void, ClerkActionError> =>
 	clerkTry("Couldn't open that organization. Reload the page and try again.", () =>

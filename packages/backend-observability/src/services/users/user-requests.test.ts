@@ -23,6 +23,7 @@ import {
 import {
 	readUserActivity,
 	readUserEvents,
+	readUserOverview,
 	readUserProfile,
 	readUserTraces,
 	readUsersGroups,
@@ -418,6 +419,28 @@ describe("readUserActivity", () => {
 			assert.isFalse(reads(bounded))
 			assert.isUndefined(all.olderThan)
 			assert.isTrue(reads(whole))
+		}),
+	)
+
+	it.effect("reads every request for an overview that cannot continue", () =>
+		Effect.gen(function* () {
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
+				...scopeRows,
+				[
+					"userActivitySlices",
+					[
+						{ ...slice("2026-11-01 14:00:00", "checkout", 200_000, 0), hourFailedRequests: [1] },
+						{ ...slice("2026-11-01 09:00:00", "worker", 5, 0), hourFailedRequests: [1] },
+					],
+				],
+			])
+			const stopsAt = (options?: { readonly readsEveryRequest: boolean }) =>
+				readUserOverview(tenant, request, options).pipe(
+					Effect.provide(Layer.merge(freshDb().layer, warehouse(rows, []))),
+					Effect.map(({ activity }) => activity.olderThan),
+				)
+			assert.strictEqual(yield* stopsAt(), "2026-11-01 14:00:00")
+			assert.isUndefined(yield* stopsAt({ readsEveryRequest: true }))
 		}),
 	)
 

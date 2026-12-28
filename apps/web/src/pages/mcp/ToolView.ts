@@ -11,7 +11,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
-import { formatClock } from "../../kit/timezone-zones"
+import { RelativeTime } from "../../kit/RelativeTime"
 import type { ToolPercentile } from "../../kit/tools/model"
 import { durationSeries } from "../../kit/tools/plot"
 import {
@@ -233,9 +233,14 @@ const Failures = <M>(h: Html.H<M>, data: McpToolDetail, options: ToolBodyOptions
 
 const CallRow = <M>(h: Html.H<M>, call: McpCallRow, max: number, options: ToolBodyOptions<M>) =>
 	ToolTableRow(h, { href: options.traceHref(call.traceId, call.timeMs) }).children(
-		h.span
-			.class("w-20 shrink-0 font-mono text-xs text-muted-foreground")
-			.children(formatClock(call.timeMs, options.env.timeZone)),
+		h.span.class("w-20 shrink-0 font-mono text-xs text-muted-foreground").children(
+			RelativeTime(h, {
+				value: call.timeMs,
+				variant: "orDate",
+				nowMs: options.nowMs,
+				timeZone: options.env.timeZone,
+			}),
+		),
 		HStack(h, {
 			gap: "2",
 			align: "center",

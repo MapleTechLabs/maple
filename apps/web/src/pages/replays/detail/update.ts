@@ -172,6 +172,21 @@ const syncRange = (model: Model, context: Context, mode: Keyed.RequestMode = "Lo
 	})
 }
 
+/** The opening range answered before the manifest named any chunk: its events are kept for the plan, and
+ *  an answer from before the first upload is asked for again. */
+const reopenRange = (model: Model): Model => {
+	const { key, data } = model.loader.range
+	const settled = AsyncData.isSuccess(data) ? Option.some(data.data) : Option.none()
+	if (key === null || Option.isNone(settled)) return model
+	return {
+		...model,
+		loader:
+			settled.value.events.length > 0
+				? { ...model.loader, rangeCache: cacheRange(model.loader.rangeCache, key, settled.value) }
+				: { ...model.loader, range: { key, data: AsyncData.Idle() } },
+	}
+}
+
 /** After a commit: the recording's markers, gaps and event-clock duration from every loaded range. */
 const withMeta = (before: Model, after: Model): Model => {
 	const { originMs, rangeMetas } = after.loader
@@ -379,12 +394,17 @@ export const update = (model: Model, message: Message, context: Context): Return
 	Message.match(message, {
 		ReadRoute: ({ search }) => routeChanged(model, search, context),
 		CompletedResolveClock: ({ nowMs }) => ({ model: { ...model, nowMs } }),
+		TickedLivePoll: () => {
+			const entry = requestEntry(model, context, "Refresh")
+			return { model: entry.model, commands: [ResolveReplayClock.make({}), ...(entry.commands ?? [])] }
+		},
 		CompletedFetchDetail: ({ key, result }) =>
 			accept(context, { ...model, detail: Keyed.accept(model.detail, key, result) }),
 		CompletedFetchManifest: ({ key, result }) => {
 			const manifest = Keyed.accept(model.manifest, key, result)
 			if (manifest === model.manifest) return { model }
-			const next = planOnce({ ...model, manifest })
+			const planned = planOnce({ ...model, manifest })
+			const next = planned.loader.isPlanned && !model.loader.isPlanned ? reopenRange(planned) : planned
 			const withTotal = {
 				...next,
 				player: { ...next.player, totalMs: nonZeroOr(manifestTotalMs(next), next.player.totalMs) },

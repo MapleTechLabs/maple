@@ -77,6 +77,14 @@ export const playerStatus = (
 	})
 }
 
+/** Still recording with nothing to play yet: the page promises the frames as they upload. */
+export const isAwaitingFrames = (model: Model): boolean => {
+	const session = detailOf(model)
+	return (
+		session !== undefined && isActive(model, session) && playerStatus(model, session).status === "empty"
+	)
+}
+
 export const manifestTotalMs = (model: Model): number => manifestDurationMs(chunksOf(model))
 
 /** A warehouse timestamp as a real offset into a recording `totalMs` long from `startTime`, clamped. */

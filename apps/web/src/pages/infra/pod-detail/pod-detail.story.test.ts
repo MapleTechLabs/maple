@@ -11,6 +11,7 @@ import { RetryPodSummary } from "../../../queries/kubernetes"
 import { CompletePodReloadSpin, PodDetailMessage as Msg, PodDetailPageNoDeps } from "./PodDetailPage"
 import { NOW, POD_NAME, POD_RESTARTS, type PodDetailSearch, SERIES, SUMMARY, WINDOW } from "./fixture-data"
 import { podDetailFixtureProps } from "./fixtures"
+import { podWorkloadOf } from "./view"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -153,4 +154,12 @@ it("kubernetes pod", async () => {
 			}),
 		),
 	).resolves.toBeUndefined()
+})
+
+it("a Job's pod names the Job as its workload", () => {
+	expect(podWorkloadOf({ ...SUMMARY, deploymentName: "", jobName: "nightly-backup" })).toMatchObject({
+		kind: "job",
+		name: "nightly-backup",
+	})
+	expect(podWorkloadOf({ ...SUMMARY, deploymentName: "", jobName: "" })).toBeNull()
 })

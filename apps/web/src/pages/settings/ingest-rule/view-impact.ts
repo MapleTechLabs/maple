@@ -14,6 +14,7 @@ import {
 	IMPACT_BAR_HOURS,
 	IMPACT_HOURS,
 	type ImpactWindow,
+	parseFailures,
 	type RuleCounts,
 } from "./impact"
 import { editingIdOf, IngestRuleMessage as Message, matchRead, ruleOf } from "./model"
@@ -27,7 +28,9 @@ import { MiniBars } from "@maple/views/kit/MiniBars"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
+import { failedLogsHref } from "./hrefs"
 
 // The saved rule's impact: what the gateway counted it matching, dropping and redacting.
 
@@ -36,7 +39,7 @@ const WINDOW_LABELS = { "24h": "last 24 hours", "7d": "last 7 days" } as const s
 	string
 >
 
-const ZERO: RuleCounts = { matched: 0, dropped: 0, dropped_bytes: 0, redacted_values: 0 }
+const ZERO: RuleCounts = { matched: 0, dropped: 0, dropped_bytes: 0, redacted_values: 0, parse_failed: 0 }
 
 const percent = (part: number, whole: number): string =>
 	whole > 0 ? `${Num.round(Num.multiply(Num.divideUnsafe(part, whole), 100), 0)}%` : "0%"
@@ -68,7 +71,7 @@ const heroTile = (effect: Effect, totals: RuleCounts, window: string): Tile =>
 					label: `Parsed, ${window}`,
 					value: formatNumber(totals.matched),
 					unit: "logs",
-					caption: "Failed steps set maple.parse.error",
+					caption: parseFailures(totals),
 				}
 			: {
 					label: `Redacted, ${window}`,
@@ -190,6 +193,11 @@ const body = (h: H, v: V, rule: V2IngestRule, stats: V2IngestRuleStats) => {
 					Typography(h, { size: "xs", tone: "muted" }).children("Now"),
 				),
 			),
+			effect === "parse" && totals.parse_failed > 0
+				? TextLink(h, { href: failedLogsHref(v.model.impactWindow), size: "ui" }).children(
+						"Logs with a failed step",
+					)
+				: null,
 			totals.signals.length > 1
 				? [Separator(h, "horizontal", undefined), signalRows(h, rule, effect, totals)]
 				: [],

@@ -10,7 +10,13 @@ import {
 	type CostSourceSummary,
 	type CostTimeseriesResponse,
 } from "@maple/domain/http"
-import { parseWarehouseDateTime, relativeRangeSeconds } from "@maple/query-client/datetime"
+import {
+	formatWarehouseDateTime,
+	parseWarehouseDateTime,
+	relativeRangeSeconds,
+	zonedDateParts,
+	zonedPartsToEpochMs,
+} from "@maple/query-client/datetime"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { OTHER_LABEL } from "@maple/views/charts/series/bucket-series"
 import { formatShare } from "@maple/views/charts/timeseries-rows"
@@ -210,6 +216,29 @@ export const isUnderADay = (range: TimeRange): boolean => {
 			Num.multiply(SHORTEST_CUSTOM_DAY_SECONDS, 1000)
 	)
 }
+
+type Bounds = Pick<Search, "startTime" | "endTime">
+
+const eachBound = ({ startTime, endTime }: Bounds, of: (value: string) => string): Bounds => ({
+	startTime: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(startTime), of)),
+	endTime: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(endTime), of)),
+})
+
+/** A wall clock in `from` as the same wall clock in `to`; a time that does not parse stays as it is. */
+const sameClock = (from: string, to: string) => (value: string) => {
+	const epochMs = parseWarehouseDateTime(value)
+	return Number.isFinite(epochMs)
+		? formatWarehouseDateTime(zonedPartsToEpochMs(zonedDateParts(epochMs, from), to))
+		: value
+}
+
+/** A range picked in `timeZone` as the URL keeps it: the same calendar dates, as billing's UTC days. */
+export const pickedDays = (bounds: Bounds, timeZone: string): Bounds =>
+	eachBound(bounds, sameClock(timeZone, "UTC"))
+
+/** The URL's UTC days as the picker, which reads `timeZone`, shows the same dates. */
+export const shownDays = (bounds: Bounds, timeZone: string): Bounds =>
+	eachBound(bounds, sameClock("UTC", timeZone))
 
 /** The search without a range under a day, which a hand-edited URL can carry: the default range then. */
 export const wholeDaySearch = (search: Search): Search =>

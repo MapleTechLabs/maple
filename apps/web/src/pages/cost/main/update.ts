@@ -11,6 +11,7 @@ import {
 	DEFAULT_GROUP_BY,
 	isUnderADay,
 	onlyFilter,
+	pickedDays,
 	type Search,
 	toggledFilter,
 	withoutFilter,
@@ -71,7 +72,13 @@ export const costUpdate: Update = {
 	PickedTimeRange: ($, { patch }) =>
 		isUnderADay(patch)
 			? $.run(toast("error", "Cost is read per whole day", "Pick a range of a day or more."))
-			: $.run(navigate({ ...searchOf($.props), ...patch })),
+			: $.run(
+					navigate({
+						...searchOf($.props),
+						...patch,
+						...pickedDays(patch, $.props.context.timeZone),
+					}),
+				),
 	RejectedTimeRange: ($, { maxRangeSeconds }) => $.run(toast("error", rejectedRangeTitle(maxRangeSeconds))),
 	GotFilterSections: ($, { message }) => {
 		const next = updateFilterSections($.model.filterSections, message)

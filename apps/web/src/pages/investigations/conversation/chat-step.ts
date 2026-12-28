@@ -24,6 +24,7 @@ import {
 	without,
 } from "./chat-update"
 import { applyChatEvent, finalizeStreamingText, resumeStreamingText, taskOf } from "./fold"
+import { findDiagnosisMessageId } from "./transcript-rows"
 import { updateMinimap } from "./turn-minimap"
 import { TextPart, type UIMessage } from "./ui-message"
 import type { ReadOnly } from "./chat-model"
@@ -92,6 +93,7 @@ const send = (model: ChatModel, text: string): ChatStep => {
 			],
 			status: "submitted",
 			error: null,
+			isCutShort: false,
 			failedSend: null,
 			generation,
 			sendGeneration: generation,
@@ -104,6 +106,11 @@ const send = (model: ChatModel, text: string): ChatStep => {
 	)
 }
 
+/** The turn on screen, everything since the last question, filed a diagnosis report. */
+const hasReported = (messages: ReadonlyArray<UIMessage>): boolean =>
+	findDiagnosisMessageId(Arr.takeWhile(Arr.reverse(messages), (entry) => entry.role !== "user")) !==
+	undefined
+
 /** Folds one event; a top-level `turn-start`/`turn-end` moves the composer status. */
 const foldEvent = (model: ChatModel, event: ChatEvent, nowMs: number): ChatModel => {
 	if (model.lastSeq !== null && event.seq <= model.lastSeq) return model
@@ -114,8 +121,22 @@ const foldEvent = (model: ChatModel, event: ChatEvent, nowMs: number): ChatModel
 	// Also the text a reload reopened that this turn never wrote to.
 	const messages = Arr.map(next.messages, finalizeStreamingText)
 	return event.reason === "error"
-		? { ...next, messages, status: "error", error: event.error ?? TURN_FAILED_MESSAGE, stream: null }
-		: { ...next, messages, status: "ready", stream: null }
+		? {
+				...next,
+				messages,
+				status: "error",
+				error: event.error ?? TURN_FAILED_MESSAGE,
+				stream: null,
+				isCutShort: false,
+			}
+		: {
+				...next,
+				messages,
+				status: "ready",
+				stream: null,
+				// A pass that filed its report did what it was asked, however many steps it took.
+				isCutShort: event.reason === "max-steps" && !hasReported(messages),
+			}
 }
 
 const decide = (model: ChatModel, toolCallId: string, tool: string, decision: "approve" | "deny"): ChatStep =>
@@ -137,6 +158,13 @@ const settleApproval = (model: ChatModel, toolCallId: string, outcome?: "applied
 		: { ...settled, resolvedApprovals: { ...settled.resolvedApprovals, [toolCallId]: outcome } }
 }
 
+/** Reads the saved decision a card is still asking for. While a send has no answer yet, a reload would
+ *  drop its bubble or its reply: the next click reads it instead. */
+const reloadDecided = (model: ChatModel, toast: ChatToast): ChatStep =>
+	Arr.some(model.messages, (entry) => entry.id === localIdOf(model.sendGeneration))
+		? stepOf(model, { toast })
+		: reload(model, toast)
+
 const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 	switch (message._tag) {
 		case "SucceededLoadHistory": {
@@ -149,6 +177,12 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 				messages: history.messages,
 				lastSeq: history.cursor,
 				failedSend: wasDelivered(model.failedSend, history.messages) ? null : model.failedSend,
+				// No end was missed: what this device last heard still stands.
+				isCutShort:
+					!history.running &&
+					(history.isCutShort === null
+						? model.isCutShort
+						: history.isCutShort && !hasReported(history.messages)),
 			}
 			// A turn already running when this device connected: resume its tail.
 			return stepOf(
@@ -334,8 +368,9 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 						: { type: "success", title: "Probe approved. Checking for evidence." },
 				)
 			return message.isError
-				? stepOf(settleApproval(model, toolCallId), {
-						toast: { type: "error", title: message.content || `Couldn't apply ${tool}` },
+				? reloadDecided(settleApproval(model, toolCallId), {
+						type: "error",
+						title: message.content || `Couldn't apply ${tool}`,
 					})
 				: stepOf(settleApproval(model, toolCallId, "applied"), {
 						toast: { type: "success", title: "Change applied" },
@@ -351,13 +386,7 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 				description: message.reason,
 			}
 			const settled = settleApproval(model, message.toolCallId)
-			// The saved thread has the decision this card is still asking for. While a send has no answer
-			// yet, a reload would drop its bubble or its reply: the next click reads it instead.
-			const isSending = Arr.some(
-				model.messages,
-				(entry) => entry.id === localIdOf(model.sendGeneration),
-			)
-			return message.isOutdated && !isSending ? reload(settled, toast) : stepOf(settled, { toast })
+			return message.isOutdated ? reloadDecided(settled, toast) : stepOf(settled, { toast })
 		}
 	}
 }

@@ -45,6 +45,13 @@ describe("traceSummariesQuery", () => {
 		expect(sql).toContain("trace_list_mv.TraceId < 'trace123'")
 		expect(sql).toMatch(/ORDER BY ts DESC, traceId DESC\s+LIMIT 61\)\)/)
 	})
+
+	it("counts a root span stored twice once in the page", () => {
+		for (const opts of [{ limit: 51 }, { limit: 51, minDurationMs: 5, spanScope: "root" as const }]) {
+			const { sql } = compileUnsafe(traceSummariesQuery(opts), baseParams)
+			expect(sql).toMatch(/SELECT DISTINCT ON \(ts, traceId\)/)
+		}
+	})
 })
 
 it("tracesListQuery", () => {

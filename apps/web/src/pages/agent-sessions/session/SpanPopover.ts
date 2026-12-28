@@ -120,7 +120,7 @@ const TabStrip = (h: H, active: SpanDetailTab, messageCount: number, toolCount: 
 	ToggleGroup(h, {
 		label: "Span detail",
 		values: [active],
-		highlightedIndex: 0,
+		highlightedIndex: null,
 		// Clicking the pressed tab keeps it.
 		onClick: (value) => Msg.PickedSpanTab({ tab: isSpanTab(value) && value !== active ? value : null }),
 		onArrow: () => Msg.Ignored(),

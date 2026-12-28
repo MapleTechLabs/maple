@@ -48,7 +48,7 @@ export const SKIP_LABELS = {
 	no_head_sha: "no head commit",
 	quota: "daily limit reached",
 	duplicate: "already reviewed",
-	superseded: "a newer push was reviewed",
+	superseded: "replaced by a newer push, or the pull request closed",
 	agent_unavailable: "reviewer unavailable",
 	automatic_limit: "pull request limit reached",
 	external_author: "author outside the organization",

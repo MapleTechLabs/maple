@@ -184,7 +184,11 @@ export const normalizeTriageSubmission = (
 			return fallback
 		}
 		return {
-			traceIds: supplied(entry.traceIds, "traceIds", []),
+			// A stored blank or padded id would make the whole investigation unreadable over the API.
+			traceIds: Arr.filter(
+				Arr.map(supplied(entry.traceIds, "traceIds", []), Str.trim),
+				(id) => id !== "",
+			),
 			logPatterns: supplied(entry.logPatterns, "logPatterns", []),
 			relatedServices: supplied(entry.relatedServices, "relatedServices", []),
 			note: supplied(entry.note, "note", ""),

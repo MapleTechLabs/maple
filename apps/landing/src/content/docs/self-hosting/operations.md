@@ -18,7 +18,26 @@ Everything lives on the `/data` volume: the store, its [restore points](/docs/lo
 
 ## Upgrades
 
-Pull the new image and recreate the container on the same volume. `latest` follows each stable release. To choose when you upgrade, pin a release tag such as `ghcr.io/mapletechlabs/maple:v0.3.0` (the `v` is part of the tag).
+Pull the new image and recreate the container on the same volume. `latest` follows each stable release. To choose when you upgrade, pin a [release](https://github.com/MapleTechLabs/maple/releases) tag: `ghcr.io/mapletechlabs/maple:vX.Y.Z` (the `v` is part of the tag).
+
+Some releases change how the store is laid out. The new image then stops at startup, leaves your data as it was, and asks for a migration. Stop the container, migrate the volume once, and start it again:
+
+```bash
+docker stop maple
+docker run --rm -v maple-data:/data \
+  ghcr.io/mapletechlabs/maple:latest schema migrate --yes
+docker start maple
+```
+
+With Docker Compose:
+
+```bash
+docker compose down
+docker compose run --rm maple schema migrate --yes
+docker compose up -d
+```
+
+The migration copies the store, so the volume needs free space for a second copy. The original stays on the volume as a rollback point until you remove it with [`maple schema gc`](/docs/reference/cli#maple-schema). Restore points taken before the migration cannot be restored by the new version.
 
 ## If the container is killed
 

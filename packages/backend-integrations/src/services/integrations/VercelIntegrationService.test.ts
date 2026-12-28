@@ -951,18 +951,23 @@ describe("VercelIntegrationService", () => {
 		Effect.gen(function* () {
 			{
 				const testDb = freshDb()
-				const deployment = (uid: string, projectId: string, minutesAgo: number) => ({
+				const deployment = (
+					uid: string,
+					projectId: string,
+					minutesAgo: number,
+					target: string | null = null,
+				) => ({
 					uid,
 					created: now - minutesAgo * minute,
 					readyState: "READY",
-					target: null,
+					target,
 					projectId,
 				})
 				const fake = makeFake([
 					deployment("dpl_web_old", "prj_web", 30),
 					deployment("dpl_api_new", "prj_api", 5),
 					deployment("dpl_web_new", "prj_web", 10),
-					deployment("dpl_api_old", "prj_api", 40),
+					deployment("dpl_api_old", "prj_api", 40, "production"),
 				])
 				yield* run(
 					testDb,
@@ -979,6 +984,14 @@ describe("VercelIntegrationService", () => {
 								["dpl_web_new", "prj_web"],
 								["dpl_web_old", "prj_web"],
 							],
+						)
+						// A production deploy is found behind any number of newer previews.
+						const production = yield* VercelIntegrationService.use((vercel) =>
+							vercel.deployments(orgId, undefined, 1, "production"),
+						)
+						assert.deepStrictEqual(
+							Arr.map(production, (d) => d.id),
+							["dpl_api_old"],
 						)
 					}),
 				)

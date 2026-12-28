@@ -23,7 +23,9 @@ const errorsOnly = Flag.Boolean("errors").pipe(
 )
 const bucket = Flag.optional(
 	Flag.Int("bucket").pipe(
-		Flag.withDescription("Bucket size in seconds (default: 60)"),
+		Flag.withDescription(
+			"Bucket size in seconds (default: 60 in local mode, picked from the window in remote mode)",
+		),
 		Flag.filter(
 			(n) => n >= 1,
 			() => "a whole number of seconds, at least 1",
@@ -46,7 +48,7 @@ export const timeseries = Command.make("timeseries", {
 	bucket,
 }).pipe(
 	Command.withDescription(
-		"Time-bucketed trace metrics (count, latency quantiles, error rate, apdex emitted per bucket)",
+		"Time-bucketed trace metrics (count, latency quantiles, error rate; apdex in local mode)",
 	),
 	Command.withExamples([
 		{

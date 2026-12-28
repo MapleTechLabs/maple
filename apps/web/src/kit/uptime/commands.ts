@@ -110,6 +110,9 @@ export const newMonitorHref = (search: typeof AlertsUptimeNewSearch.Type = {}): 
 export const editMonitorHref = (id: UptimeMonitorId): string =>
 	newMonitorHref({ monitorId: encodePublicId(id) })
 
+/** `uptime_monitors.retrieve` answers this for an id the org has no monitor under. */
+export const MONITOR_NOT_FOUND_CODE = "uptime_monitor_not_found"
+
 export const uptimeTabHref = (): string => hrefOf(AppRoute.AlertsSection({ section: "uptime", search: {} }))
 
 /** Every check is a span in the `maple-uptime` service, namespace `maple-services`. */

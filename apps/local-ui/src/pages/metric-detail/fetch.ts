@@ -10,6 +10,9 @@ import { foldCatalogRows, type MetricEntry } from "../metrics/catalog"
 /** The most series a chart draws. */
 const HARD_SERIES_LIMIT = 60
 
+/** The most services the breakdown table lists. */
+export const BREAKDOWN_LIMIT = 20
+
 /** The chart draws at most `HARD_SERIES_LIMIT` lines, so the query caps the series too. */
 const SERIES_CAP = { groupBy: ["service"], seriesLimit: HARD_SERIES_LIMIT }
 
@@ -93,10 +96,17 @@ export const fetchMetricBreakdown = (
 	if (!isMetricType(metricType)) return Effect.succeed<ReadonlyArray<BreakdownRow>>([])
 	return Effect.map(
 		queryRows(
-			CH.compile(CH.metricsBreakdownQuery({ metricType, limit: 20, lookbackSeconds: bucketSeconds }), {
-				...localParams(bounds),
-				metricName: entry.metricName,
-			}),
+			CH.compile(
+				CH.metricsBreakdownQuery({
+					metricType,
+					limit: BREAKDOWN_LIMIT,
+					lookbackSeconds: bucketSeconds,
+				}),
+				{
+					...localParams(bounds),
+					metricName: entry.metricName,
+				},
+			),
 			apiBase,
 		),
 		(rows): ReadonlyArray<BreakdownRow> =>

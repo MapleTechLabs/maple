@@ -90,7 +90,7 @@ const MAX_RETRY_AFTER_SECONDS = 60
 
 const retryPolicy = {
 	while: (error: SourceMapUploadError) =>
-		error.status !== undefined && (error.status === 429 || error.status >= 500),
+		error.status === undefined || error.status === 429 || error.status >= 500,
 	schedule: Schedule.exponential(Duration.millis(500)).pipe(
 		Schedule.setInputType<SourceMapUploadError>(),
 		Schedule.modifyDelay(({ duration, input }) =>

@@ -175,14 +175,16 @@ The `ended` row carries the session duration, the click count, and the **trace i
 `init()` returns a handle whose `sessionId` is the active session's id. Use it to correlate Maple sessions with your own backend logs:
 
 ```ts
-const { sessionId } = MapleBrowser.init({
+const maple = MapleBrowser.init({
 	ingestKey: "maple_pk_...",
 	serviceName: "acme-web",
 })
 
 // for example, forward it on your own requests
-fetch("/api/checkout", { headers: { "x-maple-session": sessionId } })
+fetch("/api/checkout", { headers: { "x-maple-session": maple.sessionId } })
 ```
+
+Read `maple.sessionId` for each request instead of copying it once: a session that goes idle or gets too old is replaced by a new one, and the id is empty until consent when `requireConsent` is on.
 
 `init()` is idempotent: calling it again returns the same live handle. On the server (SSR, no `window`) it returns a no-op handle with an empty `sessionId`.
 

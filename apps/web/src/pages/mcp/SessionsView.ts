@@ -14,6 +14,7 @@ import { ROW_LINK_LIFT, RowLink } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { formatDurationNs } from "@maple/web-data/lib/tool-analytics"
 import { Number as Num, Array as Arr } from "effect"
+import { RelativeTime } from "../../kit/RelativeTime"
 import { formatClock } from "../../kit/timezone-zones"
 import type { SessionData, SessionsData } from "../../queries/mcp"
 import { StatRail, StatRailItem } from "../../kit/StatRail"
@@ -155,7 +156,16 @@ const SessionRow = <M>(h: Html.H<M>, row: McpSessionItem, options: SessionsBodyO
 				formatLatency(Num.subtract(row.lastSeenMs, row.firstSeenMs)),
 				"hidden w-20 text-muted-foreground @min-[560px]/panel:block",
 			),
-			IdCell(h, formatClock(row.firstSeenMs, options.timeZone), "w-16 text-muted-foreground"),
+			IdCell(
+				h,
+				RelativeTime(h, {
+					value: row.firstSeenMs,
+					variant: "orDate",
+					nowMs: options.nowMs,
+					timeZone: options.timeZone,
+				}),
+				"w-24 text-muted-foreground",
+			),
 			LastSeenCell(h, row.lastSeenMs, options.nowMs, options.timeZone),
 			ArrowCell(h),
 		)
@@ -271,7 +281,7 @@ export const SessionsBody = <M>(h: Html.H<M>, data: SessionsData, options: Sessi
 							align: "right",
 							hidden: "hidden @min-[560px]/panel:flex",
 						}),
-						Th(h, { label: "Started", width: "w-16 shrink-0", align: "right" }),
+						Th(h, { label: "Started", width: "w-24 shrink-0", align: "right" }),
 						Th(h, {
 							label: "Last seen",
 							width: "w-24 shrink-0",

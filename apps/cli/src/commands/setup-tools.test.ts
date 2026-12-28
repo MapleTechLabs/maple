@@ -14,6 +14,7 @@ import {
 	inferServiceName,
 	resolveIngestTarget,
 	sendTest,
+	storeCheck,
 } from "./setup-tools"
 
 const withTempDir = (run: (dir: string) => void) => {
@@ -269,4 +270,13 @@ describe("sendTest", () => {
 			"https://ingest.maple.dev/v1/traces",
 		)
 	})
+})
+
+test("doctor names the command for a store that maple start would refuse", () => {
+	const scope = { dataDir: "/tmp/other" }
+	expect(storeCheck(undefined, scope).status).toBe("ok")
+	const dirty = storeCheck({ kind: "dirty" }, scope)
+	expect(dirty.status).toBe("warn")
+	expect(dirty.hint).toContain("maple restore --yes --data-dir /tmp/other")
+	expect(storeCheck({ kind: "schema-stale" }, scope).hint).toContain("maple schema migrate --yes")
 })

@@ -1,4 +1,5 @@
 import {
+	USER_MCP_SESSIONS_LIMIT,
 	UserActivityResponse,
 	UserCalendarResponse,
 	UserEventsResponse,
@@ -816,7 +817,7 @@ export const readUsersFacets = Effect.fn("UsersReads.facets")(function* (
 	})
 })
 
-/** Replay sessions, product events and MCP sessions one user page lists at most, each. */
+/** Replay sessions and product events one user page lists at most, each. */
 const USER_LIST_LIMIT = 100
 const USER_EVENTS_LIMIT = 200
 const SECOND_MS = 1000
@@ -1142,10 +1143,11 @@ export const readUserActivity = (
 export const readUserOverview = Effect.fn("UsersReads.overview")(function* (
 	tenant: TenantContext,
 	payload: UserDetailRequest,
+	options: ActivityOptions = {},
 ) {
 	const sources = yield* detailSources(tenant, payload)
 	const [{ profile }, activity] = yield* Effect.all(
-		[profileIn(tenant, payload, sources), activityIn(tenant, payload, sources)],
+		[profileIn(tenant, payload, sources), activityIn(tenant, payload, sources, options)],
 		{ concurrency: 2 },
 	)
 	return new UserOverviewResponse({ profile, activity, issues: issuesResponse(sources.issues) })
@@ -2105,7 +2107,7 @@ const activityIn = Effect.fn("UsersReads.activity")(function* (
 					services: servers,
 					user: payload.userId,
 					namespaces: scope.namespaces,
-					limit: USER_LIST_LIMIT,
+					limit: USER_MCP_SESSIONS_LIMIT,
 				}),
 				Arr.map((session): UserMcpSessionItem => ({
 					service: session.service,

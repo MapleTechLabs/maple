@@ -147,8 +147,17 @@ const verdictOf = ($: Reviews) => PG.jsonText($.reportJson, "verdict")
 const confidenceOf = ($: Reviews) => PG.sql(PG.nullable(PG.float8))`(${$.reportJson}->>'confidence')::float8`
 const findingsCountOf = ($: Reviews) =>
 	PG.sql(PG.int4)`coalesce(jsonb_array_length(${$.reportJson}->'findings'), 0)::int`
-const pullRequestCountOf = ($: Reviews) =>
-	PG.sql(PG.int4)`count(distinct ${$.repositoryId} || ':' || ${$.number})::int`
+/** Pull requests with a review that ran. */
+const ranPullRequestCountOf = ($: Reviews) =>
+	PG.sql(
+		PG.int4,
+	)`(count(distinct ${$.repositoryId} || ':' || ${$.number}) filter (where ${ranCondition($)}))::int`
+/** Reviews that ran a model: a superseded one started and was billed; a queued one, or one skipped
+ *  or failed before it began, did not. */
+const ranCondition = ($: Reviews) =>
+	PG.or($.costMicrousd.isNotNull(), $.startedAt.isNotNull(), $.status.in_("running", "completed"))
+/** How far back a pull request's first review is looked for, as the team page does. */
+const FIRST_REVIEW_LOOKBACK_MS = Num.multiply(180, 86_400_000)
 const criticalCountOf = ($: Reviews) =>
 	PG.sql(
 		PG.int4,
@@ -311,8 +320,8 @@ export class PrReviewAnalyticsService extends Context.Service<
 								.select(($) => {
 									const completed = $.status.eq("completed")
 									return {
-										reviews: PG.count(),
-										pullRequests: pullRequestCountOf($),
+										reviews: PG.countIf(ranCondition($)),
+										pullRequests: ranPullRequestCountOf($),
 										completedReviews: PG.countIf(completed),
 										failedReviews: PG.countIf($.status.eq("failed")),
 										skippedReviews: PG.countIf($.status.eq("skipped")),
@@ -350,7 +359,8 @@ export class PrReviewAnalyticsService extends Context.Service<
 								.where(($) => findingFilter(orgId, window, query)($, $.r.authorLogin)),
 						),
 					),
-					// Per pull request: its first review in the window to its merge.
+					// Per pull request reviewed in the window: its first review to its merge. One open longer
+					// than the lookback counts from its first review inside it.
 					dbExecute((db) =>
 						db.run(
 							PG.fromQuery(
@@ -361,8 +371,23 @@ export class PrReviewAnalyticsService extends Context.Service<
 										firstAt: PG.min($.createdAt),
 										mergedAt: PG.max($.mergedAt),
 									}))
-									.where(where)
-									.groupBy("repositoryId", "number"),
+									.where(
+										reviewFilter(
+											orgId,
+											{
+												start: Num.subtract(window.start, FIRST_REVIEW_LOOKBACK_MS),
+												end: window.end,
+											},
+											query,
+										),
+									)
+									.groupBy("repositoryId", "number")
+									// In epoch ms: an aggregate loses the column's timestamp codec.
+									.having(($) => [
+										PG.sql(PG.float8)`extract(epoch from max(${$.createdAt})) * 1000`.gte(
+											window.start,
+										),
+									]),
 								"pr",
 							)
 								.select(($) => ({
@@ -454,9 +479,9 @@ export class PrReviewAnalyticsService extends Context.Service<
 								.select(($) => ({
 									bucket: bucketOf($.createdAt),
 									reviews: PG.count(),
-									pullRequests: pullRequestCountOf($),
+									pullRequests: ranPullRequestCountOf($),
 								}))
-								.where(reviewWhere)
+								.where(($) => [...reviewWhere($), ranCondition($)])
 								.groupBy("bucket"),
 						),
 					),
@@ -500,7 +525,7 @@ export class PrReviewAnalyticsService extends Context.Service<
 									fullName: $.repo.fullName,
 									reviews: PG.count(),
 								}))
-								.where(reviewWhere)
+								.where(($) => [...reviewWhere($), ranCondition($)])
 								.groupBy("repositoryId", "fullName")
 								.orderBy(["reviews", "desc"])
 								.limit(TOP),
@@ -528,9 +553,9 @@ export class PrReviewAnalyticsService extends Context.Service<
 							PG.from(PrReviews)
 								.select(($) => ({
 									author: $.authorLogin,
-									pullRequests: pullRequestCountOf($),
+									pullRequests: ranPullRequestCountOf($),
 								}))
-								.where(($) => [...reviewWhere($), $.authorLogin.isNotNull()])
+								.where(($) => [...reviewWhere($), ranCondition($), $.authorLogin.isNotNull()])
 								.groupBy("author"),
 						),
 					),
@@ -901,17 +926,11 @@ export class PrReviewAnalyticsService extends Context.Service<
 				"maple.code_review.orgs": orgIds.length,
 				"maple.code_review.span_ms": Num.subtract(window.end, window.start),
 			})
-			// Every review that ran a model: a superseded one started and was billed; a queued one, or
-			// one skipped or failed before it began, was not.
 			const ran = ($: Reviews) => [
 				$.orgId.in_(...orgIds),
 				$.createdAt.gte(window.start),
 				$.createdAt.lt(window.end),
-				PG.or(
-					$.costMicrousd.isNotNull(),
-					$.startedAt.isNotNull(),
-					$.status.in_("running", "completed"),
-				),
+				ranCondition($),
 			]
 			const costSum = ($: Reviews) => PG.sql(PG.float8)`coalesce(sum(${$.costMicrousd}), 0)::float8`
 			// One row per pull request: its reviews, their cost, and the first one's cost.
@@ -942,7 +961,7 @@ export class PrReviewAnalyticsService extends Context.Service<
 							PG.from(PrReviews)
 								.select(($) => ({
 									reviews: PG.count(),
-									pullRequests: pullRequestCountOf($),
+									pullRequests: ranPullRequestCountOf($),
 									cost: costSum($),
 									// Every turn records its cost, so one that ran without it ran before costs were
 									// kept (a running review just has not ended its turn yet).
@@ -972,7 +991,7 @@ export class PrReviewAnalyticsService extends Context.Service<
 								.select(($) => ({
 									repositoryId: $.repositoryId,
 									fullName: $.repo.fullName,
-									pullRequests: pullRequestCountOf($),
+									pullRequests: ranPullRequestCountOf($),
 									reviews: PG.count(),
 									cost: costSum($),
 								}))

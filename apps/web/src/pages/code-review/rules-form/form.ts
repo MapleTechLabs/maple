@@ -88,7 +88,7 @@ export type RulesFormView = Readonly<{
 	saved: FormState
 }>
 
-/** A refetched config replaces the edits unless they were made after Save. */
+/** A refetched config replaces only what was sent or never edited: unsaved edits stay over it. */
 export const viewOf = (
 	model: RulesFormModel,
 	config: PrReviewRepositoryConfig,
@@ -98,7 +98,9 @@ export const viewOf = (
 	const isRefetched = model.basis !== null && model.basis !== config
 	const isSuperseded =
 		isRefetched &&
-		(model.submitted === null || (model.edited !== null && sameState(model.edited, model.submitted)))
+		model.edited !== null &&
+		((model.submitted !== null && sameState(model.edited, model.submitted)) ||
+			(model.basis !== null && sameState(model.edited, stateFromConfig(model.mode, model.basis))))
 	const state = model.edited === null || isSuperseded ? saved : model.edited
 	return { model, config, inherited, state, saved }
 }

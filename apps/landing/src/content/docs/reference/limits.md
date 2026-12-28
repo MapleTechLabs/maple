@@ -38,6 +38,11 @@ See [Ingest API](/docs/reference/ingest) for status codes and retry guidance.
 | Values per condition                   | 100, up to 1,024 characters each |
 | Redacted keys per rule                 | 32                               |
 | Custom patterns per rule               | 10, up to 512 characters each    |
+| Steps per parse rule                   | 10                               |
+| Parse pattern                          | 1,024 characters                 |
+| Parse prefix                           | 64 characters                    |
+| JSON one parse step reads              | 64 KiB, 16 levels, 128 fields    |
+| Keys and values one parse step writes  | 64 KiB                           |
 | Rule name                              | 120 characters                   |
 | Bytes of one value a redact rule scans | 16 KiB                           |
 
@@ -109,6 +114,22 @@ See [SQL reference](/docs/reference/sql).
 | Notification template     | 4,000 characters for the title and for the body                                    |
 | Webhook response time     | 15 seconds                                                                         |
 | Webhook delivery attempts | 5                                                                                  |
+
+## Items per organization
+
+At the limit, creating another is refused until you delete one.
+
+| Item                                                                | Limit                   |
+| ------------------------------------------------------------------- | ----------------------- |
+| [SLOs](/docs/alerting/slos)                                         | 50                      |
+| [On-call schedules](/docs/alerting/on-call-schedules)               | 50                      |
+| [Escalation chains](/docs/alerting/escalation-chains)               | 100                     |
+| Maintenance windows                                                 | 100 current or upcoming |
+| Silences                                                            | 200 active or scheduled |
+| [Audit log detections](/docs/alerting/audit-log-detections)         | 50                      |
+| [Error grouping rules](/docs/errors/grouping)                       | 100                     |
+| [Cost budgets](/docs/cost/overview)                                 | 50                      |
+| [Prometheus scrape targets](/docs/integrations/prometheus)          | 50                      |
 
 ## API and MCP rate limits
 

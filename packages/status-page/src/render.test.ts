@@ -160,6 +160,46 @@ it("renderPage", () => {
 		expect.soft(section("past")).toContain("Login outage")
 		expect.soft(section("past")).not.toContain("Elevated errors")
 		expect.soft(html).toContain("Updated 2 min ago")
+		expect.soft(section("past")).toContain("Past incidents")
+	}
+	{
+		// calls maintenance maintenance: in the headings and in the summary a link preview shows
+		const html = renderPage(
+			makeSnapshot({
+				incidents: [
+					makeIncident("db", { kind: "maintenance", status: "in_progress", title: "DB upgrade" }),
+					makeIncident("old", {
+						title: "Login outage",
+						status: "resolved",
+						resolvedAt: FIXTURE_NOW,
+					}),
+					makeIncident("done", {
+						kind: "maintenance",
+						status: "completed",
+						title: "Cache move",
+						resolvedAt: FIXTURE_NOW,
+					}),
+				],
+			}),
+			live,
+			FIXTURE_NOW,
+		)
+		expect.soft(html).toContain("Active maintenance: DB upgrade")
+		expect.soft(html).toContain("Past incidents and maintenance")
+		expect.soft(html).not.toContain("Active incident")
+
+		// one incident beside one maintenance is one incident
+		const both = renderPage(
+			makeSnapshot({
+				incidents: [
+					makeIncident("api", { title: "API errors" }),
+					makeIncident("db", { kind: "maintenance", status: "in_progress", title: "DB upgrade" }),
+				],
+			}),
+			live,
+			FIXTURE_NOW,
+		)
+		expect.soft(both).toContain("Active incident and maintenance: API errors, DB upgrade")
 	}
 })
 

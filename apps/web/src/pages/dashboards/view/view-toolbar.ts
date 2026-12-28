@@ -113,6 +113,9 @@ export const Toolbar = (h: H, options: ToolbarOptions) => {
 				label: timeLabel(timeRange, timeZone, options.nowMs),
 				selectedPreset: timeRange?.type === "relative" ? timeRange.value : undefined,
 				presets: PRESET_VALUES,
+				...(timeRange?.type === "absolute"
+					? { startTime: timeRange.startTime, endTime: timeRange.endTime }
+					: undefined),
 				timeZone,
 			},
 			onEmit: (event) =>

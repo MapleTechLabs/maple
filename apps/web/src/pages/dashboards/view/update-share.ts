@@ -6,6 +6,7 @@ import {
 	boardShareOf,
 	chartShareOf,
 	EXPIRY_PRESETS,
+	isShareExpired,
 	type ShareRow,
 	type ShareWrite,
 } from "./lib/share"
@@ -49,6 +50,7 @@ export const openEmbed = ($: $, widgetId: string) => {
 	const mint =
 		AsyncResult.isSuccess(shares) &&
 		boardShareOf(shares.value)?.mode === "public" &&
+		!isShareExpired(boardShareOf(shares.value), $.model.nowMs) &&
 		chartShareOf(shares.value, widgetId) === undefined
 	return mint && !$.model.isShareBusy
 		? $.evolve({ ...patch, isShareBusy: true }).run(
@@ -115,6 +117,13 @@ export const shareUpdate = {
 		const widgetId = $.model.embedWidgetId
 		if (widgetId === null) return $.model
 		const queuedChart = chartShareOf(sharesOf($), widgetId) === undefined ? widgetId : null
-		return write($, { _tag: "SetBoardMode", access: "public" }, { queuedChart })
+		// The mode alone keeps the stored expiry, which would leave the embed as dead as before.
+		return write(
+			$,
+			isShareExpired(boardShareOf(sharesOf($)), $.model.nowMs)
+				? { _tag: "SetBoardExpiry", mode: "public", days: null }
+				: { _tag: "SetBoardMode", access: "public" },
+			{ queuedChart },
+		)
 	},
 }

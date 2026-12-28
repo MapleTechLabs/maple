@@ -411,6 +411,16 @@ const noResults = (h: H, query: string) =>
 			),
 	])
 
+/** The empty list before the index is there: a missing index says nothing about the docs. */
+const noIndex = (h: H, isLoading: boolean) =>
+	CommandEmpty(h, {}, [
+		h.p.children(
+			isLoading
+				? "Loading the docs index…"
+				: "Search could not load. Close it and open it again to retry.",
+		),
+	])
+
 const TOUCH_HIDDEN = "flex items-center gap-1.5 [@media(hover:none)]:hidden"
 
 const palette = (
@@ -428,7 +438,11 @@ const palette = (
 		listClassName: "not-empty:pb-3",
 		onClickItem: () => DocsSearchMessage.ClickedHit(),
 		hasMeasuredScrollbar: true,
-		empty: isEmpty ? noResults(h, model.query) : undefined,
+		empty: Option.isNone(model.index)
+			? noIndex(h, model.isLoading)
+			: isEmpty
+				? noResults(h, model.query)
+				: undefined,
 	}).onMount(MeasureCommandList({})),
 	// Key hints on a keyboard; on touch a slim footer with a close button.
 	CommandFooter(h, { className: "py-2.5 text-fg/75" }, [

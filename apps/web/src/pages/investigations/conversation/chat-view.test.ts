@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 import { effectUiHtml } from "@maple/views/testing/render"
 import { expect, test } from "vitest"
 import type { ChatModel } from "./chat-model"
@@ -27,6 +28,7 @@ const render = (model: ChatModel, canReply = true) =>
 			theme: null,
 			isChartRuntimeReady: false,
 			canReply,
+			grants: Policy.allPermissions,
 		}),
 	)
 
@@ -43,6 +45,32 @@ test("a failed refresh keeps the transcript and explains how to resume sending",
 	expect(recovered).not.toContain("Refresh this conversation")
 	expect(recovered).toContain('aria-label="Submit"')
 	expect(recovered).not.toMatch(/<button[^>]*aria-label="Submit"[^>]* disabled=""/)
+})
+
+test("a reply cut at the step limit offers to go on", async () => {
+	const cut = { ...failed, messages, historyError: null, historyReady: true, isCutShort: true }
+	const html = await render(cut)
+	expect(html).toContain("Stopped at the step limit.")
+	expect(html).toContain(">Continue</button>")
+	expect(await render({ ...cut, isCutShort: false })).not.toContain("step limit")
+	// A viewer who cannot reply still learns the answer is not whole.
+	const viewer = await render(cut, false)
+	expect(viewer).toContain("Stopped at the step limit.")
+	expect(viewer).not.toContain("Continue")
+})
+
+test("a message that was not sent offers a retry only to a viewer who may reply", async () => {
+	const unsent = {
+		...failed,
+		messages,
+		historyError: null,
+		historyReady: true,
+		failedSend: { message: "And the database?", error: "Offline" },
+	}
+	expect(await render(unsent)).toContain(">Try again</button>")
+	const viewer = await render(unsent, false)
+	expect(viewer).toContain("Message not sent: ")
+	expect(viewer).not.toContain("Try again")
 })
 
 test("viewers can refresh without being prompted to reply", async () => {

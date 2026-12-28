@@ -7,7 +7,7 @@ import type { MapleRegion } from "@maple/domain/organization-regions"
 import { displayError } from "@maple/web-data/lib/error-messages"
 import { Effect, Schema, String as Str } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"
-import { activateOrganization, type ClerkActionError, setActiveOrganization } from "../../platform/clerk"
+import { activateOrganization, type ClerkActionError } from "../../platform/clerk"
 import { currentRegion, regionAppUrl } from "../../platform/region"
 
 export const ORG_PREFIX = "org:"
@@ -36,11 +36,7 @@ const landOn = (targetUrl: string | null): Effect.Effect<void> =>
 		? Effect.sync(() => window.location.reload())
 		: Effect.sync(() => window.location.assign(`${targetUrl}/`))
 
-/** `setActive`, then a reload of this dashboard or the region's own app. */
-export const switchToOrganization = (orgId: string, targetUrl: string | null): Effect.Effect<void> =>
-	setActiveOrganization(orgId).pipe(Effect.andThen(landOn(targetUrl)))
-
-/** As `switchToOrganization`, but a refused `setActive` fails instead of reloading onto no org. */
+/** `setActive`, then a reload of this dashboard or the region's own app. A refusal fails, with no reload. */
 export const openOrganization = (
 	orgId: string,
 	targetUrl: string | null,

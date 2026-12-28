@@ -35,6 +35,8 @@ export const ChatModel = Schema.Struct({
 	messages: Schema.Array(UIMessage),
 	status: ChatStatus,
 	error: Schema.NullOr(Schema.String),
+	/** The last reply ran out of steps before it had an answer. */
+	isCutShort: Schema.Boolean,
 	failedSend: Schema.NullOr(FailedSend),
 	stream: Schema.NullOr(ActiveStream),
 	/** Bumped by every send, stop and history load: results for an older one are stale. */
@@ -73,6 +75,8 @@ export const History = Schema.Struct({
 	running: Schema.Boolean,
 	/** Why the turn this device lost failed, if it did. */
 	failure: Schema.NullOr(Schema.String),
+	/** Whether that turn stopped at the step limit; null when this device lost no turn's end. */
+	isCutShort: Schema.NullOr(Schema.Boolean),
 })
 export type History = typeof History.Type
 

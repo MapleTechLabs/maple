@@ -83,7 +83,12 @@ const presenceState = (presence: Read<SignalPresences>): PresenceState =>
 	)
 
 /** The per-tool sparks and swatches, from the split series while it splits by tool. */
-const toolLanes = (series: ReadonlyArray<ToolSeriesPoint>, isModels: boolean, percentile: ToolPercentile) => {
+const toolLanes = (
+	series: ReadonlyArray<ToolSeriesPoint>,
+	isModels: boolean,
+	percentile: ToolPercentile,
+	window: TimeWindow,
+) => {
 	const keys = [...new Set(Arr.map(series, (point) => point.seriesKey))]
 	const sparks = new Map(
 		isModels
@@ -93,8 +98,14 @@ const toolLanes = (series: ReadonlyArray<ToolSeriesPoint>, isModels: boolean, pe
 					(key) =>
 						[
 							key,
+							// Buckets with no calls are absent from the read: zeros keep the days in place.
 							metricSpark(
-								Arr.filter(series, (point) => point.seriesKey === key),
+								fillSeriesBuckets(
+									Arr.filter(series, (point) => point.seriesKey === key),
+									toEpochMs(window.startTime),
+									toEpochMs(window.endTime),
+									bucketSecondsOf(window),
+								),
 								"calls",
 								percentile,
 							),
@@ -160,7 +171,7 @@ const Loaded = (h: H, data: ViewData, totals: TotalsResult, window: AgentWindow,
 					bucketSecondsOf(window.window),
 				)
 	const rows = valueOf(queries.breakdowns)?.tools ?? []
-	const lanes = toolLanes(series.data, series.seriesKind === "model", percentile)
+	const lanes = toolLanes(series.data, series.seriesKind === "model", percentile, window.window)
 	const tabs = tabCounts(queries)
 	const body: ReadonlyArray<View.Content<ToolsMessage>> =
 		tabs.tools === 0

@@ -356,6 +356,7 @@ describe("EscalationService.runEscalationTick", () => {
 						calls[0]?.request.detail,
 						"High severity in checkout-api: upstream timed out",
 					)
+					assert.strictEqual(calls[0]?.request.signalDisplay?.label, "Issue escalation")
 					const escalation = asRecord(calls[0]?.request.escalation)
 					assert.strictEqual(asRecord(escalation.issue).id, issueId)
 					assert.strictEqual(escalation.source, "ai")

@@ -60,6 +60,15 @@ describe("containerFacetsQuery", () => {
 	})
 })
 
+it("a container's uptime is its newest reading, not the longest one from before a restart", () => {
+	const uptime =
+		/ifNull\(ifNotFinite\(argMaxIf\([^()]*Value, [^()]*TimeUnix, [^()]*'container\.uptime'\), 0\), 0\) AS uptimeSeconds/
+	expect(compileUnsafe(listContainersQuery({}), baseParams).sql).toMatch(uptime)
+	expect(compileUnsafe(containerDetailSummaryQuery({ containerName: "c1" }), baseParams).sql).toMatch(
+		uptime,
+	)
+})
+
 describe("containerCountersSummaryQuery", () => {
 	it("groups counters per host so cross-host counter offsets never fabricate a delta", () => {
 		// `redis` on two hosts has two independent cumulative counters; a global
@@ -110,7 +119,7 @@ describe("conditional aggregates are NaN-guarded", () => {
 			expect(unguarded, `unguarded conditional aggregate in ${name}`).toEqual([])
 			expect
 				.soft(sql, `${name} wraps every avgIf/maxIf in ifNotFinite`)
-				.toMatch(/ifNotFinite\((?:avgIf|maxIf)\(/)
+				.toMatch(/ifNotFinite\((?:avgIf|maxIf)(?:OrNull)?\(/)
 		}
 	})
 })

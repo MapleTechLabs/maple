@@ -5,7 +5,8 @@ import MapleAPI
 /// covers, and the rule's last hour of observations for the sparkline.
 struct IncidentCard: Identifiable, Hashable, Codable {
 	var incident: AlertIncident
-	let serviceNames: [String]
+	/// The services the rule covers, empty for every service. Nil when the rule was not read.
+	let serviceNames: [String]?
 	let display: SignalDisplay
 	/// Observed values from the rule's own checks, oldest first. Empty until
 	/// loaded, and stays empty for a rule whose checks failed to load: the
@@ -107,7 +108,20 @@ struct HomeSnapshot: Codable {
 	/// way", which is a different statement from 0.
 	var openIssues: Int?
 	var newIssues: Int?
+	/// More matched than one read returns, so the count beside it is a floor.
+	/// Optional so a board saved before these existed still opens.
+	var hasMoreIncidents: Bool?
+	var hasMoreIssues: Bool?
 	var loadedAt: Date
+
+	var incidentsLabel: String { Self.countLabel(incidents.count, hasMore: hasMoreIncidents) }
+	var openIssuesLabel: String? { openIssues.map { Self.countLabel($0, hasMore: hasMoreIssues) } }
+	/// Counted within the issues read, so zero says nothing about the rest.
+	var newIssuesLabel: String? {
+		newIssues.flatMap { $0 == 0 && hasMoreIssues == true ? nil : Self.countLabel($0, hasMore: hasMoreIssues) }
+	}
+
+	private static func countLabel(_ count: Int, hasMore: Bool?) -> String { hasMore == true ? "\(count)+" : "\(count)" }
 
 	// MARK: Totals (the stat tiles)
 
@@ -174,7 +188,7 @@ struct HomeSnapshot: Codable {
 			} else if critical > 0 {
 				parts.append(critical == 1 ? "1 critical alert" : "\(critical) critical alerts")
 			} else if !incidents.isEmpty {
-				parts.append(incidents.count == 1 ? "1 open alert" : "\(incidents.count) open alerts")
+				parts.append(incidents.count == 1 ? "1 open alert" : "\(incidentsLabel) open alerts")
 			}
 			// "Degraded" covers unhealthy too here, as on the web; the table's
 			// health dots carry the split and the line stays one sentence.
@@ -284,7 +298,8 @@ final class HomeModel {
 		let health = try await healthTask
 		let previousServices = health.previous.map { ServiceSummary.aggregate($0) }
 		let services = ServiceSummary.aggregate(health.services)
-		let listed = try await incidentsTask.items
+		let incidentsPage = try await incidentsTask
+		let listed = incidentsPage.items
 		let rules = Dictionary(
 			((try? await rulesTask.items) ?? []).map { ($0.id, $0) },
 			uniquingKeysWith: { first, _ in first }
@@ -300,7 +315,7 @@ final class HomeModel {
 			let rule = rules[incident.ruleId]
 			return IncidentCard(
 				incident: incident,
-				serviceNames: rule?.serviceNames ?? [],
+				serviceNames: rule?.serviceNames,
 				display: rule.map(SignalDisplay.init(rule:)) ?? SignalDisplay(signal: incident.signalType),
 				observations: [],
 				pagesViewer: pagingMe.contains(incident.id)
@@ -332,6 +347,8 @@ final class HomeModel {
 			incidents: cards,
 			openIssues: previous?.openIssues,
 			newIssues: previous?.newIssues,
+			hasMoreIncidents: incidentsPage.hasMore,
+			hasMoreIssues: previous?.hasMoreIssues,
 			loadedAt: now
 		)
 	}
@@ -357,6 +374,7 @@ final class HomeModel {
 	private struct Decorations: Sendable {
 		var openIssues: Int?
 		var newIssues: Int?
+		var hasMoreIssues: Bool?
 		var observations: [String: [Double]] = [:]
 	}
 
@@ -378,7 +396,8 @@ final class HomeModel {
 				async let observationsTask = Self.observations(for: cards, api: api, since: rates.start)
 
 				var result = Decorations()
-				if let issues = try? await issuesTask.items {
+				if let page = try? await issuesTask {
+					let issues = page.items
 					let dayAgo = recent.start
 					let newIssues = issues.filter { issue in
 						guard let firstSeen = ResolvedTimeWindow.parse(issue.firstSeenAt) else { return false }
@@ -386,6 +405,7 @@ final class HomeModel {
 					}.count
 					result.openIssues = issues.count
 					result.newIssues = newIssues
+					result.hasMoreIssues = page.hasMore
 				}
 				result.observations = await observationsTask
 				return result
@@ -397,6 +417,7 @@ final class HomeModel {
 				if let openIssues = decorations.openIssues {
 					next.openIssues = openIssues
 					next.newIssues = decorations.newIssues
+					next.hasMoreIssues = decorations.hasMoreIssues
 				}
 				for index in next.incidents.indices {
 					if let values = decorations.observations[next.incidents[index].id] {

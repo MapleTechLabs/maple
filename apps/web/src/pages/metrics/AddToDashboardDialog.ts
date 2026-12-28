@@ -56,7 +56,10 @@ const Body = (h: H, state: AddToDashboard, dashboards: ReadonlyArray<DashboardCh
 				.on("input", ({ value }) => MetricDetailMessage.ChangedNewDashboardName({ value }))
 				.on(
 					"keydown",
-					({ key }) => (key === "Enter" ? MetricDetailMessage.ClickedCreateDashboard() : undefined),
+					({ key, composing }) =>
+						key === "Enter" && !composing
+							? MetricDetailMessage.ClickedCreateDashboard()
+							: undefined,
 					{
 						preventDefault: true,
 					},

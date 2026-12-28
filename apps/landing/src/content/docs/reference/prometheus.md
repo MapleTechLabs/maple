@@ -191,4 +191,6 @@ Remote-written metrics are queried through this API like any other metric. [Prom
 - Writing data through this API: `/api/v1/admin/*` is not served. Send metrics with [OpenTelemetry](/docs/getting-started/quickstart), [Prometheus scraping](/docs/integrations/prometheus) or [remote write](#remote-write) to the ingest gateway.
 - Recording and alerting rules: `rules` and `alerts` are always empty.
 - `info()`. Join on [`target_info`](#target_info) instead.
+- `histogram_avg`, `histogram_count`, `histogram_sum`, `histogram_stddev` and `histogram_stdvar` return no series, because Maple serves classic histograms. Use the `_count` and `_sum` series, and `histogram_quantile` or `histogram_fraction` on the `_bucket` series.
+- The `fill`, `fill_left` and `fill_right` modifiers, and arithmetic inside a duration such as `[5m * 2]`. Both return an error.
 - `parse_query`, `targets`, `status/tsdb`, `status/runtimeinfo` and the other status endpoints, and `label/<name>/values` over POST (Prometheus serves it as GET only too).

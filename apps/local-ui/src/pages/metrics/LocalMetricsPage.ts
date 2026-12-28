@@ -208,11 +208,15 @@ export const LocalMetricsView = (
 		AsyncResult.isFailure(summaryResult) && Option.isNone(AsyncResult.value(summaryResult))
 			? Option.getOrElse(AsyncResult.error(summaryResult), () => toLoadFailure(summaryResult.cause))
 			: null
-	const totalDataPoints = Arr.reduce(
-		Option.getOrElse(AsyncResult.value(summaryResult), () => []),
-		0,
-		(sum, row) => Num.sum(sum, row.dataPointCount),
-	)
+	// The summary counts by type and never sees the search, so a search adds up its own cards.
+	const counted: ReadonlyArray<{ readonly dataPointCount: number }> =
+		filters.search === undefined
+			? Arr.filter(
+					Option.getOrElse(AsyncResult.value(summaryResult), () => []),
+					(row) => filters.type === undefined || row.metricType === filters.type,
+				)
+			: entries
+	const totalDataPoints = Arr.reduce(counted, 0, (sum, row) => Num.sum(sum, row.dataPointCount))
 	const windowNowMs = AsyncResult.isSuccess(queries.window) ? queries.window.value.nowMs : 0
 	return h.div.class("contents").children(
 		PageShell(

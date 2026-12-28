@@ -27,6 +27,8 @@ export const RepoScanModel = Schema.Struct({
 	shownRows: Schema.Finite,
 	requestingScans: Schema.Array(VcsRepositoryId),
 	pendingScans: Schema.Array(PendingScan),
+	/** The scans last seen running, as `runningKeyOf` joins them. */
+	runningScans: Schema.String,
 	selectedId: Schema.NullOr(RepoScanFindingId),
 	isSheetOpen: Schema.Boolean,
 	reason: Field.Model,
@@ -41,7 +43,7 @@ export const RepoScanMessage = UiSchema.TaggedEnum({
 	SucceededScanRequest: { repositoryId: VcsRepositoryId },
 	FailedScanRequest: { repositoryId: VcsRepositoryId, failure: LoadFailure },
 	TickedScanPoll: { nowMs: Schema.Finite },
-	/** The repositories answered again: a pending scan that finished settles. */
+	/** The repositories answered again: a pending or running scan that finished settles. */
 	SawScans: {},
 	PickedStatus: { value: Schema.String },
 	PickedRepository: { value: Schema.String },
@@ -98,12 +100,12 @@ export class RequestRepoScan extends Command.Service<RequestRepoScan>()("repoSca
 	)
 }
 
-/** Sets a finding's triage; the findings read again. */
+/** Sets a finding's triage; the findings and each repository's open count read again. */
 export class UpdateRepoScanFinding extends Command.Service<UpdateRepoScanFinding>()("repoScan/Triage", {
 	args: { findingId: RepoScanFindingId, status: RepoScanFindingTriageStatus, reason: Schema.String },
 	success: RepoScanFindingView,
 	error: LoadFailure,
-	invalidates: () => [RepoScanFindingsTag],
+	invalidates: () => [RepoScanRepositoriesTag, RepoScanFindingsTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(

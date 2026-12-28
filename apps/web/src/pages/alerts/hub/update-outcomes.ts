@@ -65,7 +65,7 @@ export const outcomeUpdate: Outcomes = {
 		$.model.togglingRuleId !== null
 			? $.model
 			: $.evolve({ togglingRuleId: ruleId }).run(ToggleRule.make({ ruleId, isEnabled })),
-	CompletedToggleRule: ($, { isFailed }) => $.evolve({ togglingRuleId: null, hasToggleFailed: isFailed }),
+	CompletedToggleRule: ($, { failure }) => $.evolve({ togglingRuleId: null, toggleFailure: failure }),
 	// Laid over the live rows until they sync the acknowledgement.
 	SucceededAcknowledge: ($, { incidentId, acknowledged, incident }) => {
 		const next = $.evolve({

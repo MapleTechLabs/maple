@@ -2,9 +2,10 @@
 import * as Policy from "@maple/domain/policy"
 import { UiSchema } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { Option, Schema } from "effect"
+import { Array as Arr, Option, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as Draft from "../shared/draft"
+import { PROVIDERS } from "../../../kit/providers"
 import type { AdminsInfo, OrgInfo } from "../../../queries/settings-general"
 
 export const LOGO_INPUT_ID = "org-logo-input"
@@ -68,7 +69,7 @@ export const GeneralTabMessage = UiSchema.TaggedEnum({
 	ClosedDelete: {},
 	ChangedConfirmText: { value: Schema.String },
 	ClickedConfirmDelete: {},
-	SucceededDelete: {},
+	SucceededDelete: { incompleteTeardowns: Schema.Array(Schema.String) },
 	FailedDelete: { failure: LoadFailure },
 	CompletedSwitchAway: {},
 })
@@ -78,6 +79,29 @@ export type GeneralQueries = Readonly<{
 	org: AsyncResult.AsyncResult<OrgInfo | null, LoadFailure>
 	admins: AsyncResult.AsyncResult<AdminsInfo, LoadFailure>
 }>
+
+/** `IntegrationOffboardingService`'s provider ids that are not a provider page's id. */
+const TEARDOWN_NAMES: Rec.ReadonlyRecord<string, string> = {
+	chat: "your chat apps",
+	search_console: PROVIDERS["google-search-console"].name,
+}
+
+const teardownName = (id: string): string =>
+	Option.getOrElse(
+		Option.orElse(Rec.get(TEARDOWN_NAMES, id), () =>
+			Option.map(
+				Rec.get<string, { readonly name: string }>(PROVIDERS, id),
+				(provider) => provider.name,
+			),
+		),
+		() => id,
+	)
+
+/** Where Maple's access outlived the organization, so the admin can end it at the vendor. */
+export const leftAccessNote = (incompleteTeardowns: ReadonlyArray<string>): string =>
+	incompleteTeardowns.length === 0
+		? ""
+		: `Maple couldn't end its access at ${Arr.join(Arr.map(incompleteTeardowns, teardownName), ", ")}. Revoke it there.`
 
 /** The viewer may change the organization name and logo (`organization:manage`). */
 export const canManage = (props: Pick<GeneralTabProps, "grants">): boolean =>

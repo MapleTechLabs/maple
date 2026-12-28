@@ -567,6 +567,44 @@ describe("ScrapeTargetsService", () => {
 			)
 			assert.strictEqual(switched.authType, "planetscale_oauth")
 			assert.isFalse(switched.hasCredentials)
+
+			const refused = yield* service
+				.update(
+					asOrgId("org_1"),
+					switched.id,
+					new UpdateScrapeTargetRequest({ authCredentials: JSON.stringify({ token: "t" }) }),
+				)
+				.pipe(Effect.flip)
+			assert.include(refused.message, "takes no credentials")
+			// Not every type that takes credentials fits a PlanetScale target.
+			assert.notInclude(refused.message, "bearer")
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
+	it.effect("refuses credentials for a target whose auth type takes none", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const service = yield* ScrapeTargetsService
+			const orgId = asOrgId("org_1")
+			const target = yield* service.create(
+				orgId,
+				new CreateScrapeTargetRequest({
+					name: "Node Exporter",
+					url: "https://metrics.example.com/metrics",
+				}),
+			)
+			const authCredentials = JSON.stringify({ token: "new-token" })
+			const error = yield* service
+				.update(orgId, target.id, new UpdateScrapeTargetRequest({ authCredentials }))
+				.pipe(Effect.flip)
+			assert.strictEqual(error._tag, "@maple/http/errors/ScrapeTargetValidationError")
+
+			const updated = yield* service.update(
+				orgId,
+				target.id,
+				new UpdateScrapeTargetRequest({ authType: "bearer", authCredentials }),
+			)
+			assert.isTrue(updated.hasCredentials)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 

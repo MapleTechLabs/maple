@@ -13,7 +13,7 @@ import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { DEFAULT_PRESET, linkTime } from "../model/vercel/data"
+import { DEFAULT_PRESET, DEPLOYMENTS_LIMIT, linkTime } from "../model/vercel/data"
 import { type VercelProjectRow, vercelProjectRow } from "../model/vercel/list-model"
 import { pickTimeSearch, type TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
@@ -349,12 +349,14 @@ export const VercelProjectPageNoDeps = VercelProjectDef.make({
 			AppRoute.ServiceMap({ search: { ...time, focusService: facts.serviceName ?? facts.title } }),
 		)
 		const hero = Header(h, { projectId: props.projectId, ...facts, time, clock })
+		// Older production deployments ride along for the chart marks alone.
+		const builds = AsyncResult.map(queries.deployments, Arr.take(DEPLOYMENTS_LIMIT))
 		const countOf = (tab: VercelProjectTab): number | string | undefined => {
 			switch (tab) {
 				case "functions":
 					return valueOf(queries.functions)?.length
 				case "builds":
-					return valueOf(queries.deployments)?.length
+					return valueOf(builds)?.length
 				case "aiGateway": {
 					const usage = valueOf(queries.aiGateway)
 					return usage === null ? undefined : formatCost(usage.summary.costUsd)
@@ -405,7 +407,7 @@ export const VercelProjectPageNoDeps = VercelProjectDef.make({
 						status: queries.status,
 						functions: queries.functions,
 						dependencies: queries.dependencies,
-						deployments: queries.deployments,
+						deployments: builds,
 						clock,
 						serviceMapHref,
 						onRetryStatus: Msg.ClickedRetryStatus(),

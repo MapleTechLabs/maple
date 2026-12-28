@@ -157,7 +157,12 @@ export const phasesOf = (run: SecurityAuditRunDetail): ReadonlyArray<Phase> => {
 		return checked === null ? 0 : checked.total === 0 ? 1 : shareOf(checked.checked, checked.total)
 	}
 	return [
-		phase(0, "Recon", run.unitTotal > 0 ? `${run.unitTotal} units mapped` : "Mapping the code", 0),
+		phase(
+			0,
+			"Recon",
+			run.unitTotal > 0 ? `${countLabel(run.unitTotal, "unit")} mapped` : "Mapping the code",
+			0,
+		),
 		phase(
 			1,
 			wave === 0

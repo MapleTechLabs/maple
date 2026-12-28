@@ -162,13 +162,15 @@ export const investigationPageImpl: Parameters<typeof InvestigationDef.make>[0] 
 	init: ($) => $.set(ENTRY_MODEL).run(ReadInvestigationClock.make({}), ReadHandoff.make({})),
 	update: investigationUpdate,
 	subscriptions: investigationSubscriptions,
-	view: (h, model) =>
-		InvestigationPageView(h, {
+	view: (h, model) => {
+		const grants = grantsOf(h.props, h.queries.grants)
+		return InvestigationPageView(h, {
 			model,
 			sync: syncOf(h.props.id, h.queries.sync),
 			search: h.props.search,
 			timeZone: h.props.context.timeZone,
-			canDrive: Policy.can(grantsOf(h.props, h.queries.grants), "investigations:run"),
+			canDrive: Policy.can(grants, "investigations:run"),
+			grants,
 			aiCardGate: h.props.context.aiCardGate,
 			logs: h.queries.logs,
 			traces: h.queries.traces,
@@ -177,7 +179,8 @@ export const investigationPageImpl: Parameters<typeof InvestigationDef.make>[0] 
 			knownServices: valueOr(h.queries.knownServices, []),
 			theme: valueOr(h.queries.themeColors, null),
 			isChartRuntimeReady: AsyncResult.isSuccess(h.queries.chartRuntime),
-		}),
+		})
+	},
 }
 
 export const InvestigationPageNoDeps = InvestigationDef.make(investigationPageImpl)

@@ -37,6 +37,13 @@ export class SaveIngestRule extends Command.Service<SaveIngestRule>()("ingest-ru
 	)
 }
 
+/** Try again on the saved rule the form opens on. */
+export class RetryRule extends Command.Service<RetryRule>()("ingest-rule/RetryRule", {
+	invalidates: () => [IngestRulesTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
 /** Try again on the preview: the samples read again. */
 export class RetryPreview extends Command.Service<RetryPreview>()("ingest-rule/RetryPreview", {
 	invalidates: () => [IngestRuleSamplesTag],

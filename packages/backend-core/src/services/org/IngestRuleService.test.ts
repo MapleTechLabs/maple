@@ -212,7 +212,7 @@ describe("IngestRuleService", () => {
 					Effect.promise(() =>
 						executeSql(
 							testDb,
-							"INSERT INTO org_ingest_rule_stats (org_id, rule_id, bucket, signal, matched, dropped, dropped_bytes, redacted_values) VALUES ($1, $2, to_timestamp($3 / 1000.0), $4, $5, $5, $6, 0)",
+							"INSERT INTO org_ingest_rule_stats (org_id, rule_id, bucket, signal, matched, dropped, dropped_bytes, redacted_values, parse_failed) VALUES ($1, $2, to_timestamp($3 / 1000.0), $4, $5, $5, $6, 0, $5)",
 							[ORG, rule, bucket, signal, dropped, bytes],
 						),
 					)
@@ -236,6 +236,7 @@ describe("IngestRuleService", () => {
 						dropped: n,
 						droppedBytes: n * 100,
 						redactedValues: 0,
+						parseFailed: n,
 					})
 					expect(window.rules).toEqual([
 						{

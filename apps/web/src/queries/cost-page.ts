@@ -23,8 +23,9 @@ import {
 	getCostTimeseries,
 	getCostTotals,
 } from "@maple/web-data/warehouse/cost"
-import { Clock, Effect, Schema, Option } from "effect"
-import { resolveWindow, TimeWindow } from "../data/time-range"
+import { explicitBounds } from "@maple/web-data/lib/time-range"
+import { Clock, Effect, Schema, Option, String as Str } from "effect"
+import { resolveWindow, TimeWindow, type WindowRequest } from "../data/time-range"
 import { readRecentServiceNames } from "../pages/alerts/model/shared/services"
 import { MapleInternalApiClient } from "../platform/api-clients"
 import { COST_GROUP_BYS } from "../route/search"
@@ -36,24 +37,32 @@ export const CostDataTag = Query.Tag("cost/data")
 export const CostSourcesTag = Query.Tag("cost/sources")
 export const CostLinksTag = Query.Tag("cost/links")
 
+/** The UTC days a range names, as cost is kept by UTC day: the same for every viewer of a link. */
+export const costWindow = (request: Omit<WindowRequest, "timeZone">, nowMs: number): TimeWindow => {
+	const window = resolveWindow({ ...request, timeZone: "UTC" }, nowMs)
+	// Bounds that do not parse leave the preset's window, which ends now.
+	return Option.isNone(explicitBounds(request.startTime, request.endTime))
+		? window
+		: {
+				startTime: `${Str.slice(0, 10)(window.startTime)} 00:00:00`,
+				endTime: `${Str.slice(0, 10)(window.endTime)} 23:59:59`,
+			}
+}
+
 /** The window the URL's range names, and the clock it was read at. Reload reads up to now. */
 export class ResolveCostWindow extends Query.Service<ResolveCostWindow>()("maple/ResolveCostWindow", {
 	args: {
 		startTime: Schema.optional(Schema.String),
 		endTime: Schema.optional(Schema.String),
 		preset: Schema.String,
-		timeZone: Schema.String,
 		refreshVersion: Schema.Number,
 	},
 	success: Schema.Struct({ window: TimeWindow, nowMs: Schema.Number }),
 	staleTime: "Infinity",
 }) {
-	static readonly layer = this.toLayer(({ startTime, endTime, preset, timeZone, refreshVersion }) =>
+	static readonly layer = this.toLayer(({ startTime, endTime, preset, refreshVersion }) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => ({
-			window: resolveWindow(
-				{ startTime, endTime, preset, snap: refreshVersion === 0, timeZone },
-				nowMs,
-			),
+			window: costWindow({ startTime, endTime, preset, snap: refreshVersion === 0 }, nowMs),
 			nowMs,
 		})),
 	)

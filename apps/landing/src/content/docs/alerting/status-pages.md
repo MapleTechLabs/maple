@@ -80,7 +80,7 @@ Org members can post to a status page; analysts cannot.
 1. On the **Incidents** tab, click **Declare incident**. For maintenance, click **Schedule maintenance** on the **Maintenance** tab.
 2. Pick the **Kind**: **Incident** or **Maintenance**.
 3. Enter a **Title**, such as `Elevated API errors`, and pick the **Affected components**.
-4. For an incident, set the **Status** and **Impact** (**None**, **Minor**, **Major** or **Critical**). For maintenance, set **Starts** and **Ends**.
+4. For an incident, set the **Status** and **Impact** (**None**, **Minor**, **Major** or **Critical**). For maintenance, set **Starts** and **Ends**, and choose whether it completes itself at the end or stays in progress until someone completes it.
 5. Write the **Message**. It supports **bold**, _italic_, `code`, lists and links.
 6. Click **Review**. The review step shows the post as it will appear and what changes on the page.
 7. Click **Publish** (**Schedule** for maintenance), or **Save as draft**.
@@ -94,7 +94,7 @@ The statuses are:
 - Incidents: `investigating`, `identified`, `monitoring`, `resolved`.
 - Maintenance: `scheduled`, `in_progress`, `completed`.
 
-Maintenance follows its window on its own. At the start it moves to `in_progress` with the update "The scheduled maintenance has started.", and at the end to `completed` with "The scheduled maintenance is complete.".
+Maintenance follows its window on its own. At the start it moves to `in_progress` with the update "The scheduled maintenance has started.", and at the end to `completed` with "The scheduled maintenance is complete.". With **Keep it in progress until someone completes it**, it stays `in_progress` past the end until you click **Complete**.
 
 A resolved incident or completed maintenance stays listed, with its updates, for 14 days. The page's incident history covers the last 365 days.
 

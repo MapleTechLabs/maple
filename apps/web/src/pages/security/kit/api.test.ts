@@ -27,7 +27,8 @@ it("toStartFailure", () => {
 		// says when used-up AI credits reset, and that more can be added
 		const failure = toStartFailure(
 			new SecurityAuditCreditsUsedUpError({
-				message: "This organization has used all of its AI credits for this billing period.",
+				message:
+					"This organization has used all of its AI credits for this billing period. An admin can add more under Settings > Billing.",
 				resetsAt: Schema.decodeSync(IsoDateTimeString)("2026-11-07T09:00:00.000Z"),
 			}),
 		)
@@ -35,7 +36,7 @@ it("toStartFailure", () => {
 			.soft([failure.code, failure.message])
 			.toEqual([
 				"security_audit_credits_used_up",
-				"This organization has used all of its AI credits for this billing period. They reset on November 7, 2026, or add credits under Settings, Billing.",
+				"This organization has used all of its AI credits for this billing period. An admin can add more under Settings > Billing. They reset on November 7, 2026.",
 			])
 	}
 	{

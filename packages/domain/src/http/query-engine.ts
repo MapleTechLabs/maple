@@ -4001,6 +4001,7 @@ export class PodDetailSummaryResponse extends Schema.Class<PodDetailSummaryRespo
 			deploymentName: Schema.String,
 			statefulsetName: Schema.String,
 			daemonsetName: Schema.String,
+			jobName: Schema.optionalKey(Schema.String),
 			qosClass: Schema.String,
 			podUid: Schema.String,
 			computeType: Schema.String,

@@ -318,6 +318,25 @@ describe("buildTranscript — capture notes", () => {
 	})
 })
 
+describe("buildTranscript — lane outcomes", () => {
+	const lane = (statusCode: "Ok" | "Error") => [
+		agentSpan({ spanId: "agent", startMs: 0, durationMs: 30 * SECOND, agentName: "planner-agent" }),
+		agentSpan({
+			spanId: "lane",
+			parentSpanId: "agent",
+			startMs: SECOND,
+			durationMs: 10 * SECOND,
+			agentName: "db-lane",
+			statusCode,
+		}),
+	]
+
+	it("closes a lane as failed when the sub-agent's span failed", () => {
+		expect(findRow(transcript(lane("Error")), "lane-close").failed).toBe(true)
+		expect(findRow(transcript(lane("Ok")), "lane-close").failed).toBe(false)
+	})
+})
+
 describe("buildTranscript — filtering", () => {
 	const laneSpans = [
 		agentSpan({ spanId: "agent", startMs: 0, durationMs: 30 * SECOND, agentName: "planner-agent" }),

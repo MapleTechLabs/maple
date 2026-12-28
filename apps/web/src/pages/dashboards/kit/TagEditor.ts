@@ -195,8 +195,9 @@ const TagInput = (h: H, value: string) =>
 				.on("input", ({ value: next }) => Msg.ChangedTagInput({ value: next }))
 				.on(
 					"keydown",
-					({ key }) =>
-						key === "Enter" || key === "," || (key === "Backspace" && value === "")
+					({ key, composing }) =>
+						!composing &&
+						(key === "Enter" || key === "," || (key === "Backspace" && value === ""))
 							? Msg.PressedTagInputKey({ key })
 							: undefined,
 					{ preventDefault: true },

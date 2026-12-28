@@ -20,7 +20,9 @@ it("service endpoint details", () => {
 		expect.soft(sql).toContain("FROM service_endpoint_details_hourly")
 		expect.soft(sql).not.toContain("FROM traces")
 		expect.soft(sql).toContain("Hour >= toStartOfHour(toDateTime('2024-01-01 00:10:00'))")
-		expect.soft(sql).toContain("Hour <= toStartOfHour(toDateTime('2024-01-02 00:20:00'))")
+		expect
+			.soft(sql)
+			.toContain("Hour < toStartOfHour(addSeconds(toDateTime('2024-01-02 00:20:00'), 3599))")
 		expect.soft(sql).toContain("OrgId = 'org_1'")
 	}
 	{

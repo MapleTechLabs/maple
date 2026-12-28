@@ -11,6 +11,7 @@ import {
 	ScanRepository,
 	TriageDependencyFinding,
 } from "../../../queries/security-dependencies"
+import { hasStopped, runningKeyOf } from "../kit/running-scans"
 import type { DependenciesDef } from "./DependenciesPage"
 import {
 	ALL_REPOSITORIES,
@@ -75,10 +76,11 @@ export const dependenciesUpdate: Impl["update"] = {
 	TickedScanPoll: ($, { nowMs }) => {
 		const pendingScans = unexpiredScans($.model.pendingScans, nowMs)
 		const { repositories } = viewStateOf($.model, $.props, $.queries)
+		const isScanning = pendingScans.length > 0 || runningKeyOf(repositories, nowMs) !== ""
 		// Only queued scans can run out: one still being requested has not started its two minutes.
 		const lapsed = Arr.difference($.model.pendingScans, pendingScans)
 		return $.evolve({ pendingScans }).run(
-			...(pendingScans.length === 0 ? [] : [PollDependencyRepositories.make({})]),
+			...(isScanning ? [PollDependencyRepositories.make({})] : []),
 			// A repository GitHub hides, or an empty one, ends its scan with nothing to show.
 			...Arr.map(lapsed, ({ repositoryId }) => {
 				// The list can be unreadable when the time runs out: the scan is still late.
@@ -103,6 +105,14 @@ export const dependenciesUpdate: Impl["update"] = {
 		return hasSettled
 			? $.evolve({ pendingScans: pending }).run(RefreshDependencyFindings.make({}))
 			: $.model
+	},
+	SawRunningScans: ($) => {
+		const state = viewStateOf($.model, $.props, $.queries)
+		const runningScans = runningKeyOf(state.repositories, state.nowMs)
+		const next = $.evolve({ runningScans })
+		return hasStopped($.model.runningScans, runningScans)
+			? next.run(RefreshDependencyFindings.make({}))
+			: next
 	},
 	FoundUnknownRepository: ($) =>
 		$.run(

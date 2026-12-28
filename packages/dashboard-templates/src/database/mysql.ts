@@ -126,7 +126,7 @@ export const mysqlTemplate: TemplateDefinition = {
 		label: "OpenTelemetry mysqlreceiver",
 		collector: "the OpenTelemetry mysqlreceiver",
 		setupLabel: "the MySQL receiver",
-		hint: "Point it at your MySQL instances and every widget fills in on its own.",
+		hint: "Point it at your MySQL instances. Queries, slow queries and replica lag are off by default: enable mysql.commands, mysql.query.slow.count and mysql.replica.time_behind_source.",
 	},
 	requiredMetricPrefixes: ["mysql."],
 	parameters: [

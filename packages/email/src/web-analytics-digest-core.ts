@@ -150,16 +150,20 @@ export interface WebAnalyticsHeadline {
  * them), then the top page.
  */
 export function deriveWebAnalyticsHeadline(props: WebAnalyticsDigestProps): WebAnalyticsHeadline {
-	const { visitors } = props.summary
-	const trend = trendPhrase(visitors.delta)
-	const count = `${fmtNum(visitors.value)} visitor${visitors.value === 1 ? "" : "s"}`
+	const { visitors, pageViews } = props.summary
+	// A site that keeps no visitor id reports page views with no visitors.
+	const isCookieless = visitors.value === 0 && pageViews.value > 0
+	const lead = isCookieless ? pageViews : visitors
+	const noun = isCookieless ? "page view" : "visitor"
+	const trend = trendPhrase(lead.delta)
+	const count = `${fmtNum(lead.value)} ${noun}${lead.value === 1 ? "" : "s"}`
 
 	const headline =
-		visitors.value === 0
+		lead.value === 0
 			? "Quiet week: no human visitors recorded."
-			: visitors.delta.kind === "new"
+			: lead.delta.kind === "new"
 				? `${count} this week, up from none last week.`
-				: visitors.delta.kind === "none"
+				: lead.delta.kind === "none"
 					? `${count} this week.`
 					: trend === null
 						? `${count} this week, about the same as last week.`
@@ -177,8 +181,8 @@ export function deriveWebAnalyticsHeadline(props: WebAnalyticsDigestProps): WebA
 				: null
 
 	const subjectTrend =
-		visitors.delta.kind === "pct" && Math.abs(visitors.delta.value) >= 0.05
-			? ` (${deltaArrow(visitors.delta.value)} ${fmtDeltaAbs(visitors.delta.value)})`
+		lead.delta.kind === "pct" && Math.abs(lead.delta.value) >= 0.05
+			? ` (${deltaArrow(lead.delta.value)} ${fmtDeltaAbs(lead.delta.value)})`
 			: ""
 	const subject = `${props.orgName} · Web analytics · ${count}${subjectTrend}`
 

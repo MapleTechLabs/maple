@@ -9,7 +9,7 @@ export interface AssetsBinding {
 /**
  * Every citable page ships a markdown twin at `<path>.md` (see
  * `src/lib/page-markdown.ts`). A client can ask for it two ways: by URL suffix,
- * which is a plain static asset and needs nothing from this worker, or by
+ * a static asset this only redirects or answers 404 for, or by
  * `Accept: text/markdown` on the HTML URL, which is what this handles.
  *
  * The header must name `text/markdown` *literally*. Every browser's Accept ends

@@ -25,9 +25,7 @@ function widgets(serviceName?: string): WidgetDef[] {
 	const where = serviceWhereClause(serviceName)
 	return [
 		{
-			// `lag_sum` is already summed over a group's partitions; the per-partition
-			// `kafka.consumer_group.lag` grouped only by consumer group silently averaged
-			// partitions against each other.
+			// `lag_sum` covers one topic's partitions, so a group's topics are still added up here.
 			id: "consumer-lag",
 			visualization: "chart",
 			dataSource: metricsTimeseries({
@@ -36,6 +34,7 @@ function widgets(serviceName?: string): WidgetDef[] {
 				metricName: "kafka.consumer_group.lag_sum",
 				metricType: "gauge",
 				aggregation: "max",
+				spaceAggregation: "sum",
 				whereClause: where,
 				groupBy: ["attr.group"],
 			}),

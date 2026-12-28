@@ -7,7 +7,7 @@ import { TURN_IN_FLIGHT_MESSAGE } from "./chat-api"
 import { ChatMessage as Message, type ChatModel } from "./chat-model"
 import { chatInit, chatUpdate } from "./chat-step"
 import { highlightKey } from "./code-highlight"
-import { TextPart } from "./ui-message"
+import { TextPart, ToolPart } from "./ui-message"
 import type { ChatStep } from "./chat-update"
 
 import { formatElapsed } from "./view-tool"
@@ -25,7 +25,8 @@ const history = (
 	running = false,
 	messages: ChatModel["messages"] = [],
 	failure: string | null = null,
-) => Message.SucceededLoadHistory({ generation, history: { messages, cursor, running, failure } })
+	isCutShort: boolean | null = null,
+) => Message.SucceededLoadHistory({ generation, history: { messages, cursor, running, failure, isCutShort } })
 
 /** History read, empty. */
 const ready = (): ChatModel => step(chatInit(SESSION).model, history(1)).model
@@ -355,6 +356,19 @@ test("chat conversation", () => {
 		)
 		expect.soft(applied.model.resolvedApprovals).toEqual({ c4: "applied" })
 		expect.soft(applied.toast).toEqual({ type: "success", title: "Change applied" })
+		// a change that ran and failed was decided: the saved thread takes the buttons away
+		const broke = step(
+			deciding.model,
+			Message.SucceededDecideApproval({
+				toolCallId: "c4",
+				tool: "update_alert_rule",
+				decision: "approve",
+				isError: true,
+				content: "No rule has that id",
+			}),
+		)
+		expect.soft(broke.toast).toEqual({ type: "error", title: "No rule has that id" })
+		expect.soft(names(broke.commands)).toEqual(["chat/LoadHistory"])
 		// a refusal says why, and one a colleague caused shows what they decided
 		const failed = {
 			toolCallId: "c4",
@@ -374,6 +388,63 @@ test("chat conversation", () => {
 		expect.soft(refused.commands).toEqual([])
 		expect.soft(refused.model.decidingApprovals).toEqual([])
 	}
+})
+
+test("a reply cut at the step limit says so until the next message", () => {
+	const sending = step(ready(), Message.ClickedSuggestion({ text: "Why?" })).model
+	const accepted = posted(sending, 0, "u")
+	const ended = (reason: string, from = accepted) =>
+		step(
+			from,
+			events(sending.generation, [
+				{ type: "text-delta", seq: 1, messageId: "r", text: "Looking" },
+				{ type: "turn-end", seq: 2, messageId: "r", reason },
+			]),
+		).model
+	expect(ended("stop").isCutShort).toBe(false)
+	const cut = ended("max-steps")
+	expect(cut.isCutShort).toBe(true)
+	// A later failure is what the notice must say.
+	const failed = ended("error", { ...accepted, isCutShort: true })
+	expect([failed.status, failed.isCutShort]).toEqual(["error", false])
+	// A pass that filed its report is done; a report from before the question does not count.
+	const report = ToolPart.make({
+		toolCallId: "d",
+		toolName: "submit_diagnosis",
+		state: "output-available",
+		input: {},
+		output: {
+			status: "diagnosis",
+			report: {
+				summary: "s",
+				suspectedCause: "c",
+				confidence: "high",
+				affectedScope: "a",
+				evidence: [],
+				suggestedActions: [],
+			},
+		},
+	})
+	const filed = { id: "report", role: "assistant" as const, parts: [report] }
+	expect(ended("max-steps", { ...accepted, messages: [...accepted.messages, filed] }).isCutShort).toBe(
+		false,
+	)
+	expect(ended("max-steps", { ...accepted, messages: [filed, ...accepted.messages] }).isCutShort).toBe(true)
+	const next = step(cut, Message.ClickedContinue())
+	expect(names(next.commands)).toContain("chat/PostMessage")
+	expect(next.model.isCutShort).toBe(false)
+
+	// A lost connection reads the thread again: the notice follows how the missed turn ended.
+	const lost = step(
+		accepted,
+		Message.FailedChatStream({ generation: accepted.generation, message: "Lost" }),
+	)
+	const reread = (isCutShort: boolean | null, running = false, from = lost.model) =>
+		step(from, history(from.generation, 2, running, accepted.messages, null, isCutShort)).model.isCutShort
+	expect(reread(true)).toBe(true)
+	expect(reread(false)).toBe(false)
+	expect(reread(null, false, { ...lost.model, isCutShort: true })).toBe(true)
+	expect(reread(null, true, { ...lost.model, isCutShort: true })).toBe(false)
 })
 
 describe("chat fence colours", () => {

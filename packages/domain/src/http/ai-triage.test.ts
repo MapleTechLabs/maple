@@ -33,6 +33,13 @@ describe("normalizeTriageSubmission", () => {
 	})
 })
 
+it("drops a blank trace id from the evidence", () => {
+	const { report } = normalizeTriageSubmission(
+		decode({ summary: "s", evidence: [{ traceIds: ["", " a1b2", " "], note: "n" }] }),
+	)
+	expect(report.evidence[0]?.traceIds).toEqual(["a1b2"])
+})
+
 /** The shapes prod models sent where a list belongs; each one used to end the turn. */
 describe("AiTriageSubmission list leniency", () => {
 	it("reads a bare string in evidence as one entry's note", () => {

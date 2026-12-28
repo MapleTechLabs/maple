@@ -333,6 +333,8 @@ const Actions = (h: H, props: UserDetailProps, model: Model, queries: Queries) =
 					selectedPreset:
 						search.timePreset ?? (search.startTime === undefined ? DEFAULT_PRESET : undefined),
 					presets: USERS_PRESETS,
+					startTime: search.startTime,
+					endTime: search.endTime,
 				},
 				onEmit: (event) =>
 					TimeRangePickerEvents.match(event, {

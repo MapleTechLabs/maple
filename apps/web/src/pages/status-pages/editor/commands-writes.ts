@@ -292,7 +292,7 @@ export class SaveEditorSettings extends Command.Service<SaveEditorSettings>()(
 					using(client)(updatePage(pageId, payload)).pipe(
 						Effect.match({
 							onSuccess: (page) => Msg.SucceededSaveSettings({ page }),
-							onFailure: (failure) => Msg.FailedSaveSettings({ failure }),
+							onFailure: (failure) => Msg.FailedSaveSettings({ failure, slug: payload.slug }),
 						}),
 					),
 		),

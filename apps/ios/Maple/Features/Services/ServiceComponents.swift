@@ -1,7 +1,7 @@
 import MapleAPI
 import SwiftUI
 
-/// The window chips every Services screen carries: `1h 6h 24h 7d`.
+/// The window chips every Services screen carries: `1h 6h 12h 24h 7d`.
 struct WindowChips: View {
 	@Binding var window: TimeWindow
 

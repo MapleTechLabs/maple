@@ -500,6 +500,12 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 					Number(Str.trim(Str.slice(TOTAL_MARKER.length)(markerLine))),
 				),
 			)
+			if (total !== undefined && total > 0 && start > total) {
+				return yield* new McpInvalidInputError({
+					message: `start_line ${start} is past the end of '${filePath}', which has ${total} lines.`,
+					parameter: "start_line",
+				})
+			}
 			// No blank-line filter: the header reports the line range, so dropping
 			// empty lines would leave the rendered source not matching those numbers.
 			// awk's trailing newline is the one empty element worth removing.

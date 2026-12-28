@@ -301,7 +301,7 @@ export const permissions = {
 		code: 13,
 		group: "ingestion",
 		label: "Manage ingest rules",
-		description: "Drop, sample and redact data before it is stored.",
+		description: "Drop, sample, redact and parse data before it is stored.",
 		action: "manage ingest rules",
 	},
 	"attribute_mappings:manage": {

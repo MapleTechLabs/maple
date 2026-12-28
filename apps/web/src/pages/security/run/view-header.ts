@@ -4,7 +4,7 @@ import type { SecurityAuditRunDetail, SecurityAuditTarget, SecurityAuditUnit } f
 import * as Policy from "@maple/domain/policy"
 import { executionModeLine, securityAuditRanModelLabel } from "@maple/domain/security-audit"
 import type { Html } from "effect/ui/html"
-import { formatNumber } from "@maple/ui/lib/format"
+import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button, LinkButton } from "@maple/views/kit/Button"
@@ -31,6 +31,7 @@ import {
 import { leadsLine, leftOutNoteOf, type StopAction, type StopNote, stopNoteOf } from "../kit/outcome"
 import { AppRoute, hrefOf } from "../../../route"
 import { AiCardAction } from "../../../kit/AiCardGate"
+import { BILLING_HREF } from "../../../kit/billing/ai-card-gate"
 import { DetailTitle } from "../../../kit/DetailHeader"
 import { GatedControl } from "../../../kit/GatedControl"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
@@ -153,9 +154,11 @@ const StopActionControl = (h: H, viewer: RunViewer, action: StopAction) => {
 						["Start run"],
 					).on("click", Msg.ClickedStartRun())
 				: AiCardAction(h, viewer.aiCardGate)
-			: LinkButton(h, { size: "sm", variant: "outline", href: hrefOf(AppRoute.SecurityCode()) }, [
-					action === "limit" ? "Raise the limit" : "Spend & models",
-				])
+			: action === "credits"
+				? LinkButton(h, { size: "sm", variant: "outline", href: BILLING_HREF }, ["Add credits"])
+				: LinkButton(h, { size: "sm", variant: "outline", href: hrefOf(AppRoute.SecurityCode()) }, [
+						action === "limit" ? "Raise the limit" : "Spend & models",
+					])
 	return [AlertAction(h).children(control)]
 }
 
@@ -318,7 +321,7 @@ export const RunStats = (
 	const closed = Num.subtract(run.unitTotal, gaps)
 	const tokens = `${formatNumber(run.inputTokens)} input · ${formatNumber(run.outputTokens)} output tokens`
 	const leads = verdicts === null ? null : Num.sum(verdicts.confirmed, verdicts.needsValidation)
-	const waiting = countOf(run, "candidate")
+	const claimed = countOf(run, "candidate")
 	return StatRail(h, { columns: 4 }).children(
 		StatRailItem(h, {
 			eyebrow: "Leads",
@@ -328,7 +331,7 @@ export const RunStats = (
 				verdicts === null
 					? undefined
 					: live
-						? `${leadsLine(verdicts.confirmed, verdicts.needsValidation)} · ${waiting} ${waiting === 1 ? "candidate" : "candidates"} waiting`
+						? `${leadsLine(verdicts.confirmed, verdicts.needsValidation)} · ${countLabel(claimed, "unit")} with claims`
 						: Arr.join(
 								[
 									leadsLine(verdicts.confirmed, verdicts.needsValidation),

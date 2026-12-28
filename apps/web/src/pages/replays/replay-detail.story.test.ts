@@ -15,7 +15,7 @@ import {
 	FetchReplayTranscript,
 	ResolveReplayClock,
 } from "./detail/commands"
-import { clockWindowOf, playerStatus } from "./detail/derive"
+import { clockWindowOf, isAwaitingFrames, playerStatus } from "./detail/derive"
 import { subscribedRange } from "./detail/loader"
 import { ReplayDetailMessage as Message } from "./detail/messages"
 import type { EventRow, Manifest, Model, ReplayDetail } from "./detail/model"
@@ -212,6 +212,80 @@ describe("replay detail", () => {
 			})
 		}
 		{
+			// a live session with no frames yet reads itself again until there are some
+			const start = init({ sessionId: SESSION, search: {} }, context).model
+			const live = { ...session, status: "active", durationMs: null }
+			const waiting = Arr.reduce(
+				[
+					Message.CompletedResolveClock({ nowMs: Date.parse("2026-10-01T11:22:30Z") }),
+					Message.CompletedFetchDetail({
+						key: start.detail.key ?? "",
+						result: Result.succeed(live),
+					}),
+					Message.CompletedFetchManifest({
+						key: start.manifest.key ?? "",
+						result: Result.succeed({ ...manifest, chunks: [] }),
+					}),
+				],
+				start,
+				(model, message) => pageUpdate(model, message).model,
+			)
+			expect.soft(isAwaitingFrames(waiting)).toBe(true)
+			const polled = pageUpdate(waiting, Message.TickedLivePoll())
+			expect
+				.soft(names(polled.commands))
+				.toEqual(expect.arrayContaining([ResolveReplayClock.make({}).name, FetchReplayManifest.key]))
+			const uploaded = pageUpdate(
+				polled.model,
+				Message.CompletedFetchManifest({
+					key: polled.model.manifest.key ?? "",
+					result: Result.succeed(manifest),
+				}),
+			)
+			expect.soft(names(uploaded.commands)).toContain(FetchReplayRange.key)
+			expect.soft(isAwaitingFrames(uploaded.model)).toBe(false)
+			expect.soft(isAwaitingFrames(loaded())).toBe(false)
+
+			// a first upload of one chunk names the range already answered: empty is asked again, events play
+			const firstUpload = (events: ReadonlyArray<unknown>) => {
+				const answered = pageUpdate(
+					polled.model,
+					Message.CompletedFetchRange({
+						key: polled.model.loader.range.key ?? "",
+						result: Result.succeed(preparedFor(polled.model, [{ chunk_seq: 0, events }])),
+					}),
+				).model
+				return pageUpdate(
+					answered,
+					Message.CompletedFetchManifest({
+						key: answered.manifest.key ?? "",
+						result: Result.succeed({ ...manifest, chunks: [chunk(0, true)] }),
+					}),
+				)
+			}
+			const empty = firstUpload([])
+			expect.soft(names(empty.commands)).toContain(FetchReplayRange.key)
+			const frames = [
+				{
+					type: 4,
+					timestamp: 1,
+					data: { width: 1280, height: 720, href: "https://shop.acme.test/" },
+				},
+				{ type: 2, timestamp: 2, data: {} },
+			]
+			const played = pageUpdate(
+				empty.model,
+				Message.CompletedFetchRange({
+					key: empty.model.loader.range.key ?? "",
+					result: Result.succeed(preparedFor(empty.model, [{ chunk_seq: 0, events: frames }])),
+				}),
+			).model
+			expect.soft(playerStatus(played, live).status).toBe("ready")
+			const early = firstUpload(frames)
+			expect.soft(names(early.commands)).not.toContain(FetchReplayRange.key)
+			expect.soft(playerStatus(early.model, live).status).toBe("ready")
+		}
+		{
 			// play, pause and a finished replay instruct the engine with fresh nonces
 			const ready = pageUpdate(seeded(), Message.ReadiedEngine({ seedVersion: 1, totalMs: 1000 })).model
 			const playing = pageUpdate(ready, Message.ClickedPlay()).model
@@ -253,6 +327,44 @@ describe("replay detail", () => {
 					).model
 					const group = yield* drawn(grouped)
 					group.expect(Locator.attr("href", "/replays?groupId=org_acme_1&timePreset=1mo")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// the Traces tab counts the traces it lists, and says how many linked ones it leaves out
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const start = seeded()
+					const traced = pageUpdate(
+						start,
+						Message.CompletedFetchDetail({
+							key: start.detail.key ?? "",
+							result: Result.succeed({ ...session, traceIds: ["a", "b", "c"] }),
+						}),
+					).model
+					const read = pageUpdate(
+						traced,
+						Message.CompletedFetchTraceSummaries({
+							key: traced.traceSummaries.key ?? "",
+							result: Result.succeed([
+								{
+									traceId: "a",
+									startTime: "2026-10-01 11:18:05",
+									durationMs: 12,
+									rootSpanName: "GET /cart",
+									rootServiceName: "storefront",
+									rootSpanKind: "Client",
+									rootSpanAttributes: "{}",
+									spanCount: 3,
+									hasError: 0,
+								},
+							]),
+						}),
+					).model
+					const s = yield* drawn(pageUpdate(read, Message.PickedRailTab({ tab: "traces" })).model)
+					s.expect(HtmlLocator.role("button", { name: "Traces1" })).toExist()
+					s.expect(text("2 more linked traces not shown.")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

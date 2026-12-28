@@ -65,15 +65,15 @@ export const InventoryNotice = <M>(
 		timeZone: string
 	}>,
 ) => {
-	const failing = options.lastInventoryError !== null
+	const error = options.lastInventoryError
 	return Alert(h, { variant: "warn" }).children(
 		Icon(h, "AlertWarningIcon"),
 		AlertTitle(h).children(
-			failing ? "Inventory refresh is failing" : "Inventory hasn't refreshed recently",
+			error !== null ? "Inventory refresh is failing" : "Inventory hasn't refreshed recently",
 		),
-		failing
+		error !== null
 			? AlertDescription(h).children(
-					"The database and branch list may be out of date. Metrics are unaffected.",
+					`The database and branch list may be out of date. Metrics are unaffected. The last refresh failed: ${error}`,
 				)
 			: AlertDescription(h).children(
 					h.span.children(

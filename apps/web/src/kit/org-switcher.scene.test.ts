@@ -66,6 +66,29 @@ it("org switcher", async () => {
 		),
 	).resolves.toBeUndefined()
 
+	// a refused switch says so and offers to try again
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(OrgSwitcherNoDeps, PROPS)
+				s.childEmit(Menu, picked(`${ORG_PREFIX}${ORGS[1].id}`)).resolve(
+					SwitchOrganization,
+					OrgSwitcherMessage.FailedSwitchOrganization({
+						orgId: ORGS[1].id,
+						targetUrl: null,
+						message: "Reload the page and try again.",
+					}),
+				)
+				s.expect(Locator.text("Couldn't switch organization")).toExist()
+				s.click(HtmlLocator.role("button", { name: "Try again" })).expectExact(
+					SwitchOrganization.make({ orgId: ORGS[1].id, targetUrl: null }),
+				)
+				s.resolve(SwitchOrganization, OrgSwitcherMessage.CompletedSwitchOrganization())
+				s.expect(Locator.text("Couldn't switch organization")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
+
 	// picking the active org, or an org not in the list, does nothing
 	await expect(
 		scene(
@@ -96,6 +119,48 @@ it("org switcher", async () => {
 					)
 					.expectExact(SwitchOrganization.make({ orgId: "org_initech", targetUrl: null }))
 					.resolve(SwitchOrganization, OrgSwitcherMessage.CompletedSwitchOrganization())
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// a new org that could not be opened closes the form: sending it again would make a second one
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* typed("Initech")
+				s.submit(form)
+					.resolve(
+						CreateOrganization,
+						OrgSwitcherMessage.SucceededCreateOrganization({ orgId: "org_initech" }),
+					)
+					.resolve(
+						SwitchOrganization,
+						OrgSwitcherMessage.FailedSwitchOrganization({
+							orgId: "org_initech",
+							targetUrl: null,
+							message: "Reload the page and try again.",
+						}),
+					)
+				s.expect(form).toBeAbsent()
+				s.expect(Locator.text("Couldn't switch organization")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// a switch refused while another org is being named keeps what was typed
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* typed("Initech")
+				s.childEmit(Menu, picked(`${ORG_PREFIX}${ORGS[1].id}`)).resolve(
+					SwitchOrganization,
+					OrgSwitcherMessage.FailedSwitchOrganization({
+						orgId: ORGS[1].id,
+						targetUrl: null,
+						message: "Reload the page and try again.",
+					}),
+				)
+				s.expect(nameField).toHaveValue("Initech")
 			}),
 		),
 	).resolves.toBeUndefined()

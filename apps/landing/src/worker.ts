@@ -13,8 +13,30 @@ import { optionalPlain, plainFrom } from "@maple/infra/env"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { siteBuildMemo } from "@maple/infra/worker-build"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { landingBuildSecrets } from "./resources/env.ts"
+
+/** Files that go straight to the asset layer: every extension the build emits except `.md`. */
+const STATIC_EXTENSIONS = [
+	"avif",
+	"css",
+	"html",
+	"ico",
+	"jpg",
+	"js",
+	"json",
+	"map",
+	"mjs",
+	"png",
+	"ps1",
+	"sh",
+	"svg",
+	"txt",
+	"webp",
+	"woff2",
+	"xml",
+	"zip",
+]
 
 const props = Effect.gen(function* () {
 	const stack = yield* MapleStack
@@ -41,7 +63,8 @@ const props = Effect.gen(function* () {
 		assets: {
 			// Assets are served before the Worker runs, so extensionless pages (the ones with
 			// a `.md` twin) must hit the Worker first for `Accept: text/markdown` to work.
-			runWorkerFirst: ["/*", "!/_astro/*", "!/*.*"],
+			// So must `.md` itself, for its redirects and its 404.
+			runWorkerFirst: ["/*", "!/_astro/*", ...Arr.map(STATIC_EXTENSIONS, (ext) => `!/*.${ext}`)],
 		},
 		compatibility: { date: WORKER_COMPATIBILITY_DATE },
 		observability: assetWorkerObservability(destinations),

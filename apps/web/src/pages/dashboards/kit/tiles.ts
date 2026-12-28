@@ -116,9 +116,10 @@ const plainNumber = (value: unknown): string | undefined =>
 			})
 		: undefined
 
-/** Units format numbers; unitless measures are trimmed, other cells stay raw. */
+/** Units format numbers (a blank string is none); unitless measures are trimmed, other cells stay raw. */
 export const formatCell = (value: unknown, unit?: string): string => {
-	if (value === null || value === undefined) return EMPTY_VALUE
+	if (value === null || value === undefined || (typeof value === "string" && Str.trim(value) === ""))
+		return EMPTY_VALUE
 	const num = Number(value)
 	if (Number.isNaN(num) || unit === undefined || unit === "") return plainNumber(value) ?? cellText(value)
 	return formatValueByUnit(num, unit)

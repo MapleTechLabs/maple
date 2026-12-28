@@ -46,7 +46,7 @@ bun packages/clickhouse-cli/src/cli.ts apply \
   --database=default
 ```
 
-Or via the Maple UI under Settings → BYO Backend → ClickHouse.
+Or via the Maple UI under Settings → Data platform.
 
 ## What's in the box
 

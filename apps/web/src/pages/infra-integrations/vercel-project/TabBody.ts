@@ -21,9 +21,10 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import type * as Chart from "@maple/views/kit/charts/Chart"
 import type { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { ErrorState } from "@maple/views/kit/ErrorState"
+import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { TimeWindow } from "../../../data/time-range"
-import { seriesInput } from "../model/vercel/data"
+import { DEPLOYMENTS_LIMIT, seriesInput } from "../model/vercel/data"
 import { fillBuckets, zeroRequestBucket } from "../model/vercel/list-model"
 import {
 	projectDeployCommits,
@@ -319,7 +320,10 @@ export const TabBody = <M>(h: H<M>, inputs: TabBodyInputs<M>): ReadonlyArray<Con
 		case "builds":
 			return [
 				BuildsSection(h, {
-					read: sectionRead(inputs.reads.deployments, inputs.messages.onRetryDeployments),
+					read: sectionRead(
+						AsyncResult.map(inputs.reads.deployments, Arr.take(DEPLOYMENTS_LIMIT)),
+						inputs.messages.onRetryDeployments,
+					),
 					clock: inputs.clock,
 					projectName: null,
 				}),

@@ -3,6 +3,7 @@ import {
 	CHART_DISPLAY_BAR,
 	CHART_DISPLAY_LINE,
 	buildPortableDashboard,
+	combineWhere,
 	metricsTimeseries,
 	paramKey,
 	paramValue,
@@ -61,7 +62,11 @@ function widgets(serviceName?: string): WidgetDef[] {
 				metricType: "sum",
 				aggregation: "rate",
 				isMonotonic: true,
-				whereClause: where,
+				// The metric counts buffer hits too, under the `*_hit` sources.
+				whereClause: combineWhere(
+					where,
+					'(attr.source = "heap_read" OR attr.source = "idx_read" OR attr.source = "toast_read" OR attr.source = "tidx_read")',
+				),
 				groupBy,
 			}),
 			display: { title: "Disk Blocks Read / sec", ...CHART_DISPLAY_AREA, unit: "number" },
@@ -131,7 +136,7 @@ export const postgresTemplate: TemplateDefinition = {
 		label: "OpenTelemetry postgresreceiver",
 		collector: "the OpenTelemetry postgresreceiver",
 		setupLabel: "the Postgres receiver",
-		hint: "Point it at your Postgres instances and every widget fills in on its own.",
+		hint: "Point it at your Postgres instances. Deadlocks are off by default: enable postgresql.deadlocks.",
 	},
 	requiredMetricPrefixes: ["postgresql."],
 	parameters: [

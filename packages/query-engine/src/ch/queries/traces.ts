@@ -1555,6 +1555,8 @@ export function traceSummariesQuery(opts: TraceSummariesOpts) {
 			? pagesOverMv
 				? from(Datasources.traceListMv)
 						.select(($) => ({ ts: $.Timestamp, traceId: $.TraceId }))
+						// A root stored twice is one row of the page, or a full page reads as the last one.
+						.distinctOn("ts", "traceId")
 						.where(($) => [
 							...traceListMvWhereConditions($, spanFilters),
 							afterCursor($.Timestamp, $.TraceId),
@@ -1563,6 +1565,7 @@ export function traceSummariesQuery(opts: TraceSummariesOpts) {
 						.limit(Num.sum(limit, offset))
 				: from(Datasources.traces)
 						.select(($) => ({ ts: CH.toDateTime($.Timestamp), traceId: $.TraceId }))
+						.distinctOn("ts", "traceId")
 						.where(($) => [
 							...tracesBaseWhereConditions($, spanFilters),
 							$.ParentSpanId.eq(""),

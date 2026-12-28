@@ -87,10 +87,13 @@ private struct MediumPagesView: View {
 							.font(Typo.bodyMedium)
 							.foregroundStyle(Token.foreground)
 							.lineLimit(1)
-						Text(page.group ?? "All services")
-							.font(Typo.tiny)
-							.foregroundStyle(Token.mutedForeground)
-							.lineLimit(1)
+						// An ungrouped rule may still cover one service, and the page does not say which.
+						if let group = page.group {
+							Text(group)
+								.font(Typo.tiny)
+								.foregroundStyle(Token.mutedForeground)
+								.lineLimit(1)
+						}
 					}
 					Spacer(minLength: 8)
 					VStack(alignment: .trailing, spacing: 3) {

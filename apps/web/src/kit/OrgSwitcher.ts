@@ -2,6 +2,7 @@ import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { parseMapleRegion } from "@maple/domain/organization-regions"
 import { Button, LinkButton } from "@maple/views/kit/Button"
+import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { Dialog } from "@maple/views/kit/Dialog"
 import {
 	DialogDescription,
@@ -109,6 +110,19 @@ const CreateDialog = (h: H, dialogId: string, model: OrgSwitcherModel) =>
 		},
 	})
 
+/** A switch Clerk refused: the page stays on its org, so say so and offer it again. */
+const SwitchFailureDialog = (h: H, id: string, model: OrgSwitcherModel) =>
+	ConfirmDialog(h, {
+		id: `${id}-switch-failed`,
+		open: model.switchFailure !== null,
+		onClose: OrgSwitcherMessage.ClosedSwitchFailure(),
+		title: "Couldn't switch organization",
+		description: model.switchFailure?.message,
+		confirmLabel: "Try again",
+		tone: "default",
+		onConfirm: OrgSwitcherMessage.ClickedRetrySwitch(),
+	})
+
 type Trigger = MenuTriggerRender<OrgSwitcherMessage>
 
 /** The workspace card: the name under "Workspace" and the "Switch" trigger, with the dialog after it. */
@@ -127,6 +141,7 @@ const WorkspaceCardLayout = (h: H, props: OrgSwitcherProps, model: OrgSwitcherMo
 			),
 		...render.withTrigger(render.trigger(Button(h, { variant: "outline", size: "sm" }, ["Switch"]))),
 		CreateDialog(h, `${props.id}-create`, model),
+		SwitchFailureDialog(h, props.id, model),
 	)
 
 /** The wrong-region notice's row: "Open in <region>", then "Switch organization" and the dialog. */
@@ -141,6 +156,7 @@ const RegionActionsLayout = (
 		layout.openHref !== null && LinkButton(h, { href: layout.openHref }, [layout.openLabel]),
 		...render.withTrigger(render.trigger(Button(h, { variant: "outline" }, ["Switch organization"]))),
 		CreateDialog(h, `${props.id}-create`, model),
+		SwitchFailureDialog(h, props.id, model),
 	)
 
 const OPEN_STATE = "data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
@@ -185,6 +201,7 @@ const SidebarLayout = (
 				),
 			),
 			CreateDialog(h, `${props.id}-create`, model),
+			SwitchFailureDialog(h, props.id, model),
 		),
 	)
 
@@ -206,6 +223,7 @@ const HeaderLayout = (h: H, props: OrgSwitcherProps, model: OrgSwitcherModel, re
 				),
 			),
 			CreateDialog(h, `${props.id}-create`, model),
+			SwitchFailureDialog(h, props.id, model),
 		)
 
 /** The trigger in its layout, its menu, and the create dialog beside the trigger. */
@@ -308,6 +326,22 @@ export const OrgSwitcherNoDeps = OrgSwitcherDef.make({
 			$.run(SwitchOrganization.make({ orgId, targetUrl: createdTargetOf($.model.region) })),
 		FailedCreateOrganization: ($, { message }) => $.evolve({ isCreating: false, errorMessage: message }),
 		CompletedSwitchOrganization: ($) => $.model,
+		// After a create the org exists, so its form closes rather than offering to make a second one.
+		FailedSwitchOrganization: ($, { orgId, targetUrl, message }) =>
+			$.evolve({
+				...($.model.isCreating ? closedCreate : undefined),
+				isCreating: false,
+				switchFailure: { orgId, targetUrl, message },
+			}),
+		ClosedSwitchFailure: ($) => $.evolve({ switchFailure: null }),
+		ClickedRetrySwitch: ($) => {
+			const failure = $.model.switchFailure
+			return failure === null
+				? $.model
+				: $.evolve({ switchFailure: null }).run(
+						SwitchOrganization.make({ orgId: failure.orgId, targetUrl: failure.targetUrl }),
+					)
+		},
 		CompletedFocusRegion: ($) => $.model,
 		ChangedNamespaceQuery: ($, { value }) => $.evolve({ namespaceQuery: value }),
 		PickedSubmenuItem: ($, { value }) =>

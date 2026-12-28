@@ -113,6 +113,8 @@ A parse rule applies to logs only. Its conditions pick the logs, and its **Steps
 | **Severity**  | A level name (`warn`, `ERROR`, `notice`) or a number from 1 to 24 | The log's severity.                                                               |
 | **Timestamp** | Text or a number                                                  | The log's timestamp.                                                              |
 
+- **JSON** reads at most 64 KiB, 16 levels deep and 128 fields. Any step may write at most 64 KiB of keys and values. A log past a limit counts as a failed step, which writes nothing.
+- **Severity** reads OpenTelemetry severity numbers, not a logger's own: pino's `30` (info) fails, and its `20` (debug) reads as `ERROR`. Send the level name instead, or leave the step out.
 - **JSON**, **Regex** and **Grok** take an optional prefix, added to every key they write. `http.` gives dotted keys such as `http.status`.
 - The grok library has the usual building blocks (`INT`, `NUMBER`, `WORD`, `IP`, `GREEDYDATA`, `TIMESTAMP_ISO8601`, `LOGLEVEL` and more) and `COMMONAPACHELOG` and `COMBINEDAPACHELOG`, which write OpenTelemetry keys such as `client.address` and `http.response.status_code`. `%{NUMBER:bytes:int}` and `:float` convert the capture.
 - **Timestamp** formats: **RFC 3339 / ISO 8601**, **Unix seconds**, **Unix milliseconds**, **Unix microseconds**, **Unix nanoseconds** and **Common log** (`10/Oct/2000:13:55:36 -0700`).
@@ -206,6 +208,8 @@ Redaction and parsing do not change the bill: data is metered on the size it was
 | Steps per parse rule            | 10                               |
 | Parse pattern                   | 1,024 characters                 |
 | Parse prefix                    | 64 characters                    |
+| JSON one parse step reads       | 64 KiB, 16 levels, 128 fields    |
+| Keys and values one step writes | 64 KiB                           |
 | Rule name                       | 120 characters                   |
 | Bytes of one value a rule scans | 16 KiB                           |
 
@@ -215,7 +219,7 @@ The ingest gateway can refuse a request because of rules:
 
 | Status | Code                       | When                                                                                                                                                                                             | Retry                                                    |
 | ------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- |
-| `503`  | `ingest_rules_unavailable` | Your rules could not be loaded and none were loaded before, so Maple refuses the data rather than store it unredacted. Also returned when your rules' regexes together are too large to compile. | Yes, after 5 s (simplify the regexes in the second case) |
+| `503`  | `ingest_rules_unavailable` | Your rules could not be loaded and none were loaded before, so Maple refuses the data rather than store it unredacted. Also returned when your rules' regexes together are too large to compile, or a redact rule cannot be read. | Yes, after 5 s (simplify the regexes in the second case) |
 | `413`  | `ingest_rules_scan_budget` | One request needs more rule scanning than it may use.                                                                                                                                            | No. Send smaller batches                                 |
 
 If a reload of your rules fails after they loaded once, the gateway keeps applying the rules it has. OpenTelemetry SDKs and the Collector retry `503` on their own. See [Ingest API status codes](/docs/reference/ingest#status-codes).

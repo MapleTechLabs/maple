@@ -140,6 +140,8 @@ const WorkloadDetailDef = Html.component({
 					workloadKind: props.kind,
 					workloadName: props.workloadName,
 					namespaces: namespace ? [namespace] : undefined,
+					// The tile above counts every pod of the window, ended ones too.
+					lifecycle: "all" as const,
 					...queries.window.value.window,
 					limit: WORKLOAD_PODS_LIMIT,
 				}
@@ -209,7 +211,12 @@ export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
 	},
 	subscriptions: ($) => [
 		reportBreadcrumbs(
-			kubernetesBreadcrumbs("workloads", $.props.search, [{ label: $.props.workloadName }]),
+			kubernetesBreadcrumbs(
+				"workloads",
+				$.props.search,
+				[{ label: $.props.workloadName }],
+				$.props.kind,
+			),
 		),
 		reportRails(CONTEXT_RAIL),
 		reportSource(idSource(valueOf($.queries.summary)?.sourceId ?? "")),
@@ -236,7 +243,7 @@ export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
 								["ns ", namespace],
 								hrefOf(
 									AppRoute.InfraKubernetesWorkloads({
-										search: { ...timeSearch, namespaces: [namespace] },
+										search: { ...timeSearch, kind: props.kind, namespaces: [namespace] },
 									}),
 								),
 							)

@@ -174,7 +174,7 @@ const PermissionRow = (h: H, ctx: Ctx, permission: Policy.Permission, compared: 
 				inputId,
 				isChecked,
 				onToggle: Msg.ToggledPermission({ permission }),
-				isDisabled: needers.length > 0 || isRuledOut(ctx, permission),
+				isDisabled: ctx.model.isSaving || needers.length > 0 || isRuledOut(ctx, permission),
 				className: "mt-0.5",
 			}),
 			PermissionText(h, permission, needers, isRuledOut(ctx, permission)),

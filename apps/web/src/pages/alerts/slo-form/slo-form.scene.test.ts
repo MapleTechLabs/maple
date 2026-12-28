@@ -6,13 +6,15 @@ import { Menu, MenuEvents } from "@maple/views/kit/Menu"
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema, type Scope } from "effect"
 import { expect, it } from "vitest"
 
+import { SLO_NOT_FOUND_CODE } from "../model/shared/slo-commands"
 import { searchSlo } from "../model/shared/slo-test-fixtures"
 import { DESTINATION_ID, destinationRow, ORG } from "../../../kit/alert-test-rows"
 import { Navigate } from "../../../app-requests"
+import { RefreshSlo } from "../../../queries/slo"
 import { sloFormFixtureProps } from "./fixtures"
 import { RetryServices, SaveSlo, SloFormMessage } from "./messages"
 import { ENTRY_MODEL, SloFormPageNoDeps } from "./SloFormPage"
@@ -149,3 +151,28 @@ it("SLO form", async () => {
 		),
 	).resolves.toBeUndefined()
 })
+
+it("an SLO that failed to load can be read again, and a deleted one says so", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const failing = (failure: LoadFailure) =>
+					Effect.gen(function* () {
+						const sloId = Schema.encodeSync(SloPublicId)(searchSlo().id)
+						const s = yield* HtmlScene.make(
+							SloFormPageNoDeps,
+							sloFormFixtureProps(ORG, { sloId }, { grants: ENGINEER }),
+						)
+						s.given(ENTRY_MODEL, { services: [], destinations: [], grants: ENGINEER })
+						return s.loadFailed("existing", failure)
+					})
+				const down = toLoadFailure(new Error("upstream timed out"))
+				const failed = yield* failing(down)
+				failed.click(button("Try again")).expectExact(RefreshSlo)
+				failed.resolve(RefreshSlo, Component.noop)
+				const gone = yield* failing({ ...down, code: SLO_NOT_FOUND_CODE })
+				gone.expect(text("SLO not found")).toExist()
+				gone.expect(button("Try again")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined())

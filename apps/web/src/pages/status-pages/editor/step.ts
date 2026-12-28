@@ -11,6 +11,7 @@ import type {
 	OpenPublicPage,
 	ReadBrandingImage,
 	ReadEditorClock,
+	RefreshEditorCustomDomain,
 	RefreshEditorReads,
 	RetryEditorReads,
 	TrackEditorMonitorCreated,
@@ -59,6 +60,7 @@ export type EditorCommand =
 	| ReturnType<(typeof ReadBrandingImage)["make"]>
 	| ReturnType<(typeof FetchEditorPreview)["make"]>
 	| ReturnType<(typeof RetryEditorReads)["make"]>
+	| ReturnType<(typeof RefreshEditorCustomDomain)["make"]>
 	| ReturnType<(typeof RefreshEditorReads)["make"]>
 	| ReturnType<(typeof TrackEditorMonitorCreated)["make"]>
 	| ReturnType<(typeof SaveEditorComponent)["make"]>

@@ -126,7 +126,7 @@ const timeRangeField = (h: EditorH, v: EditorView, state: EditorState) =>
 						label: widgetTimeRangeLabel(state.timeRange, v.timeZone, v.model.nowMs ?? 0),
 						...(state.timeRange.type === "relative"
 							? { selectedPreset: state.timeRange.value }
-							: undefined),
+							: { startTime: state.timeRange.startTime, endTime: state.timeRange.endTime }),
 						presets: PRESET_VALUES,
 						timeZone: v.timeZone,
 						hasHotkey: false,

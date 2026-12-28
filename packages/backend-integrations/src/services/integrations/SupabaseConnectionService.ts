@@ -68,6 +68,8 @@ const DISCOVERY_INTERVAL_MS = Num.multiply(50, 60_000)
 const DISCOVERY_TIMEOUT = Duration.seconds(60)
 /** Sync runs discovery inline; what does not finish is left to the cron. */
 const DISCOVER_NOW_TIMEOUT = Duration.seconds(20)
+/** The skip reason of an organization another run is discovering, or that a 429 holds. */
+const LEASE_HELD = "lease held"
 /** Floor for a 429 hold, so a missing reset header still backs off. */
 const RATE_LIMIT_HOLD_MS = 60_000
 /** Bounds the hourly lane: no org starts after this. */
@@ -138,7 +140,7 @@ export interface SupabaseConnectionServiceApi {
 		orgId: OrgId,
 	) => Effect.Effect<
 		SupabaseIntegrationStatus,
-		IntegrationsNotConnectedError | IntegrationsPersistenceError
+		IntegrationsNotConnectedError | IntegrationsPersistenceError | IntegrationsUpstreamError
 	>
 	/**
 	 * Metrics and log drain switches; polled logs are SupabaseLogsService's. Turning a drain on
@@ -439,7 +441,7 @@ export class SupabaseConnectionService extends Context.Service<
 				return skip("grant revoked")
 			}
 			const claimed = yield* claimLease(connection.id, now)
-			if (claimed === null) return skip("lease held")
+			if (claimed === null) return skip(LEASE_HELD)
 
 			const holdUntilRef = yield* Ref.make<number | null>(null)
 			return yield* Effect.gen(function* () {
@@ -521,7 +523,7 @@ export class SupabaseConnectionService extends Context.Service<
 			)
 		})
 
-		/** Best effort: a failed or slow discovery still leaves the connection for the cron. */
+		/** A discovery someone waits on, so one that listed nothing says why instead of looking done. */
 		const discoverNow = (orgId: OrgId) =>
 			discoverOrg(orgId).pipe(
 				Effect.timeoutOption(DISCOVER_NOW_TIMEOUT),
@@ -531,9 +533,42 @@ export class SupabaseConnectionService extends Context.Service<
 						: Effect.logWarning("supabase on-demand discovery failed", {
 								orgId,
 								error: summarizeCause(cause),
-							}),
+							}).pipe(
+								Effect.andThen(
+									// Maple's own database failing keeps its error; only a defect gets this one.
+									Effect.fail(
+										Option.getOrElse(
+											Cause.findErrorOption(cause),
+											() =>
+												new IntegrationsUpstreamError({
+													message:
+														"Couldn't sync the Supabase projects. Try again in a minute.",
+												}),
+										),
+									),
+								),
+							),
 				),
-				Effect.asVoid,
+				Effect.flatMap(
+					Option.match({
+						onNone: () =>
+							Effect.fail(
+								new IntegrationsUpstreamError({
+									message:
+										"Supabase did not list the projects in time. Try again in a minute.",
+								}),
+							),
+						onSome: (summary) =>
+							summary.skipped === LEASE_HELD
+								? Effect.fail(
+										new IntegrationsUpstreamError({
+											message:
+												"A sync is already running, or Supabase asked Maple to slow down. Try again in a few minutes.",
+										}),
+									)
+								: Effect.void,
+					}),
+				),
 			)
 
 		const finalizeConnect = Effect.fn("SupabaseConnectionService.finalizeConnect")(function* (

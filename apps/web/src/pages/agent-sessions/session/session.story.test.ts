@@ -12,7 +12,7 @@ import { argsOf, navigated, pend, STORY_SESSION, STORY_SPANS, storyProps } from 
 
 const cursor = (spanId: string) =>
 	Schema.decodeSync(AiSessionSpanCursor)({ timestamp: "2026-10-01 12:00:00", spanId })
-const CLOCK = { nowMs: 1, locale: "de-DE" }
+const CLOCK = { nowMs: Date.UTC(2030, 0, 1), locale: "de-DE" }
 
 it("agent session reads", () => {
 	{
@@ -64,6 +64,28 @@ it("agent session reads", () => {
 		pend(s, "detect")
 		s.send(Msg.LandedTotals())
 		s.expectNone()
+	}
+	{
+		// a session still writing stamps no end, so a reload reads what came since
+		const s = Story.start(SessionPageNoDeps, storyProps())
+		const nowMs = Date.parse("2026-08-19T10:02:00Z")
+		s.loaded("clock", { ...CLOCK, nowMs }).loaded("first", { data: STORY_SPANS, nextCursor: null })
+		pend(s, "detect")
+		s.expectNone()
+		expect.soft(s.model.stamped).toBeNull()
+	}
+	{
+		// a first page that beats the clock waits for it: only the clock tells whether the session ended
+		const early = (nowMs: number) => {
+			const s = Story.start(SessionPageNoDeps, storyProps())
+			s.loaded("first", { data: STORY_SPANS, nextCursor: null })
+			expect.soft(s.model.stamped).toBeNull()
+			return s.loaded("clock", { ...CLOCK, nowMs })
+		}
+		expect.soft(early(Date.parse("2026-08-19T10:02:00Z")).model.stamped).toBeNull()
+		// hours of quiet are a pause between turns, not an end
+		expect.soft(early(Date.parse("2026-08-19T18:00:00Z")).model.stamped).toBeNull()
+		expect.soft(early(CLOCK.nowMs).model.stamped).toMatch(/end=/)
 	}
 })
 

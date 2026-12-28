@@ -198,7 +198,7 @@ struct IssuesListContent: View {
 					SkeletonList(rowHeight: 84, rows: 1)
 						.task { await model.loadMore() }
 				} else if model.isCutShort {
-					loadMoreFailed
+					LoadMoreFailedRow(title: "Couldn't load more issues", retry: model.retryMore)
 				}
 			}
 		}
@@ -218,31 +218,6 @@ struct IssuesListContent: View {
 			Text(model.actionError ?? "")
 		}
 		.mapleScreen(Screen.issues)
-	}
-
-	/// Drawn as `RefreshFailedStrip` is, under the rows that did load.
-	private var loadMoreFailed: some View {
-		HStack(spacing: 10) {
-			Circle()
-				.fill(Token.destructive)
-				.frame(width: 5, height: 5)
-			Text("Couldn't load more issues")
-				.font(Typo.smallMedium)
-				.foregroundStyle(Token.foreground)
-			Spacer(minLength: 8)
-			Button(action: model.retryMore) {
-				Text("Try again")
-					.font(Typo.smallMedium)
-					.foregroundStyle(Token.foreground)
-					.padding(.horizontal, 10)
-					.frame(height: 26)
-					.background(Token.muted, in: .rect(cornerRadius: Token.Radius.md))
-			}
-			.buttonStyle(.plain)
-		}
-		.padding(.horizontal, 16)
-		.padding(.vertical, 8)
-		.frame(maxWidth: .infinity)
 	}
 
 	private func row(_ issue: ErrorIssue) -> some View {

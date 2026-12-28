@@ -169,7 +169,7 @@ export const windowRangeLabel = (startMs: number, endMs: number, timeZone: strin
 		: `${start} – ${monthDay.format(endMs)}`
 }
 
-const STATUS_TONE = { stopped: "ok", ongoing: "crit", quiet: "neutral" } as const
+const STATUS_TONE = { stopped: "ok", ongoing: "crit", quiet: "neutral", unknown: "neutral" } as const
 
 /** Whether failing has stopped, in one line. */
 export const FailureStatusLine = <M>(
@@ -190,47 +190,46 @@ export const FailureStatusLine = <M>(
 		Timestamp(h, { value: ms, timeZone, nowMs: options.nowMs, label })
 	const shortDate = (ms: number) => at(ms, formatDateInTimezone(ms, { timeZone, withYear: false }))
 	const dateTime = (ms: number) => at(ms, formatTimestampInTimezone(ms, { timeZone, style: "range" }))
+	const lastFailure = (ms: number) => [
+		"Last failure ",
+		RelativeTime(h, { value: ms, nowMs: options.nowMs, timeZone, variant: "orDate" }),
+	]
+	const callsSince = (calls: number) => `· ${formatNumber(calls)} ${pluralize(calls, "call")} since`
 	const [lead, detail]: readonly [ReadonlyArray<View.Content<M> | string>, string | undefined] =
 		status.kind === "stopped"
 			? [
 					scope === "tool"
 						? ["No failures since ", dateTime(status.since)]
 						: ["None since ", shortDate(status.since)],
-					`· ${formatNumber(status.callsSince)} ${pluralize(status.callsSince, "call")} since`,
+					callsSince(status.callsSince),
 				]
-			: status.kind === "quiet"
-				? [
-						[
-							"No calls since ",
-							scope === "tool" ? dateTime(status.since) : shortDate(status.since),
-						],
-						undefined,
-					]
-				: scope === "tool"
+			: status.kind === "unknown"
+				? [lastFailure(status.lastSeen), callsSince(status.callsSince)]
+				: status.kind === "quiet"
 					? [
 							[
-								"Last failure ",
-								RelativeTime(h, {
-									value: status.lastSeen,
-									nowMs: options.nowMs,
-									timeZone,
-									variant: "orDate",
-								}),
+								"No calls since ",
+								scope === "tool" ? dateTime(status.since) : shortDate(status.since),
 							],
-							options.calls > 0
-								? `· ${formatErrorRate(Num.divideUnsafe(options.failures, options.calls))} of ${formatNumber(options.calls)} calls`
-								: undefined,
+							undefined,
 						]
-					: [
-							["Still happening"],
-							Option.getOrUndefined(
-								Option.map(
-									Option.fromUndefinedOr(options.activeBuckets),
-									(activeBuckets) =>
-										`· failed in ${activeBuckets.active} of ${activeBuckets.total} ${activeBuckets.unit === "day" ? "days" : `${activeBuckets.unit} buckets`}`,
+					: scope === "tool"
+						? [
+								lastFailure(status.lastSeen),
+								options.calls > 0
+									? `· ${formatErrorRate(Num.divideUnsafe(options.failures, options.calls))} of ${formatNumber(options.calls)} calls`
+									: undefined,
+							]
+						: [
+								["Still happening"],
+								Option.getOrUndefined(
+									Option.map(
+										Option.fromUndefinedOr(options.activeBuckets),
+										(activeBuckets) =>
+											`· failed in ${activeBuckets.active} of ${activeBuckets.total} ${activeBuckets.unit === "day" ? "days" : `${activeBuckets.unit} buckets`}`,
+									),
 								),
-							),
-						]
+							]
 	return h.span
 		.class(cn("flex items-center gap-2 font-mono text-2xs leading-3.5", options.className))
 		.children(

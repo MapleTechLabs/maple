@@ -12,6 +12,7 @@ import {
 	String as Str,
 	DateTime,
 	Option,
+	Record as Rec,
 } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
@@ -1103,6 +1104,59 @@ describe("PlanetScaleService forbidden grants", () => {
 				assert.strictEqual((yield* service.pollAllOrgs).failures, 1)
 			}
 			assert.isNull((yield* (yield* PlanetScaleOAuthService).grantStatus(asOrgId("org_1"))).revokedAt)
+		}).pipe(
+			Effect.provideService(FetchHttpClient.Fetch, stub),
+			Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
+		)
+	})
+
+	it.effect("refreshes the other databases when one's branches cannot be read", () => {
+		const testDb = createTestDb(trackedDbs)
+		const fixtures = {
+			databases: [
+				{ id: "db_1", name: "main-db" },
+				{ id: "db_2", name: "locked-db" },
+			],
+			branchesByDatabase: {
+				"main-db": [{ id: "br_1", name: "main", production: true }],
+				"locked-db": [{ id: "br_2", name: "main", production: true }],
+			},
+		}
+		const base = stubApi(fixtures)
+		const locked = { value: false }
+		const stub = (async (input: string | URL | Request, init?: RequestInit) => {
+			const url =
+				typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+			return locked.value && Str.includes("/locked-db/branches")(url)
+				? new Response(JSON.stringify({ code: "forbidden", message: "Forbidden" }), {
+						status: 403,
+						headers: { "content-type": "application/json" },
+					})
+				: base(input, init)
+		}) as typeof fetch
+		globalThis.fetch = stub
+		return Effect.gen(function* () {
+			yield* connect("org_1")
+			const service = yield* PlanetScaleService
+			yield* service.pollAllOrgs
+
+			locked.value = true
+			fixtures.branchesByDatabase["main-db"] = [
+				{ id: "br_1", name: "main", production: true },
+				{ id: "br_3", name: "feature", production: false },
+			]
+			yield* TestClock.adjust("2 hours")
+			assert.strictEqual((yield* service.pollAllOrgs).failures, 1)
+
+			const rows = yield* service.listDatabases(asOrgId("org_1"))
+			assert.deepStrictEqual(
+				Rec.fromIterableWith(rows, (row) => [
+					row.name,
+					Arr.map(row.branchesJson ?? [], (branch) => branch.id),
+				]),
+				{ "main-db": ["br_1", "br_3"], "locked-db": ["br_2"] },
+			)
+			assert.include((yield* sourcePollState(testDb, "org_1")).last_inventory_error ?? "", "locked-db")
 		}).pipe(
 			Effect.provideService(FetchHttpClient.Fetch, stub),
 			Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),

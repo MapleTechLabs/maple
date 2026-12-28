@@ -40,7 +40,7 @@ private struct SmallThroughputView: View {
 	var body: some View {
 		ThroughputFrame(entry: entry) { service, snapshot in
 			VStack(alignment: .leading, spacing: 0) {
-				ThroughputHeader(service: service, snapshot: snapshot, organizationName: entry.headerOrganizationName)
+				ThroughputHeader(service: service, snapshot: snapshot, organizationName: entry.headerOrganizationName, environment: entry.environment)
 				RateLine(service: service)
 				TrendLine(service: service, snapshot: snapshot)
 
@@ -66,7 +66,7 @@ private struct MediumThroughputView: View {
 		ThroughputFrame(entry: entry) { service, snapshot in
 			HStack(alignment: .top, spacing: 14) {
 				VStack(alignment: .leading, spacing: 0) {
-					ThroughputHeader(service: service, snapshot: snapshot, organizationName: entry.headerOrganizationName)
+					ThroughputHeader(service: service, snapshot: snapshot, organizationName: entry.headerOrganizationName, environment: entry.environment)
 					RateLine(service: service)
 					TrendLine(service: service, snapshot: snapshot)
 					Spacer(minLength: 4)
@@ -91,7 +91,7 @@ private struct LargeThroughputView: View {
 	var body: some View {
 		ThroughputFrame(entry: entry) { service, snapshot in
 			VStack(alignment: .leading, spacing: 0) {
-				ThroughputHeader(service: service, snapshot: snapshot, organizationName: entry.headerOrganizationName)
+				ThroughputHeader(service: service, snapshot: snapshot, organizationName: entry.headerOrganizationName, environment: entry.environment)
 				RateLine(service: service)
 				TrendLine(service: service, snapshot: snapshot)
 
@@ -242,6 +242,8 @@ private struct ThroughputHeader: View {
 	let snapshot: ThroughputSnapshot
 	/// Only when the account publishes more than one organization.
 	var organizationName: String?
+	/// Only when the widget is limited to one.
+	var environment: String?
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 1) {
@@ -253,10 +255,10 @@ private struct ThroughputHeader: View {
 					.sectionLabelStyle()
 					.lineLimit(1)
 			}
-			if let organizationName {
+			if organizationName != nil || environment != nil {
 				HStack(spacing: 4) {
-					ServiceDot(serviceName: snapshot.organizationId, size: 6)
-					Text(organizationName)
+					if organizationName != nil { ServiceDot(serviceName: snapshot.organizationId, size: 6) }
+					Text([organizationName, environment].compactMap(\.self).joined(separator: " · "))
 						.font(Typo.micro)
 						.foregroundStyle(Token.mutedForeground)
 						.lineLimit(1)

@@ -21,7 +21,7 @@ import {
 	userIdIn as mcpUserIdIn,
 	userIdIs as mcpUserIdIs,
 } from "./mcp"
-import { utcHourFloor } from "./query-helpers"
+import { utcHourCeil, utcHourFloor } from "./query-helpers"
 import { serviceOverviewWindows } from "./services"
 import { Number as Num, Array as Arr, type DateTime, Option } from "effect"
 import type { AttributeFilter } from "@maple/domain/query-engine"
@@ -515,7 +515,7 @@ const activityUsers = (scope: UsersScope, candidates?: Candidates) =>
 			$.OrgId.eq(orgIdParam),
 			scope.namespaces.length === 0 ? undefined : CH.inList($.ServiceNamespace, scope.namespaces),
 			$.Hour.gte(utcHourFloor("startTime")),
-			$.Hour.lte(utcHourFloor("endTime")),
+			$.Hour.lt(utcHourCeil("endTime")),
 			$.UserId.neq(""),
 			onlyCandidates($.UserId, candidates),
 		])
@@ -649,7 +649,7 @@ const activityRows = (scope: UsersScope, window: UserRowsWindow) =>
 				$.OrgId.eq(orgIdParam),
 				scope.namespaces.length === 0 ? undefined : CH.inList($.ServiceNamespace, scope.namespaces),
 				$.Hour.gte(utcHourFloor("startTime")),
-				$.Hour.lte(utcHourFloor("endTime")),
+				$.Hour.lt(utcHourCeil("endTime")),
 				// The sorting key's `Hour` prunes; a row's `LastSeen` falls within its hour.
 				Option.getOrUndefined(
 					Option.map(Option.fromUndefinedOr(window.since), (since) =>

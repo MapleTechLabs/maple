@@ -21,6 +21,7 @@ import { Array as Arr, String as Str } from "effect"
 import type { BodyHost } from "./Bodies"
 import type { LoadProgress } from "./data"
 import { REST_LOAD_FAILURE } from "./Frames"
+import { FailedBadge } from "./Kit"
 import { SessionMessage as Msg } from "./messages"
 import { PayloadActions, PayloadBody, TruncatedBadge, TruncatedNote } from "./ToolIo"
 import { Avatar, Clock, clockOf, LABEL, META, Row, SPEAKER } from "./TranscriptShell"
@@ -89,8 +90,8 @@ export const LaneOpen = (
 					kind,
 					" ",
 					"· ",
-					String(lane.spanCount),
-					" spans · ",
+					countLabel(lane.spanCount, "span"),
+					" · ",
 					formatDuration(lane.span.durationMs),
 				),
 			),
@@ -125,9 +126,14 @@ export const LaneClose = (
 		},
 		[
 			HStack(h, { gap: "2", align: "center", className: "pt-2 pb-0.5" }).children(
+				lane.failed && FailedBadge(h),
 				Typography(h, { size: "xs", tone: "muted", truncate: true, className: "min-w-0" }).children(
 					lane.agentName,
-					lane.parentAgentName === undefined ? " finished" : ` returned to ${lane.parentAgentName}`,
+					lane.failed
+						? " failed"
+						: lane.parentAgentName === undefined
+							? " finished"
+							: ` returned to ${lane.parentAgentName}`,
 					" ",
 					"· ",
 					formatDuration(lane.durationMs),

@@ -25,7 +25,14 @@ import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { DateTime, Number as Num, Array as Arr, String as Str } from "effect"
 import type { OptionsState } from "../model/kit/variables"
-import { boardShareOf, chartShareOf, embedUrl, type ShareLinkRange, type ShareRow } from "./lib/share"
+import {
+	boardShareOf,
+	chartShareOf,
+	embedUrl,
+	isShareExpired,
+	type ShareLinkRange,
+	type ShareRow,
+} from "./lib/share"
 import { REFRESH_INTERVAL_OPTIONS } from "../../../route/dashboard-controls"
 import { CodeBlock } from "../../../kit/CodeBlock"
 import { ViewMessage } from "./messages"
@@ -104,7 +111,13 @@ const IframeSnippet = (h: H, url: string, tab: "html" | "react") => {
 	})
 }
 
-const NotPublicNotice = (h: H, isOrgOnly: boolean, isBusy: boolean) =>
+const NOT_PUBLIC = {
+	off: "This dashboard isn't shared",
+	org: "This dashboard is shared with your organization only",
+	expired: "This dashboard's link expired",
+} as const
+
+const NotPublicNotice = (h: H, reason: keyof typeof NOT_PUBLIC, isBusy: boolean) =>
 	Panel(h, { tone: "muted", className: "space-y-3 px-3.5 py-3" }).children(
 		HStack(h, { gap: "3", align: "start" }).children(
 			Icon(h, "GlobeIcon", {
@@ -112,18 +125,16 @@ const NotPublicNotice = (h: H, isOrgOnly: boolean, isBusy: boolean) =>
 				className: typographyClass({ tone: "muted", className: "mt-0.5 shrink-0" }),
 			}),
 			h.div.class("space-y-1").children(
-				Typography(h, { size: "sm", weight: "medium", as: "div" }).children(
-					isOrgOnly
-						? "This dashboard is shared with your organization only"
-						: "This dashboard isn't shared",
-				),
+				Typography(h, { size: "sm", weight: "medium", as: "div" }).children(NOT_PUBLIC[reason]),
 				Typography(h, {
 					size: "xs",
 					tone: "muted",
 					as: "p",
 					className: "leading-relaxed",
 				}).children(
-					"Embeds only work on public dashboards. Making it public lets anyone with the dashboard's link view all of it, not just this chart.",
+					reason === "expired"
+						? "Embeds stop with the dashboard's link. Making it public again removes the expiry and lets anyone with the link view all of it, not just this chart."
+						: "Embeds only work on public dashboards. Making it public lets anyone with the dashboard's link view all of it, not just this chart.",
 				),
 			),
 		),
@@ -131,7 +142,11 @@ const NotPublicNotice = (h: H, isOrgOnly: boolean, isBusy: boolean) =>
 			.class("ml-7 list-decimal space-y-0.5 pl-4 text-muted-foreground text-xs leading-relaxed")
 			.children(
 				h.li.children("Open the ⋮ menu in the dashboard header and choose Share…"),
-				h.li.children('Select "Anyone with the link"'),
+				h.li.children(
+					reason === "expired"
+						? 'Pick a new expiry under "Link expires"'
+						: 'Select "Anyone with the link"',
+				),
 				h.li.children("Reopen Embed chart from this chart's menu"),
 			),
 		h.div
@@ -139,7 +154,7 @@ const NotPublicNotice = (h: H, isOrgOnly: boolean, isBusy: boolean) =>
 			.children(
 				Button(h, { size: "sm", variant: "destructive", isDisabled: isBusy }, [
 					Icon(h, "GlobeIcon"),
-					"Make dashboard public",
+					reason === "expired" ? "Make public again" : "Make dashboard public",
 				]).on("click", ViewMessage.ClickedMakePublic()),
 			),
 	)
@@ -259,15 +274,22 @@ const UrlOptions = (h: H, options: EmbedDialogOptions) => {
 }
 
 const EmbedContent = (h: H, options: EmbedDialogOptions) => {
-	const boardMode = boardShareOf(options.shares)?.mode
+	const board = boardShareOf(options.shares)
+	// A board shared with the organization keeps its expiry, which is not why embeds do not work.
+	const notPublic =
+		board?.mode !== "public"
+			? (board?.mode ?? "off")
+			: isShareExpired(board, options.nowMs)
+				? "expired"
+				: null
 	const share = chartShareOf(options.shares, options.widgetId)
 	const error = options.listError ?? options.error
 	const url = share === undefined ? "" : embedUrl(options.origin, share.token, options.link)
 	const body =
 		options.listError !== null
 			? []
-			: boardMode !== "public"
-				? [NotPublicNotice(h, boardMode === "org", options.isBusy)]
+			: notPublic !== null
+				? [NotPublicNotice(h, notPublic, options.isBusy)]
 				: share !== undefined
 					? [
 							...ShareLinkRow(h, {

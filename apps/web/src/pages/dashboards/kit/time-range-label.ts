@@ -1,5 +1,7 @@
-import * as Num from "effect/Number"
+import * as Arr from "effect/Array"
 import * as DateTime from "effect/DateTime"
+import * as Num from "effect/Number"
+import * as Option from "effect/Option"
 import type { TimeRange } from "@maple/widgets/dashboard"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { pluralize } from "@maple/ui/lib/format"
@@ -9,14 +11,36 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 // The clock is passed in instead of read.
 
 const MINUTE = 60_000
-const lastSpan = (count: number, unit: string) => `Last ${count} ${pluralize(count, unit)}`
+
+/** Largest first, each up to the largest count it reads well at. */
+const UNITS = [
+	{ unit: "week", ms: 604_800_000, most: 52 },
+	{ unit: "day", ms: 86_400_000, most: 366 },
+	{ unit: "hour", ms: 3_600_000, most: 72 },
+	{ unit: "minute", ms: MINUTE, most: 90 },
+] as const
+
+/** "Last N units" in the largest unit the span fills, up to a minute of drift; none when none fits. */
+const lastSpan = (diffMs: number): Option.Option<string> =>
+	Option.map(
+		Arr.findFirst(UNITS, ({ ms, most }) => {
+			const count = Num.round(Num.divideUnsafe(diffMs, ms), 0)
+			return (
+				count > 0 && count <= most && Math.abs(Num.subtract(diffMs, Num.multiply(count, ms))) < MINUTE
+			)
+		}),
+		({ unit, ms }) => {
+			const count = Num.round(Num.divideUnsafe(diffMs, ms), 0)
+			return `Last ${count} ${pluralize(count, unit)}`
+		},
+	)
 
 const epochOf = (value: string): number | null => {
 	const ms = toEpochMs(value)
 	return Number.isNaN(ms) ? null : ms
 }
 
-/** An absolute window: "Last N units" when it ends now, else both ends in the zone. */
+/** An absolute window: "Last N units" when it ends now and fills whole units, else both ends in the zone. */
 export const timeRangeDisplay = (
 	startTime: string,
 	endTime: string,
@@ -26,27 +50,14 @@ export const timeRangeDisplay = (
 	const start = epochOf(startTime)
 	const end = epochOf(endTime)
 	if (start === null || end === null) return `${startTime} - ${endTime}`
-	const diffMs = Num.subtract(end, start)
-	if (Math.abs(Num.subtract(end, nowMs)) < MINUTE) {
-		const minutes = Num.round(Num.divideUnsafe(diffMs, MINUTE), 0)
-		const hours = Num.round(Num.divideUnsafe(diffMs, Num.multiply(60, MINUTE)), 0)
-		const days = Num.round(Num.divideUnsafe(diffMs, Num.multiply(Num.multiply(24, 60), MINUTE)), 0)
-		const weeks = Num.round(
-			Num.divideUnsafe(diffMs, Num.multiply(Num.multiply(Num.multiply(7, 24), 60), MINUTE)),
-			0,
-		)
-		if (minutes < 60) return lastSpan(minutes, "minute")
-		if (hours < 24) return lastSpan(hours, "hour")
-		if (days < 7) return lastSpan(days, "day")
-		if (weeks < 5) return lastSpan(weeks, "week")
-		return lastSpan(Num.round(Num.divideUnsafe(days, 30), 0), "month")
-	}
 	const format = (epochMs: number) =>
 		formatTimestampInTimezone(DateTime.toDateUtc(DateTime.makeUnsafe(epochMs)), {
 			timeZone,
 			style: "range",
 		})
-	return `${format(start)} - ${format(end)}`
+	const last =
+		Math.abs(Num.subtract(end, nowMs)) < MINUTE ? lastSpan(Num.subtract(end, start)) : Option.none()
+	return Option.getOrElse(last, () => `${format(start)} - ${format(end)}`)
 }
 
 /** How a widget's own window reads in its header chip. */

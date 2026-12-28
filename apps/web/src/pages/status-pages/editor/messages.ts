@@ -57,6 +57,8 @@ export const EditorMessage = UiSchema.TaggedEnum({
 	ChangedConfig: {},
 	ClickedRetry: {},
 	ClickedRetryCustomDomain: {},
+	/** A minute passed on a domain still waiting for its DNS or certificate. */
+	TickedCustomDomainPoll: {},
 	PickedPageMenuItem: { value: Schema.String },
 	// Preview and selection
 	ElapsedPreviewDebounce: { generation: Schema.Number },
@@ -167,7 +169,8 @@ export const EditorMessage = UiSchema.TaggedEnum({
 	ClickedDiscardSettings: {},
 	ClickedSaveSettings: {},
 	SucceededSaveSettings: { page: V2StatusPage },
-	FailedSaveSettings: { failure: LoadFailure },
+	/** `slug` is the address that was sent, which may no longer be the one in the field. */
+	FailedSaveSettings: { failure: LoadFailure, slug: Schema.optional(Schema.String) },
 	ClickedPublish: {},
 	SucceededPublish: { result: V2StatusPagePublishResult },
 	FailedPublish: { failure: LoadFailure },

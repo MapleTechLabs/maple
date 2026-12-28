@@ -1,5 +1,6 @@
 /** What a code audit run is doing now and how far it got, read off the phases the API answers. */
 import type { SecurityAuditRunDetail, SecurityAuditRunPhase } from "@maple/domain/http"
+import { countLabel } from "@maple/ui/lib/format"
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import { formatElapsed } from "./format"
 
@@ -135,7 +136,7 @@ export const nowOf = (run: SecurityAuditRunDetail): Now => {
 				: {
 						title: "Planning the first wave",
 						short: "planning the first wave",
-						detail: `${run.unitTotal} units mapped`,
+						detail: `${countLabel(run.unitTotal, "unit")} mapped`,
 					}
 		case "Hunt":
 			return {

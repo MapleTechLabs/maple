@@ -142,6 +142,7 @@ const NodeDetailDef = Html.component({
 					? {
 							orgId: props.context.orgId,
 							nodeNames: [props.nodeName],
+							lifecycle: "all" as const,
 							...Option.match(Option.fromUndefinedOr(cluster.value), {
 								onNone: () => undefined,
 								onSome: (resolved) => ({ clusters: [resolved] }),

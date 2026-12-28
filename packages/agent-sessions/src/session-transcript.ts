@@ -176,6 +176,8 @@ export type TranscriptRow =
 			readonly durationMs: number
 			readonly llmCalls: number
 			readonly toolCalls: number
+			/** The agent's run or the call that delegated to it failed. */
+			readonly failed: boolean
 			/** What the sub-agent returned, where the delegation captured it. */
 			readonly result: TranscriptPayload | undefined
 	  })
@@ -796,6 +798,7 @@ function openedLane(
 				durationMs: agentSpan.durationMs,
 				llmCalls: walk.counts.llmCalls,
 				toolCalls: walk.counts.toolCalls,
+				failed: spanFailed(agentSpan) || (delegating !== undefined && spanFailed(delegating)),
 				result: payload(
 					Option.getOrUndefined(
 						Option.map(Option.fromUndefinedOr(delegating), (delegating) =>

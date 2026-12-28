@@ -1386,7 +1386,9 @@ const remoteMetricSeries = (client: MapleV2Client, p: MetricSeriesInput) =>
 			range: p.range,
 			search: Option.liftPredicate(p.name, Str.isNonEmpty),
 			service: p.service,
-			limit: 100,
+			// The search matches part of a name, so the exact one can sit on any page.
+			limit: Number.POSITIVE_INFINITY,
+			untilName: p.name,
 		})
 		const found = Arr.findFirst(list, (m) => m.metricName === p.name)
 		if (Option.isNone(found)) {

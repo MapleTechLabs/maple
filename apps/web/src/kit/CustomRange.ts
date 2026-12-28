@@ -1,5 +1,5 @@
-import { UiSchema } from "effect/ui"
-import { Html } from "effect/ui/html"
+import { Component, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
@@ -12,7 +12,10 @@ import {
 	addToRange,
 	appliedRange,
 	CalendarDate,
+	dayAfterKey,
+	focusedDay,
 	init as initRange,
+	isEndBeforeStart,
 	Model as RangeModel,
 	shownMonth,
 } from "./custom-range"
@@ -25,7 +28,6 @@ export const CustomRangeSeed = Schema.Struct({
 	startTime: Schema.NullOr(Schema.String),
 	endTime: Schema.NullOr(Schema.String),
 	timeZone: Schema.String,
-	today: CalendarDate,
 	lastDay: CalendarDate,
 })
 export type CustomRangeSeed = typeof CustomRangeSeed.Type
@@ -39,6 +41,7 @@ const CustomRangeMessage = UiSchema.TaggedEnum({
 	ClickedPreviousMonth: {},
 	ClickedNextMonth: {},
 	ClickedDay: { date: CalendarDate },
+	MovedToDay: { date: CalendarDate },
 	ChangedStartTime: { value: Schema.String },
 	ChangedEndTime: { value: Schema.String },
 	ClickedApply: {},
@@ -115,15 +118,16 @@ const flagsOf = (
 		(to === null
 			? Calendar.isEqual(date, from)
 			: Calendar.isAfterOrEqual(date, from) && Calendar.isBeforeOrEqual(date, to))
+	const isOutside = date.month !== month.month || date.year !== month.year
 	return {
 		isDisabled: Calendar.isAfter(date, model.lastDay),
-		isOutside: date.month !== month.month || date.year !== month.year,
-		isToday: Calendar.isEqual(date, model.today),
+		isOutside,
+		isToday: Calendar.isEqual(date, model.lastDay),
 		isSelected,
 		isRangeStart: isComplete && Calendar.isEqual(date, from),
 		isRangeEnd: isComplete && Calendar.isEqual(date, to),
 		isRangeMiddle: isComplete && Calendar.isAfter(date, from) && Calendar.isBefore(date, to),
-		isTabbable: Calendar.isEqual(date, tabbable),
+		isTabbable: !isOutside && Calendar.isEqual(date, tabbable),
 	}
 }
 
@@ -146,10 +150,13 @@ const dayCellClass = (flags: DayFlags): string =>
 const isoOf = (date: CalendarDate): string =>
 	`${date.year}-${Str.padStart(2, "0")(String(date.month))}-${Str.padStart(2, "0")(String(date.day))}`
 
+/** A day's button in its own month, by ISO date: focus follows the arrow keys once it is drawn. */
+const DayRef = Html.ref("CustomRangeDay", "button")
+
 type H = Html.H<CustomRangeMessage>
 
-const DayCell = (h: H, date: CalendarDate, flags: DayFlags) => {
-	const dayButton = h.button
+const DayCell = (h: H, model: RangeModel, date: CalendarDate, flags: DayFlags) => {
+	const plainButton = h.button
 		.attrs({
 			"aria-label": dayLabel(date, flags.isToday, flags.isSelected),
 			class: calendarClassNames.day_button,
@@ -158,6 +165,7 @@ const DayCell = (h: H, date: CalendarDate, flags: DayFlags) => {
 		})
 		.disabled(flags.isDisabled)
 		.children(String(date.day))
+	const dayButton = flags.isOutside ? plainButton : plainButton.ref(DayRef.at(isoOf(date)))
 	return h.td
 		.attrs({
 			role: "gridcell",
@@ -171,7 +179,22 @@ const DayCell = (h: H, date: CalendarDate, flags: DayFlags) => {
 			"data-today": flags.isToday ? "true" : undefined,
 		})
 		.children(
-			flags.isDisabled ? dayButton : dayButton.on("click", CustomRangeMessage.ClickedDay({ date })),
+			flags.isDisabled
+				? dayButton
+				: dayButton
+						.on("click", CustomRangeMessage.ClickedDay({ date }))
+						.on(
+							"keydown",
+							({ key, alt, ctrl, meta }) =>
+								alt || ctrl || meta
+									? undefined
+									: Option.getOrUndefined(
+											Option.map(dayAfterKey(model, date, key), (moved) =>
+												CustomRangeMessage.MovedToDay({ date: moved }),
+											),
+										),
+							{ preventDefault: true },
+						),
 		)
 }
 
@@ -236,7 +259,7 @@ const MonthGrid = (h: H, model: RangeModel, first: CalendarDate, tabbable: Calen
 								.class("rdp-week")
 								.children(
 									Arr.map(week, (date) =>
-										DayCell(h, date, flagsOf(model, first, date, tabbable)),
+										DayCell(h, model, date, flagsOf(model, first, date, tabbable)),
 									),
 								),
 						),
@@ -245,7 +268,7 @@ const MonthGrid = (h: H, model: RangeModel, first: CalendarDate, tabbable: Calen
 	)
 }
 
-/** The focus target: the start day when shown and enabled, else today, else the 1st. */
+/** The focus target: the day last moved to, the start day, then today, whichever is shown; else the 1st. */
 const tabbableOf = (model: RangeModel, first: CalendarDate): CalendarDate => {
 	const last = Calendar.lastOfMonth(Calendar.addMonths(first, 1))
 	const isShown = (date: CalendarDate) =>
@@ -253,9 +276,11 @@ const tabbableOf = (model: RangeModel, first: CalendarDate): CalendarDate => {
 		Calendar.isBeforeOrEqual(date, last) &&
 		!Calendar.isAfter(date, model.lastDay)
 	return Option.getOrElse(
-		Option.orElse(Option.filter(model.maybeFrom, isShown), () =>
-			Option.filter(Option.some(model.today), isShown),
-		),
+		Option.firstSomeOf([
+			Option.filter(model.maybeFocused, isShown),
+			Option.filter(model.maybeFrom, isShown),
+			Option.filter(Option.some(model.lastDay), isShown),
+		]),
 		() => first,
 	)
 }
@@ -265,6 +290,7 @@ const TimeField = (
 	id: string,
 	label: string,
 	value: string,
+	isInvalid: boolean,
 	toMessage: (value: string) => CustomRangeMessage,
 ) =>
 	h.div
@@ -288,7 +314,7 @@ const TimeField = (
 				type: "time",
 				className: "font-mono",
 				fieldState: {
-					isInvalid: false,
+					isInvalid,
 					isDirty: false,
 					isFilled: value !== "",
 					isFocused: false,
@@ -305,7 +331,12 @@ export const CustomRange = CustomRangeDef.make({
 	update: {
 		ClickedPreviousMonth: ($) => shownMonth($.model, -1),
 		ClickedNextMonth: ($) => shownMonth($.model, 1),
-		ClickedDay: ($, { date }) => $.evolve(addToRange($.model, date)),
+		ClickedDay: ($, { date }) =>
+			$.evolve({ ...addToRange($.model, date), maybeFocused: Option.some(date) }),
+		MovedToDay: ($, { date }) =>
+			$.evolve(focusedDay($.model, date)).run(
+				HtmlCommand.focus(DayRef.at(isoOf(date)), () => Component.noop),
+			),
 		ChangedStartTime: ($, { value }) => $.evolve({ startInput: value }),
 		ChangedEndTime: ($, { value }) => $.evolve({ endInput: value }),
 		ClickedApply: ($) =>
@@ -342,11 +373,16 @@ export const CustomRange = CustomRangeDef.make({
 					),
 			),
 			h.div.class("flex gap-4 items-end").children(
-				TimeField(h, "custom-range-start", "Start time", model.startInput, (value) =>
+				TimeField(h, "custom-range-start", "Start time", model.startInput, false, (value) =>
 					CustomRangeMessage.ChangedStartTime({ value }),
 				),
-				TimeField(h, "custom-range-end", "End time", model.endInput, (value) =>
-					CustomRangeMessage.ChangedEndTime({ value }),
+				TimeField(
+					h,
+					"custom-range-end",
+					"End time",
+					model.endInput,
+					isEndBeforeStart(model),
+					(value) => CustomRangeMessage.ChangedEndTime({ value }),
 				),
 			),
 			h.div

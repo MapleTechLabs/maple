@@ -45,15 +45,18 @@ export const PLANETSCALE_SUMMARY: ProviderSummary<V2PlanetScaleIntegration> = {
 			slot,
 			(status): IntegrationOverview => {
 				if (!status.connected) return scrapeOverview(statuses, "planetscale")
-				const issue = status.pending_org_selection
-					? "Finish organization selection"
-					: metricsLastError(status) !== null
-						? metricsAuthOf(status) === "api"
-							? "Metrics polling failing"
-							: "Scrape failing"
-						: status.last_inventory_error != null
-							? "Inventory failing"
-							: null
+				const issue =
+					status.revoked_at !== null
+						? "Reconnect PlanetScale"
+						: status.pending_org_selection
+							? "Finish organization selection"
+							: metricsLastError(status) !== null
+								? metricsAuthOf(status) === "api"
+									? "Metrics polling failing"
+									: "Scrape failing"
+								: status.last_inventory_error != null
+									? "Inventory failing"
+									: null
 				return {
 					kind: "connected",
 					...attentionOr(issue),

@@ -417,8 +417,16 @@ describe("Billing tab", () => {
 					dropped: 10,
 					dropped_bytes: 2_500_000_000,
 					redacted_values: 0,
+					parse_failed: 0,
 				},
-				{ signal: "traces", matched: 3, dropped: 0, dropped_bytes: 0, redacted_values: 3 },
+				{
+					signal: "traces",
+					matched: 3,
+					dropped: 0,
+					dropped_bytes: 0,
+					redacted_values: 3,
+					parse_failed: 0,
+				},
 			],
 			hourly: [],
 		})

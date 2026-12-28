@@ -500,13 +500,13 @@ export function registerIngestRuleTools(server: McpToolRegistrar) {
 			name: "manage_ingest_rule",
 			title: "Manage Ingest Rule",
 			description:
-				"Create, change or delete an ingest rule: what Maple drops, samples or redacts from incoming telemetry before storing it. Org admins and engineers only.",
+				"Create, change or delete an ingest rule: what Maple drops, samples, redacts or parses in incoming telemetry before storing it. Org admins and engineers only.",
 			phrases: ["Managing an ingest rule"],
 			scopeFamily: "ingest_rules",
 		})
 		.action("create", {
 			description:
-				"Add a rule that drops or redacts telemetry before Maple stores or bills it. Dropped data is never billed. Drop rules need at least one condition. Preview with preview_ingest_rule first. Applies to new data within 30 seconds.",
+				"Add a rule that drops, redacts or parses telemetry before Maple stores or bills it. Dropped data is never billed. Drop rules need at least one condition. Preview with preview_ingest_rule first. Applies to new data within 30 seconds.",
 			parameters: Schema.Struct({
 				name: P.text("A label for the rule"),
 				...SPEC_FIELDS,

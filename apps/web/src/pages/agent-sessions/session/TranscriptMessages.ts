@@ -82,7 +82,11 @@ export const TurnChapter = (
 	const { turn } = chapter
 	const detail = Arr.join(
 		Arr.filter(
-			[turn.agentName, countLabel(turn.traceIds.length, "trace"), `${chapter.aiSpanCount} agent spans`],
+			[
+				turn.agentName,
+				countLabel(turn.traceIds.length, "trace"),
+				countLabel(chapter.aiSpanCount, "agent span"),
+			],
 			(part) => part !== undefined,
 		),
 		" · ",
@@ -184,7 +188,7 @@ const History = (h: H, host: BodyHost, user: UserRow) =>
 		className: "rounded-md border border-border-subtle bg-surface-faint p-3",
 	}).children(
 		Typography(h, { size: "2xs", tone: "muted", as: "p" }).children(
-			"The whole history this call re-sent, as captured.",
+			"The messages this call re-sent, as captured. Tool calls, results and reasoning are only named here; the span's Messages tab has them.",
 		),
 		...Arr.map(user.history, (message, index) =>
 			VStack(h, { gap: "1" })

@@ -1896,7 +1896,12 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 		// Runs project discovery now instead of waiting for the hourly cron.
 		HttpApiEndpoint.post("supabaseSync", "/supabase/sync", {
 			success: SupabaseIntegrationStatus,
-			error: [IntegrationsForbiddenError, IntegrationsNotConnectedError, IntegrationsPersistenceError],
+			error: [
+				IntegrationsForbiddenError,
+				IntegrationsNotConnectedError,
+				IntegrationsPersistenceError,
+				IntegrationsUpstreamError,
+			],
 		}),
 	)
 	.add(
@@ -1997,6 +2002,8 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 						Schema.isBetween({ minimum: 1, maximum: VERCEL_DEPLOYMENTS_MAX_LIMIT }),
 					),
 				),
+				/** Only deployments to this target, such as `production`; previews have none. */
+				target: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))),
 			}),
 			success: VercelDeploymentsResponse,
 			error: IntegrationsPersistenceError,

@@ -43,7 +43,7 @@ export const metricsRowOf = (metrics: SupabaseMetricsSlot, ref: string): Supabas
 		),
 	)
 
-/** "metrics 23s · logs 41s": each switched-on source's freshness, or why it has none yet. */
+/** "metrics 23s · logs 41s": each switched-on source's freshness, or why it has none. */
 const lastDataLabel = (
 	h: H,
 	project: Project,
@@ -57,7 +57,7 @@ const lastDataLabel = (
 		: row !== null && row.lastSeen !== ""
 			? [RelativeTime(h, { value: row.lastSeen, ...clock, variant: "short", prefix: "metrics" })]
 			: AsyncData.isSuccess(metrics.data)
-				? ["waiting for first scrape"]
+				? ["no metrics in the last hour"]
 				: AsyncData.isFailure(metrics.data)
 					? ["metrics unavailable"]
 					: []

@@ -155,7 +155,7 @@ export const NumberCell = <M>(h: Html.H<M>, value: string, className: string) =>
 	h.span.class(cn("shrink-0 text-right text-xs tabular-nums", className)).children(value)
 
 /** A right-aligned machine-text cell (request id, trace id, clock time), in mono. */
-export const IdCell = <M>(h: Html.H<M>, value: string, className: string) =>
+export const IdCell = <M>(h: Html.H<M>, value: string | View.Content<M>, className: string) =>
 	h.span.class(cn("shrink-0 text-right font-mono text-xs", className)).children(value)
 
 /** The Agent Tools table's "Last call" cell: relative, a date once it is old, absolute on hover. */

@@ -16,6 +16,7 @@ import {
 	alertText,
 	budgetFormHref,
 	forecastText,
+	missingCostText,
 	PERIODS,
 	percentText,
 	reachedSeverity,
@@ -143,8 +144,11 @@ const RowActions = (h: H, v: BudgetsView, budget: CostBudgetStatus) => {
 	)
 }
 
-const BudgetRow = (h: H, v: BudgetsView, budget: CostBudgetStatus) =>
-	TableRow(h)
+const BudgetRow = (h: H, v: BudgetsView, budget: CostBudgetStatus) => {
+	const missing = budget.enabled
+		? missingCostText(budget.filters, budget.progress.periodStart, v.sources)
+		: null
+	return TableRow(h)
 		.key(budget.id)
 		.children(
 			TableCell(h, "whitespace-normal").children(
@@ -164,6 +168,7 @@ const BudgetRow = (h: H, v: BudgetsView, budget: CostBudgetStatus) =>
 					Typography(h, { size: "xs", tone: "muted", className: "break-words" }).children(
 						`${PERIODS[budget.period].label} · ${scopeText(budget.filters, v.sources)}`,
 					),
+					missing !== null && RowWarning(h, { icon: "CircleWarningIcon", text: missing }),
 					VStack(h, { gap: "1.5", className: `py-1 ${ON_PHONE}` }).children(
 						SpentCell(h, budget),
 						// Its own row, so the badge keeps its width and does not stretch to the column's.
@@ -181,6 +186,7 @@ const BudgetRow = (h: H, v: BudgetsView, budget: CostBudgetStatus) =>
 			TableCell(h, ROOMY_COLUMN).children(StateBadge(h, budget)),
 			showsActions(v) && TableCell(h).children(RowActions(h, v, budget)),
 		)
+}
 
 export const BudgetsTable = (h: H, v: BudgetsView, budgets: ReadonlyArray<CostBudgetStatus>) =>
 	Table(h, { ariaLabel: "Budgets" }).children(

@@ -29,7 +29,7 @@ import {
 	Schema,
 	String as Str,
 } from "effect"
-import type { ChatMessageRef, ChatOutbound, ChatTarget, ChatWritePhase } from "./outbound"
+import type { ChatMessageRef, ChatOutbound, ChatOutboundError, ChatTarget, ChatWritePhase } from "./outbound"
 import {
 	renderChatMessage,
 	splitBlocks,
@@ -151,8 +151,22 @@ export const driveChatTurn = Effect.fn("ChatPlatform.driveChatTurn")(function* <
 							// exception at the end: it shows as still being written until its final write.
 							if (sent[index] === rendered && (running || outbound.liveMessages !== true))
 								return
-							yield* transport.edit(existing, group, phase)
-							sent[index] = rendered
+							const write = transport
+								.edit(existing, group, phase)
+								.pipe(Effect.andThen(Effect.sync(() => void (sent[index] = rendered))))
+							// Mid-turn, the next update makes up for an edit that may pass; nothing follows the last
+							// write, so it is tried again. A post is neither: one that lost its answer would show twice.
+							yield* running
+								? write.pipe(
+										Effect.catchIf(mayPass, (error) =>
+											report("A turn's message could not be updated")(
+												Cause.fail(error),
+											),
+										),
+									)
+								: mayPost
+									? Effect.retry(write, FINAL_EDIT_RETRY)
+									: write
 						}),
 					{ discard: true },
 				)
@@ -188,10 +202,10 @@ export const driveChatTurn = Effect.fn("ChatPlatform.driveChatTurn")(function* <
 	yield* flush
 	const throttled = yield* Effect.forkChild(
 		Effect.repeat(
-			// A mid-turn edit that fails takes its fiber with it and nothing joins this one, so the
-			// cause is logged here or it is lost. The final flush still runs, and still reports.
+			// Nothing joins this fiber, so what ends its updates is logged here. The final flush still
+			// runs, and still reports.
 			Effect.flatMap(Ref.get(turn), (state) => (state.dirty ? flush : Effect.void)).pipe(
-				Effect.tapCause(report("A turn's message could not be updated")),
+				Effect.tapCause(report("A turn's updates stopped")),
 			),
 			{ schedule: Schedule.spaced(outbound.limits.minEditInterval) },
 		),
@@ -253,6 +267,13 @@ const report = (message: string) => (cause: Cause.Cause<unknown>) =>
 			),
 		}),
 	)
+
+/** A rate limit, no answer or a 5xx may pass; a refusal, such as a deleted message, answers the same again. */
+const mayPass = (error: ChatOutboundError) =>
+	error.reason === "rate_limited" || error.status === undefined || error.status >= 500
+
+/** Three more tries over seven seconds. */
+const FINAL_EDIT_RETRY = { while: mayPass, times: 3, schedule: Schedule.exponential("1 second") }
 
 interface TurnState {
 	readonly ending: ChatNoticeBlock | null

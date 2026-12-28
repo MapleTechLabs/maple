@@ -56,6 +56,11 @@ export const PS_METRICS_OFF = status({
 	metrics_enabled: false,
 	api_metrics: { last_polled_at: iso(3_600_000), last_error: null },
 })
+/** Metrics arrive, but the database listing is refused. */
+export const PS_INVENTORY_FAILING = status({
+	...LIVE_FIELDS,
+	last_inventory_error: "PlanetScale answered 403",
+})
 export const PS_PENDING_ORG = status({ pending_org_selection: true })
 /** Connected, the inventory still listing and no poll landed yet: the card watches for first metrics. */
 export const PS_STARTING = status({
@@ -169,6 +174,7 @@ export const PLANETSCALE_STATES: ReadonlyArray<readonly [string, PlanetscaleCase
 	["revoked", { ...live, status: { ok: PS_REVOKED } }],
 	["reconnecting", { ...live, status: { ok: PS_REVOKED }, isStarting: true }],
 	["degraded", { ...live, status: { ok: PS_DEGRADED } }],
+	["inventory-failing", { ...live, status: { ok: PS_INVENTORY_FAILING } }],
 	["webhooks-pending", { ...live, status: { ok: PS_WEBHOOKS_PENDING } }],
 	["webhooks-failing", { ...live, status: { ok: PS_WEBHOOKS_FAILING } }],
 	["webhooks-optional", { ...live, status: { ok: PS_WEBHOOKS_OPTIONAL } }],

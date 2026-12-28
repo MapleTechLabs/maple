@@ -33,7 +33,7 @@ import { containerRuntimeExpr, deploymentEnvExpr } from "@maple/domain/tinybird/
 import { avgIfOrZero, facetAttrExpr, maxIfOrZero, type FacetOutput } from "./query-helpers"
 import { metricDeltaExpr } from "./metrics"
 import { finiteOrZero } from "./format"
-import type { SortDirection } from "./infra"
+import { argMaxIf, type SortDirection } from "./infra"
 import { Array as Arr } from "effect"
 
 const CONTAINER_METRIC_NAMES = [
@@ -232,7 +232,7 @@ export function listContainersQuery(opts: ListContainersOpts = {}) {
 			cpuPctPeak: maxIfOrZero($.Value, $.MetricName.eq("container.cpu.utilization")).div(100),
 			memoryPctPeak: maxIfOrZero($.Value, $.MetricName.eq("container.memory.percent")).div(100),
 			cpuLimitCores: avgIfOrZero($.Value, $.MetricName.eq("container.cpu.limit")),
-			uptimeSeconds: maxIfOrZero($.Value, $.MetricName.eq("container.uptime")),
+			uptimeSeconds: finiteOrZero(argMaxIf($.Value, $.TimeUnix, $.MetricName.eq("container.uptime"))),
 			saturation: CH.greatest_(
 				maxIfOrZero($.Value, $.MetricName.eq("container.cpu.utilization")).div(100),
 				maxIfOrZero($.Value, $.MetricName.eq("container.memory.percent")).div(100),
@@ -343,7 +343,7 @@ export function containerDetailSummaryQuery(opts: ContainerDetailSummaryOpts) {
 			cpuPct: avgIfOrZero($.Value, $.MetricName.eq("container.cpu.utilization")).div(100),
 			memoryPct: avgIfOrZero($.Value, $.MetricName.eq("container.memory.percent")).div(100),
 			cpuLimitCores: avgIfOrZero($.Value, $.MetricName.eq("container.cpu.limit")),
-			uptimeSeconds: maxIfOrZero($.Value, $.MetricName.eq("container.uptime")),
+			uptimeSeconds: finiteOrZero(argMaxIf($.Value, $.TimeUnix, $.MetricName.eq("container.uptime"))),
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),

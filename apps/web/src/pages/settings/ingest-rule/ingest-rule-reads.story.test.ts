@@ -9,7 +9,7 @@ import { Effect, Schema, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { ReadIngestRule } from "../../../queries/settings-ingest-rule"
 import { IngestRulesTag } from "../../../queries/settings-ingestion"
-import { RetryImpact } from "./commands"
+import { RetryImpact, RetryRule } from "./commands"
 import { IngestRuleMessage as Msg, startingDraft } from "./model"
 import { button, combobox, edit, given, queryArgs, run, story, text, textbox } from "./scene"
 
@@ -33,6 +33,7 @@ const impactOf = (logs: number, traces: number) => {
 		dropped,
 		dropped_bytes: dropped * 1000,
 		redacted_values: 0,
+		parse_failed: 0,
 	})
 	const total = cell(logs + traces)
 	return Schema.decodeSync(V2IngestRuleStats)({
@@ -126,9 +127,24 @@ it("ingest rule impact", async () => {
 				dropped: 10,
 				dropped_bytes: 1000,
 				redacted_values: 50,
+				parse_failed: 0,
 				signals: [
-					{ signal: "logs", matched: 10, dropped: 10, dropped_bytes: 1000, redacted_values: 0 },
-					{ signal: "traces", matched: 150, dropped: 0, dropped_bytes: 0, redacted_values: 50 },
+					{
+						signal: "logs",
+						matched: 10,
+						dropped: 10,
+						dropped_bytes: 1000,
+						redacted_values: 0,
+						parse_failed: 0,
+					},
+					{
+						signal: "traces",
+						matched: 150,
+						dropped: 0,
+						dropped_bytes: 0,
+						redacted_values: 50,
+						parse_failed: 0,
+					},
 				],
 			},
 		],
@@ -194,6 +210,20 @@ it("ingest rule impact", async () => {
 				v.click(button("Try again"))
 				v.expectExact(RetryImpact)
 				v.resolve(RetryImpact, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("a rule that failed to load can be asked for again", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const v = yield* given({ ruleId: savedRule.id, rule: { failed: toLoadFailure("boom") } })
+				v.expect(text("Couldn't load the rule")).toExist()
+				v.click(button("Try again"))
+				v.expectExact(RetryRule)
+				v.resolve(RetryRule, Component.noop)
 			}),
 		),
 	).resolves.toBeUndefined()

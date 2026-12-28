@@ -117,7 +117,7 @@ const refuseUnsafeStore = (dataDir: string, onDirtyStore: LocalDirtyStorePolicy)
 			return yield* new LocalStoreMigrationError({
 				dataDir,
 				phase: "resume",
-				message: `the local store at ${dataDir} has an unfinished schema migration; resume or abandon it with maple before starting Maple Local`,
+				message: `the local store at ${dataDir} has an unfinished schema migration; run \`${mapleCommand("schema migrate --yes", commandScope({ dataDir }))}\` to finish it or \`${mapleCommand("schema abandon --yes", commandScope({ dataDir }))}\` to drop it before starting Maple Local`,
 			})
 		const refuse = (blocker: StoreBlocker) =>
 			Effect.gen(function* () {
@@ -134,7 +134,7 @@ const refuseUnsafeStore = (dataDir: string, onDirtyStore: LocalDirtyStorePolicy)
 							dataDir,
 							storeBuild: blocker.found,
 							currentBuild: blocker.current,
-							message: `the local store at ${dataDir} is incompatible with this build's chDB (store: ${blocker.found}; build: ${blocker.current}). Reset it with maple.`,
+							message: `the local store at ${dataDir} is incompatible with this build's chDB (store: ${blocker.found}; build: ${blocker.current}). Run \`${mapleCommand("start --reset", commandScope({ dataDir }))}\` to start over (this discards its live telemetry).`,
 						})
 					case "dirty": {
 						const availability = yield* checkpointAvailability(dataDir)

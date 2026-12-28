@@ -90,7 +90,13 @@ export const investigationFixtureData = (answers: InvestigationAnswers) =>
 				: Effect.succeed(
 						ChatMessage.SucceededLoadHistory({
 							generation,
-							history: { messages: answers.history, cursor: 0, running: false, failure: null },
+							history: {
+								messages: answers.history,
+								cursor: 0,
+								running: false,
+								failure: null,
+								isCutShort: null,
+							},
 						}),
 					),
 		),

@@ -2,15 +2,16 @@
  * The all-clear for incidents that are open when their rule is deleted. The rule and the
  * incident are gone by the time it is sent, so it is rebuilt from the page it follows.
  */
-import { makeAlertDeliveryKey, projectAlertLifecycleEvent } from "@maple/alerting-core"
-import { AlertComparator, type AlertDestinationId, type AlertRuleId, type OrgId } from "@maple/domain/http"
+import { makeAlertDeliveryKey } from "@maple/alerting-core"
+import type { AlertDestinationId, AlertRuleId, OrgId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
 import { AlertDeliveryEvents, AlertIncidents, type AlertDeliveryEventRow } from "@maple/db/tables"
-import { Number as Num, Array as Arr, DateTime, Effect, Option, Result, Schema, Struct } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, Option, Schema, Struct } from "effect"
 import { randomUUID } from "node:crypto"
 import { queuedDeliveryEventRow, SKIPPED_POST_PREFIX } from "../alert-delivery-rows"
 import { DELETED_RULE_RESOLVE_DETAIL } from "./resolution-notes"
+import { storedLifecycleEvent } from "./stored-event"
 import { StoredDeliveryPayloadSchema } from "./stored-payload"
 
 /**
@@ -26,7 +27,6 @@ const alertsListUrl = (link: string | undefined): Option.Option<string> =>
 	link !== undefined && URL.canParse(link)
 		? Option.some(new URL("/alerts", link).toString())
 		: Option.none()
-const decodeComparator = Schema.decodeUnknownOption(AlertComparator)
 
 /**
  * `stored` with its links pointed at the alerts list, for an all-clear that outlives its rule and
@@ -47,29 +47,13 @@ export const deletedRuleResolvePayload = (
 ): Option.Option<Record<string, unknown>> =>
 	Option.gen(function* () {
 		const payload = yield* decodeStored(stored)
-		const rule = yield* Option.fromNullishOr(payload.rule)
-		const ruleId = yield* Option.fromNullishOr(rule.id)
-		const comparator = yield* decodeComparator(rule.comparator)
-		const event = yield* Result.getSuccess(
-			projectAlertLifecycleEvent({
-				tenantId: orgId,
-				ruleId,
-				ruleName: rule.name ?? "Alert",
-				incidentId: payload.incidentId ?? null,
-				eventType: "resolve",
-				incidentStatus: "resolved",
-				groupKey: rule.groupKey ?? null,
-				signalType: rule.signalType ?? "throughput",
-				severity: rule.severity ?? "warning",
-				comparator,
-				threshold: rule.threshold ?? 0,
-				thresholdUpper: rule.thresholdUpper ?? null,
-				windowMinutes: rule.windowMinutes ?? 5,
-				value: null,
-				sampleCount: null,
-				occurredAtMs: nowMs,
-			}),
-		)
+		const event = yield* storedLifecycleEvent(orgId, payload, {
+			eventType: "resolve",
+			incidentStatus: "resolved",
+			value: null,
+			sampleCount: null,
+			occurredAtMs: nowMs,
+		})
 		return {
 			// An escalation step's marker belongs to the page, not to its all-clear.
 			...Struct.omit(payload, ["escalation"]),

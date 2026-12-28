@@ -34,7 +34,7 @@ import { Th, ToolTable, ToolTableBody, ToolTableHead, ToolTableRow } from "../..
 import { WorkflowStateIcon } from "../../kit/WorkflowStateIcon"
 import { countryFlag, countryLabel } from "../analytics/model/labels"
 import type { UserDetail, UserEvent, UserOperation, UserSession, UserTrace } from "./data"
-import { foldEvents, foldTraces, isLiveSession, titleAttributes } from "./data"
+import { foldEvents, foldTraces, isLiveSession, isMcpListCut, titleAttributes } from "./data"
 import { deviceMarks, deviceName } from "./DeviceMarks"
 
 // The user page's tables: one per tab, newest first, each row opening the replay, trace or page
@@ -644,44 +644,54 @@ export const eventsBody = <M>(
 export const mcpBody = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
 	Arr.isReadonlyArrayEmpty(detail.mcpSessions)
 		? noRows(h, "No MCP sessions from this user in this window")
-		: ToolTable(h).children(
-				ToolTableHead(h).children(
-					Th(h, { label: "Started", width: TIME_LANE }),
-					Th(h, { label: "Server", width: columnClass({ min: "0" }) }),
-					Th(h, { label: "Client", width: "w-36 shrink-0" }),
-					Th(h, { label: "Calls", width: "w-12 shrink-0", align: "right" }),
-					Th(h, { label: "Failed", width: "w-12 shrink-0", align: "right" }),
-					Th(h, { label: "Tools", width: "w-12 shrink-0", align: "right" }),
-					Th(h, { label: "Duration", width: "w-16 shrink-0", align: "right" }),
-				),
-				ToolTableBody(h).children(
-					Arr.map(detail.mcpSessions, (session) =>
-						ToolTableRow(h, { href: session.href })
-							.key(`${session.service}/${session.sessionId}`)
-							.children(
-								timeCell(h, session.firstSeenMs, clock),
-								ServiceLabel(h, {
-									serviceName: session.service,
-									size: "xs",
-									className: "w-0 flex-1",
-								}),
-								HStack(h, { gap: "2", as: "span", className: "w-36 shrink-0" }).children(
-									McpClientIcon(h, session.client, 12),
-									Typography(h, { size: "xs", truncate: true, as: "span" }).children(
-										session.client,
+		: VStack(h, { gap: "0", className: "min-w-0" }).children(
+				ToolTable(h).children(
+					ToolTableHead(h).children(
+						Th(h, { label: "Started", width: TIME_LANE }),
+						Th(h, { label: "Server", width: columnClass({ min: "0" }) }),
+						Th(h, { label: "Client", width: "w-36 shrink-0" }),
+						Th(h, { label: "Calls", width: "w-12 shrink-0", align: "right" }),
+						Th(h, { label: "Failed", width: "w-12 shrink-0", align: "right" }),
+						Th(h, { label: "Tools", width: "w-12 shrink-0", align: "right" }),
+						Th(h, { label: "Duration", width: "w-16 shrink-0", align: "right" }),
+					),
+					ToolTableBody(h).children(
+						Arr.map(detail.mcpSessions, (session) =>
+							ToolTableRow(h, { href: session.href })
+								.key(`${session.service}/${session.sessionId}`)
+								.children(
+									timeCell(h, session.firstSeenMs, clock),
+									ServiceLabel(h, {
+										serviceName: session.service,
+										size: "xs",
+										className: "w-0 flex-1",
+									}),
+									HStack(h, { gap: "2", as: "span", className: "w-36 shrink-0" }).children(
+										McpClientIcon(h, session.client, 12),
+										Typography(h, { size: "xs", truncate: true, as: "span" }).children(
+											session.client,
+										),
+										McpKindTag(h, session.kind),
 									),
-									McpKindTag(h, session.kind),
+									countCell(h, session.calls, "w-12 shrink-0"),
+									countCell(h, session.errors, "w-12 shrink-0", "error"),
+									countCell(h, session.tools, "w-12 shrink-0"),
+									cellText(
+										h,
+										formatLatency(Num.subtract(session.lastSeenMs, session.firstSeenMs)),
+										"w-16 shrink-0",
+										{ right: true, mono: false, tone: "muted" },
+									),
 								),
-								countCell(h, session.calls, "w-12 shrink-0"),
-								countCell(h, session.errors, "w-12 shrink-0", "error"),
-								countCell(h, session.tools, "w-12 shrink-0"),
-								cellText(
-									h,
-									formatLatency(Num.subtract(session.lastSeenMs, session.firstSeenMs)),
-									"w-16 shrink-0",
-									{ right: true, mono: false, tone: "muted" },
-								),
-							),
+						),
 					),
 				),
+				isMcpListCut(detail)
+					? ListFooter(h, {
+							shown: detail.mcpSessions.length,
+							noun: "MCP sessions",
+							isCapped: true,
+							className: "border-t border-border-subtle",
+						})
+					: null,
 			)

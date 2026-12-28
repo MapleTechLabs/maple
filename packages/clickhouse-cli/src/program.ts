@@ -75,7 +75,7 @@ const main = (
 					`project revision:   ${clickHouseProjectRevision}\n` +
 					`\nNote: this CLI applies the ClickHouse schema but does NOT mark the org\n` +
 					`ready in Maple (it never writes Maple's application database). After applying, open\n` +
-					`Settings → BYO Backend → ClickHouse (or call the schemaDiff endpoint) so\n` +
+					`Settings → Data platform (or call the schemaDiff endpoint) so\n` +
 					`Maple records schema version ${clickHouseSchemaVersion} and the ingest gateway routes here.\n`,
 			)
 			return 0

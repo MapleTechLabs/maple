@@ -71,7 +71,9 @@ export const previewHero = (h: EditorH, v: EditorView) => {
 					props: {
 						id: "widget-editor-time-range",
 						label: timeLabel(v),
-						...(range?.type === "relative" ? { selectedPreset: range.value } : undefined),
+						...(range?.type === "relative"
+							? { selectedPreset: range.value }
+							: { startTime: range?.startTime, endTime: range?.endTime }),
 						presets: PRESET_VALUES,
 						timeZone: v.timeZone,
 						hasHotkey: false,

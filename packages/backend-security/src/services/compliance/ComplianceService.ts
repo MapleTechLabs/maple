@@ -419,7 +419,11 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 										db.run(
 											PG.from(FleetConnections)
 												.select(($) => ({ orgId: $.orgId }))
-												.where(($) => [$.orgId.eq(orgId)])
+												// Connected is not evidence: until the first sync no policy has been read.
+												.where(($) => [
+													$.orgId.eq(orgId),
+													$.findingsSyncedAt.isNotNull(),
+												])
 												.limit(1),
 										),
 									),

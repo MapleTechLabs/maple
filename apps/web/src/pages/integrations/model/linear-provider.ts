@@ -62,7 +62,10 @@ export const LINEAR_SUMMARY: ProviderSummary<LinearIntegrationStatus> = {
 								health: "healthy",
 								stateLabel: "Healthy",
 								context: status.workspaceName,
-								stat: "Incident issues ready",
+								stat:
+									status.features?.openIssuesEnabled === false
+										? "Incident issues off"
+										: "Incident issues ready",
 								lastSync: null,
 								issue: null,
 							}

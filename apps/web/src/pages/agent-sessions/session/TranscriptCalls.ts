@@ -61,7 +61,10 @@ const AssistantError = (h: H, host: BodyHost, assistant: AssistantRow) => {
 					className: "-my-1 shrink-0",
 				}),
 			),
-		Typography(h, { size: "xs", tone: "muted", as: "p" }).children("No reply was produced by this call"),
+		assistant.text === undefined &&
+			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+				"No reply was produced by this call",
+			),
 	)
 }
 
@@ -335,7 +338,8 @@ export const ToolBlock = (h: H, host: BodyHost, tool: ToolRow, timeZone: string,
 						args: tool.args,
 						result: tool.result,
 						isFailed: tool.failed,
-						resultMeta: tool.failed ? `span status ${tool.span.statusCode}` : undefined,
+						resultMeta:
+							tool.failed && tool.span.statusCode === "Error" ? "span status Error" : undefined,
 						missingResultNote: missingResultNote(tool),
 						keyPrefix: tool.key,
 					})

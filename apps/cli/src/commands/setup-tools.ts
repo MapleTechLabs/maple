@@ -1,7 +1,18 @@
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
-import { Number as Num, DateTime, Config, Console, Effect, Option, Schema, String as Str } from "effect"
+import {
+	Array as Arr,
+	Number as Num,
+	DateTime,
+	Config,
+	Console,
+	Effect,
+	Option,
+	Redacted,
+	Schema,
+	String as Str,
+} from "effect"
 import { FileSystem } from "effect/FileSystem"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import * as crypto from "node:crypto"
@@ -11,7 +22,10 @@ import * as path from "node:path"
 import { MapleConfig } from "../core/config"
 import { probeLocal, resolveLocalTargetUrl } from "../core/mode"
 import { ingestEndpointFor } from "../core/onboarding"
+import { storeBlocker, type StoreBlocker } from "@maple/local-server/store-gate"
+import { validateToken } from "./auth"
 import { jsonFormatRequested, writeJson } from "./json-output"
+import { type CommandScope, commandScope, defaultDataDir, mapleCommand } from "./server-args"
 import { LocalServerUnreachableError } from "../lib/errors"
 import { amber, bold, cyan, dim, green, red } from "../lib/style"
 
@@ -190,7 +204,36 @@ interface DoctorCheck {
 	readonly name: string
 	readonly status: "ok" | "warn" | "fail"
 	readonly detail: string
-	readonly hint?: string
+	readonly hint?: string | undefined
+}
+
+/** What `maple start` would refuse about the default store, before it is started. */
+export const storeCheck = (blocker: StoreBlocker | undefined, scope: CommandScope): DoctorCheck => {
+	if (blocker === undefined)
+		return { name: "local-store", status: "ok", detail: "`maple start` can open the local store" }
+	const blocked = (detail: string, hint: string): DoctorCheck => ({
+		name: "local-store",
+		status: "warn",
+		detail: `\`maple start\` will refuse the local store: ${detail}`,
+		hint,
+	})
+	const startOver = `Run \`${mapleCommand("start --reset", scope)}\` to discard its live data and start over.`
+	switch (blocker.kind) {
+		case "newer-schema":
+			return blocked("a newer maple wrote it", "Run `maple update` (or `brew upgrade maple`).")
+		case "incompatible":
+			return blocked("another chDB build wrote it", startOver)
+		case "dirty":
+			return blocked(
+				"its last server was killed before closing it",
+				`Run \`${mapleCommand("restore --yes", scope)}\` to go back to its last checkpoint. ${startOver}`,
+			)
+		case "schema-stale":
+			return blocked(
+				"it was built from an older schema",
+				`Run \`${mapleCommand("schema plan", scope)}\`, then \`${mapleCommand("schema migrate --yes", scope)}\`.`,
+			)
+	}
 }
 
 export const doctor = Command.make("doctor", {}).pipe(
@@ -242,30 +285,59 @@ export const doctor = Command.make("doctor", {}).pipe(
 								},
 			)
 
-			// 3. Remote auth
-			const remoteConfigured = Option.isSome(config.token)
-			const apiUrl = Option.getOrElse(config.apiUrl, () => config.defaultApiUrl)
-			if (remoteConfigured) {
-				const reachable = yield* http
-					.execute(HttpClientRequest.get(`${Str.replace(/\/$/, "")(apiUrl)}/health`))
-					.pipe(
-						Effect.map((r) => r.status >= 200 && r.status < 400),
-						Effect.orElseSucceed(() => false),
-					)
-				checks.push(
-					reachable
-						? {
-								name: "remote-auth",
-								status: "ok",
-								detail: `signed in and ${apiUrl} is reachable`,
-							}
-						: {
-								name: "remote-auth",
-								status: "fail",
-								detail: `signed in, but ${apiUrl}/health did not respond`,
-								hint: "Check network connectivity or MAPLE_API_URL.",
-							},
+			// 3. Local store: a running server holds it open, which reads like an unclean stop.
+			if (localState !== "maple" && localState !== "busy") {
+				const dataDir = defaultDataDir()
+				const store = yield* storeBlocker(dataDir).pipe(
+					Effect.map((blocker) => storeCheck(blocker, commandScope({ dataDir }))),
+					Effect.catchTag("@maple/cli/ServerStateFileError", (error) =>
+						Effect.succeed<DoctorCheck>({
+							name: "local-store",
+							status: "warn",
+							detail: error.message,
+						}),
+					),
 				)
+				checks.push(store)
+			}
+
+			// 4. Remote auth
+			const apiUrl = Str.replace(/\/$/, "")(Option.getOrElse(config.apiUrl, () => config.defaultApiUrl))
+			if (Option.isSome(config.token)) {
+				const login = (
+					status: DoctorCheck["status"],
+					detail: string,
+					hint?: string,
+				): DoctorCheck => ({
+					name: "remote-auth",
+					status,
+					detail,
+					hint,
+				})
+				const checked = yield* validateToken(apiUrl, Redacted.value(config.token.value)).pipe(
+					Effect.as(login("ok", `signed in to ${apiUrl}`)),
+					Effect.catchTags({
+						"@maple/cli/LoginRefusedError": (error) =>
+							Effect.succeed(
+								login(
+									"fail",
+									`${apiUrl} refused the login: ${error.message}`,
+									config.envTokenOverride
+										? "Set MAPLE_API_TOKEN to a valid token, or unset it."
+										: "Run `maple login` to sign in again.",
+								),
+							),
+						"@maple/cli/CliAuthError": (error) =>
+							Effect.succeed(
+								login(
+									"fail",
+									`could not check the login with ${apiUrl}: ${error.message}`,
+									"Check network connectivity or MAPLE_API_URL.",
+								),
+							),
+					}),
+				)
+				checks.push(checked)
 			} else {
 				checks.push({
 					name: "remote-auth",
@@ -275,7 +347,7 @@ export const doctor = Command.make("doctor", {}).pipe(
 				})
 			}
 
-			// 4. Shell OTel env vars audit
+			// 5. Shell OTel env vars audit
 			const readOptEnv = (name: string) =>
 				Config.option(Config.String(name)).pipe(
 					Effect.map(Option.getOrUndefined),
@@ -316,6 +388,7 @@ export const doctor = Command.make("doctor", {}).pipe(
 				}
 			}
 
+			if (Arr.some(checks, (check) => check.status === "fail")) process.exitCode = 1
 			if (jsonFormatRequested()) {
 				yield* writeJson({ checks })
 				return

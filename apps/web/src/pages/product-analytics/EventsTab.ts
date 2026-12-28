@@ -49,10 +49,10 @@ const KIND_FILTERS: ReadonlyArray<{ value: EventKindFilter; label: string }> = [
 const sum = (rows: ReadonlyArray<EventRow>): number =>
 	Arr.reduce(rows, 0, (total, row) => Num.sum(total, row.count))
 
-/** `+12% vs previous period`, or nothing when the previous window is empty or still loading. */
+/** `+12% vs previous period`, or nothing when the previous window is empty, cut short or still loading. */
 const deltaOf = (state: ViewState, current: number): string | undefined => {
 	const previous = Option.getOrUndefined(AsyncData.getData(state.data.previousEvents))
-	const before = previous === undefined ? 0 : sum(previous)
+	const before = previous === undefined || previous.length > EVENTS_LIMIT ? 0 : sum(previous)
 	if (before === 0) return undefined
 	const change = Num.round(Num.multiply(Num.divideUnsafe(Num.subtract(current, before), before), 100), 0)
 	return `${change >= 0 ? "+" : ""}${change}% vs previous period`

@@ -504,7 +504,7 @@ export class V2ScrapeTargetsApiGroup extends HttpApiGroup.make("scrapeTargets")
 					identifier: "listScrapeTargetChecks",
 					summary: "List scrape checks",
 					description:
-						"Returns recent scheduled-scrape attempts for the target, newest first, optionally bounded by `since`/`until`. Cursor-paginated over the most recent 200 checks. Requires the `scrape_targets:read` scope.",
+						"Returns recent scheduled-scrape attempts for the target, newest first, optionally bounded by `since`/`until`. Cursor-paginated over the last 24 hours, up to 10,000 checks. Requires the `scrape_targets:read` scope.",
 				}),
 			),
 	)

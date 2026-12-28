@@ -145,19 +145,20 @@ export const SelectTimeZone = Command.make(
 		),
 )
 
-/** "Custom range…": the tab opens on the shown window once the clock gave today. */
+/** "Custom range…": the tab opens on the shown window, in the zone the footer names. */
 export const ResolveCustomToday = Command.make(
 	"ResolveCustomRangeToday",
 	{
 		args: {
 			startTime: Schema.NullOr(Schema.String),
 			endTime: Schema.NullOr(Schema.String),
-			timeZone: Schema.String,
 		},
 	},
-	(seed) =>
-		Effect.map(readToday(seed.timeZone), (days) =>
-			TimeRangePickerMessage.ResolvedCustomToday({ seed: { ...seed, ...days } }),
+	(shown) =>
+		Effect.flatMap(readEffectiveTimeZone, (timeZone) =>
+			Effect.map(readToday(timeZone), (days) =>
+				TimeRangePickerMessage.ResolvedCustomToday({ seed: { ...shown, timeZone, ...days } }),
+			),
 		),
 )
 
@@ -500,7 +501,6 @@ export const TimeRangePicker = TimeRangePickerDef.make({
 				ResolveCustomToday.make({
 					startTime: $.props.startTime ?? null,
 					endTime: $.props.endTime ?? null,
-					timeZone: $.props.timeZone ?? "UTC",
 				}),
 			),
 		ResolvedCustomToday: ($, { seed }) => $.evolve({ custom: seed }),

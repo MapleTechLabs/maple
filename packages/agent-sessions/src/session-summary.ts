@@ -1156,7 +1156,12 @@ function agentLimitName(text: string): string | undefined {
 
 function classifyFailure(span: AiSessionSpan): Omit<SessionFailureEvent, "span"> {
 	const signal = errorSignal(span)
-	if (RATE_LIMIT_PATTERN.test(signal)) return { kind: "rateLimited", label: "rate_limit" }
+	const tool = span.genAi.toolName ?? (classifyAiSpan(span) === "tool" ? span.spanName : undefined)
+	if (RATE_LIMIT_PATTERN.test(signal)) {
+		return tool === undefined
+			? { kind: "rateLimited", label: "rate_limit" }
+			: { kind: "rateLimited", label: `rate_limit · ${tool}`, tool }
+	}
 	if (CONTEXT_EXCEEDED_PATTERN.test(signal)) {
 		return { kind: "contextExceeded", label: "context_length_exceeded" }
 	}
@@ -1171,7 +1176,6 @@ function classifyFailure(span: AiSessionSpan): Omit<SessionFailureEvent, "span">
 	// `error.type` is the instrumentation's own word for it; the tool name is
 	// what separates one failing tool from another under a shared `tool_error`.
 	const name = span.genAi.errorType ?? "error"
-	const tool = span.genAi.toolName ?? (classifyAiSpan(span) === "tool" ? span.spanName : undefined)
 	if (tool !== undefined) {
 		// A parameter error names the tool whose schema was violated; a batch
 		// of calls can stamp a sibling's name on the span. `error.type` joins

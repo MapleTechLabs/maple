@@ -23,7 +23,9 @@ export type ZoneRailInputs<M> = Readonly<{
 	accountName: string | null
 	zoneRow: ZoneRow | null
 	dns: ZoneRailDns | null
+	/** `null` until the read answers; then `isFirewallFailed` tells a failure from a load. */
 	firewallEvents: number | null
+	isFirewallFailed: boolean
 	onTab: (tab: ZoneTab) => M
 }>
 
@@ -66,13 +68,17 @@ export const ZoneRail = <M>(h: Html.H<M>, inputs: ZoneRailInputs<M>) => {
 							: `${dns.alwaysNxdomain} ${dns.alwaysNxdomain === 1 ? "name answers" : "names answer"} NXDOMAIN every time.`,
 					),
 				),
-		DetailRailGroup(h, "Security").children(
-			firewallEvents === null || firewallEvents === 0
-				? Note(h, "No firewall events in this window")
-				: RailLink(h, "ShieldCheckIcon", inputs.onTab("security"), [
-						formatNumber(firewallEvents),
-						" firewall events",
-					]),
-		),
+		firewallEvents === null && !inputs.isFirewallFailed
+			? null
+			: DetailRailGroup(h, "Security").children(
+					firewallEvents === null
+						? Note(h, "Couldn't load firewall events.")
+						: firewallEvents === 0
+							? Note(h, "No firewall events in this window")
+							: RailLink(h, "ShieldCheckIcon", inputs.onTab("security"), [
+									formatNumber(firewallEvents),
+									" firewall events",
+								]),
+				),
 	)
 }

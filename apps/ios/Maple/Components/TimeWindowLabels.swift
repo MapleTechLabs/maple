@@ -6,6 +6,7 @@ extension TimeWindow {
 		switch self {
 		case .lastHour: "1h"
 		case .last6Hours: "6h"
+		case .last12Hours: "12h"
 		case .last24Hours: "24h"
 		case .last7Days: "7d"
 		}

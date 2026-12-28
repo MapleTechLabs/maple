@@ -261,6 +261,34 @@ describe("buildSessionChecks", () => {
 			.toBe("1 model call failed at the provider on turn 2; the session carried on")
 		expect.soft(provider.headline).toBe("with 1 warning")
 
+		// a model call another check names is not called answered first time
+		expect.soft(byId(overflow, "provider").headline).toBe("No other model call failed at the provider")
+
+		// a tool's own rate limit is not a model call's
+		const limitedTool = checks([
+			...firstTurn(),
+			agentSpan({
+				spanId: "a2",
+				startMs: 5 * MINUTE,
+				durationMs: 10 * SECOND,
+				genAi: { conversationId: "t2" },
+			}),
+			toolSpan({
+				spanId: "t2-search",
+				parentSpanId: "a2",
+				startMs: 5 * MINUTE + SECOND,
+				durationMs: SECOND,
+				toolName: "web_search",
+				statusCode: "Error",
+				statusMessage: "429 Too Many Requests",
+				genAi: { conversationId: "t2", errorType: "tool_error" },
+			}),
+		])
+		expect
+			.soft(byId(limitedTool, "rate-limits").headline)
+			.toMatch(/^1 `web_search` call was rate-limited on/)
+		expect.soft(byId(limitedTool, "provider").headline).toMatch(/answered first time$/)
+
 		// names the tool that killed the final turn, in the verdict and in its own row
 		const report = checks([
 			...firstTurn(),

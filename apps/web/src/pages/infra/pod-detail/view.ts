@@ -104,6 +104,7 @@ export const podWorkloadOf = (summary: Summary): PodWorkloadOwner | null => {
 		return { kind: "statefulset", shortKind: "sts", label: "StatefulSet", name: summary.statefulsetName }
 	if (summary.daemonsetName)
 		return { kind: "daemonset", shortKind: "ds", label: "DaemonSet", name: summary.daemonsetName }
+	if (summary.jobName) return { kind: "job", shortKind: "job", label: "Job", name: summary.jobName }
 	return null
 }
 
@@ -213,6 +214,9 @@ export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
 						href: workloadHref,
 					})
 				: CopyableMetaRow(h, "k8s.daemonset.name", value.daemonsetName),
+			workload !== null && workload.kind === "job" && workloadHref !== undefined
+				? LinkedMetaRow(h, { label: "k8s.job.name", value: workload.name, href: workloadHref })
+				: null,
 			CopyableMetaRow(h, "k8s.pod.start_time", value.podStartTime),
 		),
 	)

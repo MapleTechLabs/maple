@@ -26,10 +26,17 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Spaced } from "@maple/views/kit/Spaced"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, DateTime, Option } from "effect"
+import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { SHAREABLE_WIDGET_KINDS, unsupportedShareWidgets } from "../kit/share-support"
-import { type Access, EXPIRY_PRESETS, type ShareLinkRange, type ShareRow, shareUrl } from "./lib/share"
+import {
+	type Access,
+	EXPIRY_PRESETS,
+	isShareExpired,
+	type ShareLinkRange,
+	type ShareRow,
+	shareUrl,
+} from "./lib/share"
 import { ViewMessage } from "./messages"
 
 type H = Html.H<ViewMessage>
@@ -107,15 +114,7 @@ const ExpiryRow = (h: H, board: ShareRow, options: ShareDialogOptions) => {
 					style: "range",
 					withYear: true,
 				})
-	const expiresMs = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(expiresAt), (expiresAt) =>
-			Option.getOrUndefined(DateTime.make(expiresAt)),
-		),
-	)
-	const expired =
-		expiresMs !== undefined &&
-		options.nowMs !== null &&
-		DateTime.toEpochMillis(expiresMs) <= options.nowMs
+	const expired = isShareExpired(board, options.nowMs)
 	return HStack(h, { gap: "3", justify: "between" }).children(
 		VStack(h, { gap: "0.5", className: "min-w-0" }).children(
 			Typography(h, { size: "sm", weight: "medium", as: "div" }).children("Link expires"),
@@ -124,7 +123,7 @@ const ExpiryRow = (h: H, board: ShareRow, options: ShareDialogOptions) => {
 					? "The link works until you stop sharing."
 					: expired
 						? `Expired ${when}. Pick a new expiry to bring it back.`
-						: `Stops working ${when}.`,
+						: `Stops working ${when}, chart embeds included.`,
 			),
 		),
 		SelectControl(h, {

@@ -17,8 +17,9 @@ export interface ScrapeErrorDiagnosis {
 	readonly fixes: ReadonlyArray<string>
 }
 
-/** Strip the `[branch:<x>] ` prefix the API adds to PlanetScale rollup errors. */
-const stripBranchPrefix = (message: string): string => Str.replace(/^\[branch:[^\]]*\]\s*/, "")(message)
+/** Strip the `[branch:<x>] ` prefix of PlanetScale rollup errors and the scraper's `target "<name>" (<host>) `. */
+const stripPrefixes = (message: string): string =>
+	Str.replace(/^target ".*?" \([^)]*\)\s+/, "")(Str.replace(/^\[branch:[^\]]*\]\s*/, "")(message))
 
 const httpStatusOf = (message: string): number | null => {
 	return Option.getOrNull(Option.map(Str.match(/HTTP (\d{3})/)(message), (match) => Number(match[1])))
@@ -35,12 +36,33 @@ export const diagnoseScrapeError = (
 	targetType: ScrapeTargetType,
 ): ScrapeErrorDiagnosis | null => {
 	if (!rawMessage) return null
-	const message = stripBranchPrefix(Str.trim(rawMessage))
+	const message = stripPrefixes(Str.trim(rawMessage))
 	if (message.length === 0) return null
 
 	const planetScale = isPlanetScale(targetType)
 	const isDiscovery = /discovery/i.test(message)
 	const status = httpStatusOf(message)
+
+	// The target answered; storing its metrics in Maple failed. Its status is Maple's, not the target's.
+	if (Str.startsWith("ingest gateway")(message)) {
+		return status === 402
+			? {
+					severity: "crit",
+					title: "Plan limit reached",
+					summary:
+						"The target answered, but Maple did not store its metrics because your plan's limit is reached.",
+					fixes: [
+						"Check your usage and plan under Settings → Billing.",
+						"Nothing needs to change on the target. Maple tries again on its own, up to an hour after the limit is lifted.",
+					],
+				}
+			: {
+					severity: "warn",
+					title: "Maple could not store the metrics",
+					summary: "The target answered, but Maple could not store its metrics.",
+					fixes: ["Nothing needs to change on the target. Maple tries again on the next scrape."],
+				}
+	}
 
 	// Timeouts / connectivity (no HTTP status reached).
 	if (/timed out|operation was aborted|ETIMEDOUT/i.test(message)) {
@@ -150,7 +172,7 @@ export const diagnoseScrapeError = (
 		title: "Scrape failed",
 		summary: message,
 		fixes: [
-			"Use the Test button to re-run the scrape and see the latest error.",
+			"Run the check again to see the latest error.",
 			"Check the target URL, credentials, and that it exposes Prometheus-format metrics.",
 		],
 	}

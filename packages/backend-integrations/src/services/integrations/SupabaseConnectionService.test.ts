@@ -128,6 +128,36 @@ const apiCalls = (fake: Fake, path: string) =>
 	Arr.filter(fake.state.calls, (call) => call.path === path).length
 
 describe("SupabaseConnectionService", () => {
+	it.effect("a sync that cannot run says why instead of looking done", () => {
+		const testDb = createTestDb(trackedDbs)
+		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
+		return Effect.gen(function* () {
+			yield* connect(fake)
+			yield* Effect.promise(() =>
+				executeSql(testDb, "UPDATE supabase_connections SET discovery_lease_until = $1", [
+					DateTime.formatIso(DateTime.makeUnsafe(60_000)),
+				]),
+			)
+			const held = yield* Effect.flip((yield* SupabaseConnectionService).sync(ORG))
+			assert.strictEqual(held._tag, "@maple/http/errors/IntegrationsUpstreamError")
+			assert.include(held.message, "already running")
+			assert.strictEqual(apiCalls(fake, "/v1/projects"), 1)
+		}).pipe(Effect.provide(makeLayer(testDb, fake)))
+	})
+
+	it.effect("a sync that broke on Maple's side does not blame a slow Supabase", () => {
+		const testDb = createTestDb(trackedDbs)
+		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
+		return Effect.gen(function* () {
+			yield* finalize(fake)
+			yield* Effect.promise(() =>
+				executeSql(testDb, "ALTER TABLE supabase_projects RENAME TO supabase_projects_gone"),
+			)
+			const failed = yield* Effect.flip((yield* SupabaseConnectionService).sync(ORG))
+			assert.strictEqual(failed._tag, "@maple/http/errors/IntegrationsPersistenceError")
+		}).pipe(Effect.provide(makeLayer(testDb, fake)))
+	})
+
 	it.effect("connect binds the granted organization, creates its source and discovers its projects", () =>
 		Effect.gen(function* () {
 			{

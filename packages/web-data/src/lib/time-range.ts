@@ -36,6 +36,15 @@ const decodeTimeInput = Schema.decodeUnknownOption(WarehouseTimeInput)
 const toWarehouseBound = (value: string): Option.Option<string> =>
 	isWarehouseDateTime(value) ? Option.some(value) : decodeTimeInput(value)
 
+/** Both URL bounds in the warehouse shape, or none when either is missing, partial or junk. */
+export const explicitBounds = (
+	startTime: string | undefined,
+	endTime: string | undefined,
+): Option.Option<TimeRange> =>
+	startTime && endTime
+		? Option.all({ startTime: toWarehouseBound(startTime), endTime: toWarehouseBound(endTime) })
+		: Option.none()
+
 /**
  * The effective window at `nowMs`: an explicit `startTime`/`endTime` pair in the warehouse shape
  * (an ISO pair converted; a partial or unparseable one ignored), otherwise
@@ -50,10 +59,7 @@ export function resolveTimeRangeAt(
 	options: ResolveTimeRangeOptions,
 ): TimeRange {
 	if (startTime && endTime) {
-		const explicit = Option.all({
-			startTime: toWarehouseBound(startTime),
-			endTime: toWarehouseBound(endTime),
-		})
+		const explicit = explicitBounds(startTime, endTime)
 		if (Option.isSome(explicit)) {
 			// Validate the wire shape first, then resolve the pair before losing
 			// fractional precision from each bound independently.

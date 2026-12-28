@@ -844,7 +844,11 @@ export class ScrapeTargetsService extends Context.Service<ScrapeTargetsService, 
 					}
 				} else if (request.authCredentials) {
 					const currentAuthType = existing.authType
-					if (!isCredentialLessAuthType(currentAuthType)) {
+					if (isCredentialLessAuthType(currentAuthType))
+						return yield* new ScrapeTargetValidationError({
+							message: `Auth type "${currentAuthType}" takes no credentials; set authType to one that takes them`,
+						})
+					else {
 						const credentials = yield* validateAuthCredentials(
 							currentAuthType,
 							request.authCredentials,

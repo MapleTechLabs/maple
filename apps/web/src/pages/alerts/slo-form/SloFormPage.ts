@@ -12,7 +12,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { failureMessage, LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { sloHref, sloIdFromUrl, slosTabHref } from "../model/shared/slo-commands"
+import { SLO_NOT_FOUND_CODE, sloHref, sloIdFromUrl, slosTabHref } from "../model/shared/slo-commands"
 import { formFromSlo, formIssues, wirePayload } from "./derive"
 import { emptyForm, Form, type Tier } from "./form"
 import { AlertsSloNewSearch } from "../../../route/search"
@@ -22,8 +22,10 @@ import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { FormActionBar, FormCard, FormScrollArea, ManagersOnlyPage } from "../../../kit/FormSection"
 import { pickedDestination } from "../../../kit/PickList"
+import { ResourceNotFound } from "../../../kit/ResourceNotFound"
 import { AlertDestinationRows, RecentServiceNames, RetrieveSlo } from "../../../queries/alerts"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { RefreshSlo } from "../../../queries/slo"
 import { RetryServices, SaveSlo, SloFormMessage as Msg, TrackSloCreated } from "./messages"
 import {
 	AlertingSection,
@@ -160,6 +162,7 @@ export const sloFormImpl: Parameters<typeof SloFormDef.make>[0] = {
 				},
 			)
 		},
+		ClickedRetry: ($) => $.run(RefreshSlo.make({})),
 		ClickedRetryServices: ($) => $.run(RetryServices.make({})),
 		ClickedSave: ($) => {
 			const form = currentForm($.model.form, $.props, $.queries.existing)
@@ -257,7 +260,20 @@ export const sloFormImpl: Parameters<typeof SloFormDef.make>[0] = {
 		}
 		if (editingId === null) return formPage()
 		const failed = (failure: LoadFailure) =>
-			DashboardPage(h, header, [ErrorState(h, { failure, title: "Couldn't load the SLO" })])
+			DashboardPage(h, header, [
+				failure.code === SLO_NOT_FOUND_CODE
+					? ResourceNotFound(h, {
+							title: "SLO not found",
+							description:
+								"It may have been deleted. The list shows the ones your organization has now.",
+							back: { href: slosTabHref(), label: "Back to SLOs" },
+						})
+					: ErrorState(h, {
+							failure,
+							title: "Couldn't load the SLO",
+							onRetry: Msg.ClickedRetry(),
+						}),
+			])
 		return AsyncResult.matchWithError(h.queries.existing, {
 			onInitial: () =>
 				DashboardPage(h, header, [
@@ -279,6 +295,7 @@ export const SloFormPage = SloFormPageNoDeps.pipe(
 		RecentServiceNames.layer,
 		AlertDestinationRows.layer,
 		ReadSessionGrants.layer,
+		RefreshSlo.layer,
 		RetryServices.layer,
 		SaveSlo.layer,
 		TrackSloCreated.layer,

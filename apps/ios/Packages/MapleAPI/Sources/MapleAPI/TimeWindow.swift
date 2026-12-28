@@ -8,6 +8,7 @@ import Foundation
 public enum TimeWindow: String, CaseIterable, Identifiable, Sendable {
 	case lastHour
 	case last6Hours
+	case last12Hours
 	case last24Hours
 	case last7Days
 
@@ -17,6 +18,7 @@ public enum TimeWindow: String, CaseIterable, Identifiable, Sendable {
 		switch self {
 		case .lastHour: 3600
 		case .last6Hours: 6 * 3600
+		case .last12Hours: 12 * 3600
 		case .last24Hours: 24 * 3600
 		case .last7Days: 7 * 24 * 3600
 		}
@@ -26,6 +28,7 @@ public enum TimeWindow: String, CaseIterable, Identifiable, Sendable {
 		switch self {
 		case .lastHour: "Last hour"
 		case .last6Hours: "Last 6 hours"
+		case .last12Hours: "Last 12 hours"
 		case .last24Hours: "Last 24 hours"
 		case .last7Days: "Last 7 days"
 		}
@@ -37,6 +40,7 @@ public enum TimeWindow: String, CaseIterable, Identifiable, Sendable {
 		switch self {
 		case .lastHour: "the last hour"
 		case .last6Hours: "the last 6 hours"
+		case .last12Hours: "the last 12 hours"
 		case .last24Hours: "the last 24 hours"
 		case .last7Days: "the last 7 days"
 		}

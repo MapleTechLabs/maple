@@ -1,6 +1,6 @@
 import { DashboardShareMode, type TimeRange } from "@maple/domain/http"
 import { isZoneDependentShorthand } from "@maple/query-client"
-import { Schema, Option, Array as Arr, Record as Rec } from "effect"
+import { Schema, DateTime, Option, Array as Arr, Record as Rec } from "effect"
 import { searchText } from "../../../../route/tanstack-search"
 
 export const ShareRow = Schema.Struct({
@@ -43,6 +43,14 @@ export const boardShareOf = (shares: ReadonlyArray<ShareRow>): ShareRow | undefi
 export const chartShareOf = (shares: ReadonlyArray<ShareRow>, widgetId: string): ShareRow | undefined =>
 	Option.getOrUndefined(
 		Arr.findFirst(shares, (share) => share.widgetId === widgetId && share.mode === "public"),
+	)
+
+/** The board link's expiry has passed: it, and every chart embed of the board, stopped resolving. */
+export const isShareExpired = (share: ShareRow | undefined, nowMs: number | null): boolean =>
+	nowMs !== null &&
+	Option.exists(
+		Option.flatMap(Option.fromUndefinedOr(share?.expiresAt), DateTime.make),
+		(expiresAt) => DateTime.toEpochMillis(expiresAt) <= nowMs,
 	)
 
 /** What a share link pins: the viewer's picked range (null for the board's saved one) and zone. */

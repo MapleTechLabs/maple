@@ -1,6 +1,7 @@
 /** The investigation page's view: loading, missing, stalled, or the investigation and its tabs. */
 import type { AiCardGate } from "@maple/domain/billing"
 import type { V2Investigation } from "@maple/domain/http/v2"
+import type * as Policy from "@maple/domain/policy"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
@@ -47,6 +48,7 @@ export type PageInputs = Readonly<{
 	timeZone: string
 	/** False for a viewer without `investigations:run`: no status actions, no composer. */
 	canDrive: boolean
+	grants: ReadonlyArray<Policy.Permission>
 	aiCardGate: AiCardGate | null
 	logs: Read<ReadonlyArray<LogBucket>>
 	traces: Read<ReadonlyArray<OverviewRow>>
@@ -154,6 +156,7 @@ const ConversationTab = (h: H, inputs: Ready, chat: ChatModel) => {
 		theme: inputs.theme,
 		isChartRuntimeReady: inputs.isChartRuntimeReady,
 		canReply: inputs.canDrive,
+		grants: inputs.grants,
 		...(gate === null ? undefined : { aiCardGate: gate }),
 		...(report !== null && !hasDiagnosisTurn ? { fallback: card(report) } : undefined),
 		diagnosisCard: (diagnosis) => card(reportOfDiagnosis(diagnosis)),

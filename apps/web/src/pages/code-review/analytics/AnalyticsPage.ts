@@ -157,7 +157,8 @@ const Content = (h: H, model: AnalyticsModel, search: Search, queries: Queries, 
 		})
 	const analytics = valueOf(queries.analytics)
 	if (analytics === null) return Loading(h)
-	if (analytics.current.reviews === 0 && analytics.current.findings === 0)
+	const { reviews, failedReviews, skippedReviews, findings } = analytics.current
+	if (reviews === 0 && failedReviews === 0 && skippedReviews === 0 && findings === 0)
 		return NoReviews(h, search, valueOf(queries.github))
 	const theme = AsyncResult.isSuccess(queries.chartRuntime) ? valueOf(queries.themeColors) : null
 	const window = valueOf(queries.window)

@@ -34,6 +34,19 @@ it("renderWebAnalyticsDigest", () => {
 	}
 })
 
+it("leads with page views when the site keeps no visitor id", () => {
+	const { headline, subject } = deriveWebAnalyticsHeadline({
+		...webAnalyticsDigestProps,
+		summary: {
+			...webAnalyticsDigestProps.summary,
+			visitors: { value: 0, delta: { kind: "none" } },
+			pageViews: { value: 4_200, delta: { kind: "pct", value: 12 } },
+		},
+	})
+	expect.soft(headline).toBe("4.2K page views this week, up 12.0% on last week.")
+	expect.soft(subject).toContain("Web analytics · 4.2K page views (↑ 12.0%)")
+})
+
 it("deriveWebAnalyticsHeadline", () => {
 	{
 		// leads the standout with AI referrals and puts the trend in the subject

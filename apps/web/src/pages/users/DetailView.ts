@@ -42,7 +42,7 @@ import { StatRail, StatRailItem } from "../../kit/StatRail"
 import { countryLabel } from "../analytics/model/labels"
 import { ActivityCalendar, type ActivityCalendarOptions } from "./ActivityCalendar"
 import type { ActivityItem, ActivityKind, UserDetail, UserProfile, UserTab } from "./data"
-import { namespacesOf, perUserText, USER_TABS, userLabel } from "./data"
+import { isMcpListCut, namespacesOf, perUserText, USER_TABS, userLabel } from "./data"
 import {
 	type Clock,
 	errorsBody,
@@ -197,7 +197,12 @@ export const UserTabs = <M>(h: Html.H<M>, detail: UserDetail, options: UserDetai
 				href: options.hrefOf(tab),
 				label: TAB_LABEL[tab],
 				icon: TAB_ICON[tab],
-				count: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(count), formatNumber)),
+				count: Option.getOrUndefined(
+					Option.map(
+						Option.fromUndefinedOr(count),
+						(n) => `${formatNumber(n)}${tab === "mcp" && isMcpListCut(detail) ? "+" : ""}`,
+					),
+				),
 				countTone: tab === "errors" && count !== undefined && count > 0 ? "error" : "muted",
 				onClick: options.onSelectTab(tab),
 				isCurrent: tab === options.tab,

@@ -1,5 +1,6 @@
 import * as Command from "effect/cli/Command"
 import * as Argument from "effect/cli/Argument"
+import * as Flag from "effect/cli/Flag"
 import { Effect } from "effect"
 import * as f from "../lib/flags"
 import { printResult } from "../lib/output"
@@ -42,7 +43,9 @@ export const error = Command.make("error", {
 	start: f.start,
 	end: f.end,
 	service: f.service,
-	limit: f.limit,
+	limit: f.limit.pipe(
+		Flag.withDescription("Maximum number of sample traces (default: 20, and at most 20 in remote mode)"),
+	),
 }).pipe(
 	Command.withDescription("Show detail for one error group: sample traces + timeseries"),
 	Command.withExamples([

@@ -79,6 +79,8 @@ export const TimeActions = <M>(h: Html.H<M>, options: TimeActionsOptions<M>) =>
 						options.search.timePreset ??
 						(options.search.startTime === undefined ? DEFAULT_AGENT_PRESET : undefined),
 					presets: PRESET_VALUES,
+					startTime: options.search.startTime,
+					endTime: options.search.endTime,
 				},
 				onEmit: {
 					PickedRange: ({ patch }) => options.onPicked(patch),

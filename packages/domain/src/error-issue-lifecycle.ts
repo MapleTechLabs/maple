@@ -33,11 +33,19 @@ export type IssueReopen =
 	| { readonly fromState: "done"; readonly toState: "regressed" }
 	| { readonly fromState: "wontfix"; readonly toState: "triage" }
 
+/** An event reported late, from before the fix, is no regression. */
 export const issueReopenFor = (
-	issue: { readonly workflowState: WorkflowState; readonly snoozeUntil: number | null },
+	issue: {
+		readonly workflowState: WorkflowState
+		readonly snoozeUntil: number | null
+		readonly resolvedAt: number | null
+	},
 	timestamp: number,
 ): IssueReopen | null => {
-	if (issue.workflowState === "done") return { fromState: "done", toState: "regressed" }
+	if (issue.workflowState === "done") {
+		if (issue.resolvedAt !== null && timestamp <= issue.resolvedAt) return null
+		return { fromState: "done", toState: "regressed" }
+	}
 	if (issue.workflowState === "wontfix" && !snoozeHolds(issue, timestamp)) {
 		return { fromState: "wontfix", toState: "triage" }
 	}

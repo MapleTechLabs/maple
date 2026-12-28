@@ -7,6 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
 	checkpointFailedNote,
+	childFailureReason,
 	dirtyStoreRecoveryAdvice,
 	needsInitialCheckpoint,
 	parseCheckpointInterval,
@@ -214,10 +215,17 @@ it("default chDB backups config", async () => {
 
 it("a failed checkpoint only leans on a restore point the store has", () => {
 	const refresh = (hasRestorePoint: boolean) =>
-		checkpointFailedNote("refresh", hasRestorePoint, "maple checkpoint")
+		checkpointFailedNote("refresh", hasRestorePoint, "maple checkpoint", "no space left on device")
 	ok(Str.includes("the previous one still stands")(refresh(true)))
 	ok(!Str.includes("still stands")(refresh(false)))
 	ok(Str.includes("no restore point yet")(refresh(false)))
+	ok(Str.includes("no space left on device")(refresh(true)))
+	ok(Str.includes("no space left on device")(refresh(false)))
+	strictEqual(
+		childFailureReason("◌ copying\nerror: no space left on device\n  free some space\n"),
+		"no space left on device",
+	)
+	strictEqual(childFailureReason("maple checkpoint exited 9"), "maple checkpoint exited 9")
 })
 
 it("initial checkpoint on start", () => {

@@ -7,19 +7,19 @@ import { FlowRail, type RailItem } from "../../../kit/ConnectFlow"
 
 const DOCS_PAGE = {
 	opentelemetry: "instrumentation",
-	nodejs: "instrumentation",
-	python: "instrumentation",
-	go: "instrumentation",
-	java: "instrumentation",
-	dotnet: "instrumentation",
-	ruby: "instrumentation",
-	php: "instrumentation",
-	rust: "instrumentation",
+	nodejs: "nodejsGuide",
+	python: "pythonGuide",
+	go: "goGuide",
+	java: "javaGuide",
+	dotnet: "dotnetGuide",
+	ruby: "rubyGuide",
+	php: "phpGuide",
+	rust: "rustGuide",
 	browser: "browserSdk",
 	kubernetes: "kubernetes",
 	docker: "docker",
 	host: "hosts",
-	cloudflare_ai_gateway: "instrumentation",
+	cloudflare_ai_gateway: "cloudflareAiGateway",
 	claude_code: "agentSessions",
 } satisfies Record<PushSourcePlatform, DocsPage>
 

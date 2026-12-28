@@ -58,16 +58,27 @@ export const insertDetectedIssue = (db: MapleDb, id: ErrorIssueId, input: Initia
 			.returning("id"),
 	)
 
+/** Counts an occurrence. One delivered late leaves what the newest one said. */
 export const refreshDetectedIssue = (db: MapleDb, id: ErrorIssueId, input: Occurrence) =>
 	db.run(
 		PG.update(ErrorIssues)
-			.set(($) => ({
-				lastSeenAt: input.timestamp,
-				occurrenceCount: $.occurrenceCount.add(1),
-				exceptionMessage: input.description,
-				sourceRefJson: input.sourceRefJson,
-				updatedAt: input.timestamp,
-			}))
+			.set(($) => {
+				const columns = ErrorIssues.columns
+				const isNewest = $.lastSeenAt.lte(input.timestamp)
+				return {
+					lastSeenAt: PG.greatest($.lastSeenAt, PG.typedValue(columns.lastSeenAt, input.timestamp)),
+					occurrenceCount: $.occurrenceCount.add(1),
+					exceptionMessage: PG.caseWhen(
+						[[isNewest, PG.typedValue(columns.exceptionMessage, input.description)]],
+						$.exceptionMessage,
+					),
+					sourceRefJson: PG.caseWhen(
+						[[isNewest, PG.typedValue(columns.sourceRefJson, input.sourceRefJson)]],
+						$.sourceRefJson,
+					),
+					updatedAt: PG.greatest($.updatedAt, PG.typedValue(columns.updatedAt, input.timestamp)),
+				}
+			})
 			.where(($) => [$.orgId.eq(input.orgId), $.id.eq(id)]),
 	)
 

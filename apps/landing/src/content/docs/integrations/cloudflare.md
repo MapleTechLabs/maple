@@ -62,16 +62,16 @@ Counters are delta sums per 5-minute bucket. Latency percentiles are gauges with
 
 ### Infrastructure → Cloudflare
 
-- **Zones**: **Zone**, **Requests**, **Error rate**, **Cache hit**, **Bandwidth** and **TTFB p99**, with more sort options (visits, TTFB p50, origin p99).
-- **Workers**: **Script**, **Invocations**, **Error rate**, **CPU p99** and **Duration p99**.
+- **Zones**: **Zone**, **Requests**, **Status mix**, **5xx**, **Cache hit**, **TTFB p99** (when your plan reports latency) and **Bandwidth**.
+- **Workers**: **Worker**, **Invocations**, **Errors**, **CPU p99** and **Duration p99**.
 - **Platform**: Queues (backlog and consumers) and Durable Objects (requests and error rate).
 
 Click a zone for its detail page:
 
-- A stat rail with **Edge requests**, **5xx error rate**, **Bandwidth** and **Visits**.
-- Charts: **Requests by status class**, **Requests by cache status** and **Latency percentiles**.
+- Charts: **Requests** by status class, **Errors** as the 4xx and 5xx share, **Cache hit** of cacheable traffic and, when your plan reports it, **Latency** (TTFB and origin p99).
+- A rail with the zone's account, bandwidth and visits.
 - **Security events by action** and a table of top security rules (**Rule**, **Source**, **Action**, **Host**, **Events**).
-- **DNS queries by response code** and a table of query names with **Queries** and **NXDOMAIN** counts.
+- **DNS queries by response code** and a table of query names with their **Queries** and **NXDOMAIN** share.
 
 ### Service map
 

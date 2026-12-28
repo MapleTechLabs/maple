@@ -209,4 +209,75 @@ describe("dashboard template query specs", () => {
 			})
 		}
 	})
+
+	/** One widget's query drafts, built with no parameters. */
+	const queriesOf = (templateId: string, widgetId: string) =>
+		Option.match(
+			Option.flatMap(
+				Arr.findFirst(DASHBOARD_TEMPLATES, (candidate) => candidate.id === templateId),
+				(template) =>
+					Arr.findFirst(template.build({}).widgets, (candidate) => candidate.id === widgetId),
+			),
+			{
+				onNone: () => [],
+				onSome: ({ dataSource }) =>
+					dataSource.kind === "query"
+						? Arr.map(dataSource.queries, (raw) => decodeQueryDraft(raw))
+						: [],
+			},
+		)
+	it("averages MongoDB latency from its two running totals", () => {
+		const queries = queriesOf("mongodb-overview", "operation-latency")
+		expect(
+			Arr.map(queries, (q) => [
+				q.aggregation,
+				q.dataSource === "metrics" ? q.metricType : "",
+				q.whereClause,
+			]),
+		).toEqual(
+			Arr.flatMap(["read", "write", "command"], (operation) => {
+				const total = ["rate", "sum", `attr.operation = "${operation}"`]
+				return [total, total]
+			}),
+		)
+	})
+
+	it("ranks only server spans as HTTP endpoints", () => {
+		const where = Arr.map(
+			["top-endpoints-throughput", "slowest-endpoints", "endpoint-error-rate"],
+			(widget) => queriesOf("http-endpoints", widget)[0]?.whereClause,
+		)
+		expect(Arr.dedupe(where)).toEqual(['span.kind = "Server"'])
+	})
+
+	it("counts a gRPC call once, on the server that answered it", () => {
+		expect(queriesOf("grpc-service", "top-methods")[0]?.whereClause).toBe(
+			'span.kind = "Server" AND rpc.system.name = "grpc"',
+		)
+	})
+
+	it("counts only the blocks Postgres read from disk", () => {
+		const where = queriesOf("postgres-overview", "blocks-read")[0]?.whereClause ?? ""
+		expect(Arr.map([...Str.matchAll(/"(\w+)"/g)(where)], ([, source]) => source)).toEqual([
+			"heap_read",
+			"idx_read",
+			"toast_read",
+			"tidx_read",
+		])
+	})
+
+	it("adds a consumer group's lag up over its topics", () => {
+		const [lag] = queriesOf("kafka-overview", "consumer-lag")
+		expect(buildTimeseriesQuerySpec(decodeQueryDraft(lag)).query).toMatchObject({
+			metric: "max",
+			spaceAggregation: "sum",
+		})
+	})
+
+	it("draws one line per host and mount for filesystem use", () => {
+		expect(queriesOf("host-metrics", "filesystem")[0]?.groupBy).toEqual([
+			"resource.host.name",
+			"attr.mountpoint",
+		])
+	})
 })

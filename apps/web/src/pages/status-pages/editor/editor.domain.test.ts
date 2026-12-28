@@ -97,6 +97,19 @@ describe("custom domain", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("a waiting domain is read again each minute, and an active one is left alone", () => {
+		const waiting = entered({ ...BASIC, customDomain: PENDING })
+		waiting.subscription("editor-custom-domain-poll:true", Msg.TickedCustomDomainPoll())
+		expect(pendingNames(waiting)).toContain("statusPageEditor/RefreshCustomDomain")
+		const active = entered({
+			...BASIC,
+			customDomain: customDomain({ hostname: "status.acme.com", status: "active", dns_records: [] }),
+		})
+		expect(() =>
+			active.subscription("editor-custom-domain-poll:true", Msg.TickedCustomDomainPoll()),
+		).toThrow()
+	})
+
 	it("removing the domain asks first, then removes it once", () => {
 		const fixture = { ...BASIC, customDomain: PENDING }
 		const s = entered(fixture).send(Msg.ClickedRemoveCustomDomain())

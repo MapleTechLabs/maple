@@ -17,7 +17,7 @@ import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { CREATE_VALUE, ORG_PREFIX } from "../root/shell/org-switcher"
 import type { ClerkOrganization } from "../platform/clerk"
 import { currentRegion, hasMultipleRegions } from "../platform/region"
-import { OrgSwitcherMessage } from "./org-switcher-messages"
+import { OrgSwitcherMessage, SwitchFailure } from "./org-switcher-messages"
 
 export const OrgSwitcherModel = Schema.Struct({
 	isCreateOpen: Schema.Boolean,
@@ -26,6 +26,8 @@ export const OrgSwitcherModel = Schema.Struct({
 	region: MapleRegion,
 	isCreating: Schema.Boolean,
 	errorMessage: Schema.NullOr(Schema.String),
+	/** The switch Clerk refused, shown until it is closed or tried again. */
+	switchFailure: Schema.NullOr(SwitchFailure),
 	/** The namespace submenu's search (sidebar only); emptied each time the menu opens. */
 	namespaceQuery: Schema.String,
 })
@@ -37,6 +39,7 @@ export const initialOrgSwitcher: OrgSwitcherModel = {
 	region: currentRegion,
 	isCreating: false,
 	errorMessage: null,
+	switchFailure: null,
 	namespaceQuery: "",
 }
 
@@ -156,16 +159,26 @@ const RegionField = (h: H, dialogId: string, model: OrgSwitcherModel) => {
 	)
 }
 
+const nameIdsOf = (dialogId: string) => ({
+	control: `${dialogId}-name`,
+	label: `${dialogId}-name-label`,
+	error: `${dialogId}-name-error`,
+	description: `${dialogId}-name-description`,
+})
+
 /** The create dialog's fields: the name, the region with several regions, the API's error. */
 export const CreateFields = (h: H, dialogId: string, model: OrgSwitcherModel) => [
-	Input(h, { id: `${dialogId}-name`, isDisabled: model.isCreating })
-		.attrs({ maxlength: "100", placeholder: "Organization name", required: "" })
-		.value(model.name)
-		.on("input", ({ value }) => OrgSwitcherMessage.ChangedName({ value })),
+	Field(h, { className: "w-full items-stretch", state: NO_FIELD_STATE }).children(
+		FieldLabel(h, { ids: nameIdsOf(dialogId), state: NO_FIELD_STATE }).children("Name"),
+		Input(h, { id: nameIdsOf(dialogId).control, isDisabled: model.isCreating })
+			.attrs({ maxlength: "100", placeholder: "Organization name", required: "" })
+			.value(model.name)
+			.on("input", ({ value }) => OrgSwitcherMessage.ChangedName({ value })),
+	),
 	hasMultipleRegions && RegionField(h, dialogId, model),
 	model.errorMessage !== null &&
 		h.div
-			.attrs({ class: "text-destructive text-xs", "data-slot": "field-error" })
+			.attrs({ class: "text-destructive text-xs", "data-slot": "field-error", role: "alert" })
 			.children(model.errorMessage),
 ]
 

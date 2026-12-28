@@ -66,7 +66,7 @@ These are the families offered when you create a restricted key under **Settings
 | `deployments`           | Recorded deploys: record one, list them, one deploy. Rolling out: contact support to turn it on                                                                  |
 | `data_sources`          | External databases and APIs connected for querying in place: create, update, test, and their catalog. Rolling out: contact support to turn data sources on       |
 | `scrape_targets`        | Prometheus scrape targets, their checks, and a test probe                                                                                                        |
-| `ingest_rules`          | Rules that drop or redact telemetry at ingest, their order, and per-rule stats                                                                                   |
+| `ingest_rules`          | Rules that drop, redact or parse telemetry at ingest, their order, and per-rule stats                                                                             |
 | `uptime_monitors`       | Hosted HTTP, TCP and DNS checks and heartbeats, and a test probe                                                                                                 |
 | `probes`                | The probe config a running service polls for                                                                                                                     |
 | `probe_reports`         | Write only: a running service reports on its probes. The scope names both: `probe_reports~SERVICE~ENVIRONMENT:write`                                             |

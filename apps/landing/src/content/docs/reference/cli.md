@@ -115,7 +115,7 @@ Show the configured default mode (`auto`, `local` or `remote`), whether a local 
 
 ### `maple doctor`
 
-Diagnose your local and OpenTelemetry setup: checks for `libchdb` (via `MAPLE_LIBCHDB`, beside the binary, or in `~/.maple/bin`), probes the local server, verifies remote API reachability if signed in, and audits shell `OTEL_EXPORTER_OTLP_*` variables (flagging unencoded spaces in `Authorization=Bearer ...` headers and missing `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` when targeting loopback). Text by default; pass `--format json` for JSON.
+Diagnose your local and OpenTelemetry setup: checks for `libchdb` (via `MAPLE_LIBCHDB`, beside the binary, or in `~/.maple/bin`), probes the local server, checks that `maple start` can open the default store when none is running, checks your login with Maple Cloud if signed in, and audits shell `OTEL_EXPORTER_OTLP_*` variables (flagging unencoded spaces in `Authorization=Bearer ...` headers and missing `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` when targeting loopback). Exits non-zero when a check fails, such as a login that was revoked. Text by default; pass `--format json` for JSON.
 
 ### `maple send-test`
 
@@ -226,7 +226,7 @@ Export settings are fixed: one writer thread, 10,000-row row groups, and files o
 
 ### `maple schema`
 
-Inspect and migrate the local store's schema. Needed only when a release note says a store needs migrating; a normal upgrade opens the store as is.
+Inspect and migrate the local store's schema. Needed when `maple start` says the store has a different schema after an upgrade: run `maple stop`, `maple schema migrate --yes`, then `maple start`. Most upgrades open the store as is.
 
 | Subcommand                                  | What it does                                                                                                                                                                                   |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -339,7 +339,7 @@ Error groups by fingerprint, with count, affected services and last seen. Flags:
 One error group in detail: sample traces and a timeseries.
 
 - **`<fingerprint-hash>`**: the fingerprint from `maple errors`
-- Flags: `--since` / `--start` / `--end`, `--service`, `--limit`
+- Flags: `--since` / `--start` / `--end`, `--service`, `--limit` (sample traces; remote mode returns at most 20)
 
 ### `maple sourcemaps inject <dir>`
 
@@ -638,14 +638,14 @@ maple deployments show depl_0123456789abcdef --all
 
 ### `maple timeseries`
 
-Time-bucketed trace metrics: count, latency quantiles, error rate and apdex per bucket.
+Time-bucketed trace metrics: count, latency quantiles and error rate per bucket. Local mode also returns apdex.
 
 | Flag                                                              | Default | Description                     |
 | ----------------------------------------------------------------- | ------- | ------------------------------- |
 | `--group-by <none\|service\|span_name\|status_code\|http_method>` | `none`  | Split the series by a dimension |
 | `--span-name <substr>`                                            |         | Filter by span name             |
 | `--errors`                                                        | `false` | Only errored spans              |
-| `--bucket <seconds>`                                              | `60`    | Bucket size                     |
+| `--bucket <seconds>`                                              | `60`    | Bucket size. In remote mode the default follows the window, aiming for about 100 buckets |
 
 Plus `--since` / `--start` / `--end`, `--service`, `--env`.
 
@@ -886,7 +886,7 @@ When `MAPLE_LOCAL_URL` is https on another host and `MAPLE_LOCAL_HEADERS` carrie
 
 **`maple is already running (PID …)`.** Another server owns this data directory. Stop it with `maple stop`, or start a second instance on its own port and store: `maple start --port 4400 --data-dir ~/.maple/data-2`.
 
-**Incompatible store after an upgrade.** A new binary that refuses an older store (`the local store … is incompatible`) needs the live data cleared: `maple reset --yes`, or `maple start --reset` in one step. Both keep checkpoints. If the release notes call for a migration instead, use [`maple schema`](#maple-schema).
+**Refused store after an upgrade.** `was built from a different schema identity` means the store can be migrated with its data: run `maple schema migrate --yes`, see [`maple schema`](#maple-schema). `is incompatible with this build's chDB` means it cannot be opened: reinstall the version that wrote it, or clear the live data with `maple reset --yes` (or `maple start --reset` in one step). Both keep checkpoints.
 
 **Store was not cleanly closed.** The default `--on-dirty-store fail` stops rather than guess. Restart with `--on-dirty-store restore-checkpoint` to roll back to the last good checkpoint, or `wipe` to discard live data. Neither touches checkpoints.
 
