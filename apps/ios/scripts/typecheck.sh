@@ -24,14 +24,16 @@ flags_of() {
 	return 0
 }
 
-# This checkout's own build first, then the newest.
+# This checkout's own build first, then the newest. The folder may also be one build's own
+# -derivedDataPath, as measure-latency.sh makes.
+module_path=Build/Products/Debug-iphonesimulator/MapleAPI.swiftmodule
 own=() others=()
 while IFS= read -r module; do
 	[[ -n "$module" ]] || continue
 	build="${module%/Build/Products/*}"
 	workspace="$(plutil -extract WorkspacePath raw "$build/info.plist" 2>/dev/null || true)"
 	if [[ "$workspace" == "$PWD/Maple.xcodeproj" ]]; then own+=("$build"); else others+=("$build"); fi
-done < <(ls -td "$derived"/Maple-*/Build/Products/Debug-iphonesimulator/MapleAPI.swiftmodule 2>/dev/null || true)
+done < <(ls -td "$derived/$module_path" "$derived"/Maple-*/"$module_path" 2>/dev/null || true)
 
 found=""
 for build in ${own[@]+"${own[@]}"} ${others[@]+"${others[@]}"}; do
@@ -47,24 +49,33 @@ if [[ -z "$found" ]]; then
 	exit 2
 fi
 echo "Package modules: $found"
-if [[ ${#own[@]} -eq 0 || "$found" != "${own[0]}" ]]; then
+from_own=0
+for build in ${own[@]+"${own[@]}"}; do [[ "$build" == "$found" ]] && from_own=1; done
+if [[ "$from_own" -eq 0 ]]; then
 	echo "Built from another checkout: an error about a package's API can mean that build is out of date." >&2
 fi
 
+# The Swift files of a target, from its `sources` in project.yml.
+sources_of() {
+	local path
+	awk -v target="    $1:" '$0 == target { on = 1; next } /^ ? ? ? ?[A-Za-z]/ { on = 0 } on && $1 == "-" && $2 == "path:" { print $3 }' project.yml |
+		while IFS= read -r path; do find "$path" -name '*.swift'; done
+}
+
 check() {
-	local module="$1" files=() file
-	shift
-	while IFS= read -r file; do files+=("$file"); done
+	local target="$1" module="$2" files=() file
+	shift 2
+	while IFS= read -r file; do files+=("$file"); done < <(sources_of "$target")
+	if [[ ${#files[@]} -eq 0 ]]; then
+		echo "No Swift sources for $target in project.yml." >&2
+		return 1
+	fi
 	xcrun swiftc "${common[@]}" "${flags[@]}" -module-name "$module" "$@" "${files[@]}"
 }
 
-# The same sources as each target in project.yml.
-find Maple -name '*.swift' | check MapleApp &
+check Maple MapleApp &
 app=$!
-{
-	find Widgets -name '*.swift'
-	printf '%s\n' Maple/DesignSystem/{Tokens,Typography,ServiceColor}.swift Maple/Components/Sparkline.swift
-} | check MapleWidgets -application-extension &
+check MapleWidgets MapleWidgets -application-extension &
 widgets=$!
 
 status=0
