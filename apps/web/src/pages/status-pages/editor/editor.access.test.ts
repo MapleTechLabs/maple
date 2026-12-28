@@ -1,5 +1,7 @@
 // Basic settings: who can view, the page password, the address, one bar for both, the token and
 // deleting the page, as the Foldkit editor's scene tests drove them.
+import { Component } from "effect/ui"
+import { ShowToast } from "../../../app-requests"
 import { HtmlLocator } from "effect/ui/html/testing"
 import { StatusPageSlugTakenError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
@@ -84,8 +86,6 @@ describe("who can view", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("a taken address shows on the field; the hint gives the full link", () => {
-		const s = served()
 	it("a taken address is the one that was sent, not one typed since", () => {
 		const s = served()
 			.send(Msg.ChangedSetting({ field: "slug", value: "taken" }))
@@ -102,15 +102,17 @@ describe("who can view", () => {
 		expect(s.model.takenSlug).toBe("taken")
 	})
 
+	it("a taken address shows on the field; the hint gives the full link", () => {
+		const s = served()
 			.send(Msg.ChangedSetting({ field: "slug", value: "taken" }))
 			.send(Msg.ClickedSaveSettings())
 			.resolve(
 				SaveEditorSettings,
 				Msg.FailedSaveSettings({
 					failure: toLoadFailure(new StatusPageSlugTakenError({ slug: "taken", message: "taken" })),
+					slug: "taken",
 				}),
 			)
-					slug: "taken",
 		const refused = s.model
 		// Once the address is free and the save goes through, the field no longer calls it taken.
 		s.send(Msg.ClickedSaveSettings()).resolve(
@@ -244,6 +246,40 @@ describe("who can view", () => {
 						"placeholder",
 						"Leave empty to keep the current password",
 					)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("a password that could not be removed after the page opened can be removed again", () => {
+		const fixture = { ...BASIC, page: statusPage({ visibility: "password", has_password: true }) }
+		const opened = statusPage({ visibility: "public", has_password: true })
+		const s = entered(fixture)
+			.send(Msg.PickedVisibility({ visibility: "public" }))
+			.send(Msg.ClickedSaveAccess())
+			.resolve(SaveEditorVisibility, Msg.SucceededAccessChange({ action: "visibility", page: opened }))
+			.resolve(
+				RemoveEditorPassword,
+				Msg.FailedAccessChange({ failure: toLoadFailure(new Error("access unavailable")) }),
+			)
+		return expect(
+			run(
+				Effect.gen(function* () {
+					const scene = yield* drawn(s.model, { ...BASIC, page: opened })
+					scene.expect(text("Couldn't remove the old page password")).toExist()
+					scene.expect(text("Unsaved changes")).toBeAbsent()
+					scene
+						.click(role("button", { name: "Try again" }))
+						.expectExact(RemoveEditorPassword.make({ pageId: statusPage().id }))
+					scene.resolve(
+						RemoveEditorPassword,
+						Msg.SucceededAccessChange({
+							action: "removePassword",
+							page: statusPage({ visibility: "public", has_password: false }),
+						}),
+					)
+					scene.expect(text("Couldn't remove the old page password")).toBeAbsent()
+					scene.resolve(ShowToast, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()

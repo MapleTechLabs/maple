@@ -56,6 +56,10 @@ export const accessIssue = (c: Ctx, page: V2StatusPage): string | null => {
 export const removesPassword = (c: Pick<Ctx, "model">, page: V2StatusPage): boolean =>
 	page.has_password && draftVisibility(c, page) !== "password"
 
+/** Who can view is saved, but removing the stored password after it failed. */
+export const isPasswordLeft = (c: Pick<Ctx, "model">, page: V2StatusPage): boolean =>
+	c.model.accessFailure !== null && !isAccessDirty(c) && removesPassword(c, page)
+
 const isIdle = (c: Ctx): boolean => c.model.accessAction === null && canChangeAccess(c)
 
 export const pickVisibility = (c: Ctx, visibility: StatusPageVisibility): Out =>
@@ -102,7 +106,7 @@ export const saveAccess = (c: Ctx): Out =>
 	Option.match(pageOf(c), {
 		onNone: () => out(c.model),
 		onSome: (page) =>
-			isIdle(c) && isAccessDirty(c) && accessIssue(c, page) === null
+			isIdle(c) && (isAccessDirty(c) || isPasswordLeft(c, page)) && accessIssue(c, page) === null
 				? saveNext({ ...c.model, accessFailure: null }, page)
 				: out(c.model),
 	})

@@ -7,7 +7,8 @@ import type { V2StatusPage } from "@maple/domain/http/v2"
 import { renderAccessPage } from "@maple/status-page"
 import { cn } from "@maple/ui/lib/utils"
 import { failureMessage } from "@maple/views/data/load-failure"
-import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
+import { Button } from "@maple/views/kit/Button"
 import { ChoiceCard } from "@maple/views/kit/ChoiceCard"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { VStack } from "@maple/views/kit/Stack"
@@ -24,6 +25,7 @@ import {
 	blockedReason,
 	draftVisibility,
 	isAccessDirty,
+	isPasswordLeft,
 	passwordIssue,
 	removesPassword,
 } from "./access"
@@ -153,8 +155,20 @@ export const AccessSection = (h: H, c: Ctx, page: V2StatusPage, form: SettingsFo
 				c.model.accessFailure !== null &&
 					Alert(h, { variant: "crit", size: "sm" }).children(
 						Icon(h, "CircleXmarkIcon"),
-						AlertTitle(h).children("Couldn't change who can view the page"),
+						AlertTitle(h).children(
+							isPasswordLeft(c, page)
+								? "Couldn't remove the old page password"
+								: "Couldn't change who can view the page",
+						),
 						AlertDescription(h).children(failureMessage(c.model.accessFailure)),
+						// Nothing is unsaved here, so there is no save bar to try again from.
+						isPasswordLeft(c, page) &&
+							AlertAction(h).children(
+								Button(h, { size: "xs", variant: "outline" }, ["Try again"]).on(
+									"click",
+									Msg.ClickedSaveAccess(),
+								),
+							),
 					),
 				draftVisibility(c, page) === "password" &&
 					OnYourPage(
