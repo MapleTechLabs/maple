@@ -15,7 +15,7 @@ import { TestClock } from "effect/testing"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import type { OrgId } from "@maple/domain/http"
 import { shadowDirectory, shadowEligible } from "@maple/backend-core/org/shadow-directory"
-import { WarehouseUpstreamError } from "@maple/domain/http"
+import { WarehouseQuotaExceededError, WarehouseUpstreamError } from "@maple/domain/http"
 import { WarehouseResponseLimitError } from "@maple/query-engine/execution"
 import { compileShadow } from "@maple/backend-core/warehouse/shadow-queries"
 import { makeRecordingTracer } from "@maple/backend-testing/recording-tracer"
@@ -105,6 +105,17 @@ describe("internal shadow aggregates", () => {
 		{
 			failure: new WarehouseResponseLimitError({ kind: "bytes", message: "private query details" }),
 			logged: { error: "@maple/query-engine/execution/WarehouseResponseLimitError", limit: "bytes" },
+		},
+		{
+			failure: new WarehouseQuotaExceededError({
+				message: "private query details",
+				pipeName: "smart_alerts.shadow",
+				setting: "max_memory_usage",
+			}),
+			logged: {
+				error: "@maple/http/errors/WarehouseQuotaExceededError",
+				limit: "max_memory_usage",
+			},
 		},
 		{
 			failure: new WarehouseUpstreamError({
