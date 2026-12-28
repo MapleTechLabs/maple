@@ -6,10 +6,23 @@ import {
 	MAX_RAW_SQL_RESULT_ROWS,
 } from "@maple/domain/raw-sql"
 import { ENGINE_UNGROUPED_GROUP_KEY } from "@maple/query-client"
-import { Number as Num, Effect, Result, Schema } from "effect"
-import { alertWindowBucketSeconds, parseWarehouseDateTime } from "../datetime"
-import type { AlertBucketSource, BucketGroupObs, QueryEngineWarehouse, QueryTenant } from "./ports"
-import { makeExecuteRawSql, RAW_SQL_ROW_CAP_MESSAGE } from "./raw-sql"
+import { Array as Arr, Number as Num, Effect, Record as Rec, Result, Schema } from "effect"
+import { alertWindowBucketSeconds, formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
+import type {
+	AlertBucketSource,
+	AlertEvaluateRequest,
+	BucketGroupObs,
+	QueryEngineWarehouse,
+	QueryTenant,
+} from "./ports"
+import { reduceAlertBuckets } from "./alert-reducer"
+import {
+	alertQuerySettings,
+	makeExecuteRawSql,
+	prepareRawSqlChecks,
+	RAW_SQL_ROW_CAP_MESSAGE,
+	type RawSqlCheckWindow,
+} from "./raw-sql"
 import { normalizeBucket } from "./timeseries"
 
 /**
@@ -24,6 +37,17 @@ const RawSqlAlertRowSchema = Schema.Struct({
 	samples: Schema.optional(Schema.Unknown),
 	bucket: Schema.optional(Schema.Unknown),
 })
+
+const decodeAlertRows = (rows: ReadonlyArray<Record<string, unknown>>) =>
+	Schema.decodeUnknownEffect(Schema.Array(RawSqlAlertRowSchema))(rows).pipe(
+		Effect.mapError(
+			() =>
+				new QueryEngineValidationError({
+					message: "Invalid raw SQL alert query",
+					details: ["Raw SQL alert queries must return a column named value."],
+				}),
+		),
+	)
 
 /**
  * Validate raw-SQL alert rows into bucket observations. Pure: the first invalid
@@ -174,15 +198,97 @@ export const computeRawSqlBuckets = Effect.fnUntraced(function* <T extends Query
 		),
 	)
 
-	const rows = yield* Schema.decodeUnknownEffect(Schema.Array(RawSqlAlertRowSchema))(rawRows).pipe(
-		Effect.mapError(
-			() =>
-				new QueryEngineValidationError({
-					message: "Invalid raw SQL alert query",
-					details: ["Raw SQL alert queries must return a column named value."],
-				}),
-		),
-	)
+	const rows = yield* decodeAlertRows(rawRows)
 
 	return yield* Effect.fromResult(rawSqlRowsToObs(rows, range.startTime))
+})
+
+const CHECK_STATEMENTS_AT_ONCE = 6
+
+/**
+ * What every check from `startTime` to `endTime` would have observed, `everyMs` apart: one
+ * observation per group and check, its `bucket` the moment of the check.
+ */
+export const computeRawSqlChecks = Effect.fnUntraced(function* <T extends QueryTenant>(
+	warehouse: QueryEngineWarehouse<T>,
+	tenant: T,
+	source: Extract<AlertBucketSource, { kind: "raw_sql" }>,
+	request: Pick<AlertEvaluateRequest, "startTime" | "endTime" | "reducer">,
+	everyMs: number,
+) {
+	const firstMs = Num.multiply(
+		Math.ceil(Num.divideUnsafe(parseWarehouseDateTime(request.startTime), everyMs)),
+		everyMs,
+	)
+	const lastMs = parseWarehouseDateTime(request.endTime)
+	if (lastMs < firstMs) return []
+	const windowMs = Num.multiply(source.windowMinutes, 60_000)
+	const windows = Arr.map(
+		Arr.range(0, Math.floor(Num.divideUnsafe(Num.subtract(lastMs, firstMs), everyMs))),
+		(index): RawSqlCheckWindow => {
+			const atMs = Num.sum(firstMs, Num.multiply(index, everyMs))
+			return {
+				atSeconds: Num.divideUnsafe(atMs, 1000),
+				startTime: formatWarehouseDateTime(Num.subtract(atMs, windowMs)),
+				endTime: formatWarehouseDateTime(atMs),
+			}
+		},
+	)
+	const invalidQuery = (error: RawSqlValidationError) =>
+		new QueryEngineValidationError({
+			message: "Invalid raw SQL alert query",
+			details: [error.message],
+		})
+	const { perStatement, statementOver } = yield* prepareRawSqlChecks({
+		sql: source.sql,
+		orgId: tenant.orgId,
+		granularitySeconds: alertWindowBucketSeconds(source.windowMinutes),
+	}).pipe(Effect.mapError(invalidQuery))
+	type Rows = ReadonlyArray<Record<string, unknown>>
+	/** Many groups pass the row cap for many windows at once, not for the one the scheduler reads. */
+	const rowsOver = (
+		over: ReadonlyArray<RawSqlCheckWindow>,
+	): Effect.Effect<Rows, QueryEngineValidationError | WarehouseQueryPathError> =>
+		warehouse
+			.rawSqlQuery(tenant, statementOver(over), {
+				profile: "rawAlert",
+				context: "alertRawChecks",
+				settings: alertQuerySettings(source.intervalMinutes),
+			})
+			.pipe(
+				Effect.catchTag("@maple/http/errors/RawSqlValidationError", (error) =>
+					error.message === RAW_SQL_ROW_CAP_MESSAGE && over.length > 1
+						? Effect.forEach(
+								Arr.chunksOf(over, Math.ceil(Num.divideUnsafe(over.length, 4))),
+								rowsOver,
+							).pipe(Effect.map(Arr.flatten))
+						: Effect.fail(invalidQuery(error)),
+				),
+			)
+	const observed = yield* Effect.forEach(
+		Arr.chunksOf(windows, perStatement),
+		Effect.fnUntraced(function* (over) {
+			const rows = yield* rowsOver(over)
+			const byCheck = Arr.groupBy(rows, (row) => String(row["maple_check"]))
+			return yield* Effect.forEach(
+				Rec.toEntries(byCheck),
+				Effect.fnUntraced(function* ([at, checkRows]) {
+					const bucket = normalizeBucket(formatWarehouseDateTime(Num.multiply(Number(at), 1000)))
+					const decoded = yield* decodeAlertRows(checkRows)
+					const obs = yield* Effect.fromResult(rawSqlRowsToObs(decoded, bucket))
+					return Arr.map(
+						reduceAlertBuckets(obs, request.reducer),
+						({ groupKey, value, sampleCount }): BucketGroupObs => ({
+							bucket,
+							groupKey,
+							value,
+							sampleCount,
+						}),
+					)
+				}),
+			)
+		}),
+		{ concurrency: CHECK_STATEMENTS_AT_ONCE },
+	)
+	return Arr.flatten(Arr.flatten(observed))
 })

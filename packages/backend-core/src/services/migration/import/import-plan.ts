@@ -1,14 +1,14 @@
 // What the import may take now, from the facts in the tables. No reads and no clock of its own.
 
 import type { MigrationRow, MigrationServiceRow, MigrationToolRow } from "@maple/db/tables"
-import { daysOfRange, historyRangeOf, utcDayOf } from "@maple/domain/migration/history-range"
+import { daysOfRange, historyEndsOf, historyRangeOf, utcDayOf } from "@maple/domain/migration/history-range"
 import {
 	keptHistoryDays,
 	MIGRATION_DAY_MS,
 	type MigrationFileSignal,
 	type MigrationFileState,
 } from "@maple/domain/migration/model"
-import { firstLiveAt, movingServices } from "@maple/domain/migration/next-step"
+import { firstLiveAt, movingServices, offersHistory } from "@maple/domain/migration/next-step"
 import type { RetentionDaysBySignal } from "@maple/domain/retention"
 import { Array as Arr, Number as Num, Option, Order } from "effect"
 
@@ -20,7 +20,7 @@ export interface ImportDay {
 }
 
 export interface ImportFacts {
-	readonly migration: Pick<MigrationRow, "history" | "readFinishedAt">
+	readonly migration: Pick<MigrationRow, "history" | "readFinishedAt" | "scope" | "importApprovedAt">
 	readonly tools: ReadonlyArray<Pick<MigrationToolRow, "tool" | "state" | "signals">>
 	readonly services: ReadonlyArray<Pick<MigrationServiceRow, "service" | "skipped" | "liveSince">>
 	/** Days the agent has sent completely. */
@@ -50,10 +50,34 @@ const inOrder = Order.combineAll<ImportFacts["pending"][number]>([
 	Order.mapInput(Order.String, (file) => `${file.signal} ${file.tool}`),
 ])
 
+/** Each day once, at the place it was first seen at. */
+const daysOf = (pending: ImportFacts["pending"]): ReadonlyArray<ImportDay> =>
+	Arr.fromIterable(
+		new Map(
+			Arr.map(Arr.sort(pending, inOrder), ({ tool, signal, day }) => [
+				keyOf({ tool, signal, day }),
+				{ tool, signal, day },
+			]),
+		).values(),
+	)
+
 export const planImport = (facts: ImportFacts): ImportPlan => {
 	const { migration, now } = facts
-	const moving = movingServices(facts.services)
+	const moving = historyEndsOf(migration, movingServices(facts.services))
 	const firstLive = firstLiveAt(moving)
+	if (migration.importApprovedAt === null) {
+		// Nobody is asked to start an import of nothing.
+		const isComplete =
+			migration.readFinishedAt !== null &&
+			(migration.scope === "history" || (migration.scope === "both" && firstLive !== null)) &&
+			!Arr.some(facts.tools, offersHistory)
+		// Days sent before the person chose live data only, or left the tool out.
+		const isUnwanted = (day: ImportDay) =>
+			isComplete ||
+			migration.scope === "live" ||
+			Arr.some(facts.tools, (tool) => tool.tool === day.tool && tool.state === "skipped")
+		return { importable: [], unwanted: daysOf(Arr.filter(facts.pending, isUnwanted)), isComplete }
+	}
 	// Until live data arrives there is no end to import up to.
 	if (firstLive === null) return { importable: [], unwanted: [], isComplete: false }
 
@@ -100,14 +124,7 @@ export const planImport = (facts: ImportFacts): ImportPlan => {
 		return isComplete(day) && (isBeforeSwitch || range.settled) ? "import" : "wait"
 	}
 
-	// A key keeps the place it was first seen at.
-	const days = new Map(
-		Arr.map(Arr.sort(facts.pending, inOrder), ({ tool, signal, day }) => [
-			keyOf({ tool, signal, day }),
-			{ tool, signal, day },
-		]),
-	)
-	const judged = Arr.map(Arr.fromIterable(days.values()), (day) => ({ day, verdict: verdictOf(day) }))
+	const judged = Arr.map(daysOf(facts.pending), (day) => ({ day, verdict: verdictOf(day) }))
 	const inVerdict = (verdict: "import" | "wait" | "unwanted") =>
 		Arr.map(
 			Arr.filter(judged, (entry) => entry.verdict === verdict),

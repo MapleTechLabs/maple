@@ -21,7 +21,7 @@ import {
 	type MigrationImportState,
 	MigrationUnavailableError,
 } from "@maple/domain/migration/model"
-import { utcDayOf } from "@maple/domain/migration/history-range"
+import { historyEndsOf, utcDayOf } from "@maple/domain/migration/history-range"
 import { firstLiveAt, movingServices, serviceLiveSince } from "@maple/domain/migration/next-step"
 import type { RetentionDaysBySignal } from "@maple/domain/retention"
 import type { MigrationId, OrgId } from "@maple/primitives"
@@ -59,7 +59,7 @@ import { isPageView } from "./events-to-rows"
 import { migrationFileLines } from "./file-lines"
 import type { GatewayAnswer } from "./gateway"
 import { type MigrationActivityLine, writeActivity } from "../migration-activity"
-import { finishWhenRemoved } from "../migration-end"
+import { finishWhenDone } from "../migration-end"
 import { type ImportBatch, MigrationBatchImporter } from "./MigrationBatchImporter"
 import {
 	claimFile,
@@ -490,7 +490,7 @@ export class MigrationImportService extends Context.Service<
 			importable: ReadonlyArray<ImportDay>,
 			context: Omit<Parameters<typeof readKnownDays>[3], "firstLive">,
 		) {
-			const firstLive = firstLiveAt(movingServices(services))
+			const firstLive = firstLiveAt(historyEndsOf(migration, movingServices(services)))
 			if (firstLive === null) return services
 			const switchDay = utcDayOf(firstLive)
 			const isAfterSwitch = Arr.some(
@@ -519,7 +519,7 @@ export class MigrationImportService extends Context.Service<
 			return found === null ? null : withFound(services, found, ({ knownDays }) => ({ knownDays }))
 		})
 
-		/** Read before every batch: a person's pause or stop takes effect after the current one. */
+		/** Read before every batch: a pause or stop takes effect after the current one. */
 		const readMigration = (orgId: OrgId, id: MigrationId) =>
 			dbExecute((db) =>
 				db.run(
@@ -1020,7 +1020,7 @@ export class MigrationImportService extends Context.Service<
 				const nextTurnAt = yield* takeTurn(migration, now)
 				const endedAt = yield* Clock.currentTimeMillis
 				// The import may have been the last thing the migration waited for.
-				yield* dbExecute((db) => db.transaction(finishWhenRemoved(db, migration, "maple", endedAt)))
+				yield* dbExecute((db) => db.transaction(finishWhenDone(db, migration, "maple", endedAt)))
 				const nextEmailAt = yield* emails.sendDue(orgId, id)
 				return earliest(nextTurnAt, nextEmailAt)
 			})

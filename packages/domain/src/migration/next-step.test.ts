@@ -11,19 +11,27 @@ const started: MigrationFacts = {
 	connectedAt: null,
 	agentLastSeenAt: null,
 	isStuck: false,
+	scope: "both",
 	tools: [],
 	readFinishedAt: null,
 	pullRequests: [],
 	services: [],
+	liveContinuedAt: null,
+	hasHistory: true,
+	importApprovedAt: NOW - HOUR,
 	importState: "waiting",
 	daysToUpload: 0,
 	nextDayAt: null,
 	filesToImport: 0,
 	needsCard: false,
+	hasImportedHistory: false,
 	checkStartedAt: null,
 	checkFinishedAt: null,
+	restReadyAt: null,
 	alertsReadyToTurnOn: 0,
 	alertsDecidedAt: null,
+	leftToReview: 0,
+	reviewedAt: null,
 	finishedAt: null,
 	stoppedAt: null,
 }
@@ -50,16 +58,42 @@ const live = (ago: number): MigrationFacts => ({
 	],
 })
 const imported = (ago: number): MigrationFacts => ({ ...live(ago), importState: "done" })
+const comparing: MigrationFacts = {
+	...imported(5 * HOUR),
+	hasImportedHistory: true,
+	checkStartedAt: NOW - 4 * HOUR,
+}
 const checked: MigrationFacts = {
 	...imported(30 * HOUR),
 	checkStartedAt: NOW - HOUR,
 	checkFinishedAt: NOW - MINUTE,
 }
 
+const oneMissing = {
+	services: [
+		{ service: "web", liveSince: NOW - HOUR },
+		{ service: "api", liveSince: null },
+	],
+}
+const historyOnly: MigrationFacts = {
+	...connected,
+	scope: "history",
+	tools: [sentry],
+	readFinishedAt: NOW - HOUR,
+	importApprovedAt: null,
+}
+
 const cases: ReadonlyArray<readonly [string, MigrationFacts, string, string, string]> = [
 	["no code yet", { ...started, codeExpiresAt: null }, "connect", "person", "copy_prompt"],
 	["code copied", started, "connect", "wait", "waiting_for_agent"],
 	["code ran out", { ...started, codeExpiresAt: NOW - 1 }, "connect", "problem", "code_expired"],
+	[
+		"the person has not said what moves",
+		{ ...connected, scope: null },
+		"find",
+		"person",
+		"answer_questions",
+	],
 	["just connected", connected, "find", "agent", "finding_tools"],
 	["agent silent", { ...connected, agentLastSeenAt: NOW - 21 * MINUTE }, "find", "problem", "agent_quiet"],
 	[
@@ -88,7 +122,7 @@ const cases: ReadonlyArray<readonly [string, MigrationFacts, string, string, str
 				{ service: "api", liveSince: null },
 			],
 		},
-		"import",
+		"history",
 		"problem",
 		"agent_stuck",
 	],
@@ -102,41 +136,113 @@ const cases: ReadonlyArray<readonly [string, MigrationFacts, string, string, str
 	[
 		"stuck while the import is paused",
 		{ ...live(HOUR), importState: "paused", isStuck: true },
-		"import",
+		"history",
 		"wait",
 		"import_paused",
 	],
 	["nothing found", { ...connected, readFinishedAt: NOW }, "find", "problem", "no_tool_found"],
-	["plan ready", planned, "plan", "agent", "preparing_pull_request"],
-	["pull request open", { ...planned, ...sendPullRequest("open") }, "plan", "person", "merge_pull_request"],
+	["plan ready", planned, "live", "agent", "preparing_pull_request"],
+	["pull request open", { ...planned, ...sendPullRequest("open") }, "live", "person", "merge_pull_request"],
 	[
 		"pull request closed",
 		{ ...planned, ...sendPullRequest("closed") },
-		"plan",
+		"live",
 		"problem",
 		"pull_request_closed",
 	],
-	["merged", { ...planned, ...sendPullRequest("merged") }, "plan", "maple", "waiting_for_data"],
+	["merged", { ...planned, ...sendPullRequest("merged") }, "live", "maple", "waiting_for_data"],
 	[
 		"nothing came",
 		{ ...planned, ...sendPullRequest("merged", HOUR) },
-		"plan",
+		"live",
 		"problem",
 		"nothing_arrived",
 	],
-	["live, all sent", { ...live(HOUR), importState: "running" }, "import", "maple", "importing"],
-	["live, days missing", { ...live(HOUR), daysToUpload: 3 }, "import", "agent", "uploading"],
+	[
+		"some services live, the history not started",
+		{ ...live(HOUR), ...oneMissing, importApprovedAt: null },
+		"live",
+		"maple",
+		"services_going_live",
+	],
+	[
+		"went on without the last service",
+		{ ...live(HOUR), ...oneMissing, importApprovedAt: null, liveContinuedAt: NOW },
+		"history",
+		"person",
+		"choose_history",
+	],
+	[
+		"all live, the history not started",
+		{ ...live(HOUR), importApprovedAt: null },
+		"history",
+		"person",
+		"choose_history",
+	],
+	[
+		"all live, nothing to import",
+		{ ...live(HOUR), importApprovedAt: null, hasHistory: false, importState: "done" },
+		"check",
+		"wait",
+		"waiting_to_check",
+	],
+	[
+		"live data only",
+		{ ...imported(30 * HOUR), scope: "live", importApprovedAt: null },
+		"check",
+		"person",
+		"start_check",
+	],
+	["history only: no pull request is asked for", historyOnly, "history", "person", "choose_history"],
+	[
+		"history only, started",
+		{ ...historyOnly, importApprovedAt: NOW, daysToUpload: 3 },
+		"history",
+		"agent",
+		"uploading",
+	],
+	[
+		"history only, imported: nothing to wait for",
+		{ ...historyOnly, importApprovedAt: NOW, importState: "done" },
+		"check",
+		"person",
+		"start_check",
+	],
+	[
+		"history only, checked: alerts would never fire, and the old tools stay",
+		{
+			...historyOnly,
+			importApprovedAt: NOW,
+			importState: "done",
+			checkStartedAt: NOW,
+			checkFinishedAt: NOW,
+			alertsReadyToTurnOn: 3,
+		},
+		"check",
+		"done",
+		"finished",
+	],
+	["the check left something", { ...checked, leftToReview: 2 }, "check", "person", "review_check"],
+	[
+		"looked at what was left",
+		{ ...checked, leftToReview: 2, reviewedAt: NOW },
+		"remove",
+		"person",
+		"offer_removal",
+	],
+	["live, all sent", { ...live(HOUR), importState: "running" }, "history", "maple", "importing"],
+	["live, days missing", { ...live(HOUR), daysToUpload: 3 }, "history", "agent", "uploading"],
 	[
 		"the day of the switch is not over, also with a silent agent",
 		{ ...live(HOUR), nextDayAt: NOW + HOUR, agentLastSeenAt: NOW - 5 * HOUR },
-		"import",
+		"history",
 		"wait",
 		"waiting_for_last_day",
 	],
 	[
 		"days missing before the day of the switch",
 		{ ...live(HOUR), nextDayAt: NOW + HOUR, daysToUpload: 2 },
-		"import",
+		"history",
 		"agent",
 		"uploading",
 	],
@@ -150,21 +256,21 @@ const cases: ReadonlyArray<readonly [string, MigrationFacts, string, string, str
 				{ service: "api", liveSince: null },
 			],
 		},
-		"import",
+		"history",
 		"problem",
 		"service_silent",
 	],
 	[
 		"the day a late service brought to a finished import",
 		{ ...imported(3 * HOUR), nextDayAt: NOW + HOUR },
-		"import",
+		"history",
 		"wait",
 		"waiting_for_last_day",
 	],
 	[
 		"files come first",
 		{ ...live(HOUR), daysToUpload: 3, filesToImport: 2 },
-		"import",
+		"history",
 		"maple",
 		"importing",
 	],
@@ -177,13 +283,13 @@ const cases: ReadonlyArray<readonly [string, MigrationFacts, string, string, str
 				{ service: "api", liveSince: null },
 			],
 		},
-		"import",
+		"history",
 		"maple",
 		"services_going_live",
 	],
-	["no card", { ...live(HOUR), needsCard: true }, "import", "problem", "add_card"],
-	["paused", { ...live(HOUR), importState: "paused" }, "import", "wait", "import_paused"],
-	["failed", { ...live(HOUR), importState: "failed" }, "import", "problem", "import_failed"],
+	["no card", { ...live(HOUR), needsCard: true }, "history", "problem", "add_card"],
+	["paused", { ...live(HOUR), importState: "paused" }, "history", "wait", "import_paused"],
+	["failed", { ...live(HOUR), importState: "failed" }, "history", "problem", "import_failed"],
 	[
 		"a service stays silent",
 		{
@@ -193,30 +299,72 @@ const cases: ReadonlyArray<readonly [string, MigrationFacts, string, string, str
 				{ service: "api", liveSince: null },
 			],
 		},
-		"import",
+		"history",
 		"problem",
 		"service_silent",
+	],
+	[
+		"the import is done before the last service is live",
+		{ ...imported(HOUR), ...oneMissing, hasImportedHistory: true },
+		"history",
+		"maple",
+		"services_going_live",
 	],
 	["a day to go", imported(3 * HOUR), "check", "wait", "waiting_to_check"],
 	["a day later", imported(25 * HOUR), "check", "person", "start_check"],
 	[
+		"an hour to go with the history in Maple",
+		{ ...imported(HOUR / 2), hasImportedHistory: true },
+		"check",
+		"wait",
+		"waiting_to_check",
+	],
+	[
+		"an hour later with the history in Maple",
+		{ ...imported(HOUR), hasImportedHistory: true },
+		"check",
+		"person",
+		"start_check",
+	],
+	[
+		"the rest waits for a day of its data, also with a silent agent",
+		{ ...comparing, restReadyAt: NOW + HOUR, agentLastSeenAt: NOW - 5 * HOUR },
+		"check",
+		"wait",
+		"waiting_for_rest",
+	],
+	[
+		"the rest can be compared and the agent is gone",
+		{ ...comparing, restReadyAt: NOW - HOUR, agentLastSeenAt: NOW - 5 * HOUR },
+		"check",
+		"person",
+		"start_check",
+	],
+	[
+		"the agent is back for the rest",
+		{ ...comparing, restReadyAt: NOW - HOUR },
+		"check",
+		"agent",
+		"checking",
+	],
+	[
 		"days missing after a late service",
 		{ ...imported(3 * HOUR), daysToUpload: 1 },
-		"import",
+		"history",
 		"agent",
 		"uploading",
 	],
 	[
 		"files left after a late service",
 		{ ...imported(3 * HOUR), filesToImport: 1 },
-		"import",
+		"history",
 		"maple",
 		"importing",
 	],
 	[
 		"a card for the days of a late service",
 		{ ...imported(3 * HOUR), filesToImport: 1, needsCard: true },
-		"import",
+		"history",
 		"problem",
 		"add_card",
 	],
@@ -276,6 +424,9 @@ describe("nextStepOf", () => {
 
 	it("says when the check can start", () => {
 		expect(nextStepOf(imported(3 * HOUR), NOW).until).toBe(NOW + 21 * HOUR)
+		// One full hour after the switch: 11:30 is followed by the hour from 12:00 to 13:00.
+		const withHistory = { ...imported(HOUR / 2), hasImportedHistory: true }
+		expect(nextStepOf(withHistory, NOW).until).toBe(NOW + HOUR)
 	})
 
 	it("says when the last day can be sent", () => {
@@ -316,7 +467,7 @@ describe("nextStepOf", () => {
 					{ service: "api", liveSince: null },
 				],
 			}
-			expect(nextStepOf(facts, NOW)).toMatchObject({ step: "import", code: "merge_pull_request" })
+			expect(nextStepOf(facts, NOW)).toMatchObject({ step: "history", code: "merge_pull_request" })
 		})
 
 		it("is not finished while a removal is open", () => {

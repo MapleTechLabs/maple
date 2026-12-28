@@ -29,9 +29,10 @@ You are comparing Maple with the old tools. (Step: check, turn: agent.)
 
 ### Do now
 
-1. Compare what is not compared yet (3 items): \`get_migration\` lists them. For each one read the numbers from the old tool, for the last 24 full hours, and hand them to \`compare_migration_item\`. Send what the old tool shows, also when you think it is wrong: Maple works out its own numbers and decides whether they match.
-2. 1 item differs. Find the cause in the order the answer of \`compare_migration_item\` lists, repair the object in Maple and compare it again. If the difference is right, or you can't repair it, compare it once more with \`note\` saying why in one line. The person can then accept it.
-3. When every item is moved and compared: Call \`finish_migration_check\`, with one line on what still differs and why in \`summary\`.
+1. Compare what is not compared yet (3 items): \`get_migration\` lists them. Read the numbers of each from the old tool and hand them to \`compare_migration_item\`. Send what the old tool shows, also when you think it is wrong: Maple works out its own numbers and decides whether they match.
+2. Compare the last 7 days up to the last full hour, but not from before 2026-12-18T12:00:00.000Z: since then both tools hold the same live data.
+3. 1 item differs. Find the cause in the order the answer of \`compare_migration_item\` lists, repair the object in Maple and compare it again. If the difference is right, or you can't repair it, compare it once more with \`note\` saying why in one line, in the same words for every item with the same cause. The person then decides about them together.
+4. When every item is moved and compared: If the person keeps dashboards, alerts or monitors as code with Terraform, Pulumi or Alchemy, bring what you made in Maple into that code in a pull request of its own, as the guide says under Infrastructure as code. If only other infrastructure is in code, ask whether they want that. If something in this migration was wrong, unclear or took long and you have not reported it yet, do it with \`report_migration_problem\`, also when you solved it. Call \`finish_migration_check\`, with one line on what still differs and why in \`summary\`.
 
 The person follows the migration at https://app.maple.test/migration"
 `;
@@ -68,14 +69,16 @@ You are comparing Maple with the old tools. (Step: check, turn: agent.)
 
 ### Do now
 
-1. Compare what is not compared yet (3 items): \`get_migration\` lists them. For each one read the numbers from the old tool, for the last 24 full hours, and hand them to \`compare_migration_item\`. Send what the old tool shows, also when you think it is wrong: Maple works out its own numbers and decides whether they match.
-2. 1 item differs. Find the cause in the order the answer of \`compare_migration_item\` lists, repair the object in Maple and compare it again. If the difference is right, or you can't repair it, compare it once more with \`note\` saying why in one line. The person can then accept it.
-3. When every item is moved and compared: Call \`finish_migration_check\`, with one line on what still differs and why in \`summary\`.
+1. Compare what is not compared yet (3 items): \`get_migration\` lists them. Read the numbers of each from the old tool and hand them to \`compare_migration_item\`. Send what the old tool shows, also when you think it is wrong: Maple works out its own numbers and decides whether they match.
+2. Compare the last 7 days up to the last full hour, but not from before 2026-12-18T12:00:00.000Z: since then both tools hold the same live data.
+3. 1 item differs. Find the cause in the order the answer of \`compare_migration_item\` lists, repair the object in Maple and compare it again. If the difference is right, or you can't repair it, compare it once more with \`note\` saying why in one line, in the same words for every item with the same cause. The person then decides about them together.
+4. When every item is moved and compared: If the person keeps dashboards, alerts or monitors as code with Terraform, Pulumi or Alchemy, bring what you made in Maple into that code in a pull request of its own, as the guide says under Infrastructure as code. If only other infrastructure is in code, ask whether they want that. If something in this migration was wrong, unclear or took long and you have not reported it yet, do it with \`report_migration_problem\`, also when you solved it. Call \`finish_migration_check\`, with one line on what still differs and why in \`summary\`.
 
 The person follows the migration at https://app.maple.test/migration
 
 ### So far
 
+- Moves: both
 - Tools: "Sentry" (read)
 - Services: 1 service, 1 live in Maple
 - Items, sentry: 1 alert, 1 created, 0 not decided, 0 can't move, 0 left out; 0 match, 0 differ, 0 accepted

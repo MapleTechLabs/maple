@@ -78,7 +78,7 @@ const migrationRow = (h: H, migration: V2MigrationSummary, timeZone: string) => 
 				mark:
 					tool === undefined || migration.tools.length > 1
 						? Icon(h, "LayersIcon", { size: 16, className: "shrink-0" })
-						: ToolMark(h, tool.id),
+						: ToolMark(h, tool.id, tool.name),
 				name: names === "" ? "No tool found yet" : names,
 				detail:
 					migration.items_created === 0

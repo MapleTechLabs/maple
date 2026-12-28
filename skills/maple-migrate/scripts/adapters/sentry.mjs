@@ -282,6 +282,8 @@ const newerList = (ctx, path) =>
 		throw error
 	})
 
+const countOfWidgets = (widgets) => (widgets?.length ? `${widgets.length} ${widgets.length === 1 ? "widget" : "widgets"}` : undefined)
+
 const definitionsOf = async (ctx) => {
 	const items = []
 	for (const { id, title, prebuiltId } of await all(ctx, "dashboards/", { per_page: "100" })) {
@@ -291,6 +293,7 @@ const definitionsOf = async (ctx) => {
 			source_id: id,
 			source_url: `${ctx.env.SENTRY_URL}/organizations/${ctx.env.SENTRY_ORG}/dashboard/${id}/`,
 			name: title,
+			detail: countOfWidgets(definition.widgets),
 			definition,
 			...(prebuiltId ? { state: "skipped", reason: "Comes with Sentry. Nobody in the organization made it." } : undefined),
 		})

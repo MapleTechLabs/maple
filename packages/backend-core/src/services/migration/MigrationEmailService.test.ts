@@ -5,12 +5,14 @@ import { Database } from "@maple/backend-platform/DatabaseLive"
 import { EmailDeliveryError, EmailService } from "@maple/backend-platform/EmailService"
 import { testEnvLayer } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
-import { MigrationDays, MigrationFiles, Migrations, MigrationServices } from "@maple/db/tables"
 import {
-	MIGRATION_CHECK_AFTER_MS,
-	MIGRATION_SERVICE_SILENT_MS,
-	NOT_LIVE_YET,
-} from "@maple/domain/migration/model"
+	MigrationDays,
+	MigrationFiles,
+	MigrationItems,
+	Migrations,
+	MigrationServices,
+} from "@maple/db/tables"
+import { MIGRATION_SERVICE_SILENT_MS, NOT_LIVE_YET } from "@maple/domain/migration/model"
 import { DEFAULT_RETENTION_DAYS } from "@maple/domain/retention"
 import { Array as Arr, Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
@@ -22,7 +24,8 @@ const freshDb = useFreshTestDb()
 const LIVE_AT = Date.UTC(2026, 11, 9, 14, 40)
 const HOUR_MS = 3_600_000
 const LIVE = { traces: LIVE_AT, logs: LIVE_AT, metrics: LIVE_AT }
-const CHECK_AT = LIVE_AT + MIGRATION_CHECK_AFTER_MS
+/** The first full hour after the switch is over. */
+const CHECK_AT = Date.UTC(2026, 11, 9, 16)
 const SILENT_AT = LIVE_AT + MIGRATION_SERVICE_SILENT_MS + 1
 
 const makeWorld = (
@@ -153,7 +156,7 @@ const CHECK = "One prompt left · Acme"
 const SILENT = "web sends nothing · Acme"
 
 describe("MigrationEmailService", () => {
-	it.effect("mails the arrived history once, then the check a day after the first live data", () => {
+	it.effect("mails the arrived history once, then the check after an hour of live data", () => {
 		const world = makeWorld()
 		return Effect.gen(function* () {
 			yield* seed(LIVE_AT + HOUR_MS)
@@ -165,7 +168,7 @@ describe("MigrationEmailService", () => {
 			assert.include(html, "Migration of Acme")
 			// Half of the file's records were imported.
 			assert.include(html, "1.0 GB, 1 day")
-			assert.include(html, "Compare from 10 December, 14:40 UTC")
+			assert.include(html, "Compare from 9 December, 16:00 UTC")
 			assert.include(html, ">Under $1<")
 
 			assert.strictEqual(yield* at(CHECK_AT - 1), CHECK_AT)
@@ -182,12 +185,106 @@ describe("MigrationEmailService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
+	it.effect("mails once that the history arrived when only the history moves", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seed(LIVE_AT + HOUR_MS, {
+				services: { api: NOT_LIVE_YET },
+				migration: { scope: "history", importState: "running", importFinishedAt: null },
+			})
+			assert.isNull(yield* sendDue)
+			assert.deepStrictEqual(subjects(world), [])
+			yield* setMigration({ importState: "done" })
+			assert.isNull(yield* sendDue)
+			assert.isNull(yield* sendDue)
+			assert.deepStrictEqual(subjects(world), [HISTORY])
+			assert.include(world.sent[0]?.html ?? "", "Let your agent compare it")
+			assert.isNull(yield* at(CHECK_AT))
+			assert.lengthOf(world.sent, 1)
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("mails that the history is in also when Maple had all of it already", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seed(LIVE_AT + HOUR_MS, {
+				services: { api: NOT_LIVE_YET },
+				migration: { scope: "history" },
+			})
+			yield* Database.use((database) =>
+				database.execute((db) =>
+					db.run(
+						PG.update(MigrationFiles)
+							.set({ importedRecords: 0, cutRecords: 1000 })
+							.where(($) => [$.orgId.eq(ORG)]),
+					),
+				),
+			)
+			yield* sendDue
+			assert.deepStrictEqual(subjects(world), [HISTORY])
+		}).pipe(Effect.provide(world.layer))
+	})
+
 	it.effect("sends each email once when two pollers run at the same time", () => {
 		const world = makeWorld()
 		return Effect.gen(function* () {
 			yield* seed(CHECK_AT)
 			yield* Effect.all([sendDue, sendDue, sendDue], { concurrency: "unbounded" })
-			assert.sameMembers(subjects(world), [HISTORY, CHECK])
+			// The history arrived so late that the check can start: one email says both.
+			assert.deepStrictEqual(subjects(world), [HISTORY])
+			assert.include(world.sent[0]?.html ?? "", "Follow https://maple.dev/migrate.md")
+			assert.include(world.sent[0]?.html ?? "", "1.0 GB, 1 day")
+			assert.deepInclude(yield* migrationRow(), { historyEmailAt: CHECK_AT, checkEmailAt: CHECK_AT })
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("asks for the check after a day when no history was imported", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seed(LIVE_AT + HOUR_MS)
+			yield* Database.use((database) =>
+				database.execute((db) =>
+					db.run(PG.deleteFrom(MigrationDays).where(($) => [$.orgId.eq(ORG)])),
+				),
+			)
+			const dayLater = LIVE_AT + 24 * HOUR_MS
+			assert.strictEqual(yield* sendDue, dayLater)
+			assert.isNull(yield* at(dayLater))
+			assert.include(subjects(world), CHECK)
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("asks again once what had to wait for its data can be compared", () => {
+		const world = makeWorld()
+		const restAt = LIVE_AT + 24 * HOUR_MS
+		return Effect.gen(function* () {
+			yield* seed(CHECK_AT, { migration: { checkStartedAt: CHECK_AT, agentLastSeenAt: CHECK_AT } })
+			yield* Database.use((database) =>
+				database.execute((db) =>
+					db.run(
+						PG.insertInto(MigrationItems).values({
+							id: "item",
+							orgId: ORG,
+							migrationId: MIGRATION,
+							tool: "sentry",
+							kind: "dashboard",
+							sourceId: "1",
+							name: "Hosts",
+							state: "created",
+							mapleId: "dashboard",
+							checkState: "unchecked",
+							checkAfter: restAt,
+							createdAt: CHECK_AT,
+							updatedAt: CHECK_AT,
+						}),
+					),
+				),
+			)
+			assert.strictEqual(yield* sendDue, restAt)
+			assert.deepStrictEqual(subjects(world), [])
+			assert.isNull(yield* at(restAt))
+			assert.isNull(yield* sendDue)
+			assert.deepStrictEqual(subjects(world), [CHECK])
 		}).pipe(Effect.provide(world.layer))
 	})
 
@@ -195,10 +292,11 @@ describe("MigrationEmailService", () => {
 		const world = makeWorld()
 		return Effect.gen(function* () {
 			yield* seed(LIVE_AT + HOUR_MS, { services: { api: LIVE, web: NOT_LIVE_YET } })
-			assert.strictEqual(yield* sendDue, SILENT_AT)
+			assert.strictEqual(yield* sendDue, CHECK_AT)
+			assert.strictEqual(yield* at(CHECK_AT), SILENT_AT)
 			assert.strictEqual(yield* at(SILENT_AT - 1), SILENT_AT)
 			assert.deepStrictEqual(subjects(world), [HISTORY])
-			assert.strictEqual(yield* at(SILENT_AT), CHECK_AT)
+			assert.isNull(yield* at(SILENT_AT))
 			yield* sendDue
 			assert.deepStrictEqual(subjects(world), [HISTORY, SILENT])
 			const html = world.sent[1]?.html ?? ""
@@ -221,7 +319,7 @@ describe("MigrationEmailService", () => {
 			assert.isNull(yield* sendDue)
 			assert.deepStrictEqual(subjects(world), [SILENT])
 			yield* setMigration({ importState: "done" })
-			assert.strictEqual(yield* sendDue, CHECK_AT)
+			assert.isNull(yield* sendDue)
 			assert.deepStrictEqual(subjects(world), [SILENT, HISTORY])
 		}).pipe(Effect.provide(world.layer))
 	})
@@ -255,7 +353,7 @@ describe("MigrationEmailService", () => {
 		const world = makeWorld()
 		return Effect.gen(function* () {
 			yield* seed(LIVE_AT + HOUR_MS, { services: { api: LIVE, web: NOT_LIVE_YET } })
-			assert.strictEqual(yield* sendDue, SILENT_AT)
+			assert.strictEqual(yield* sendDue, CHECK_AT)
 			yield* Database.use((database) =>
 				database.execute((db) =>
 					db.run(
@@ -265,12 +363,12 @@ describe("MigrationEmailService", () => {
 					),
 				),
 			)
-			assert.strictEqual(yield* at(SILENT_AT), CHECK_AT)
-			assert.deepStrictEqual(subjects(world), [HISTORY])
+			assert.isNull(yield* at(SILENT_AT))
+			assert.deepStrictEqual(subjects(world), [HISTORY, CHECK])
 		}).pipe(Effect.provide(world.layer))
 	})
 
-	it.effect("asks for the check a day after the last service went live", () => {
+	it.effect("asks for the check after an hour of the last service that went live", () => {
 		const world = makeWorld()
 		const later = LIVE_AT + 5 * HOUR_MS
 		return Effect.gen(function* () {

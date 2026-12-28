@@ -374,6 +374,7 @@ export const McpToolOutputs = {
 	report_migration_tools: MigrationReportOutput,
 	report_migration_services: MigrationReportOutput,
 	link_migration_items: MigrationReportOutput,
+	update_migration: MigrationReportOutput,
 	report_migration_pull_request: MigrationReportOutput,
 	report_migration_problem: MigrationReportOutput,
 	compare_migration_item: CompareMigrationItemOutput,

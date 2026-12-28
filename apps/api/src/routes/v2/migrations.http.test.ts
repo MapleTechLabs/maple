@@ -261,9 +261,13 @@ it("a person starts a migration, their agent can read it but not start or change
 		expect(prompt.code).toMatch(/^maple_mg_/)
 
 		const agent = await signInCli(prompt.code)
-		expect((await current(agent.token))?.next_step.code).toBe("finding_tools")
+		expect((await current(agent.token))?.next_step.code).toBe("answer_questions")
 		// A runner that waits only reads, and that shows that its agent is at work.
-		await executeSql(testDb, "update migrations set agent_last_seen_at = now() - interval '1 hour'", [])
+		await executeSql(
+			testDb,
+			"update migrations set scope = 'both', agent_last_seen_at = now() - interval '1 hour'",
+			[],
+		)
 		expect((await current(token))?.next_step.code).toBe("agent_quiet")
 		expect((await current(agent.token))?.next_step.code).toBe("finding_tools")
 		expect((await request("POST", "/v2/migrations", agent.token)).status).toBe(403)

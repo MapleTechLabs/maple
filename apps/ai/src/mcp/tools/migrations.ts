@@ -1,11 +1,13 @@
 import { Array as Arr, Clock, Effect, Number as Num, Option, Schema } from "effect"
 import type { V2Migration } from "@maple/domain/http/v2"
 import {
+	MIGRATION_CHECK_DAYS,
 	MIGRATION_ITEMS_PER_REPORT,
 	MIGRATION_DAY_MS,
 	MIGRATION_NAME_MAX,
 	MIGRATION_SERVICES_MAX,
 	MIGRATION_TOOLS_MAX,
+	MigrationScope,
 	READY_MIGRATION_TOOLS,
 	type MigrationConflictError,
 	type MigrationInvalidError,
@@ -304,6 +306,31 @@ export function registerMigrationTools(server: McpToolRegistrar) {
 
 	server.define({
 		...common,
+		name: "update_migration",
+		title: "Update Migration",
+		description: `Pass on what the person decided in your chat, one of the two per call. scope: what moves. both, live (new data only, no import) or history (import only, no change to their code). They can change it until the import starts. import: pause holds back what is not imported yet, resume goes on, also after the import stopped. Only the person can start the import, on the migration page. ${OPEN_MIGRATION}`,
+		parameters: Schema.Struct({
+			scope: Schema.optional(Schema.NullOr(MigrationScope)).annotate({
+				description: "What moves, as the person said",
+			}),
+			import: Schema.optional(Schema.NullOr(Schema.Literals(["pause", "resume"]))).annotate({
+				description: "Only when the person asks for it, or resume once you solved why it stopped",
+			}),
+		}),
+		phrases: ["Passing on your decision"],
+		handler: Effect.fn("McpTool.updateMigration")(function* (params) {
+			return yield* report(
+				"update_migration",
+				params.scope == null ? "import" : "scope",
+				"Passed on.",
+				(migrations, orgId) => migrations.reportDecision(orgId, params),
+			)
+		}),
+		render: renderReport,
+	})
+
+	server.define({
+		...common,
 		name: "report_migration_tools",
 		title: "Report Migration Tools",
 		description: `Report the observability tools the code sends data to today. Report a tool as found when you see it in the code and as skipped when it stays out. The runner reports needs_access, reading and read by itself, don't send those while you use it. Send finished true with the last one. Maple has adapters for ${Arr.join(READY_MIGRATION_TOOLS, ", ")}; you write one for any other tool. ${OPEN_MIGRATION}`,
@@ -344,7 +371,7 @@ export function registerMigrationTools(server: McpToolRegistrar) {
 		...common,
 		name: "report_migration_services",
 		title: "Report Migration Services",
-		description: `Report the services that move to Maple: the service.name each sends under, what it runs on and which tools it sends to today. Maple watches each for its first live data and ends its history import there, so the name must be the one it really sends. ${OPEN_MIGRATION}`,
+		description: `Report the services that move to Maple: the service.name each sends under, what it runs on, which repository it is in and which tools it sends to today. Maple watches each for its first live data and ends its history import there, so the name must be the one it really sends. ${OPEN_MIGRATION}`,
 		parameters: Schema.Struct({
 			services: P.json(
 				Schema.Array(MigrationServiceReport),
@@ -367,7 +394,7 @@ export function registerMigrationTools(server: McpToolRegistrar) {
 		...common,
 		name: "link_migration_items",
 		title: "Link Migration Items",
-		description: `Report the dashboards, alerts, SLOs, uptime monitors and issues the old tools hold, and what became of each. Make an item's equal first (create_dashboard, create_alert_rule with enabled false, manage_slo, manage_uptime_monitor), then link it here as created with its maple_id. Maple checks that it exists. Its tool must be reported before. ${OPEN_MIGRATION}`,
+		description: `Report the dashboards, alerts, SLOs, uptime monitors, issues and anything else the old tools hold (kind other, with kind_name), and what became of each. Make an item's equal first (create_dashboard, create_alert_rule with enabled false, manage_slo, manage_uptime_monitor), then link it here as created with its maple_id. Maple checks that it exists. Its tool must be reported before. ${OPEN_MIGRATION}`,
 		parameters: Schema.Struct({
 			items: P.json(
 				Schema.Array(MigrationItemReport),
@@ -435,7 +462,7 @@ export function registerMigrationTools(server: McpToolRegistrar) {
 		...common,
 		name: "compare_migration_item",
 		title: "Compare Migration Item",
-		description: `Compare a dashboard, alert, SLO or monitor you made in Maple with its original, once both tools hold a day of the same live data. Send what the old tool shows from \`from\` to \`to\`; Maple works out its own numbers for the same period and decides whether they match. ${MATCH_RULE} dashboard: one number per widget. A widget with one number: that number. A chart with one line: the total of the period when it counts something, else the average, also for a line worked out from other queries. A table or a chart with several lines: how many rows or lines, or null to only check that it runs. alert: fired, how often it fired, and last_value if you have it. slo: attainment in percent. monitor: interval_seconds. When it differs, repair the object in Maple and compare again; if the difference is right, say why in \`note\`. ${OPEN_MIGRATION}`,
+		description: `Compare a dashboard, alert, SLO or monitor you made in Maple with its original, over the last ${MIGRATION_CHECK_DAYS} days, or as far back as both tools hold its data: the imported history and the live data together. An item whose data has no imported history has to wait for a day of live data; the answer says until when. Send what the old tool shows from \`from\` to \`to\`; Maple works out its own numbers for the same period and decides whether they match. ${MATCH_RULE} dashboard: one number per widget. A widget with one number: that number. A chart with one line: the total of the period when it counts something, else the average, also for a line worked out from other queries. A PromQL chart with one line: always the average of its points. A table or a chart with several lines: how many rows or lines, or null to only check that it runs. When \`from\` lies in the imported history, send the same for the last hour alone in \`expected_last_hour\`: it shows whether the live data is right. alert: fired, how often it fired (from warning to critical while open counts once), and last_value if you have it. slo: attainment in percent. monitor: interval_seconds, for a cron schedule the seconds between its next two runs. When it differs, repair the object in Maple and compare again; if the difference is right, say why in \`note\`. ${OPEN_MIGRATION}`,
 		parameters: Schema.Struct({
 			tool: MigrationItemReport.fields.tool,
 			kind: Schema.Literals(["dashboard", "alert", "slo", "monitor"]).annotate({
@@ -446,11 +473,15 @@ export function registerMigrationTools(server: McpToolRegistrar) {
 			}),
 			from: P.timestamp("Start of the compared period"),
 			to: P.timestamp(
-				`End of the compared period, at most ${COMPARE_DAYS_MAX} days later. The last 24 full hours are best`,
+				`End of the compared period, at most ${COMPARE_DAYS_MAX} days later. The last full hour is best`,
 			),
 			expected: P.json(
 				Schema.Array(MigrationExpectedValue),
 				'What the old tool shows, such as [{"name":"Requests","value":1940000}]. Name every widget of a dashboard',
+			),
+			expected_last_hour: P.optionalJson(
+				Schema.Array(MigrationExpectedValue),
+				"dashboard: what the old tool shows for the last hour before `to` alone, with the same names. Needed when `from` lies in the imported history. Matches a bit less strictly",
 			),
 			note: MigrationComparisonNote,
 		}),
@@ -491,7 +522,15 @@ export function registerMigrationTools(server: McpToolRegistrar) {
 					sourceId: params.source_id,
 				})
 				.pipe(Effect.catchTags(refused))
-			const parts = yield* compareItem(found, period, params.expected)
+			const parts = yield* compareItem(found, {
+				period,
+				expected: params.expected,
+				expectedLastHour: params.expected_last_hour,
+				periodToCheck: (signals) =>
+					migrations
+						.periodToCheck(tenant.orgId, found, { ...period, signals })
+						.pipe(Effect.catchTags(refused)),
+			})
 			const { migration, item } = yield* migrations
 				.recordComparison(tenant.orgId, {
 					itemId: found.id,

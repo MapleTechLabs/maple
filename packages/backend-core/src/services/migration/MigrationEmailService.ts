@@ -19,15 +19,24 @@ import {
 	Array as Arr,
 	Clock,
 	Context,
+	DateTime,
 	Effect,
 	Layer,
 	Number as Num,
 	Order,
 	Predicate,
+	Record as Rec,
 	String as Str,
 } from "effect"
-import { checkEmail, historyEmail, importFailedEmail, serviceSilentEmail } from "./migration-emails"
-import { loadMigrationParts, toMigrationSummary } from "./migration-view"
+import {
+	arrivedAndCheckEmail,
+	checkEmail,
+	historyEmail,
+	importFailedEmail,
+	serviceSilentEmail,
+	utcTime,
+} from "./migration-emails"
+import { hasImportedHistory, loadMigrationParts, toMigrationSummary } from "./migration-view"
 
 /** Whom an email goes to, from Clerk. */
 export class MigrationEmailRecipient extends Context.Service<
@@ -54,6 +63,9 @@ export class MigrationEmailRecipient extends Context.Service<
 
 type EmailColumn = "historyEmailAt" | "checkEmailAt" | "silentEmailAt"
 
+const columnsAt = (columns: ReadonlyArray<EmailColumn>, at: number | null) =>
+	Rec.fromEntries(Arr.map(columns, (column) => [column, at]))
+
 /** When the address could not be looked up or the provider did not take an email: then at the latest. */
 const TRY_AGAIN_MS = Num.multiply(15, 60_000)
 
@@ -78,19 +90,19 @@ export class MigrationEmailService extends Context.Service<
 		const dbExecute = makeDbExecute(database, "MigrationEmailService", unavailable("postgres"))
 		const appUrl = Str.replace(/\/+$/, "")(env.MAPLE_APP_BASE_URL)
 
-		/** Answers when to try again, or null. */
+		/** Claims its columns together. Answers when to try again, or null. */
 		const send = Effect.fn("MigrationEmailService.send")(function* (
 			migration: MigrationRow,
-			column: EmailColumn,
+			columns: Arr.NonEmptyReadonlyArray<EmailColumn>,
 			content: Omit<MigrationEmailProps, "orgName">,
 		) {
 			yield* Effect.annotateCurrentSpan({
 				"maple.org_id": migration.orgId,
 				"maple.migration.id": migration.id,
-				"maple.migration.email_kind": column,
+				"maple.migration.email_kind": Arr.join(columns, ","),
 			})
 			const claimedAt = yield* Clock.currentTimeMillis
-			const claim: PG.UpdateSetOf<typeof Migrations> = { [column]: claimedAt }
+			const claim: PG.UpdateSetOf<typeof Migrations> = columnsAt(columns, claimedAt)
 			const claimed = yield* dbExecute((db) =>
 				db.run(
 					PG.update(Migrations)
@@ -98,7 +110,7 @@ export class MigrationEmailService extends Context.Service<
 						.where(($) => [
 							$.orgId.eq(migration.orgId),
 							$.id.eq(migration.id),
-							$[column].isNull(),
+							...Arr.map(columns, (column) => $[column].isNull()),
 							$.finishedAt.isNull(),
 							$.stoppedAt.isNull(),
 							// Asked again: it may have been paused since it was read.
@@ -109,7 +121,7 @@ export class MigrationEmailService extends Context.Service<
 			)
 			yield* Effect.annotateCurrentSpan({ "maple.migration.email_claimed": claimed.length > 0 })
 			if (claimed.length === 0) return null
-			const unclaim: PG.UpdateSetOf<typeof Migrations> = { [column]: null }
+			const unclaim: PG.UpdateSetOf<typeof Migrations> = columnsAt(columns, null)
 			const deliver = Effect.gen(function* () {
 				const to = yield* recipient.verifiedEmail(migration.createdBy, migration.orgId)
 				if (to === null) {
@@ -138,7 +150,7 @@ export class MigrationEmailService extends Context.Service<
 									.where(($) => [
 										$.orgId.eq(migration.orgId),
 										$.id.eq(migration.id),
-										$[column].eq(claimedAt),
+										...Arr.map(columns, (column) => $[column].eq(claimedAt)),
 									]),
 							),
 						)
@@ -169,41 +181,73 @@ export class MigrationEmailService extends Context.Service<
 			const parts = yield* dbExecute((db) => loadMigrationParts(db, orgId, [id]))
 			const kept = yield* retention.get(orgId).pipe(Effect.mapError(unavailable("retention")))
 			const summary = toMigrationSummary(migration, parts, kept.days, now)
-			const { code } = summary.next_step
+			const { code, until } = summary.next_step
 			const services = movingServices(parts.services)
 			const liveAt = firstLiveAt(services)
-			const checkAt = checkReadyAt(services)
+			const checkAt = checkReadyAt({
+				services,
+				hasImportedHistory: hasImportedHistory(migration, parts.uploadedDays),
+			})
 
 			if (migration.importState === "failed") {
 				return migration.silentEmailAt === null
-					? yield* send(migration, "silentEmailAt", importFailedEmail(migration, appUrl))
+					? yield* send(migration, ["silentEmailAt"], importFailedEmail(migration, appUrl))
 					: null
 			}
-			if (migration.checkStartedAt !== null || liveAt === null || checkAt === null) return null
+			// The email is due a second time once the items that had to wait can be compared.
+			if (migration.checkStartedAt !== null) {
+				if (code === "waiting_for_rest" && until !== null) {
+					return DateTime.toEpochMillis(DateTime.makeUnsafe(until))
+				}
+				return code === "start_check" && migration.checkEmailAt === null
+					? yield* send(migration, ["checkEmailAt"], checkEmail(appUrl))
+					: null
+			}
+			if (migration.scope === "history") {
+				if (code !== "start_check" || migration.historyEmailAt !== null) return null
+				const arrived = historyEmail(parts, summary, "Let your agent compare it", appUrl)
+				return arrived === null ? null : yield* send(migration, ["historyEmailAt"], arrived)
+			}
+			if (liveAt === null || checkAt === null) return null
 			// A silent service may be what the import waits for, so only the others need its end.
 			const isImported = migration.importState === "done"
 			// A service that went live late can add days to an import that was done.
 			const hasMore =
-				summary.next_step.step === "import" &&
+				summary.next_step.step === "history" &&
 				code !== "service_silent" &&
+				code !== "services_going_live" &&
 				code !== "merge_pull_request"
 			// Another tool may be found after the import: its history is still to come.
 			const isAllRead = migration.readFinishedAt !== null
-			const history =
+			const asksForCheck = code === "start_check" && migration.checkEmailAt === null
+			const arrived =
 				isImported && isAllRead && !hasMore && migration.historyEmailAt === null
-					? historyEmail(parts, summary, checkAt > now ? checkAt : null, appUrl)
+					? historyEmail(
+							parts,
+							summary,
+							checkAt > now ? `Compare from ${utcTime(checkAt)}` : null,
+							appUrl,
+						)
 					: null
-			const historyAgainAt = history === null ? null : yield* send(migration, "historyEmailAt", history)
+			// Often the check can start as soon as the history is in: one email then, not two at once.
+			const isBoth = arrived !== null && asksForCheck
+			const history = isBoth ? arrivedAndCheckEmail(arrived, appUrl) : arrived
+			const historyAgainAt =
+				history === null
+					? null
+					: yield* send(
+							migration,
+							isBoth ? ["historyEmailAt", "checkEmailAt"] : ["historyEmailAt"],
+							history,
+						)
 			// Also while the agent still sends days, which the step says first.
 			const silent = silentServiceOf({ services, pullRequests: parts.pullRequests }, now)
 			const silentAgainAt =
 				silent !== null && migration.silentEmailAt === null
-					? yield* send(migration, "silentEmailAt", serviceSilentEmail(parts, silent, appUrl))
+					? yield* send(migration, ["silentEmailAt"], serviceSilentEmail(parts, silent, appUrl))
 					: null
 			const checkAgainAt =
-				code === "start_check" && migration.checkEmailAt === null
-					? yield* send(migration, "checkEmailAt", checkEmail(appUrl))
-					: null
+				asksForCheck && !isBoth ? yield* send(migration, ["checkEmailAt"], checkEmail(appUrl)) : null
 
 			const isMissing = Arr.some(services, (service) => service.liveSince === null)
 			const ahead = Arr.filter(

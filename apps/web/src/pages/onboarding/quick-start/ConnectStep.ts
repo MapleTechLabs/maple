@@ -299,7 +299,7 @@ const MigrateSwitch = (h: H, isOn: boolean) =>
 		id: "quick-start-migrate",
 		label: "Move over from my current tools too",
 		description:
-			"Dashboards, alerts, issues and history, from any tool. You see the plan before anything is imported.",
+			"Dashboards, alerts, issues and history, from any tool. You see the price before anything is imported.",
 		isChecked: isOn,
 		onToggle: QuickStartMessage.ToggledMigrating(),
 		framed: true,
@@ -308,7 +308,7 @@ const MigrateSwitch = (h: H, isOn: boolean) =>
 		HStack(h, { gap: "4", wrap: true }).children(
 			Arr.map(MIGRATE_TOOLS, ([tool, name]) =>
 				HStack(h, { gap: "1.5", align: "center", as: "span", className: "text-xs" }).children(
-					ToolMark(h, tool),
+					ToolMark(h, tool, name),
 					name,
 				),
 			),

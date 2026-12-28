@@ -283,6 +283,57 @@ export const prepareRawSql = Effect.fn("RawSql.prepare")(function* (input: Prepa
 	} satisfies PreparedRawSql
 })
 
+/** One evaluation window of an alert, and the moment that names it in the result. */
+export interface RawSqlCheckWindow {
+	readonly atSeconds: number
+	readonly startTime: string
+	readonly endTime: string
+}
+
+/** Stand in for the window's times, so the query is prepared once and not per window. */
+const CHECK_START = "maple_check_start"
+const CHECK_END = "maple_check_end"
+/** Windows one statement answers. A statement costs about the same for one as for all of these. */
+const CHECKS_PER_STATEMENT = 100
+/** What a branch adds around the query, rounded up. */
+const CHECK_BRANCH_LENGTH = 100
+
+/**
+ * Evaluates an alert query over up to `perStatement` windows in one statement, each row naming its
+ * window in `maple_check`. Every branch is the statement the scheduler would run for that window.
+ */
+export const prepareRawSqlChecks = Effect.fn("RawSql.prepareChecks")(function* (
+	input: Pick<PrepareRawSqlInput, "sql" | "orgId" | "granularitySeconds">,
+) {
+	const { sql } = yield* prepareRawSql({
+		...input,
+		startTime: CHECK_START,
+		endTime: CHECK_END,
+		workload: "alert",
+		wholeRange: true,
+	})
+	const branchLength = Num.sum(sql.length, CHECK_BRANCH_LENGTH)
+	const perStatement = Num.clamp(Math.floor(Num.divideUnsafe(MAX_EXPANDED_RAW_SQL_LENGTH, branchLength)), {
+		minimum: 1,
+		maximum: CHECKS_PER_STATEMENT,
+	})
+	const statementOver = (windows: ReadonlyArray<RawSqlCheckWindow>) =>
+		makePreparedRawSqlSql(
+			Arr.join(
+				Arr.map(windows, ({ atSeconds, startTime, endTime }) => {
+					const statement = replaceAllLiteral(
+						replaceAllLiteral(sql, CHECK_START, startTime),
+						CHECK_END,
+						endTime,
+					)
+					return `SELECT ${atSeconds} AS maple_check, * FROM (\n${statement}\n)`
+				}),
+				"\nUNION ALL\n",
+			),
+		)
+	return { perStatement, statementOver }
+})
+
 const encodeJsonOption = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown))
 
 const rawSqlResultLimitError = (rows: ReadonlyArray<Record<string, unknown>>): string | null => {
@@ -310,7 +361,7 @@ const rawSqlResultLimitError = (rows: ReadonlyArray<Record<string, unknown>>): s
 	return null
 }
 
-const alertQuerySettings = (intervalMinutes: number): WarehouseQuerySettings => {
+export const alertQuerySettings = (intervalMinutes: number): WarehouseQuerySettings => {
 	const limits = alertQueryLimits(intervalMinutes)
 	return { maxExecutionTime: limits.timeSeconds, maxMemoryUsage: limits.memoryBytes }
 }

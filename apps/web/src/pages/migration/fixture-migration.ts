@@ -80,10 +80,10 @@ const POSTHOG: V2MigrationTool = {
 }
 
 /** A tool without an adapter of ours: the agent writes one. */
-const HONEYBADGER: V2MigrationTool = {
+const SCOUT: V2MigrationTool = {
 	object: "migration_tool",
-	id: "honeybadger",
-	name: "Honeybadger",
+	id: "scout-apm",
+	name: "Scout APM",
 	state: "reading",
 	adapter: "written",
 	signals: [
@@ -96,7 +96,7 @@ const HONEYBADGER: V2MigrationTool = {
 			unavailable: "Its API gives out single events only, no bulk export.",
 		},
 	],
-	note: "No ready adapter",
+	note: null,
 	access_url: null,
 }
 
@@ -105,6 +105,7 @@ const TOOLS = [SENTRY, DATADOG, POSTHOG]
 const service = (
 	name: string,
 	runtime: string,
+	repository: string,
 	setupPath: string,
 	tools: ReadonlyArray<string>,
 	liveMinutesAgo: number | null,
@@ -113,6 +114,7 @@ const service = (
 	name,
 	runtime,
 	setup_path: setupPath,
+	repository,
 	tools,
 	skipped: false,
 	live_since: liveMinutesAgo === null ? null : minutesAgo(liveMinutesAgo),
@@ -125,10 +127,10 @@ const servicesLive = (
 	worker: number | null,
 	billing: number | null,
 ): ReadonlyArray<V2MigrationService> => [
-	service("checkout-api", "Node.js", "apps/api/src/instrument.ts", ["sentry", "datadog"], api),
-	service("web", "Next.js", "apps/web/instrumentation.ts", ["sentry", "posthog"], web),
-	service("email-worker", "Python", "services/email/otel.py", ["datadog"], worker),
-	service("billing", "Go", "services/billing/main.go", ["datadog"], billing),
+	service("checkout-api", "Node.js", "acme/api", "src/instrument.ts", ["sentry", "datadog"], api),
+	service("web", "Next.js", "acme/web", "instrumentation.ts", ["sentry", "posthog"], web),
+	service("email-worker", "Python", "acme/api", "services/email/otel.py", ["datadog"], worker),
+	service("billing", "Go", "acme/billing", "cmd/billing/main.go", ["datadog"], billing),
 ]
 
 const NOT_LIVE = servicesLive(null, null, null, null)
@@ -201,6 +203,7 @@ const count = (
 ): V2MigrationItemCount => ({
 	tool,
 	kind,
+	kind_name: null,
 	found,
 	created: 0,
 	cannot_move: 0,
@@ -220,7 +223,7 @@ const FOUND_ITEMS = [
 	count("datadog", "slo", 7),
 	count("datadog", "monitor", 14, { cannot_move: 1 }),
 	count("sentry", "issue", 1284),
-	count("posthog", "other", 3, { stays: 3 }),
+	count("posthog", "other", 3, { stays: 3, kind_name: "Feature flags" }),
 ]
 
 const CREATED_ITEMS = [
@@ -231,7 +234,7 @@ const CREATED_ITEMS = [
 	count("datadog", "slo", 7, { created: 7 }),
 	count("datadog", "monitor", 14, { created: 13, cannot_move: 1 }),
 	count("sentry", "issue", 1284, { created: 1284 }),
-	count("posthog", "other", 3, { stays: 3 }),
+	count("posthog", "other", 3, { stays: 3, kind_name: "Feature flags" }),
 ]
 
 const HALF_CHECKED_ITEMS = [
@@ -242,7 +245,7 @@ const HALF_CHECKED_ITEMS = [
 	count("datadog", "slo", 7, { created: 7 }),
 	count("datadog", "monitor", 14, { created: 13, cannot_move: 1 }),
 	count("sentry", "issue", 1284, { created: 1284 }),
-	count("posthog", "other", 3, { stays: 3 }),
+	count("posthog", "other", 3, { stays: 3, kind_name: "Feature flags" }),
 ]
 
 const CHECKED_ITEMS = [
@@ -253,7 +256,7 @@ const CHECKED_ITEMS = [
 	count("datadog", "slo", 7, { created: 7, matches: 7 }),
 	count("datadog", "monitor", 14, { created: 13, cannot_move: 1, matches: 13 }),
 	count("sentry", "issue", 1284, { created: 1284 }),
-	count("posthog", "other", 3, { stays: 3 }),
+	count("posthog", "other", 3, { stays: 3, kind_name: "Feature flags" }),
 ]
 
 /** Everything settled: the differences were accepted. */
@@ -338,9 +341,11 @@ const BASE: V2Migration = {
 	id: MIGRATION_ID,
 	created_at: minutesAgo(16),
 	agent_name: null,
+	scope: "both",
 	connected_at: null,
 	agent_last_seen_at: null,
 	live_at: null,
+	import_approved_at: null,
 	import_started_at: null,
 	import_finished_at: null,
 	import_state: "waiting",
@@ -387,6 +392,11 @@ const FINDING: V2Migration = {
 		{ ...POSTHOG, state: "found", signals: [] },
 	],
 	services: NOT_LIVE,
+	item_counts: [
+		count("sentry", "alert", 6),
+		count("sentry", "dashboard", 4),
+		count("sentry", "monitor", 6),
+	],
 	activity: Arr.drop(FIND_ACTIVITY, 2),
 }
 
@@ -399,7 +409,7 @@ const PLANNING: V2Migration = {
 	history: PLANNED,
 	item_counts: FOUND_ITEMS,
 	activity: earlier(FIND_ACTIVITY, 20),
-	next_step: step("plan", "agent", "preparing_pull_request"),
+	next_step: step("live", "agent", "preparing_pull_request"),
 }
 
 const PLANNED_MIGRATION: V2Migration = {
@@ -407,7 +417,7 @@ const PLANNED_MIGRATION: V2Migration = {
 	item_counts: CREATED_ITEMS,
 	pull_requests: [pullRequest(2184, "send", "open", 6)],
 	activity: PLAN_ACTIVITY,
-	next_step: step("plan", "person", "merge_pull_request"),
+	next_step: step("live", "person", "merge_pull_request"),
 }
 
 const IMPORTING: V2Migration = {
@@ -417,6 +427,7 @@ const IMPORTING: V2Migration = {
 	services: ALL_LIVE,
 	pull_requests: [pullRequest(2184, "send", "merged", 130)],
 	live_at: minutesAgo(95),
+	import_approved_at: minutesAgo(94),
 	import_started_at: minutesAgo(94),
 	import_state: "running",
 	history: HALF_IMPORTED,
@@ -426,7 +437,7 @@ const IMPORTING: V2Migration = {
 		{
 			object: "migration_problem",
 			at: minutesAgo(9),
-			step: "import",
+			step: "history",
 			tool: "datadog",
 			problem: "Datadog allows 300 log requests an hour, so the export stopped twice.",
 			helped: "Asked for whole hours instead of pages.",
@@ -435,14 +446,14 @@ const IMPORTING: V2Migration = {
 		{
 			object: "migration_problem",
 			at: minutesAgo(140),
-			step: "plan",
+			step: "live",
 			tool: null,
 			problem: "email-worker starts before its environment is loaded.",
 			helped: "Moved the setup into the process entry point.",
 			minutes: 6,
 		},
 	],
-	next_step: step("import", "maple", "importing"),
+	next_step: step("history", "maple", "importing"),
 }
 
 const IN_MAPLE: V2Migration = {
@@ -451,6 +462,7 @@ const IN_MAPLE: V2Migration = {
 	connected_at: minutesAgo(Num.multiply(1.19, DAY)),
 	services: servicesLive(1530, 1525, 1519, 1490),
 	live_at: minutesAgo(1530),
+	import_approved_at: minutesAgo(1529),
 	import_started_at: minutesAgo(1529),
 	import_finished_at: minutesAgo(1290),
 	import_state: "done",
@@ -506,8 +518,9 @@ export const MIGRATION_AT = {
 			detail: "It answers 403 since the key was changed. The agent needs a key that may read logs.",
 			reported_at: minutesAgo(4),
 		},
-		next_step: step("import", "problem", "agent_stuck"),
+		next_step: step("history", "problem", "agent_stuck"),
 	},
+	answer_questions: { ...CONNECTED, scope: null, next_step: step("find", "person", "answer_questions") },
 	finding_tools: CONNECTED,
 	needs_access: {
 		...FINDING,
@@ -524,33 +537,58 @@ export const MIGRATION_AT = {
 	},
 	writing_adapter: {
 		...FINDING,
-		tools: [...TOOLS, HONEYBADGER],
-		next_step: step("find", "agent", "writing_adapter", { subject: "Honeybadger" }),
+		tools: [...TOOLS, SCOUT],
+		item_counts: FOUND_ITEMS,
+		services: [
+			...NOT_LIVE,
+			...Arr.map(["search", "auth", "pricing"], (name) =>
+				service(
+					name,
+					"Node.js",
+					"acme/api",
+					`services/${name}/otel.ts`,
+					["sentry", "scout-apm"],
+					null,
+				),
+			),
+		],
+		next_step: step("find", "agent", "writing_adapter", { subject: "Scout APM" }),
 	},
 	no_tool_found: { ...CONNECTED, next_step: step("find", "problem", "no_tool_found") },
 	preparing_pull_request: PLANNING,
 	pull_request_closed: {
 		...PLANNED_MIGRATION,
 		pull_requests: [pullRequest(2184, "send", "closed", 60)],
-		next_step: step("plan", "problem", "pull_request_closed"),
+		next_step: step("live", "problem", "pull_request_closed"),
 	},
 	merge_pull_request: PLANNED_MIGRATION,
 	waiting_for_data: {
 		...PLANNED_MIGRATION,
 		pull_requests: [pullRequest(2184, "send", "merged", 20)],
-		next_step: step("plan", "maple", "waiting_for_data"),
+		next_step: step("live", "maple", "waiting_for_data"),
 	},
 	nothing_arrived: {
 		...PLANNED_MIGRATION,
 		pull_requests: [pullRequest(2184, "send", "merged", 90)],
-		next_step: step("plan", "problem", "nothing_arrived"),
+		next_step: step("live", "problem", "nothing_arrived"),
 	},
 	services_going_live: {
 		...IMPORTING,
 		services: servicesLive(14, null, null, 9),
 		live_at: minutesAgo(14),
-		history: historyAt([30, 0.98], [30, 1], [90, 1], [30, 1]),
-		next_step: step("import", "maple", "services_going_live"),
+		history: PLANNED,
+		import_approved_at: null,
+		import_started_at: null,
+		import_state: "waiting",
+		next_step: step("live", "maple", "services_going_live"),
+	},
+	choose_history: {
+		...IMPORTING,
+		import_approved_at: null,
+		import_started_at: null,
+		import_state: "waiting",
+		history: PLANNED,
+		next_step: step("history", "person", "choose_history"),
 	},
 	add_card: {
 		...IMPORTING,
@@ -559,44 +597,45 @@ export const MIGRATION_AT = {
 		import_started_at: null,
 		history: PLANNED,
 		activity: Arr.drop(IMPORT_ACTIVITY, 2),
-		next_step: step("import", "problem", "add_card"),
+		next_step: step("history", "problem", "add_card"),
 	},
 	uploading: {
 		...IMPORTING,
 		history: historyAt([4, 0.1], [11, 0.3], [90, 0.4], [0, 0]),
-		next_step: step("import", "agent", "uploading"),
+		next_step: step("history", "agent", "uploading"),
 	},
 	waiting_for_last_day: {
 		...IMPORTING,
 		history: historyAt([29, 0.97], [29, 0.97], [89, 0.99], [27, 0.97]),
-		next_step: step("import", "wait", "waiting_for_last_day", { until: minutesAgo(-40) }),
+		next_step: step("history", "wait", "waiting_for_last_day", { until: minutesAgo(-40) }),
 	},
 	importing: IMPORTING,
 	import_paused: {
 		...IMPORTING,
 		import_state: "paused",
-		next_step: step("import", "wait", "import_paused"),
+		next_step: step("history", "wait", "import_paused"),
 	},
 	import_failed: {
 		...IMPORTING,
 		import_state: "failed",
 		import_error: "The Datadog logs of Dec 5 could not be read",
-		next_step: step("import", "problem", "import_failed"),
+		next_step: step("history", "problem", "import_failed"),
 	},
 	service_silent: {
 		...IMPORTING,
 		services: servicesLive(190, 186, null, 150),
+		live_at: minutesAgo(190),
 		history: IMPORTED,
 		import_state: "done",
 		import_finished_at: minutesAgo(20),
-		next_step: step("import", "problem", "service_silent", { subject: "email-worker" }),
+		next_step: step("history", "problem", "service_silent", { subject: "email-worker" }),
 	},
 	waiting_to_check: {
 		...IN_MAPLE,
-		services: servicesLive(420, 415, 409, 380),
-		live_at: minutesAgo(420),
-		import_finished_at: minutesAgo(60),
-		next_step: step("check", "wait", "waiting_to_check", { until: minutesAgo(-1020) }),
+		services: servicesLive(68, 63, 57, 31),
+		live_at: minutesAgo(68),
+		import_finished_at: minutesAgo(2),
+		next_step: step("check", "wait", "waiting_to_check", { until: minutesAgo(-48) }),
 	},
 	start_check: IN_MAPLE,
 	checking: {
@@ -606,7 +645,15 @@ export const MIGRATION_AT = {
 		activity: CHECK_ACTIVITY,
 		next_step: step("check", "agent", "checking"),
 	},
+	waiting_for_rest: {
+		...IN_MAPLE,
+		check_started_at: minutesAgo(40),
+		item_counts: HALF_CHECKED_ITEMS,
+		activity: CHECK_ACTIVITY,
+		next_step: step("check", "wait", "waiting_for_rest", { until: minutesAgo(-1060) }),
+	},
 	turn_on_alerts: CHECKED,
+	review_check: { ...CHECKED, alerts_to_turn_on: [], next_step: step("check", "person", "review_check") },
 	offer_removal: REMOVING,
 	merge_removal: {
 		...REMOVING,
@@ -623,7 +670,7 @@ export const MIGRATION_AT = {
 	stopped: {
 		...IMPORTING,
 		stopped_at: minutesAgo(2),
-		next_step: step("import", "done", "stopped"),
+		next_step: step("history", "done", "stopped"),
 	},
 } as const satisfies { readonly [Code in Exclude<MigrationNextStepCode, "copy_prompt">]: V2Migration }
 
@@ -640,21 +687,8 @@ export const TWO_KEYS: V2Migration = {
 			signals: [],
 			note: "Missing: DD_APP_KEY. How: Organization Settings, Service Accounts, a service account, New Token, with the scopes logs_read_data, metrics_read and dashboards_read",
 		},
-		{ ...HONEYBADGER, state: "needs_access", signals: [], note: null, access_url: null },
+		{ ...SCOUT, state: "needs_access", signals: [], note: null, access_url: null },
 	],
-}
-
-/** The second try of a migration: two of the three signals came with the first one, in part or as a whole. */
-export const SECOND_TRY: V2Migration = {
-	...MIGRATION_AT.services_going_live,
-	history: Arr.map(IMPORTED, (row) => {
-		if (row.signal === "events") return row
-		const cut =
-			row.signal === "logs"
-				? Num.round(Num.multiply(row.uploaded_records, 0.6), 0)
-				: row.uploaded_records
-		return { ...row, cut_records: cut, imported_records: Num.subtract(row.uploaded_records, cut) }
-	}),
 }
 
 /** Two repositories: one pull request each, one on a host whose addresses we can't read. */
@@ -696,30 +730,7 @@ export const SHARED_SIGNALS: V2Migration = {
 export const CARD_IN_IMPORT: V2Migration = {
 	...IMPORTING,
 	needs_card: true,
-	import_state: "waiting",
-	next_step: step("import", "problem", "add_card"),
-}
-
-/** A report with something of everything that can be left. */
-export const LEFT_OVER: V2Migration = {
-	...MIGRATION_AT.finished,
-	history: Arr.map(IMPORTED, (row) => {
-		if (row.signal === "traces") return { ...row, unavailable: "Its API has no export of spans." }
-		return row.signal === "logs" ? { ...row, uploaded_days: 28, refused_records: 1204 } : row
-	}),
-	tools: [...TOOLS, { ...HONEYBADGER, state: "skipped" }],
-	item_counts: [
-		count("datadog", "dashboard", 52, {
-			created: 46,
-			cannot_move: 2,
-			skipped: 1,
-			matches: 44,
-			differs: 2,
-		}),
-		count("datadog", "alert", 81, { created: 78, cannot_move: 3, matches: 78 }),
-		count("posthog", "other", 6, { stays: 4, cannot_move: 2 }),
-	],
-	pull_requests: IN_MAPLE.pull_requests,
+	next_step: step("history", "problem", "add_card"),
 }
 
 /** Names no layout can count on, and a tool we have no adapter for beside one of ours. */
@@ -732,15 +743,16 @@ export const LONG_NAMES: V2Migration = {
 			name: "Datadog EU, the organization of the platform and infrastructure department",
 		},
 		{ ...POSTHOG, name: "PostHog_self_hosted_analytics_for_the_customer_portal_production" },
-		{ ...HONEYBADGER, state: "read" },
+		{ ...SCOUT, state: "read" },
 	],
 	services: [
 		...ALL_LIVE,
 		service(
 			"customer-portal-subscription-renewal-notification-dispatcher-eu-central-1",
 			"Java 21 with Spring Boot",
+			"acme/customer-portal-subscription-renewal-notification-dispatcher",
 			"services/customer-portal/subscriptions/src/main/java/com/acme/portal/Telemetry.java",
-			["sentry", "datadog", "posthog", "honeybadger"],
+			["sentry", "datadog", "posthog", "scout-apm"],
 			null,
 		),
 	],
@@ -770,6 +782,8 @@ const item = (options: Partial<V2MigrationItem> & Pick<V2MigrationItem, "id" | "
 	object: "migration_item",
 	tool: "datadog",
 	kind: "dashboard",
+	kind_name: null,
+	detail: null,
 	source_id: options.id,
 	source_url: `https://app.datadoghq.com/dashboard/${options.id}`,
 	state: "created",
@@ -843,6 +857,29 @@ export const MIGRATION_ITEMS: ReadonlyArray<V2MigrationItem> = [
 			"The p99 is lower: Datadog rounds it to the next bucket.",
 		),
 	}),
+	...Arr.map(["Checkout is slow", "Kafka lag is high", "Node memory is high"], (name, index) =>
+		item({
+			id: `alert-differs-${index}`,
+			kind: "alert",
+			name,
+			check_state: "differs",
+			check: compared(
+				[part("fired", index, Num.sum(index, 2), { matches: false })],
+				"Fired more often",
+				"Maple also counts requests that timed out.",
+			),
+		}),
+	),
+	item({
+		id: "dash-payments",
+		name: "Payments by provider",
+		check_state: "differs",
+		check: compared(
+			[part("p99 latency", 210, 203, { unit: "duration_ms", matches: false })],
+			"1 of 6 widgets differs",
+			"The p99 is lower: Datadog rounds it to the next bucket.",
+		),
+	}),
 	item({
 		id: "dash-host-map",
 		name: "Host map, all regions",
@@ -864,7 +901,8 @@ export const MIGRATION_ITEMS: ReadonlyArray<V2MigrationItem> = [
 		id: "replays",
 		tool: "posthog",
 		kind: "other",
-		name: "Feature flags",
+		kind_name: "Feature flags",
+		name: "new-checkout",
 		state: "stays",
 		reason: "Maple has no feature flags, so they stay in PostHog.",
 		maple_url: null,
@@ -900,42 +938,80 @@ export const MIGRATION_ITEMS: ReadonlyArray<V2MigrationItem> = [
 		item({
 			id: `dash-${index}`,
 			name: `${DASHBOARD_NAMES[Num.remainder(index, DASHBOARD_NAMES.length)] ?? ""} ${Num.increment(index)}`,
+			detail: `${Num.sum(4, Num.remainder(index, 9))} widgets, folder Payments`,
+			check: compared(
+				[
+					part("p95 latency", 412, Num.subtract(412, Num.remainder(index, 8)), {
+						unit: "duration_ms",
+					}),
+					part("Requests", 1_940_000, 1_938_212),
+				],
+				"All 2 widgets match",
+			),
 		}),
 	),
 ]
 
-/** Thirty days of logs: some to come, one not all sent, one not all in Maple, one that failed. */
-export const MIGRATION_DAYS: ReadonlyArray<V2MigrationDay> = Arr.makeBy(30, (index): V2MigrationDay => {
-	const ms = daysAgo(index)
-	const isWeekend = [0, 6].includes(DateTime.toParts(DateTime.makeUnsafe(ms)).weekDay)
-	const records = Num.sum(
-		isWeekend ? 9_120_000 : 17_400_000,
-		Num.multiply(Num.remainder(index, 5), 412_345),
-	)
-	const isSent = index < 27
-	const isDifferent = index === 14
-	const hasFailed = index === 18
-	const sent = index === 9 ? Num.round(Num.multiply(records, 0.871), 0) : records
-	return {
-		object: "migration_day",
-		tool: "datadog",
-		signal: "logs",
-		day: dayAt(ms),
-		uploaded: isSent,
-		source_records: isSent ? records : null,
-		uploaded_records: isSent ? sent : 0,
-		imported_records: isSent && !hasFailed ? sent : 0,
-		cut_records: 0,
-		refused_records: 0,
-		maple_records:
-			isSent && !hasFailed && index > 0
-				? isDifferent
-					? Num.round(Num.multiply(records, 0.942), 0)
-					: sent
-				: null,
-		error: hasFailed ? "The file ended early. The agent sends the day again." : null,
-	}
+const dayOf = (
+	tool: string,
+	signal: MigrationHistorySignal,
+	records: number,
+	ago: number,
+	mapleRecords: number | null = records,
+): V2MigrationDay => ({
+	object: "migration_day",
+	tool,
+	signal,
+	day: dayAt(daysAgo(ago)),
+	uploaded: true,
+	source_records: records,
+	uploaded_records: records,
+	imported_records: records,
+	cut_records: 0,
+	refused_records: 0,
+	maple_records: mapleRecords,
+	error: null,
 })
+
+/** Every day the same, but one of the logs. */
+export const MIGRATION_DAYS: ReadonlyArray<V2MigrationDay> = [
+	...Arr.makeBy(30, (index) => dayOf("sentry", "traces", 466_000, Num.increment(index))),
+	...Arr.makeBy(30, (index) =>
+		dayOf("datadog", "logs", 17_000_000, Num.increment(index), index === 17 ? 12_400_000 : 17_000_000),
+	),
+]
+
+/** One tool, one alert, and everything the same. */
+export const ALL_THE_SAME: V2Migration = {
+	...CHECKED,
+	tools: [DATADOG],
+	history: Arr.filter(IMPORTED, (row) => row.tool === "datadog" && row.signal === "logs"),
+	alerts_to_turn_on: [{ id: "alert-only", name: "Checkout error rate" }],
+	item_counts: [
+		{ ...count("datadog", "dashboard", 6), created: 6, matches: 6 },
+		{ ...count("datadog", "alert", 1), created: 1, matches: 1 },
+	],
+}
+
+export const ALL_THE_SAME_ITEMS: ReadonlyArray<V2MigrationItem> = [
+	item({
+		id: "alert-only",
+		kind: "alert",
+		name: "Checkout error rate",
+		check: compared([part("fired", 3, 3)], "The same as in the old tool"),
+	}),
+	...Arr.take(
+		Arr.filter(
+			MIGRATION_ITEMS,
+			({ kind, check_state }) => kind === "dashboard" && check_state === "matches",
+		),
+		6,
+	),
+]
+
+export const ALL_THE_SAME_DAYS = Arr.makeBy(30, (index) =>
+	dayOf("datadog", "logs", 17_000_000, Num.increment(index)),
+)
 
 const summaryOf = (migration: V2Migration, usage: number): V2MigrationSummary => ({
 	object: "migration_summary",

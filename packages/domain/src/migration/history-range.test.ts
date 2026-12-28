@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { daySendableAt, daysOfRange, historyRangeOf } from "./history-range"
+import { daySendableAt, daysOfRange, historyEndsOf, historyRangeOf } from "./history-range"
 import { keptHistoryDays } from "./model"
 
 const at = (iso: string) => Date.parse(iso)
@@ -65,6 +65,24 @@ describe("historyRangeOf", () => {
 		expect(from("logs")).toBe("2026-12-08")
 		// The gateway takes events of the last 30 days, whatever the organization keeps.
 		expect(from("events")).toBe("2026-11-17")
+	})
+})
+
+describe("the days of a move without live data", () => {
+	const APPROVED = at("2026-12-12T14:20:00Z")
+	const rangeAt = (importApprovedAt: number | null, now: number) =>
+		historyRangeOf(
+			historyEndsOf({ scope: "history", importApprovedAt }, []),
+			{ selected: 7, available: null, kept: 365 },
+			now,
+		)
+
+	it("are the same before and after the person starts the import", () => {
+		const week = { fromDay: "2026-12-05", toDay: "2026-12-11" }
+		expect(rangeAt(null, APPROVED)).toEqual({ ...week, settled: false })
+		expect(rangeAt(APPROVED, APPROVED)).toEqual({ ...week, settled: true })
+		// A day later the import still takes what was approved.
+		expect(rangeAt(APPROVED, APPROVED + 86_400_000)).toEqual({ ...week, settled: true })
 	})
 })
 

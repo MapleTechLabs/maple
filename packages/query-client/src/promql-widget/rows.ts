@@ -4,7 +4,7 @@
 // builder's timeseries produces; a stat or gauge gets `{ bucket, value }` for its
 // reducer; every other panel gets one row per series: `name`, the labels, `value`.
 import type { Labels, QueryResult } from "@maple/promql"
-import { Number as Num, DateTime, Array as Arr, Order, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 
 export type PromqlRow = Record<string, string | number>
@@ -167,7 +167,12 @@ export function promqlRowsForDisplay(
 			}),
 		)
 	}
-	return Arr.flatMap(series, (one) => {
+	// What the query returns now, as Grafana's instant query: a series that ended earlier in the
+	// range, such as one that left a `topk`, is not part of it.
+	const endOf = (one: NamedSeries) => Arr.last(one.points).pipe(Option.map(({ t }) => t))
+	const newest = Num.ReducerMax.combineAll(Arr.getSomes(Arr.map(series, endOf)))
+	const current = Arr.filter(series, (one) => Option.contains(endOf(one), newest))
+	return Arr.flatMap(current, (one) => {
 		const value = lastValue(one)
 		// `name` and `value` are the row's own columns; a label of either name moves to the first
 		// `label_` name no other label holds, so no label value is lost.

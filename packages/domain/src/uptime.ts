@@ -551,6 +551,20 @@ export const heartbeatDeadline = (config: UptimeHeartbeatConfig, anchorMs: numbe
 
 const nextCronDate = Option.liftThrowable(Cron.next)
 
+/** How long a heartbeat waits between two pings; for a cron schedule, between its next two after `afterMs`. */
+export const heartbeatIntervalSeconds = (
+	schedule: UptimeHeartbeatConfig["schedule"],
+	afterMs: number,
+): Option.Option<number> => {
+	if (schedule._tag === "interval") return Option.some(schedule.seconds)
+	return Option.gen(function* () {
+		const cron = yield* parseHeartbeatCron(schedule.expression, schedule.timezone)
+		const first = yield* nextCronDate(cron, afterMs)
+		const second = yield* nextCronDate(cron, first)
+		return Num.divideUnsafe(Num.subtract(second.getTime(), first.getTime()), 1000)
+	})
+}
+
 const relativeAge = (ms: number): string => {
 	const minutes = Num.ReducerMax.combine(1, Num.round(Num.divideUnsafe(ms, 60_000), 0))
 	if (minutes < 120) return `${minutes} min ago`

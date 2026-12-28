@@ -7,9 +7,13 @@ import { Array as Arr, Number as Num, Schema, String as Str } from "effect"
 import { HttpTaggedError } from "../http/error-policy"
 
 /** The steps in the order the dashboard shows them. */
-export const MIGRATION_STEPS = ["connect", "find", "plan", "import", "check", "remove"] as const
+export const MIGRATION_STEPS = ["connect", "find", "live", "history", "check", "remove"] as const
 export const MigrationStep = Schema.Literals(MIGRATION_STEPS)
 export type MigrationStep = typeof MigrationStep.Type
+
+/** What the person wants to move. `history` changes no code, `live` imports nothing. */
+export const MigrationScope = Schema.Literals(["both", "live", "history"])
+export type MigrationScope = typeof MigrationScope.Type
 
 /** Telemetry with a past: imported day by day and billed as any other telemetry. */
 export const MIGRATION_HISTORY_SIGNALS = ["logs", "traces", "metrics", "events"] as const
@@ -185,8 +189,12 @@ export const MIGRATION_NOTHING_ARRIVED_MS = Num.multiply(40, MINUTE_MS)
 export const MIGRATION_SERVICE_SILENT_MS = Num.multiply(2, HOUR_MS)
 /** A day is sent this long after it is over: old tools get some records late. */
 export const MIGRATION_LATE_RECORDS_MS = HOUR_MS
-/** Both tools need this much of the same data before comparing them says anything. */
+/** Without imported history, both tools need this much of the same live data before they are compared. */
 export const MIGRATION_CHECK_AFTER_MS = Num.multiply(24, HOUR_MS)
+/** With imported history: live data that is compared on its own, since the history says nothing about it. */
+export const MIGRATION_LIVE_CHECK_MS = HOUR_MS
+/** How many days the agent compares, when both tools hold that many. */
+export const MIGRATION_CHECK_DAYS = 7
 /** A finished migration stays in the sidebar this long, then only in Settings. */
 export const MIGRATION_SIDEBAR_AFTER_MS = Num.multiply(7, MIGRATION_DAY_MS)
 
@@ -194,6 +202,8 @@ export const MIGRATION_NOTE_MAX = 500
 /** A problem the agent describes, or what solved it. */
 export const MIGRATION_PROBLEM_MAX = 1000
 export const MIGRATION_NAME_MAX = 200
+/** The name of a kind Maple does not know, such as "Contact points". */
+export const MIGRATION_KIND_NAME_MAX = 40
 export const MIGRATION_URL_MAX = 2000
 export const MIGRATION_TOOLS_MAX = 20
 export const MIGRATION_SERVICES_MAX = 500

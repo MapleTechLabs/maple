@@ -1,26 +1,25 @@
-/** One item's comparison: what the old tool showed, what Maple shows, and which parts differ. */
-import type { V2MigrationItem } from "@maple/domain/http/v2"
+/** A table of numbers in the old tool and in Maple, one row for each thing compared. */
+import type { V2Migration, V2MigrationItem } from "@maple/domain/http/v2"
 import { partLabel } from "@maple/domain/migration/check"
-import type { MigrationCheckPart } from "@maple/domain/migration/model"
-import { formatNumber, formatValueByUnit } from "@maple/ui/lib/format"
-import { cn } from "@maple/ui/lib/utils"
+import { countLabel, formatNumber, formatValueByUnit } from "@maple/ui/lib/format"
 import { Icon } from "@maple/views/kit/Icon"
-import { Panel, PanelHeader } from "@maple/views/kit/Panel"
-import { HStack, VStack } from "@maple/views/kit/Stack"
+import { HStack } from "@maple/views/kit/Stack"
 import {
 	NumericTableCell,
 	Table,
 	TableBody,
-	TableCell,
 	TableHead,
 	TableHeader,
 	TableRow,
 	WrappingTableCell,
 } from "@maple/views/kit/Table"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Number as Num } from "effect"
-import { FIRST_CELL, LAST_CELL, SHEET_WIDE_CELL } from "./name-cell"
-import type { H } from "./view-parts"
+import { toolNameOf } from "./format"
+import { FIRST_CELL, LAST_CELL, SHEET_WIDE_CELL, WIDE_CELL } from "./name-cell"
+import { worstPart } from "./results"
+import type { H, Part } from "./view-parts"
 
 /** "5.8% lower": Maple against the old tool. */
 export const differenceLabel = (expected: number, actual: number): string => {
@@ -33,122 +32,131 @@ export const differenceLabel = (expected: number, actual: number): string => {
 	return `${text} ${percent < 0 ? "lower" : "higher"}`
 }
 
-const partResult = ({ expected, actual, matches }: MigrationCheckPart): string => {
-	// Without a number from the old tool, a table only has to run.
-	if (matches) return expected === null && actual !== null ? "Runs" : "Match"
-	if (actual === null) return "Not in Maple"
-	return expected === null ? "Only in Maple" : differenceLabel(expected, actual)
-}
+export const NONE = "–"
 
 const valueLabel = (value: number | null, unit: string | null): string => {
-	if (value === null) return "–"
+	if (value === null) return NONE
 	// 99.75% and 99.93% are far apart for an SLO.
 	if (unit === "percent_100") return `${Num.round(value, 2)}%`
 	return unit === null ? formatNumber(value) : formatValueByUnit(value, unit)
 }
 
-const Value = (h: H, label: string, value: string, tone?: "warning") =>
-	VStack(h, { gap: "0.5", className: "min-w-24" }).children(
-		Typography(h, { size: "xs", tone: "muted" }).children(label),
-		Typography(h, { size: "lg", weight: "semibold", numeric: true, tone }).children(value),
-	)
+export type Comparison = Readonly<{
+	key: string
+	mark?: Part | undefined
+	name: string
+	/** Its page in Maple. */
+	href: string | null
+	/** Which number it is, or what stands behind it. */
+	detail: string | null
+	expected: string
+	actual: string
+	difference: string
+	matches: boolean
+	/** Both tools have a number. */
+	isCompared: boolean
+}>
 
-/** The first part that differs, large enough to answer the question at a glance. */
-const Headline = (h: H, part: MigrationCheckPart, name: string, tool: string) =>
-	VStack(h, { gap: "2" }).children(
-		Typography(h, { size: "ui", weight: "medium", className: "break-words" }).children(name),
-		HStack(h, { gap: "6", wrap: true, align: "start" }).children(
-			Value(h, tool, valueLabel(part.expected, part.unit)),
-			Value(h, "Maple", valueLabel(part.actual, part.unit)),
-			!part.matches && Value(h, "Difference", partResult(part), "warning"),
-		),
-		part.note !== null &&
-			Typography(h, { size: "xs", tone: "muted", className: "break-words" }).children(part.note),
-	)
-
-const PartRow = (h: H, part: MigrationCheckPart, name: string, index: number) =>
-	TableRow(h)
-		.key(String(index))
-		.children(
-			WrappingTableCell(h, FIRST_CELL).children(
-				HStack(h, { gap: "2", align: "start" }).children(
-					Icon(h, part.matches ? "CircleCheckIcon" : "AlertWarningIcon", {
-						size: 16,
-						className: cn(
-							"mt-0.5 shrink-0",
-							part.matches ? "text-severity-info" : "text-severity-warn",
-						),
-					}),
-					VStack(h, { gap: "0.5", shrink: true }).children(
-						Typography(h, { size: "ui", weight: "medium", className: "break-words" }).children(
-							name,
-						),
-						part.note !== null &&
-							Typography(h, { size: "xs", tone: "muted", className: "break-words" }).children(
-								part.note,
-							),
-					),
-				),
-			),
-			NumericTableCell(h, SHEET_WIDE_CELL).children(
-				Typography(h, { size: "ui", tone: "muted" }).children(valueLabel(part.expected, part.unit)),
-			),
-			NumericTableCell(h).children(
-				Typography(h, { size: "ui" }).children(valueLabel(part.actual, part.unit)),
-			),
-			TableCell(h, `text-right ${LAST_CELL}`).children(
-				Typography(h, { size: "ui", tone: part.matches ? "muted" : "warning" }).children(
-					partResult(part),
-				),
-			),
-		)
-
-const PartsPanel = (h: H, item: V2MigrationItem, parts: ReadonlyArray<MigrationCheckPart>, tool: string) => {
-	const isDashboard = item.kind === "dashboard"
-	const title = isDashboard ? `All ${parts.length} widgets` : "What was compared"
-	return Panel(h).children(
-		PanelHeader(h, { title, description: item.check?.summary ?? undefined }),
-		Table(h, { ariaLabel: title }).children(
-			TableHeader(h).children(
-				TableRow(h).children(
-					TableHead(h, [isDashboard ? "Widget" : "What"], FIRST_CELL),
-					TableHead(h, [tool], `text-right ${SHEET_WIDE_CELL}`),
-					TableHead(h, ["Maple"], "text-right"),
-					TableHead(h, [], LAST_CELL),
-				),
-			),
-			TableBody(h).children(
-				Arr.map(parts, (part, index) => PartRow(h, part, partLabel(item.kind, part.name), index)),
-			),
-		),
-	)
+/** An item by the number that is furthest off. */
+export const itemComparison = (item: V2MigrationItem): Comparison => {
+	const part = worstPart(item)
+	const expected = part?.expected ?? null
+	const actual = part?.actual ?? null
+	const unit = part?.unit ?? null
+	const label = (value: number | null) =>
+		item.kind === "alert" && value !== null && part?.name === "fired"
+			? countLabel(value, "time")
+			: valueLabel(value, unit)
+	const isCompared = expected !== null && actual !== null
+	const matches = item.check_state === "matches"
+	return {
+		key: item.id,
+		name: item.name,
+		href: item.maple_url,
+		// "12 times" says itself what an alert is compared by.
+		detail:
+			part === null || (item.kind === "alert" && part.name === "fired")
+				? null
+				: partLabel(item.kind, part.name),
+		expected: label(expected),
+		actual: label(actual),
+		// A match without numbers has none to give, such as a dashboard with only text.
+		difference: isCompared ? differenceLabel(expected, actual) : matches ? NONE : "Not compared",
+		matches,
+		isCompared,
+	}
 }
 
-/** Nothing for an item nobody compared yet. `period` says which time the numbers are of. */
-export const Comparison = (h: H, item: V2MigrationItem, tool: string, period: string) => {
-	const { check } = item
-	if (check === null) return null
-	// What needs a look comes first.
-	const parts = [
-		...Arr.filter(check.parts, (part) => !part.matches),
-		...Arr.filter(check.parts, (part) => part.matches),
-	]
-	const first = parts[0]
-	return VStack(h, { gap: "5" }).children(
-		first !== undefined &&
-			(!first.matches || parts.length === 1) &&
-			Headline(h, first, partLabel(item.kind, first.name), tool),
-		check.note !== null &&
-			VStack(h, { gap: "1" }).children(
-				Typography(h, { size: "ui", weight: "medium" }).children("Why they differ"),
-				Typography(h, {
-					as: "p",
-					size: "ui",
-					tone: "muted",
-					className: "break-words text-pretty",
-				}).children(check.note),
+type ComparisonTableOptions = Readonly<{
+	label: string
+	nameHead: string
+	toolHead: string
+	/** The heading of a column for `detail`. Without it, and on a phone, that stands under the name. */
+	detailHead?: string | undefined
+	/** In a side sheet, whose width does not follow the page's. */
+	isSheet?: boolean | undefined
+}>
+
+const ComparisonRow = (h: H, row: Comparison, { detailHead, isSheet }: ComparisonTableOptions) => {
+	const wide = isSheet === true ? SHEET_WIDE_CELL : WIDE_CELL
+	const cell = (text: string, tone: "muted" | "foreground" | "warning", className?: string) =>
+		NumericTableCell(h, className).children(Typography(h, { size: "ui", tone }).children(text))
+	const name =
+		row.href === null
+			? Typography(h, { size: "ui", weight: "medium", className: "wrap-anywhere" }).children(row.name)
+			: TextLink(h, { href: row.href, size: "ui", tone: "foreground" })
+					.attrs({ target: "_blank", rel: "noopener noreferrer" })
+					.children(row.name, Icon(h, "ExternalLinkIcon", { size: 14 }))
+	return TableRow(h)
+		.key(row.key)
+		.children(
+			WrappingTableCell(h, FIRST_CELL).children(
+				row.mark === undefined ? name : HStack(h, { gap: "2" }).children(row.mark, name),
+				row.detail !== null &&
+					Typography(h, {
+						size: "xs",
+						tone: "muted",
+						className: detailHead === undefined ? "block" : "block @2xl/page:hidden",
+					}).children(row.detail),
+				// Two numbers show their difference themselves, a missing one does not say why.
+				!row.isCompared &&
+					!row.matches &&
+					Typography(h, {
+						size: "xs",
+						tone: "warning",
+						className: isSheet === true ? "block sm:hidden" : "block @2xl/page:hidden",
+					}).children(row.difference),
 			),
-		parts.length > 1 && PartsPanel(h, item, parts, tool),
-		Typography(h, { as: "p", size: "xs", tone: "muted" }).children(period),
+			detailHead !== undefined &&
+				WrappingTableCell(h, WIDE_CELL).children(
+					Typography(h, { size: "ui", tone: "muted" }).children(row.detail ?? NONE),
+				),
+			cell(row.expected, "muted"),
+			cell(row.actual, "foreground"),
+			cell(row.difference, row.matches ? "muted" : "warning", `${wide} ${LAST_CELL}`),
+		)
+}
+
+export const ComparisonTable = (h: H, rows: ReadonlyArray<Comparison>, options: ComparisonTableOptions) =>
+	Table(h, { ariaLabel: options.label }).children(
+		TableHeader(h).children(
+			TableRow(h).children(
+				TableHead(h, [options.nameHead], FIRST_CELL),
+				options.detailHead !== undefined && TableHead(h, [options.detailHead], WIDE_CELL),
+				TableHead(h, [options.toolHead], "text-right"),
+				TableHead(h, ["Maple"], "text-right"),
+				TableHead(
+					h,
+					["Difference"],
+					`text-right ${options.isSheet === true ? SHEET_WIDE_CELL : WIDE_CELL} ${LAST_CELL}`,
+				),
+			),
+		),
+		TableBody(h).children(Arr.map(rows, (row) => ComparisonRow(h, row, options))),
 	)
+
+/** The one tool all of it comes from, else a word for all of them. */
+export const toolHeadOf = (migration: V2Migration, tools: ReadonlyArray<string>): string => {
+	const [only, ...others] = Arr.dedupe(tools)
+	return only !== undefined && others.length === 0 ? toolNameOf(migration, only) : "Old tool"
 }

@@ -47,6 +47,7 @@ import { withAlertEvaluationScope } from "@maple/query-engine/runtime"
 import { isolate, type AlertDestinationStorageError } from "./alert-service-shared"
 import { AlertReadModelsService } from "./AlertReadModelsService"
 import type { AlertSchedulerLane } from "./AlertRuleModel"
+import type { AlertPreviewOptions } from "./alert-rule-operations"
 import { AlertRuntime } from "@maple/backend-notifications/AlertRuntime"
 import { AnomalyAlertSource } from "./anomaly/AnomalyAlertSource"
 import { AlertDestinationDelivery } from "@maple/backend-notifications/AlertDestinationDelivery"
@@ -102,6 +103,7 @@ export interface AlertsServiceApi {
 		orgId: OrgId,
 		permissions: Policy.Grants,
 		request: AlertRulePreviewRequest,
+		options?: AlertPreviewOptions,
 	) => Effect.Effect<
 		AlertRulePreviewResponse,
 		| AlertValidationError

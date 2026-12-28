@@ -8,7 +8,7 @@ import {
 	MAX_RAW_SQL_RESULT_ROWS,
 } from "@maple/domain/raw-sql"
 import { RawSqlValidationError } from "@maple/domain/http/query-engine"
-import { escapeHiddenSemicolons, makeExecuteRawSql, prepareRawSql } from "./raw-sql"
+import { escapeHiddenSemicolons, makeExecuteRawSql, prepareRawSql, prepareRawSqlChecks } from "./raw-sql"
 import { OrgId } from "@maple/domain"
 
 const baseInput = {
@@ -35,6 +35,32 @@ const prepareFail = (sql: string, workload: "interactive" | "alert" = "interacti
 		}
 		return error
 	})
+
+it.effect("asks one alert query over many windows, each for itself", () =>
+	Effect.gen(function* () {
+		const windows = Arr.makeBy(150, (index) => ({
+			atSeconds: index,
+			startTime: `start ${index}`,
+			endTime: `end ${index}`,
+		}))
+		const sql = "SELECT count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)"
+		const { orgId, granularitySeconds } = baseInput
+		const { perStatement, statementOver } = yield* prepareRawSqlChecks({
+			sql,
+			orgId,
+			granularitySeconds,
+		})
+		assert.strictEqual(perStatement, 100)
+		const branches = Str.split("UNION ALL")(statementOver(windows))
+		assert.lengthOf(branches, 150)
+		const last = branches[149] ?? ""
+		assert.include(last, "SELECT 149 AS maple_check, *")
+		assert.include(last, "toDateTime('start 149')")
+		assert.include(last, "toDateTime('end 149')")
+		assert.include(last, "OrgId = 'org_abc'")
+		assert.notInclude(last, "maple_check_start")
+	}),
+)
 
 describe("prepareRawSql", () => {
 	it.effect("rejects SQL missing $__orgFilter", () =>

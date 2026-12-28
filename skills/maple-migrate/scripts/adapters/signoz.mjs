@@ -475,19 +475,21 @@ const rulesOf = async (ctx) => {
 
 /** What else there is: address, key of the list, and what happens to it. */
 const OTHERS = [
-	{ type: "channel", paths: ["v2/notification_channels", "v1/channels"], key: "channels" },
-	{ type: "routing", paths: ["v1/route_policies"] },
-	{ type: "maintenance", paths: ["v1/downtime_schedules"] },
-	{ type: "pipeline", paths: ["v2/log_pipelines", "v1/logs/pipelines/latest"], key: "pipelines" },
-	{ type: "funnel", paths: ["v1/trace-funnels/list"] },
+	{ type: "channel", kind_name: "Notification channels", paths: ["v2/notification_channels", "v1/channels"], key: "channels" },
+	{ type: "routing", kind_name: "Routing policies", paths: ["v1/route_policies"] },
+	{ type: "maintenance", kind_name: "Planned maintenance", paths: ["v1/downtime_schedules"] },
+	{ type: "pipeline", kind_name: "Log pipelines", paths: ["v2/log_pipelines", "v1/logs/pipelines/latest"], key: "pipelines" },
+	{ type: "funnel", kind_name: "Trace funnels", paths: ["v1/trace-funnels/list"] },
 	{
 		type: "view",
+		kind_name: "Saved views",
 		paths: ["v2/saved_views"],
 		state: "cannot_move",
 		reason: "Saved views are made by hand in Maple. The definition has the filters.",
 	},
 	{
 		type: "reduced-metric",
+		kind_name: "Reduced metrics",
 		paths: ["v2/metric_reduction_rules"],
 		key: "rules",
 		state: "cannot_move",

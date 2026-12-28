@@ -95,11 +95,32 @@ const measureIndicator = (list: HTMLElement): IndicatorRect | undefined => {
 	}
 }
 
+/** Scrolls a strip wider than its box to its selected tab, and moves nothing but the strip. */
+const revealSelected = (list: HTMLElement, { left, width }: IndicatorRect): void => {
+	const isInView =
+		left >= list.scrollLeft && Num.sum(left, width) <= Num.sum(list.scrollLeft, list.clientWidth)
+	if (!isInView)
+		// A tab wider than the strip shows from its start.
+		list.scrollLeft = Num.subtract(
+			left,
+			Num.ReducerMax.combine(0, Num.divideUnsafe(Num.subtract(list.clientWidth, width), 2)),
+		)
+}
+
 /** Calls `onRect` now, on resize and when the selection moves; returns the cleanup. */
 export const watchIndicator = (list: HTMLElement, onRect: (rect: IndicatorRect) => void): (() => void) => {
+	let revealed: Element | null = null
 	const emit = () => {
 		const rect = measureIndicator(list)
-		if (rect !== undefined) onRect(rect)
+		if (rect === undefined) return
+		// Once per selection: after that the strip stays where the person scrolls it.
+		const selected = list.querySelector(':scope > [role="tab"][aria-selected="true"]')
+		// A strip that is hidden has no widths yet: it waits for the resize that shows it.
+		if (selected !== revealed && rect.width > 0) {
+			revealed = selected
+			revealSelected(list, rect)
+		}
+		onRect(rect)
 	}
 	const resizes = new ResizeObserver(emit)
 	resizes.observe(list)

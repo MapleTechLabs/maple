@@ -15,6 +15,7 @@ import {
 	ListMigrationItemsPage,
 	PollMigration,
 	RefreshMigration,
+	TurnOnDifferingAlerts,
 	TurnOnMigrationAlerts,
 	WriteMigrationPrompt,
 } from "../../queries/migration"
@@ -45,13 +46,15 @@ const PAGE_SIZE = 20
 const fixtureData = (answers: MigrationAnswers) =>
 	Layer.mergeAll(
 		GetMigration.toLayer(() => orNever(answers.migration)),
-		ListMigrationItemsPage.toLayer(({ kind, state, checkState, cursor }) =>
+		ListMigrationItemsPage.toLayer(({ tool, kind, kindName, state, checkState, cursor }) =>
 			Effect.map(
 				orNever(answers.items === undefined ? Effect.succeed(MIGRATION_ITEMS) : answers.items),
 				(all) => {
 					const items = Arr.filter(
 						all,
 						(item) =>
+							(tool === null || item.tool === tool) &&
+							(kindName === null || item.kind_name === kindName) &&
 							(kind === null || item.kind === kind) &&
 							(state === null || item.state === state) &&
 							(checkState === null || item.check_state === checkState),
@@ -90,6 +93,7 @@ const fixtureData = (answers: MigrationAnswers) =>
 		// The optimistic change stays: a fixture has no API to answer it.
 		ChangeMigration.toLayer(() => Effect.never),
 		TurnOnMigrationAlerts.toLayer(() => Effect.never),
+		TurnOnDifferingAlerts.toLayer(() => Effect.never),
 		OpenHelp.toLayer(() => Effect.void),
 	)
 

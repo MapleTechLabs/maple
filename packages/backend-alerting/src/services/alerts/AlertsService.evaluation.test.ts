@@ -317,6 +317,53 @@ describe("AlertsService.previewRule", () => {
 		})
 	})
 
+	it.effect("replays raw SQL without a time bucket at each check of the rule", () => {
+		const testDb = freshDb()
+		const startMs = Date.UTC(2026, 0, 1)
+		const check = (minute: number, value: number) => ({
+			maple_check: startMs / 1000 + minute * 60,
+			value,
+		})
+		const state = {
+			rawQueryRows: Arr.makeBy(11, (minute) => check(minute, minute >= 4 && minute < 7 ? 20 : 1)),
+		}
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const replay = (endTime: string) =>
+				alerts.previewRule(
+					asOrgId("org_replay"),
+					adminGrants,
+					decodePreviewRequest({
+						rule: {
+							name: "Raw total",
+							severity: "warning",
+							signalType: "raw_query",
+							rawQuerySql:
+								"SELECT count() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+							comparator: "gt",
+							threshold: 10,
+							windowMinutes: 5,
+							consecutiveBreachesRequired: 1,
+							consecutiveHealthyRequired: 1,
+							destinationIds: [],
+						},
+						startTime: "2026-01-01T00:00:00.000Z",
+						endTime,
+					}),
+					{ replayChecks: true },
+				)
+			const preview = yield* replay("2026-01-01T00:10:00.000Z")
+			assert.strictEqual(preview.seriesFailure, undefined)
+			assert.strictEqual(preview.bucketSeconds, 60)
+			assert.strictEqual(preview.truncatedToStart, null)
+			assert.lengthOf(preview.series[0]?.points ?? [], 11)
+			assert.lengthOf(preview.wouldFire, 1)
+			// 3000 checks, the last at the end.
+			const week = yield* replay("2026-01-08T00:00:00.000Z")
+			assert.strictEqual(week.truncatedToStart, "2026-01-05T22:00:00.000Z")
+		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+	})
+
 	it.effect("previews a grouped raw-SQL rule that alerts on no data the way the scheduler fires", () =>
 		Effect.gen(function* () {
 			{

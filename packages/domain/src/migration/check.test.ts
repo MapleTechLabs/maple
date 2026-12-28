@@ -1,6 +1,25 @@
 import { describe, expect, it } from "vitest"
-import { attainmentMatches, checkStateAfter, checkSummary, dayCheckOf, numbersMatch } from "./check"
+import {
+	attainmentMatches,
+	checkStateAfter,
+	checkSummary,
+	dayCheckOf,
+	hourMatches,
+	numbersMatch,
+} from "./check"
 import type { MigrationCheckPart } from "./model"
+
+it.each([
+	[42, 40, true],
+	[42, 36, false],
+	[1000, 1100, true],
+	[1000, 1101, false],
+	[0.5, 0.56, false],
+	[3, null, false],
+	[null, null, true],
+])("a single hour allows more: %s and %s", (expected, actual, matches) => {
+	expect(hourMatches(expected, actual)).toBe(matches)
+})
 
 describe("numbersMatch", () => {
 	it.each([

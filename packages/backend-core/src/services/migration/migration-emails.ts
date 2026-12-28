@@ -26,7 +26,7 @@ const usageText = (usd: number) =>
 	usd > 0 && usd < 1 ? "Under $1" : `$${Num.round(usd, 0).toLocaleString("en-US")}`
 
 /** "24 December, 14:40 UTC". */
-const utcTime = (at: number) => {
+export const utcTime = (at: number) => {
 	const time = DateTime.makeUnsafe(at)
 	const day = DateTime.formatUtc(time, { locale: "en-GB", day: "numeric", month: "long" })
 	return `${day}, ${DateTime.formatUtc(time, { locale: "en-GB", hour: "2-digit", minute: "2-digit" })} UTC`
@@ -58,15 +58,15 @@ const arrivedRows = (parts: MigrationParts) =>
 		}),
 	)
 
-/** Null when the import brought nothing. */
+/** Null when there was nothing to import. What Maple had already counts as arrived. */
 export const historyEmail = (
 	parts: MigrationParts,
 	summary: V2MigrationSummary,
-	checkAt: number | null,
+	next: string | null,
 	appUrl: string,
 ): Email | null => {
 	const arrived = arrivedRows(parts)
-	if (arrived.length === 0) return null
+	if (arrived.length === 0 && !Arr.some(parts.files, (file) => file.cut > 0)) return null
 	return {
 		title: "Your history is in Maple",
 		tone: "ok",
@@ -74,14 +74,7 @@ export const historyEmail = (
 		rows: [
 			...arrived,
 			{ label: "Usage", value: usageText(summary.usage_usd) },
-			...(checkAt === null
-				? []
-				: [
-						{
-							label: "Next",
-							value: `Compare from ${utcTime(checkAt)}`,
-						},
-					]),
+			...(next === null ? [] : [{ label: "Next", value: next }]),
 		],
 		link: { url: appUrl, label: "Open Maple" },
 	}
@@ -91,12 +84,20 @@ export const historyEmail = (
 export const checkEmail = (appUrl: string): Email => ({
 	title: "One prompt left",
 	tone: "accent",
-	text: "Maple and your old tools now hold the same day of data. Paste this into your coding agent to compare every dashboard and alert.",
+	text: "Maple and your old tools now hold the same data. Paste this into your coding agent to compare every dashboard and alert.",
 	prompt: {
 		text: `Finish the Maple migration of this project: compare Maple with the old tools and repair what differs.\nFollow ${GUIDE_URL}`,
 		note: "If your agent asks for a migration code, copy the prompt from the migration page instead.",
 	},
 	link: { url: `${appUrl}/migration`, label: "Open the migration" },
+})
+
+/** The history is in and the check can start right away. */
+export const arrivedAndCheckEmail = (arrived: Email, appUrl: string): Email => ({
+	...checkEmail(appUrl),
+	title: arrived.title,
+	text: "The import finished. Paste this into your coding agent to compare every dashboard and alert with your old tools.",
+	rows: arrived.rows,
 })
 
 export const importFailedEmail = (migration: MigrationRow, appUrl: string): Email => ({

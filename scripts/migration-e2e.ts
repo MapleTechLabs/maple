@@ -12,9 +12,10 @@ import { spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { parseArgs } from "node:util"
 import { Array as Arr, Number as Num, Schema } from "effect"
-import type { V2Migration } from "@maple/domain/http/v2"
+import type { V2Migration, V2MigrationItem } from "@maple/domain/http/v2"
 import {
 	MIGRATION_CHECK_AFTER_MS,
+	MIGRATION_CHECK_DAYS,
 	MIGRATION_HISTORY_SIGNALS,
 	MIGRATION_LATE_RECORDS_MS,
 	type MigrationFileSignal,
@@ -552,6 +553,8 @@ const connect = async () => {
 	const again = await repo.run(["connect", code, "--api", through], env)
 	verify("the code works once", again.code === 5, again.output)
 	await tool("get_migration", { agent: "migration-e2e" })
+	await expectStep("answer_questions")
+	await tool("update_migration", { scope: "both" })
 	await expectStep("finding_tools")
 	await afterStep("connected")
 	return storedId()
@@ -643,7 +646,22 @@ const seeLive = async (live: Live) => {
 			service.live_since ?? "",
 		)
 	}
+	await startImport()
 	await expectStep("uploading", "importing")
+}
+
+/** What a person presses between the live data and the import. Nothing the second time. */
+const startImport = async () => {
+	const { id, next_step, import_approved_at } = await migrationNow()
+	if (import_approved_at !== null) return
+	if (next_step.code !== "choose_history") {
+		await expectStep("services_going_live", "service_silent")
+		await api("PATCH", `/v2/migrations/${id}`, { continue_to_history: true })
+	}
+	await expectStep("choose_history")
+	const early = await agent("upload", ...flags)
+	verify("the runner waits for the start", early.includes("has not started the import"), early)
+	await api("PATCH", `/v2/migrations/${id}`, { import: "start" })
 }
 
 const uploadAll = ["upload", ...flags, "--wait", "--every", "10"]
@@ -791,7 +809,7 @@ const idIn = (answer: string) => {
 }
 
 const check = async (migration: string, live: Live) => {
-	// The check waits for a day of live data. It is not worth a day here, so the switch moves back by one.
+	// What has no history waits for a day of live data. It is not worth a day here, so the switch moves back by one.
 	const earlier = (signal: string) =>
 		db`(live_since->>${signal})::bigint - ${MIGRATION_CHECK_AFTER_MS}::bigint`
 	await db`UPDATE migration_services SET live_since = jsonb_build_object(
@@ -807,12 +825,22 @@ const check = async (migration: string, live: Live) => {
 	const service = [...live.keys()][0] ?? ""
 	const to = Math.floor(now / HOUR) * HOUR
 	const time = (at: number) => new Date(at).toISOString().slice(0, 19).replace("T", " ")
-	const period = { from: time(to - 24 * HOUR), to: time(to) }
-	const [spans] = await warehouse(
-		`SELECT toUInt32(count()) AS requests FROM traces WHERE ServiceName = ${text(service)}` +
-			` AND Timestamp >= toDateTime(${text(period.from)}, 'UTC') AND Timestamp < toDateTime(${text(period.to)}, 'UTC')`,
-	)
-	const requests = Number(spans?.requests)
+	// As far back as both tools hold the traces: their history, else the live data of every service.
+	const { history, services } = await migrationNow()
+	const traces = history.find((row) => row.signal === "traces" && row.days > 0)
+	const liveSince = Math.max(...services.map((row) => (row.skipped ? 0 : Date.parse(row.live_since ?? ""))))
+	const sharedSince = traces?.from_day == null ? liveSince : Date.parse(traces.from_day)
+	const since = Math.max(to - MIGRATION_CHECK_DAYS * 24 * HOUR, Math.ceil(sharedSince / HOUR) * HOUR)
+	const period = { from: time(since), to: time(to) }
+	const requestsSince = async (from: number) => {
+		const [spans] = await warehouse(
+			`SELECT toUInt32(count()) AS requests FROM traces WHERE ServiceName = ${text(service)}` +
+				` AND Timestamp >= toDateTime(${text(time(from))}, 'UTC') AND Timestamp < toDateTime(${text(period.to)}, 'UTC')`,
+		)
+		return Number(spans?.requests)
+	}
+	const requests = await requestsSince(since)
+	const lastHour = await requestsSince(to - HOUR)
 	const dashboard = idIn(
 		await tool("create_dashboard", {
 			name: "Migration e2e",
@@ -863,6 +891,7 @@ const check = async (migration: string, live: Live) => {
 			source_id,
 			...period,
 			expected: [{ name: kind === "alert" ? "fired" : "Requests", value: expected }],
+			...(kind === "dashboard" && { expected_last_hour: [{ name: "Requests", value: lastHour }] }),
 		})
 		const wanted = source_id === "e2e:differs" ? "differs from its original" : "matches its original"
 		verify(`${source_id} is compared`, answer.includes(wanted), answer)
@@ -874,12 +903,14 @@ const check = async (migration: string, live: Live) => {
 	await afterStep("check-finished")
 
 	const { id } = await migrationNow()
-	const listed = await api<{ data: ReadonlyArray<{ id: string; source_id: string }> }>(
+	const listed = await api<{ data: ReadonlyArray<V2MigrationItem> }>(
 		"GET",
 		`/v2/migrations/${id}/items?check_state=differs`,
 	)
 	verify("one item differs", listed.data.length === 1 && listed.data[0]?.source_id === "e2e:differs")
-	await api("PATCH", `/v2/migrations/${id}`, { accept_item: listed.data[0]?.id })
+	await api("PATCH", `/v2/migrations/${id}`, {
+		accept_items: Arr.map(listed.data, (item) => ({ id: item.id, checked_at: item.check?.checked_at })),
+	})
 	const { item_counts } = await migrationNow()
 	verify(
 		"the difference is accepted",
@@ -889,6 +920,9 @@ const check = async (migration: string, live: Live) => {
 	const [rule]: ReadonlyArray<{ enabled: boolean }> =
 		await db`SELECT enabled FROM alert_rules WHERE id = ${alert}`
 	verify("the alert is on", rule?.enabled === true)
+	if ((await migrationNow()).next_step.code === "review_check") {
+		await api("PATCH", `/v2/migrations/${id}`, { finish_review: true })
+	}
 	await expectStep("offer_removal")
 	await afterStep("alerts-on")
 
@@ -949,7 +983,7 @@ try {
 	})
 	await step("4. Upload and import", () => importHistory(migration))
 	if (late.size > 0) await step("5. A late service goes live", () => goLiveLate(migration, late))
-	// The assigned times of one or two services are more than a day old already.
+	// The assigned times of one or two services are old enough already.
 	await expectStep("waiting_to_check", "start_check")
 	await afterStep("imported")
 	await step("6. Compare every row", () => compare(migration, live))

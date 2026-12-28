@@ -73,6 +73,7 @@ const REQUIRED = [
 	["report_migration_tools", "migrations:write"],
 	["report_migration_services", "migrations:write"],
 	["link_migration_items", "migrations:write"],
+	["update_migration", "migrations:write"],
 	["report_migration_pull_request", "migrations:write"],
 	["report_migration_problem", "migrations:write"],
 	["compare_migration_item", "migrations:write"],
