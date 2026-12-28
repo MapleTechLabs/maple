@@ -1405,6 +1405,7 @@ export function podDetailSummaryQuery(opts: PodDetailSummaryOpts) {
 				deploymentName: CH.any_(resource.get("k8s.deployment.name")),
 				statefulsetName: CH.any_(resource.get("k8s.statefulset.name")),
 				daemonsetName: CH.any_(resource.get("k8s.daemonset.name")),
+				jobName: CH.any_(resource.get("k8s.job.name")),
 				qosClass: CH.any_(resource.get("k8s.pod.qos_class")),
 				podUid: CH.any_(resource.get("k8s.pod.uid")),
 				computeType: CH.any_(resource.get("eks.amazonaws.com/compute-type")),

@@ -234,14 +234,20 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 						(reason) => reason !== "",
 					),
 				)
-				const workload = summary.deploymentName || summary.statefulsetName || summary.daemonsetName
+				const workload =
+					summary.deploymentName ||
+					summary.statefulsetName ||
+					summary.daemonsetName ||
+					summary.jobName
 				const workloadKind = summary.deploymentName
 					? "deployment"
 					: summary.statefulsetName
 						? "statefulset"
 						: summary.daemonsetName
 							? "daemonset"
-							: undefined
+							: summary.jobName
+								? "job"
+								: undefined
 				return {
 					found: true,
 					entity: {
