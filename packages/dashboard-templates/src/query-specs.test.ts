@@ -209,4 +209,36 @@ describe("dashboard template query specs", () => {
 			})
 		}
 	})
+
+	/** One widget's query drafts, built with no parameters. */
+	const queriesOf = (templateId: string, widgetId: string) =>
+		Option.match(
+			Option.flatMap(
+				Arr.findFirst(DASHBOARD_TEMPLATES, (candidate) => candidate.id === templateId),
+				(template) =>
+					Arr.findFirst(template.build({}).widgets, (candidate) => candidate.id === widgetId),
+			),
+			{
+				onNone: () => [],
+				onSome: ({ dataSource }) =>
+					dataSource.kind === "query"
+						? Arr.map(dataSource.queries, (raw) => decodeQueryDraft(raw))
+						: [],
+			},
+		)
+	it("averages MongoDB latency from its two running totals", () => {
+		const queries = queriesOf("mongodb-overview", "operation-latency")
+		expect(
+			Arr.map(queries, (q) => [
+				q.aggregation,
+				q.dataSource === "metrics" ? q.metricType : "",
+				q.whereClause,
+			]),
+		).toEqual(
+			Arr.flatMap(["read", "write", "command"], (operation) => {
+				const total = ["rate", "sum", `attr.operation = "${operation}"`]
+				return [total, total]
+			}),
+		)
+	})
 })

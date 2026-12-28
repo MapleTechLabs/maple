@@ -1,7 +1,12 @@
+import { quoteWhereValue } from "@maple/domain/where-clause"
+import { Array as Arr } from "effect"
 import {
 	CHART_DISPLAY_AREA,
 	CHART_DISPLAY_LINE,
 	buildPortableDashboard,
+	combineWhere,
+	makeQueryBuilderTimeseriesDataSource,
+	makeQueryDraft,
 	metricsTimeseries,
 	paramKey,
 	paramValue,
@@ -9,6 +14,41 @@ import {
 	templateId,
 } from "@maple/dashboard-templates/helpers"
 import type { TemplateDefinition, WidgetDef } from "@maple/dashboard-templates/types"
+
+/** A formula adds its groups together, so each operation gets its own pair and its own line. */
+const OPERATIONS = [
+	{ operation: "read", time: "A", count: "B" },
+	{ operation: "write", time: "C", count: "D" },
+	{ operation: "command", time: "E", count: "F" },
+]
+
+const averageLatency = (where: string) => {
+	const total = (name: string, operation: string, metricName: string) => ({
+		...makeQueryDraft({
+			id: `mongo-op-latency-${name}`,
+			name,
+			dataSource: "metrics",
+			aggregation: "rate",
+			isMonotonic: true,
+			whereClause: combineWhere(where, `attr.operation = ${quoteWhereValue(operation)}`),
+			metricName,
+			metricType: "sum",
+		}),
+		hidden: true,
+	})
+	return makeQueryBuilderTimeseriesDataSource(
+		Arr.flatMap(OPERATIONS, ({ operation, time, count }) => [
+			total(time, operation, "mongodb.operation.latency.time"),
+			total(count, operation, "mongodb.operation.latency.count"),
+		]),
+		Arr.map(OPERATIONS, ({ operation, time, count }) => ({
+			id: `mongo-op-latency-${operation}`,
+			name: operation,
+			expression: `${time} / ${count}`,
+			legend: operation,
+		})),
+	)
+}
 
 function widgets(serviceName?: string): WidgetDef[] {
 	const where = serviceWhereClause(serviceName)
@@ -82,19 +122,11 @@ function widgets(serviceName?: string): WidgetDef[] {
 		},
 		{
 			// Was `mongodb.replication.lag`, which the mongodbreceiver has never emitted — the
-			// widget could only ever render empty. Operation latency is the real per-operation
-			// health signal the receiver does expose (microseconds, keyed by operation).
+			// widget could only ever render empty. Both latency metrics are running totals
+			// (microseconds, operations), so the average is one rate over the other.
 			id: "operation-latency",
 			visualization: "chart",
-			dataSource: metricsTimeseries({
-				id: "mongo-op-latency",
-				name: "Latency",
-				metricName: "mongodb.operation.latency.time",
-				metricType: "gauge",
-				aggregation: "avg",
-				whereClause: where,
-				groupBy: ["attr.operation"],
-			}),
+			dataSource: averageLatency(where),
 			display: { title: "Operation Latency by Type", ...CHART_DISPLAY_LINE, unit: "duration_us" },
 			layout: { x: 0, y: 12, w: 12, h: 6 },
 		},
