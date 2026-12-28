@@ -410,7 +410,7 @@ export function renderWeeklyDigest(props: WeeklyDigestProps): string {
 			summaryRowTwo: `${summaryCard(
 				"P95 Latency",
 				summary.requests.value === 0 ? "—" : fmtLatency(summary.p95Latency.valueMs),
-				summary.p95Latency.delta,
+				summary.requests.value === 0 ? { kind: "none" } : summary.p95Latency.delta,
 				true,
 			)}${summaryCard("Data Volume", fmtBytes(summary.dataVolume.valueBytes), summary.dataVolume.delta)}`,
 			breakdownSections: `${breakdownTable("By environment", breakdown.environments)}${breakdownTable("By namespace", breakdown.namespaces)}`,
