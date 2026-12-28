@@ -247,12 +247,22 @@ function serviceLabel(service: DigestService, multiEnv: boolean): string {
 	return multiEnv && service.environment !== "" ? `${service.name} (${service.environment})` : service.name
 }
 
-/** The highest error rate among services with enough requests for a rate to mean something. */
+/** This many failed requests are a problem at any traffic. */
+const MIN_FAILED_REQUESTS = 10
+
+/** The highest error rate among services with enough requests, or enough failures, for it to mean something. */
 export const worstServiceOf = <S extends Pick<DigestService, "requests" | "errorRate">>(
 	services: ReadonlyArray<S>,
 ): Option.Option<S> =>
 	Arr.reduce(
-		Arr.filter(services, (s) => s.requests >= DELTA_MIN_BASE.count && s.errorRate > 0),
+		Arr.filter(
+			services,
+			(s) =>
+				s.errorRate > 0 &&
+				(s.requests >= DELTA_MIN_BASE.count ||
+					Num.round(Num.divideUnsafe(Num.multiply(s.requests, s.errorRate), 100), 0) >=
+						MIN_FAILED_REQUESTS),
+		),
 		Option.none<S>(),
 		(worst, s) => (Option.exists(worst, (w) => w.errorRate >= s.errorRate) ? worst : Option.some(s)),
 	)
@@ -343,7 +353,13 @@ export function deriveDigestStatus(props: WeeklyDigestProps): DigestStatus {
 	const { ingestion } = props
 	const untraced =
 		reqs === 0 && Num.sum(ingestion.logs, ingestion.metrics) > 0
-			? `${fmtNum(ingestion.logs)} logs and ${fmtNum(ingestion.metrics)} metrics`
+			? Arr.join(
+					[
+						...(ingestion.logs > 0 ? [`${fmtNum(ingestion.logs)} logs`] : []),
+						...(ingestion.metrics > 0 ? [`${fmtNum(ingestion.metrics)} metrics`] : []),
+					],
+					" and ",
+				)
 			: null
 
 	let headline: string

@@ -216,6 +216,11 @@ it("a week of logs and metrics without traces is not called quiet", () => {
 		.soft(status.headline)
 		.toBe("1.2M logs and 5.0K metrics arrived, but no traces, so there are no requests to report.")
 	expect.soft(status.subject).toContain("Weekly digest · 1.2M logs and 5.0K metrics")
+
+	const only = (logs: number, metrics: number) =>
+		deriveDigestStatus({ ...untraced, ingestion: { ...untraced.ingestion, logs, metrics } }).headline
+	expect.soft(only(1_200, 0)).toMatch(/^1\.2K logs arrived/)
+	expect.soft(only(0, 5_000)).toMatch(/^5\.0K metrics arrived/)
 })
 
 it("one failed request does not make the week critical", () => {
@@ -226,6 +231,16 @@ it("one failed request does not make the week critical", () => {
 	)
 	expect.soft(status.level).toBe("healthy")
 	expect.soft(status.biggestMover).toBeNull()
+})
+
+it("a small service that keeps failing still sets the verdict", () => {
+	const status = deriveDigestStatus(
+		props({
+			services: [service({ name: "billing", requests: 80, errorRate: 50 }), service({ name: "api" })],
+		}),
+	)
+	expect.soft(status.level).toBe("critical")
+	expect.soft(status.biggestMover).toContain("billing")
 })
 
 it("a week too small for a percentage states its errors instead of calling them flat", () => {
