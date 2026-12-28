@@ -1,5 +1,5 @@
 import { VcsQueueError, VcsSyncJob } from "@maple/domain/http"
-import { Number as Num, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { Number as Num, Context, Effect, Layer, Option, Schedule, Schema, Array as Arr } from "effect"
 import {
 	RepoScanQueueProducer,
 	VcsBackfillQueueProducer,
@@ -67,6 +67,10 @@ const QUEUE_MAX_DELAY_SECONDS = 86_400 // max visibility delay (24h)
 // callers can hand it an arbitrarily long list without pre-chunking.
 export const QUEUE_BATCH_MAX_MESSAGES = 100
 export const QUEUE_BATCH_MAX_BYTES = Num.multiply(256, 1024)
+
+// A webhook lost to a passing queue error is gone: GitHub does not send it again by itself. A send that
+// failed after it was stored only repeats a job, which consumers expect from this queue anyway.
+const SEND_RETRY = { schedule: Schedule.exponential("200 millis"), times: 2 }
 
 // Coerce a requested delay into the range Cloudflare accepts: a whole number of
 // seconds in [0, 86_400]. Out-of-range/fractional values cause the binding to
@@ -144,7 +148,9 @@ export class VcsSyncQueue extends Context.Service<VcsSyncQueue, VcsSyncQueueApi>
 						delaySeconds: clampQueueDelaySeconds(delaySeconds),
 					})),
 				)
-				yield* queues[destination].sendBatch([{ body, ...delay }]).pipe(Effect.mapError(toQueueError))
+				yield* queues[destination]
+					.sendBatch([{ body, ...delay }])
+					.pipe(Effect.retry(SEND_RETRY), Effect.mapError(toQueueError))
 			})
 
 			// One producer span per destination queue, so each lands on the service map as its own node.
@@ -174,7 +180,10 @@ export class VcsSyncQueue extends Context.Service<VcsSyncQueue, VcsSyncQueueApi>
 				yield* Effect.annotateCurrentSpan({ "vcs.jobs.batches": chunks.length })
 				yield* Effect.forEach(
 					chunks,
-					(chunk) => queues[destination].sendBatch(chunk).pipe(Effect.mapError(toQueueError)),
+					(chunk) =>
+						queues[destination]
+							.sendBatch(chunk)
+							.pipe(Effect.retry(SEND_RETRY), Effect.mapError(toQueueError)),
 					{ discard: true },
 				)
 			})
