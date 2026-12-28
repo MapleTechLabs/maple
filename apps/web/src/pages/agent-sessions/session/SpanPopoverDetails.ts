@@ -102,7 +102,7 @@ const ToolCallCard = (
 			args: payload(call.argumentsText),
 			result: payload(call.resultText),
 			isFailed: options.isFailed,
-			resultMeta: options.isFailed ? `span status ${options.statusCode}` : undefined,
+			resultMeta: options.isFailed && options.statusCode === "Error" ? "span status Error" : undefined,
 			missingResultNote: "not captured, so whether the call succeeded is unknown.",
 			keyPrefix: options.keyPrefix,
 		}),

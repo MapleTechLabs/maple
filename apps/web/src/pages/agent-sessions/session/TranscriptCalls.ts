@@ -335,7 +335,8 @@ export const ToolBlock = (h: H, host: BodyHost, tool: ToolRow, timeZone: string,
 						args: tool.args,
 						result: tool.result,
 						isFailed: tool.failed,
-						resultMeta: tool.failed ? `span status ${tool.span.statusCode}` : undefined,
+						resultMeta:
+							tool.failed && tool.span.statusCode === "Error" ? "span status Error" : undefined,
 						missingResultNote: missingResultNote(tool),
 						keyPrefix: tool.key,
 					})
