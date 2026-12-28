@@ -41,11 +41,19 @@ export const SUPABASE_SUMMARY: ProviderSummary<SupabaseIntegrationStatus> = {
 			(status): IntegrationOverview => {
 				if (!status.configured) return UNCONFIGURED
 				if (!status.connected) return CONNECT
+				const failing = Arr.filter(
+					status.projects,
+					(project) =>
+						(project.logsEnabled && project.logsError !== null) ||
+						(project.logDrainEnabled && project.logDrainError !== null),
+				).length
 				const issue = status.revoked
 					? "Reconnect to resume"
 					: status.lastDiscoveryError !== null
 						? "Project discovery failing"
-						: null
+						: failing > 0
+							? `Logs failing for ${countLabel(failing, "project")}`
+							: null
 				const collecting = Arr.filter(status.projects, (project) => project.metricsEnabled).length
 				return {
 					kind: "connected",

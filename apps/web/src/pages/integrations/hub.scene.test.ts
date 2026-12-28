@@ -8,6 +8,7 @@ import { RetryStatuses } from "./hub-messages"
 import { button, givenHub, run, text } from "./hub-scene"
 import { CF_REFUSED, CF_WORKERS_REFUSED } from "./providers/cloudflare-fixtures-data"
 import { PS_REVOKED } from "./providers/planetscale-states"
+import { SUPABASE_CONNECTED } from "./providers/supabase-states"
 import { ALL_ABSENT, type StatusAnswers } from "./hub-states"
 
 const navigate = (url: string) => Navigate.make({ url, isReplace: false })
@@ -105,6 +106,18 @@ it("integrations hub", async () => {
 					statuses: { ...connected(), planetscale: { ok: PS_REVOKED } },
 				})
 				s.expect(button(/^PlanetScale.*Reconnect PlanetScale/)).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// a Supabase project whose logs fail is not healthy
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* givenHub({
+					statuses: { ...connected(), supabase: { ok: SUPABASE_CONNECTED } },
+				})
+				s.expect(button(/^Supabase.*Logs failing for 1 project/)).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()
