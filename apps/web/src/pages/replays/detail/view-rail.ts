@@ -556,6 +556,20 @@ const traceListRow = (h: H, model: RailView, summary: TraceSummary) => {
 		)
 }
 
+/** The linked traces the list leaves out: their spans are not in Maple (yet), or the list is full. */
+const missingTraces = (h: H, count: number) =>
+	count <= 0
+		? []
+		: [
+				h.li
+					.class("px-4 py-3")
+					.children(
+						Typography(h, { size: "xs", tone: "muted" }).children(
+							`${countLabel(count, "more linked trace")} not shown.`,
+						),
+					),
+			]
+
 const tracesTab = (h: H, model: RailView, traceIds: ReadonlyArray<string>) =>
 	traceIds.length === 0
 		? EmptyMessage(h, { prose: true }).children(
@@ -586,7 +600,10 @@ const tracesTab = (h: H, model: RailView, traceIds: ReadonlyArray<string>) =>
 								as: "ul",
 								bordered: false,
 								className: "min-h-0 flex-1 overflow-y-auto",
-							}).children(Arr.map(summaries, (summary) => traceListRow(h, model, summary))),
+							}).children(
+								...Arr.map(summaries, (summary) => traceListRow(h, model, summary)),
+								...missingTraces(h, Num.subtract(traceIds.length, summaries.length)),
+							),
 			})
 
 const railTabItem = (
@@ -598,6 +615,13 @@ const railTabItem = (
 	onClick: Message.PickedRailTab({ tab }),
 	children,
 })
+
+/** How many traces the tab lists once they are read; until then, how many the session linked. */
+const traceCountOf = (model: RailView, session: ReplayDetail): number =>
+	Option.match(AsyncData.getData(model.traceSummaries.data), {
+		onNone: () => session.traceIds.length,
+		onSome: (summaries) => summaries.length,
+	})
 
 const tabCount = (h: H, count: number) =>
 	Typography(h, { size: "3xs", tone: "muted", numeric: true }).children(String(count))
@@ -621,7 +645,7 @@ const railView = (h: H, model: RailView, session: ReplayDetail) =>
 					"h-7 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground active:text-foreground data-pressed:bg-muted data-pressed:text-foreground sm:h-7 sm:text-xs",
 				items: [
 					railTabItem(model, "events", ["Events"]),
-					railTabItem(model, "traces", ["Traces", tabCount(h, session.traceIds.length)]),
+					railTabItem(model, "traces", ["Traces", tabCount(h, traceCountOf(model, session))]),
 					railTabItem(model, "session", ["Session"]),
 				],
 			}),

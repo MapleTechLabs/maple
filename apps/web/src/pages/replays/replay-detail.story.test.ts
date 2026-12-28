@@ -257,6 +257,44 @@ describe("replay detail", () => {
 			),
 		).resolves.toBeUndefined()
 
+		// the Traces tab counts the traces it lists, and says how many linked ones it leaves out
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const start = seeded()
+					const traced = pageUpdate(
+						start,
+						Message.CompletedFetchDetail({
+							key: start.detail.key ?? "",
+							result: Result.succeed({ ...session, traceIds: ["a", "b", "c"] }),
+						}),
+					).model
+					const read = pageUpdate(
+						traced,
+						Message.CompletedFetchTraceSummaries({
+							key: traced.traceSummaries.key ?? "",
+							result: Result.succeed([
+								{
+									traceId: "a",
+									startTime: "2026-10-01 11:18:05",
+									durationMs: 12,
+									rootSpanName: "GET /cart",
+									rootServiceName: "storefront",
+									rootSpanKind: "Client",
+									rootSpanAttributes: "{}",
+									spanCount: 3,
+									hasError: 0,
+								},
+							]),
+						}),
+					).model
+					const s = yield* drawn(pageUpdate(read, Message.PickedRailTab({ tab: "traces" })).model)
+					s.expect(HtmlLocator.role("button", { name: "Traces1" })).toExist()
+					s.expect(text("2 more linked traces not shown.")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+
 		{
 			// a trace whose spans failed asks again when it is reopened; loaded spans are kept
 			const traceId = "0af7651916cd43dd8448eb211c80319c"
