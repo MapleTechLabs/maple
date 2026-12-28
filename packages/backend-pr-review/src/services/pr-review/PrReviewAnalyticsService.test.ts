@@ -23,7 +23,7 @@ const review = (
 	number: number,
 	status: "queued" | "completed" | "failed" | "skipped",
 	createdAt: number,
-	extra: { readonly startedAt?: number; readonly mergedAt?: number } = {},
+	extra: { readonly startedAt?: number; readonly mergedAt?: number; readonly authorLogin?: string } = {},
 ) => ({
 	id: Schema.decodeSync(PrReviewId)(`00000000-0000-4000-8000-${Str.padStart(12, "0")(String(n))}`),
 	orgId: ORG,
@@ -74,13 +74,19 @@ describe("PrReviewAnalyticsService.analytics", () => {
 				review(2, 1, "failed", at, { startedAt: at }),
 				review(3, 2, "skipped", at),
 				review(4, 3, "queued", at),
+				// An author whose only review was skipped has no row.
+				review(5, 4, "skipped", at, { authorLogin: "bob" }),
 			])
 			assert.strictEqual(analytics.current.reviews, 2)
 			assert.strictEqual(analytics.current.pullRequests, 1)
-			assert.strictEqual(analytics.current.skippedReviews, 1)
+			assert.strictEqual(analytics.current.skippedReviews, 2)
 			assert.deepStrictEqual(
 				Arr.map(analytics.repositories, (row) => row.reviews),
 				[2],
+			)
+			assert.deepStrictEqual(
+				Arr.map(analytics.authors, (row) => row.author),
+				["ada"],
 			)
 		}),
 	)

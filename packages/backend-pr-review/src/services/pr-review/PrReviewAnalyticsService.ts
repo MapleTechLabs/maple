@@ -557,7 +557,7 @@ export class PrReviewAnalyticsService extends Context.Service<
 									author: $.authorLogin,
 									pullRequests: ranPullRequestCountOf($),
 								}))
-								.where(($) => [...reviewWhere($), $.authorLogin.isNotNull()])
+								.where(($) => [...reviewWhere($), ranCondition($), $.authorLogin.isNotNull()])
 								.groupBy("author"),
 						),
 					),
