@@ -29,4 +29,14 @@ describe("missingCostText", () => {
 		expect(textOf([{ status: "error" }], { provider: ["vercel"] })).toBeNull()
 		expect(textOf([{ status: "error" }], { account: ["999"] })).toBeNull()
 	})
+
+	it("counts a Google Cloud export for a project, which its billing account does not name", () => {
+		const list = [
+			{ accountId: "123" },
+			{ provider: "gcp", accountId: "01AB-CD", status: "error" },
+		] as const
+		expect(textOf(list, { account: ["checkout-prod"] })).toBe("A cost source is not syncing")
+		expect(textOf(list, { account: ["123"] })).toBeNull()
+		expect(textOf(list, { provider: ["aws"], account: ["checkout-prod"] })).toBeNull()
+	})
 })
