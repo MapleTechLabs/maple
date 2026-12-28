@@ -380,6 +380,39 @@ describe("security repository scan pages", () => {
 			),
 		).resolves.toBeUndefined()
 
+		// one failed poll keeps the page; a refused read does not
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(
+						seededRepoScanPage({
+							pendingScans: [
+								{ repositoryId: PAYMENTS, requestedAtMs: NOW, previousScanId: null },
+							],
+						}),
+						propsOf("secret"),
+					)
+					const { queries } = answersOf({})
+					s.loaded("grants", queries.grants).loaded("clock", queries.clock)
+					s.loaded("repositories", queries.repositories).loaded("findings", queries.findings)
+					const poll = () => {
+						s.subscription("scanPoll:true", Msg.TickedScanPoll({ nowMs: NOW }))
+						s.resolve(PollRepoScans, Component.noop)
+					}
+					poll()
+					s.loadFailed(
+						"repositories",
+						toLoadFailure(new RepoScanPersistenceError({ message: "down" })),
+					)
+					s.expect(repositories).toExist()
+					s.expect(Locator.text("Couldn't load secret scans")).toBeAbsent()
+					poll()
+					s.loadFailed("repositories", { ...forbiddenFailure, type: "permission_error" })
+					s.expect(repositories).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined()
+
 		// a pending scan stops polling after five minutes
 		await expect(
 			run(

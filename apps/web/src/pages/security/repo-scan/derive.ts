@@ -9,9 +9,10 @@ import {
 	type VcsRepositoryId,
 } from "@maple/domain/http"
 import type { RepoScanFindingKind } from "@maple/domain/repo-scan"
-import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Number as Num, Array as Arr, Duration, Option, String as Str } from "effect"
-import { AsyncResult } from "effect/reactivity"
+import type { AsyncResult } from "effect/reactivity"
+import { failureOf, valueOf } from "../kit/held"
 import {
 	type PendingScan,
 	type RepoScanModel,
@@ -51,16 +52,6 @@ export type RepoScanData = Readonly<{
 	repositories: Slot<RepoScanRepositoriesResponse>
 	findings: Slot<RepoScanFindingsResponse>
 }>
-
-const valueOf = <A>(slot: Slot<A>): A | null => (AsyncResult.isSuccess(slot) ? slot.value : null)
-
-const failureOf = <A>(slot: Slot<A>): LoadFailure | null =>
-	AsyncResult.matchWithError(slot, {
-		onInitial: () => null,
-		onSuccess: () => null,
-		onError: (error): LoadFailure | null => error,
-		onDefect: (defect): LoadFailure | null => toLoadFailure(defect),
-	})
 
 export const repositoriesOf = (data: RepoScanData): ReadonlyArray<RepoScanRepository> =>
 	valueOf(data.repositories)?.repositories ?? []
@@ -115,7 +106,7 @@ export type PageState =
 			findings: ReadonlyArray<RepoScanFindingView>
 	  }>
 
-/** Either read failing fails the page; it shows once both are in. */
+/** A read with nothing to show fails the page; it shows once both are in. */
 export const pageStateOf = (data: RepoScanData): PageState => {
 	if (!data.isEnabled) return { _tag: "Disabled" }
 	const failure = failureOf(data.repositories) ?? failureOf(data.findings)
