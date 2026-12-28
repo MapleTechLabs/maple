@@ -118,8 +118,8 @@ export const FailureNotice = <M>(
 	h: Html.H<M>,
 	options: Readonly<{
 		text: ReadonlyArray<string>
-		actionLabel: string
-		onAction: M
+		/** Left out for a viewer who cannot act on it. */
+		action?: Readonly<{ label: string; onClick: M }> | undefined
 		truncateTitle?: string
 		tone?: "crit" | "warn"
 	}>,
@@ -132,10 +132,12 @@ export const FailureNotice = <M>(
 					? options.text
 					: [h.span.class("line-clamp-2 [overflow-wrap:anywhere]").children(options.text)],
 			),
-		AlertAction(h).children(
-			Button(h, { size: "sm", variant: "outline" }, [options.actionLabel]).on(
-				"click",
-				options.onAction,
-			),
-		),
+		options.action === undefined
+			? null
+			: AlertAction(h).children(
+					Button(h, { size: "sm", variant: "outline" }, [options.action.label]).on(
+						"click",
+						options.action.onClick,
+					),
+				),
 	)

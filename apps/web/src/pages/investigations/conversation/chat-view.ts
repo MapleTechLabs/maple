@@ -207,22 +207,31 @@ const notices = <M>(
 	h: Html.H<M>,
 	model: ChatModel,
 	options: ChatViewOptions<M>,
+	canReply: boolean,
 ): ReadonlyArray<View.Content<M>> => {
+	const goOn = canReply
+		? { label: "Continue", onClick: options.onChat(ChatMessage.ClickedContinue()) }
+		: undefined
 	if (model.failedSend !== null)
 		return [
 			FailureNotice(h, {
 				text: ["Message not sent: ", model.failedSend.error],
-				actionLabel: "Try again",
-				onAction: options.onChat(ChatMessage.ClickedRetrySend({ text: model.failedSend.message })),
+				action: {
+					label: "Try again",
+					onClick: options.onChat(ChatMessage.ClickedRetrySend({ text: model.failedSend.message })),
+				},
 				truncateTitle: `Message not sent: ${model.failedSend.error}`,
 			}),
 		]
 	if (model.isCutShort)
 		return [
 			FailureNotice(h, {
-				text: ["Stopped at the step limit. Continue, or ask something narrower."],
-				actionLabel: "Continue",
-				onAction: options.onChat(ChatMessage.ClickedContinue()),
+				text: [
+					canReply
+						? "Stopped at the step limit. Continue, or ask something narrower."
+						: "Stopped at the step limit.",
+				],
+				action: goOn,
 				tone: "warn",
 			}),
 		]
@@ -231,8 +240,7 @@ const notices = <M>(
 		: [
 				FailureNotice(h, {
 					text: ["Response failed: ", model.error],
-					actionLabel: "Continue",
-					onAction: options.onChat(ChatMessage.ClickedContinue()),
+					action: goOn,
 				}),
 			]
 }
@@ -279,13 +287,15 @@ export const ChatView = <M>(h: Html.H<M>, model: ChatModel, options: ChatViewOpt
 								? "Couldn't load the latest messages. Refresh this conversation to reply."
 								: "Couldn't load the latest messages.",
 						],
-						actionLabel: "Refresh",
-						onAction: options.onChat(ChatMessage.ClickedRetryHistory()),
+						action: {
+							label: "Refresh",
+							onClick: options.onChat(ChatMessage.ClickedRetryHistory()),
+						},
 					}),
 				)
 			: null,
 		!canReply
-			? null
+			? h.div.class(FOOTER_COLUMN).children(notices(h, model, options, false))
 			: h.div.class(`${FOOTER_COLUMN} pb-[max(1rem,env(safe-area-inset-bottom))]`).children(
 					gate === undefined &&
 						model.historyReady &&
@@ -294,7 +304,7 @@ export const ChatView = <M>(h: Html.H<M>, model: ChatModel, options: ChatViewOpt
 						? SuggestionPills(h, options.suggestions, options.onChat)
 						: null,
 					// Their retry and continue would send a turn; the gate notice says why not.
-					gate === undefined ? notices(h, model, options) : [],
+					gate === undefined ? notices(h, model, options, true) : [],
 					gate !== undefined
 						? AiCardNotice(h, gate, { size: "sm" })
 						: ChatComposer(h, {

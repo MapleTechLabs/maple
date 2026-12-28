@@ -53,6 +53,10 @@ test("a reply cut at the step limit offers to go on", async () => {
 	expect(html).toContain("Stopped at the step limit.")
 	expect(html).toContain(">Continue</button>")
 	expect(await render({ ...cut, isCutShort: false })).not.toContain("step limit")
+	// A viewer who cannot reply still learns the answer is not whole.
+	const viewer = await render(cut, false)
+	expect(viewer).toContain("Stopped at the step limit.")
+	expect(viewer).not.toContain("Continue")
 })
 
 test("viewers can refresh without being prompted to reply", async () => {
