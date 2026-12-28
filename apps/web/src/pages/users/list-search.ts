@@ -2,15 +2,16 @@
  * `/users`' URL search and what it asks the API for: the reads' inputs under the window and the
  * org pin, the links a row opens, and the edits the rail and toolbar make to the search.
  */
+import { relativeRangeSeconds } from "@maple/query-client/datetime"
 import { USERS_SEARCH_MAX_LENGTH } from "@maple/web-data/warehouse/users"
-import { Array as Arr, String as Str, Option } from "effect"
+import { Array as Arr, Number as Num, String as Str, Option } from "effect"
 import type { TimeWindow } from "../../data/time-range"
-import { DAY_RANGE_PRESET_VALUES, type PresetValue } from "../../kit/time-controls"
+import type { PresetValue } from "../../kit/time-controls"
 import { AppRoute, hrefOf } from "../../route"
 import type { UsersSearch } from "../../route/search"
 import type { RetentionInterval } from "../../queries/users"
 import { DEFAULT_INTERVAL } from "./analytics"
-import { resolveUsersWindow, USERS_PRESETS, usersSearch } from "./window"
+import { resolveUsersWindow, usersSearch } from "./window"
 
 export type Search = typeof UsersSearch.Type
 
@@ -21,19 +22,29 @@ export type UsersView = (typeof USERS_VIEWS)[number]
 export const DEFAULT_PRESET: PresetValue = "1w"
 /** The window the empty directory offers when the selected one holds no users. */
 export const WIDE_PRESET: PresetValue = "30d"
+const WIDE_RANGE = { startTime: undefined, endTime: undefined, timePreset: WIDE_PRESET }
 
 /** Retention needs weeks of cohorts, so the overview opens on a quarter. */
 export const OVERVIEW_PRESET: PresetValue = "3mo"
 
-const isOffered = (presets: ReadonlyArray<string>, preset: string): boolean => Arr.contains(presets, preset)
+const DAY_SECONDS = 86_400
 
-/** A preset too short for the overview, which counts whole days: `24h`, `3d`. */
-const isListPreset = (preset: string | undefined): boolean =>
-	preset !== undefined && isOffered(USERS_PRESETS, preset) && !isOffered(DAY_RANGE_PRESET_VALUES, preset)
+/** Whether a range lasts from `min` to `max` days, however it is spelled: `2w` is `14d`. */
+const lastsDays = (preset: string, min: number, max: number): boolean => {
+	const seconds = relativeRangeSeconds(preset)
+	return (
+		seconds !== null &&
+		seconds >= Num.multiply(min, DAY_SECONDS) &&
+		seconds <= Num.multiply(max, DAY_SECONDS)
+	)
+}
+
+/** A range under a week, too short for the overview's whole periods: `3h`, `24h`, `3d`. */
+const isListPreset = (preset: string | undefined): boolean => preset !== undefined && lastsDays(preset, 0, 6)
 
 /** Whether the search holds a pick only the lists have: a link from before the overview led. */
 const hasListPicks = (search: Search): boolean =>
-	isListPreset(usersSearch(search).timePreset) ||
+	isListPreset(search.timePreset) ||
 	search.q !== undefined ||
 	search.hasErrors === true ||
 	search.hasReplay === true ||
@@ -231,9 +242,7 @@ const rangeFor = (view: UsersView, search: Search) => {
 		startTime: undefined,
 		endTime: undefined,
 		timePreset: Option.getOrUndefined(
-			Option.filter(Option.fromUndefinedOr(search.timePreset), (preset) =>
-				isOffered(view === "overview" ? DAY_RANGE_PRESET_VALUES : USERS_PRESETS, preset),
-			),
+			Option.filter(Option.fromUndefinedOr(search.timePreset), (preset) => lastsDays(preset, 7, 30)),
 		),
 	}
 }
@@ -241,6 +250,18 @@ const rangeFor = (view: UsersView, search: Search) => {
 /** A tab's link. It keeps every pick, its own and the other tabs', so a round trip loses none. */
 export const viewHref = (view: UsersView, search: Search): string =>
 	searchHref({ ...search, ...rangeFor(view, search), view })
+
+/** People over the range and scope `peopleFacetsInputs` reads, so it lists whoever that found. */
+export const peopleFoundHref = (search: Search): string =>
+	searchHref({
+		...search,
+		...WIDE_RANGE,
+		view: "people",
+		q: undefined,
+		hasErrors: undefined,
+		hasReplay: undefined,
+		groups: undefined,
+	})
 
 /** `/users` on `search`; the overview is the bare URL's tab, so it is named only when it must be. */
 export const searchHref = (search: Search): string => {

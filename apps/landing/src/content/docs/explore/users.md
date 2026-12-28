@@ -81,7 +81,7 @@ Any OpenTelemetry SDK works: the key is `user.id` in every language. Put the sam
 
 A user is active on a day when a span, a log or a product event carried their id that day. Someone seen only in a session replay is on the **People** tab but not in these numbers. Days, weeks and months are UTC, and a week starts on Monday.
 
-**Day**, **Week** and **Month** at the top set the period for the stats, the main chart and retention. Each stat is for the last full period. Select one to see its history in the chart below.
+**Day**, **Week** and **Month** at the top set the period for active users, new users, retained users and retention. Each of those stats is for the last full period. Select one to see its history in the chart below.
 
 | Stat         | What it counts                                                                                                                 |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -90,7 +90,7 @@ A user is active on a day when a span, a log or a product event carried their id
 | Retained     | Of the people active in the period before, the share active again                                                              |
 | Stickiness   | Average daily active users over 7 days, as a share of monthly active users                                                     |
 
-Weeks and months are compared with the one before, and days with the same day a week earlier.
+Weeks and months are compared with the one before, and days with the same day a week earlier. Stickiness ignores the period: it is always read on the last full day and compared with a week earlier.
 
 Under the chart:
 

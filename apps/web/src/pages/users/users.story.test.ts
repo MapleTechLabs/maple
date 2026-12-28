@@ -7,7 +7,16 @@ import { Navigate, PinNamespace } from "../../app-requests"
 import { UserDetailMessage } from "./detail-messages"
 import { userDetailFixtureProps, usersListFixtureProps } from "./fixtures"
 import { DebounceUsersQuery, UsersListMessage } from "./list-messages"
-import { isOverview, type Search, userHref, pageSearch, viewHref, viewOf } from "./list-search"
+import {
+	isOverview,
+	type Search,
+	userHref,
+	pageSearch,
+	peopleFacetsInputs,
+	peopleFoundHref,
+	viewHref,
+	viewOf,
+} from "./list-search"
 import { UserDetailPageNoDeps } from "./UserDetailPage"
 import { UsersListPageNoDeps } from "./UsersListPage"
 
@@ -91,6 +100,8 @@ describe("users tabs", () => {
 			// Hours are a range only the lists offer; the overview counts whole days.
 			[{ timePreset: "24h" }, "people"],
 			[{ timePreset: "5m" }, "people"],
+			[{ timePreset: "3h" }, "people"],
+			[{ timePreset: "14d" }, "overview"],
 			[{ timePreset: "1mo" }, "overview"],
 		]
 		expect(Arr.map(opened, ([search]) => viewOf(search))).toEqual(Arr.map(opened, ([, view]) => view))
@@ -112,6 +123,17 @@ describe("users tabs", () => {
 		expect(pageSearch({ view: "people", timePreset: "1mo" }).timePreset).toBe("30d")
 		expect(viewHref("people", { timePreset: "30d" })).toBe("/users?view=people&timePreset=30d")
 		expect(pageSearch({ timePreset: "12mo" }).timePreset).toBe("12mo")
+	})
+
+	it("an empty overview looks a month back, and links to exactly that list", () => {
+		expect(peopleFacetsInputs(Date.UTC(2026, 11, 28, 12), "UTC", "storefront")).toMatchObject({
+			startTime: "2026-11-29 00:00:00",
+			namespaces: ["storefront"],
+		})
+		expect(peopleFoundHref({ q: "missing", hasErrors: true, groups: ["g"], timePreset: "3mo" })).toBe(
+			"/users?view=people&timePreset=30d",
+		)
+		expect(viewHref("people", { timePreset: "14d" })).toBe("/users?view=people&timePreset=14d")
 	})
 
 	it("turning the last list filter off stays on the list", () =>

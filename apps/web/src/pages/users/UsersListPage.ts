@@ -69,6 +69,7 @@ import {
 	overviewReads,
 	pageSearch,
 	peopleFacetsInputs,
+	peopleFoundHref,
 	pickedGroup,
 	pinScope,
 	type Search,
@@ -451,9 +452,6 @@ const readAt = <A extends Readonly<{ interval: RetentionInterval }>>(
 		onData: (value) => (value.interval === interval ? value : "loading"),
 	})
 
-/** The range `emptyCheckOf` looked over, so the link opens on whoever it found. */
-const WIDE_RANGE = { startTime: undefined, endTime: undefined, timePreset: WIDE_PRESET }
-
 /** Nothing to chart: the on-ramp, unless the People tab does list somebody (session replays alone). */
 const EmptyOverview = (h: H, state: BodyState) =>
 	matchRead(state.queries.facets, {
@@ -467,7 +465,7 @@ const EmptyOverview = (h: H, state: BodyState) =>
 		onData: (facets) =>
 			facets.identified > 0
 				? NoActivityState(h, {
-						peopleHref: viewHref("people", { ...state.search, view: "people", ...WIDE_RANGE }),
+						peopleHref: peopleFoundHref(state.search),
 					})
 				: OnRamp(h, state),
 	})
