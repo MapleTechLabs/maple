@@ -136,7 +136,7 @@ export const postgresTemplate: TemplateDefinition = {
 		label: "OpenTelemetry postgresreceiver",
 		collector: "the OpenTelemetry postgresreceiver",
 		setupLabel: "the Postgres receiver",
-		hint: "Point it at your Postgres instances and every widget fills in on its own.",
+		hint: "Point it at your Postgres instances. Deadlocks are off by default: enable postgresql.deadlocks.",
 	},
 	requiredMetricPrefixes: ["postgresql."],
 	parameters: [

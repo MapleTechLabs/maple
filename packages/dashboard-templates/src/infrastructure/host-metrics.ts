@@ -133,7 +133,7 @@ export const hostMetricsTemplate: TemplateDefinition = {
 		label: "OpenTelemetry hostmetricsreceiver",
 		collector: "the OpenTelemetry hostmetricsreceiver",
 		setupLabel: "the host metrics receiver",
-		hint: "Run it on each host and every widget fills in on its own.",
+		hint: "Run it on each host. CPU and filesystem utilization are off by default: enable system.cpu.utilization and system.filesystem.utilization.",
 	},
 	requiredMetricPrefixes: ["system."],
 	parameters: [
