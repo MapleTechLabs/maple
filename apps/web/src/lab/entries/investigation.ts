@@ -86,7 +86,7 @@ export const lab = nativeShellLab("Investigation", {
 						...envelope.context,
 						aiCardGate: answers.aiCardGate ?? null,
 						// The grants come from the session, as with Clerk.
-						requiresSession: answers.grants !== undefined,
+						requiresSession: answers.grants !== undefined || envelope.context.requiresSession,
 					},
 				}),
 			},
