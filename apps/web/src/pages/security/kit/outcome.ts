@@ -15,7 +15,7 @@ import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 export type StopKind = "broken" | "choice"
 
 /** The one control a stop banner offers: run again, raise the limit, or change spend and models. */
-export type StopAction = "start" | "limit" | "settings" | null
+export type StopAction = "start" | "limit" | "settings" | "credits" | null
 
 export type StopReason = Readonly<{
 	kind: StopKind
@@ -149,7 +149,7 @@ const REASON_COPY = new Map<string, (detail: string) => ReasonCopy>([
 			title: "Out of AI credits",
 			body: "The organization ran out of AI credits, so no more agents were started. Add credits, then start a new run.",
 			short: "ran out of AI credits",
-			action: null,
+			action: "credits",
 		}),
 	],
 	[

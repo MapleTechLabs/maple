@@ -31,6 +31,7 @@ import {
 import { leadsLine, leftOutNoteOf, type StopAction, type StopNote, stopNoteOf } from "../kit/outcome"
 import { AppRoute, hrefOf } from "../../../route"
 import { AiCardAction } from "../../../kit/AiCardGate"
+import { BILLING_HREF } from "../../../kit/billing/ai-card-gate"
 import { DetailTitle } from "../../../kit/DetailHeader"
 import { GatedControl } from "../../../kit/GatedControl"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
@@ -153,9 +154,11 @@ const StopActionControl = (h: H, viewer: RunViewer, action: StopAction) => {
 						["Start run"],
 					).on("click", Msg.ClickedStartRun())
 				: AiCardAction(h, viewer.aiCardGate)
-			: LinkButton(h, { size: "sm", variant: "outline", href: hrefOf(AppRoute.SecurityCode()) }, [
-					action === "limit" ? "Raise the limit" : "Spend & models",
-				])
+			: action === "credits"
+				? LinkButton(h, { size: "sm", variant: "outline", href: BILLING_HREF }, ["Add credits"])
+				: LinkButton(h, { size: "sm", variant: "outline", href: hrefOf(AppRoute.SecurityCode()) }, [
+						action === "limit" ? "Raise the limit" : "Spend & models",
+					])
 	return [AlertAction(h).children(control)]
 }
 
