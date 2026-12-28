@@ -7,6 +7,7 @@ import { ABSENT, dataSource, LINEAR_CONNECTED, PROMETHEUS_TARGET } from "./fixtu
 import { RetryStatuses } from "./hub-messages"
 import { button, givenHub, run, text } from "./hub-scene"
 import { CF_REFUSED, CF_WORKERS_REFUSED } from "./providers/cloudflare-fixtures-data"
+import { PS_REVOKED } from "./providers/planetscale-states"
 import { ALL_ABSENT, type StatusAnswers } from "./hub-states"
 
 const navigate = (url: string) => Navigate.make({ url, isReplace: false })
@@ -92,6 +93,18 @@ it("integrations hub", async () => {
 					},
 				})
 				s.expect(button(/^Prometheus.*Paused/)).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// a revoked PlanetScale grant asks to reconnect, whatever the last poll said
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* givenHub({
+					statuses: { ...connected(), planetscale: { ok: PS_REVOKED } },
+				})
+				s.expect(button(/^PlanetScale.*Reconnect PlanetScale/)).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()
