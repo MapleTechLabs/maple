@@ -19,6 +19,7 @@ import {
 	fmtNum,
 	fmtScopeLabel,
 	fmtScopeValue,
+	fmtSilentServices,
 	type Delta,
 	type DigestBreakdownRow,
 	type DigestEnvironmentGroup,
@@ -323,10 +324,16 @@ export function renderWeeklyDigest(props: WeeklyDigestProps): string {
 			headline: status.headline,
 		},
 		{
-			biggestMover:
-				status.biggestMover != null
-					? fill(FRAGMENTS.biggestMover, { text: status.biggestMover })
-					: "",
+			biggestMover: Arr.join(
+				Arr.map(
+					Arr.filter(
+						[status.biggestMover, fmtSilentServices(props.silentServices ?? [])],
+						(text): text is string => text !== null,
+					),
+					(text) => fill(FRAGMENTS.biggestMover, { text }),
+				),
+				"",
+			),
 		},
 	)
 

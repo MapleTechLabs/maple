@@ -36,6 +36,7 @@ import {
 	type DigestScope,
 	type DigestService as DigestServiceRow,
 	type WeeklyDigestProps,
+	DELTA_MIN_BASE,
 	worstServiceOf,
 } from "@maple/email/weekly-digest-core"
 import { renderWeeklyDigest } from "@maple/email/weekly-digest"
@@ -176,6 +177,8 @@ const serviceKey = (row: { serviceName: string; environment: string }): string =
 /** Rows in the service-health table, applied at the (service, environment)
  * grain the table actually renders. */
 const DIGEST_SERVICE_LIMIT = 10
+/** Rows the service overview reads. A full answer may miss services, so it proves none silent. */
+const DIGEST_OVERVIEW_LIMIT = 500
 
 /**
  * The busiest services and the worst one, which sets the status, unhealthiest first. The sort is
@@ -302,6 +305,29 @@ function buildBreakdownFromRows(
 			requestsDelta: computeDelta(requests, previousByName.get(label) ?? 0),
 		}
 	}).sort((a, b) => Num.subtract(b.requests, a.requests))
+}
+
+interface ServiceVolume {
+	readonly serviceName: string
+	readonly estimatedSpanCount: number
+}
+
+/** Services with real traffic the week before and none this week, busiest first. */
+const silentServicesOf = (
+	previous: ReadonlyArray<ServiceVolume>,
+	current: ReadonlyArray<ServiceVolume>,
+): ReadonlyArray<string> => {
+	const reporting = new Set(Arr.map(current, (row) => row.serviceName))
+	const silent = Arr.filter(
+		previous,
+		(row) => !reporting.has(row.serviceName) && row.estimatedSpanCount >= DELTA_MIN_BASE.count,
+	)
+	return Arr.dedupe(
+		Arr.map(
+			silent.sort((a, b) => Num.subtract(b.estimatedSpanCount, a.estimatedSpanCount)),
+			(row) => row.serviceName,
+		),
+	)
 }
 
 export class DigestService extends Context.Service<DigestService>()("@maple/backend/services/DigestService", {
@@ -569,7 +595,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 					[
 						run(
 							CH.compilePeriodCompare(
-								CH.serviceOverviewQuery(scopeFilter),
+								CH.serviceOverviewQuery({ ...scopeFilter, limit: DIGEST_OVERVIEW_LIMIT }),
 								{ orgId, currentStart, currentEnd, previousStart, previousEnd },
 								CH.serviceOverviewRowSchema,
 							),
@@ -750,6 +776,11 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 				prevRequestsByService.set(serviceKey(s), s.estimatedSpanCount)
 			}
 
+			const silentServices =
+				overviewRows.length >= DIGEST_OVERVIEW_LIMIT
+					? []
+					: silentServicesOf(prevOverviewData, curOverviewData)
+
 			const allServices: Array<DigestServiceRow> = Arr.map(curOverviewData, (s) => {
 				// `estimatedSpanCount` is the sample-weighted count, matching the
 				// summary cards and the rest of the product; `throughput` is the raw
@@ -858,6 +889,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 				},
 				series,
 				services,
+				silentServices,
 				environmentGroups,
 				breakdown,
 				topErrors: errorsData,

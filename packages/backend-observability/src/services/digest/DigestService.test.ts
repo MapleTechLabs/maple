@@ -553,6 +553,24 @@ describe("DigestService.generateDigestData", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("names a service that had traffic last week and none this week", () => {
+		const { layer } = makeHarness({
+			...multiEnvFixture,
+			digestServiceOverviewCompare: [
+				...multiEnvFixture.digestServiceOverviewCompare,
+				overview({ serviceName: "billing", estimatedSpanCount: 900, period: "previous" }),
+				overview({ serviceName: "checkout", estimatedSpanCount: 5_000, period: "previous" }),
+				overview({ serviceName: "one-off", estimatedSpanCount: 3, period: "previous" }),
+			],
+		})
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TICK_MS)
+			const props = yield* (yield* DigestService).generateDigestData(ORG_ID)
+
+			assert.deepStrictEqual(props.silentServices, ["checkout", "billing"])
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("breaks totals down by environment and by namespace", () => {
 		const { layer } = makeHarness(multiEnvFixture)
 		return Effect.gen(function* () {

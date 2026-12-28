@@ -124,6 +124,8 @@ export interface WeeklyDigestProps {
 	series: Array<DigestSeriesPoint>
 	/** Flat list, unhealthiest first — drives the subject/status derivation. */
 	services: Array<DigestService>
+	/** Services with requests last week and none this week, busiest first. */
+	silentServices?: ReadonlyArray<string> | undefined
 	/** The same services, grouped by environment — drives the rendered table. */
 	environmentGroups: Array<DigestEnvironmentGroup>
 	breakdown: {
@@ -189,6 +191,15 @@ export function fmtScopeLabel(scope: DigestScope): string | null {
 /** Environments and namespaces are optional in OTel; empty means "not reported". */
 export function fmtScopeValue(value: string): string {
 	return value === "" ? "unspecified" : value
+}
+
+const MAX_SILENT_NAMES = 5
+
+/** The banner line naming services that stopped sending requests, or null. */
+export function fmtSilentServices(names: ReadonlyArray<string>): string | null {
+	if (names.length === 0) return null
+	const more = Num.subtract(names.length, MAX_SILENT_NAMES)
+	return `No requests this week from ${Arr.join(Arr.take(names, MAX_SILENT_NAMES), ", ")}${more > 0 ? ` and ${more} more` : ""}`
 }
 
 /** Absolute delta magnitude, clamped — the arrow carries the direction. */
