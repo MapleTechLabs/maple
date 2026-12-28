@@ -54,6 +54,7 @@ const recorder = (
 	liveMessages = false,
 	failingEdits: ReadonlyArray<number> = [],
 	lostPosts: ReadonlyArray<number> = [],
+	refusal: Pick<ChatOutboundError, "status" | "reason"> = {},
 ): Recorder => {
 	let edits = 0
 	const calls: Recorder["calls"] = []
@@ -89,7 +90,8 @@ const recorder = (
 								new ChatOutboundError({
 									connectorId: TESTCHAT,
 									operation: "edit",
-									message: "502",
+									message: "Refused",
+									...refusal,
 								}),
 							)
 						calls.push({ verb: "edit", ref, blocks, phase })
@@ -172,40 +174,41 @@ describe("driveChatTurn", () => {
 		}),
 	)
 
-	it.effect("a refused edit neither stops the updates nor leaves the answer unfinished", () =>
-		Effect.gen(function* () {
-			// The first update, then the first two tries at the finished answer.
-			const chat = recorder(500, false, [1, 3, 4])
-			const fiber = yield* Effect.forkChild(
-				driveChatTurn({
-					events: timeline([
-						[NOW, event(1, { type: "turn-start", messageId: "a1" })],
-						[NOW, event(2, { type: "text-delta", messageId: "a1", text: "One." })],
-						[
-							Duration.millis(1500),
-							event(3, { type: "text-delta", messageId: "a1", text: " Two." }),
-						],
-						[
-							Duration.millis(1000),
-							event(4, { type: "text-delta", messageId: "a1", text: " Three." }),
-						],
-						[NOW, event(5, { type: "turn-end", messageId: "a1", reason: "stop" })],
-					]),
-					messageId: "a1",
-					outbound: chat.outbound,
-					target,
-					context,
-				}),
-			)
-			yield* TestClock.adjust("20 seconds")
-			yield* Fiber.join(fiber)
-			const edits = Arr.filter(chat.calls, (call) => call.verb === "edit")
-			expect(Arr.map(edits, (call) => call.phase)).toEqual(["streaming", "final"])
-			expect(Arr.map(edits, (call) => Str.includes("Three.")(JSON.stringify(call.blocks)))).toEqual([
-				false,
-				true,
-			])
-		}),
+	it.effect.each([{ status: 502 }, { status: 429, reason: "rate_limited" as const }])(
+		"an edit refused with $status neither stops the updates nor leaves the answer unfinished",
+		(refusal) =>
+			Effect.gen(function* () {
+				// The first update, then the first two tries at the finished answer.
+				const chat = recorder(500, false, [1, 3, 4], [], refusal)
+				const fiber = yield* Effect.forkChild(
+					driveChatTurn({
+						events: timeline([
+							[NOW, event(1, { type: "turn-start", messageId: "a1" })],
+							[NOW, event(2, { type: "text-delta", messageId: "a1", text: "One." })],
+							[
+								Duration.millis(1500),
+								event(3, { type: "text-delta", messageId: "a1", text: " Two." }),
+							],
+							[
+								Duration.millis(1000),
+								event(4, { type: "text-delta", messageId: "a1", text: " Three." }),
+							],
+							[NOW, event(5, { type: "turn-end", messageId: "a1", reason: "stop" })],
+						]),
+						messageId: "a1",
+						outbound: chat.outbound,
+						target,
+						context,
+					}),
+				)
+				yield* TestClock.adjust("20 seconds")
+				yield* Fiber.join(fiber)
+				const edits = Arr.filter(chat.calls, (call) => call.verb === "edit")
+				expect(Arr.map(edits, (call) => call.phase)).toEqual(["streaming", "final"])
+				expect(Arr.map(edits, (call) => Str.includes("Three.")(JSON.stringify(call.blocks)))).toEqual(
+					[false, true],
+				)
+			}),
 	)
 
 	it.effect("a post that lost its answer is not posted again by each update", () =>

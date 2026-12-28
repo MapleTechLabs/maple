@@ -268,8 +268,9 @@ const report = (message: string) => (cause: Cause.Cause<unknown>) =>
 		}),
 	)
 
-/** No answer or a 5xx may pass; a refusal, such as a deleted message, answers the same again. */
-const mayPass = (error: ChatOutboundError) => error.status === undefined || error.status >= 500
+/** A rate limit, no answer or a 5xx may pass; a refusal, such as a deleted message, answers the same again. */
+const mayPass = (error: ChatOutboundError) =>
+	error.reason === "rate_limited" || error.status === undefined || error.status >= 500
 
 /** Three more tries over seven seconds. */
 const FINAL_EDIT_RETRY = { while: mayPass, times: 3, schedule: Schedule.exponential("1 second") }
