@@ -1896,7 +1896,12 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 		// Runs project discovery now instead of waiting for the hourly cron.
 		HttpApiEndpoint.post("supabaseSync", "/supabase/sync", {
 			success: SupabaseIntegrationStatus,
-			error: [IntegrationsForbiddenError, IntegrationsNotConnectedError, IntegrationsPersistenceError],
+			error: [
+				IntegrationsForbiddenError,
+				IntegrationsNotConnectedError,
+				IntegrationsPersistenceError,
+				IntegrationsUpstreamError,
+			],
 		}),
 	)
 	.add(
