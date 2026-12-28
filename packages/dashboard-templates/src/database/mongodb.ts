@@ -144,7 +144,7 @@ export const mongodbTemplate: TemplateDefinition = {
 		label: "OpenTelemetry mongodbreceiver",
 		collector: "the OpenTelemetry mongodbreceiver",
 		setupLabel: "the MongoDB receiver",
-		hint: "Point it at your MongoDB deployments. Operation latency is off by default: enable mongodb.operation.latency.time and mongodb.operation.latency.count.",
+		hint: "Point it at your MongoDB deployments. Operation latency needs Collector 0.164.0 or later and is off by default: enable mongodb.operation.latency.time and mongodb.operation.latency.count.",
 	},
 	requiredMetricPrefixes: ["mongodb."],
 	parameters: [
