@@ -174,6 +174,21 @@ describe("DocsSearch island", () => {
 		expect(explore?.querySelector('svg[data-glyph="group"]')).not.toBeNull()
 	})
 
+	it("says search could not load instead of no results", async () => {
+		fetch.mockImplementation(async () => new Response("down", { status: 503 }))
+		await mountOpen()
+		const empty = () => document.querySelector('[data-slot="command-empty"]')?.textContent
+		await vi.waitFor(() => expect(empty()).toContain("Search could not load."))
+		const input = document.querySelector('[role="combobox"]')
+		assert(input instanceof HTMLInputElement)
+		input.value = "traces"
+		input.dispatchEvent(new Event("input", { bubbles: true }))
+		await vi.waitFor(() =>
+			expect(document.querySelector("[role=combobox]")).toHaveProperty("value", "traces"),
+		)
+		expect(empty()).toContain("Search could not load.")
+	})
+
 	it("fetches the index again on the next open after a failed fetch", async () => {
 		let isDown = true
 		fetch.mockImplementation(async () =>
