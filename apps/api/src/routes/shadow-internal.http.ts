@@ -1,5 +1,16 @@
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { Array as Arr, Cause, Clock, Duration, Effect, Option, Redacted, Schema, Number as Num } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Clock,
+	Duration,
+	Effect,
+	Option,
+	Predicate,
+	Redacted,
+	Schema,
+	Number as Num,
+} from "effect"
 import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
 import { OrgId, UserId } from "@maple/domain/http"
 import {
@@ -72,6 +83,21 @@ const decode = Schema.decodeUnknownEffect(
 const actor = UserId.make("system-smart-alerts")
 const empty = (status: number) => HttpServerResponse.empty({ status })
 const headers = { "cache-control": "private, no-store" }
+
+const label = (error: unknown, field: "_tag" | "kind" | "setting") =>
+	Predicate.hasProperty(error, field) && Predicate.isString(error[field]) ? error[field] : undefined
+
+/** Which error a read failed with and the limit it hit. Its message may quote SQL, so that stays out. */
+const readFailure = (error: unknown) => {
+	const limit = label(error, "kind") ?? label(error, "setting")
+	return {
+		error: label(error, "_tag") ?? "unknown",
+		...Option.match(Option.fromUndefinedOr(limit), {
+			onNone: () => undefined,
+			onSome: (limit) => ({ limit }),
+		}),
+	}
+}
 
 export const shadowHandler =
 	<E, R, E2, R2, E3, R3>(
@@ -193,6 +219,12 @@ export const shadowHandler =
 				startTime: formatWarehouseDateTime(Num.multiply(start, 1000)),
 				endTime: formatWarehouseDateTime(Num.multiply(end, 1000)),
 			}).pipe(
+				// The worker asks for the same minutes until they are read: name whose read is stuck, and on what.
+				Effect.tapError((error) =>
+					Effect.logWarning("Smart Alerts shadow read failed").pipe(
+						Effect.annotateLogs({ kind, orgId: org, start, end, ...readFailure(error) }),
+					),
+				),
 				Effect.mapError(() => kind),
 				Effect.timed,
 			)
