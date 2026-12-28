@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 import { effectUiHtml } from "@maple/views/testing/render"
 import { expect, test } from "vitest"
 import type { ChatModel } from "./chat-model"
@@ -27,6 +28,7 @@ const render = (model: ChatModel, canReply = true) =>
 			theme: null,
 			isChartRuntimeReady: false,
 			canReply,
+			grants: Policy.allPermissions,
 		}),
 	)
 

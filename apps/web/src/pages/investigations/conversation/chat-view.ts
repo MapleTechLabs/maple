@@ -3,6 +3,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { AiCardGate } from "@maple/domain/billing"
 import type { AiTriageResult } from "@maple/domain/http"
+import type * as Policy from "@maple/domain/policy"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
@@ -48,6 +49,8 @@ export type ChatViewOptions<M> = Readonly<{
 	diagnosisCard?: (report: AiTriageResult) => View.Content<M>
 	/** False for a viewer who follows the thread without driving it: the composer is left out. */
 	canReply?: boolean
+	/** The viewer's permissions, which lock the approvals they may not decide. */
+	grants: ReadonlyArray<Policy.Permission>
 	/** Maple AI waits on a card: the composer gives way to the notice that asks for one. */
 	aiCardGate?: AiCardGate
 }>
@@ -80,6 +83,7 @@ const cardsOf = <M>(
 			return part.state !== "proposed"
 				? null
 				: ApprovalCard(h, {
+						grants: options.grants,
 						toolName: part.toolName,
 						input: part.input,
 						timeZone: options.timeZone,

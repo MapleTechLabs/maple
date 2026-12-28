@@ -6,6 +6,8 @@ import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { IconName } from "@maple/views/kit/Icon"
+import * as Policy from "@maple/domain/policy"
+import { GatedControl } from "../../../kit/GatedControl"
 import { toolLabel } from "./tool-metadata"
 import { inputRecord } from "./tool-output"
 import { DashboardSummary } from "./view-approval"
@@ -150,7 +152,17 @@ const sentenceCase = (label: string): string =>
 		" ",
 	)
 
+/** What deciding a proposal takes, as the server's `approvalPermission`: analysts may build dashboards. */
+const decidePermission = (toolName: string): Policy.Permission =>
+	toolName === "investigate_probe"
+		? "probes:manage"
+		: Str.includes("dashboard")(toolName)
+			? "dashboards:edit"
+			: "ai:act"
+
 export type ApprovalCardOptions<M> = Readonly<{
+	/** The viewer's permissions: without the one a decision takes, the buttons are locked. */
+	grants: ReadonlyArray<Policy.Permission>
 	toolName: string
 	input: unknown
 	timeZone: string
@@ -216,14 +228,29 @@ export const ApprovalCard = <M>(h: Html.H<M>, options: ApprovalCardOptions<M>) =
 								Icon(h, "CircleXmarkIcon", { className: "size-3.5 shrink-0" }),
 								"Denied",
 							)
-						: HStack(h, { gap: "2", align: "stretch", className: "mt-3" }).children(
-								Button(h, { size: "sm", isLoading: options.isDeciding }, ["Approve"]).on(
-									"click",
-									options.onApprove,
+						: h.div.class("mt-3").children(
+								GatedControl(h, options, decidePermission(options.toolName), (isLocked) =>
+									HStack(h, { gap: "2", align: "stretch" }).children(
+										Button(
+											h,
+											{
+												size: "sm",
+												isLoading: options.isDeciding,
+												isDisabled: isLocked,
+											},
+											["Approve"],
+										).on("click", options.onApprove),
+										Button(
+											h,
+											{
+												size: "sm",
+												variant: "ghost",
+												isDisabled: options.isDeciding || isLocked,
+											},
+											["Deny"],
+										).on("click", options.onDeny),
+									),
 								),
-								Button(h, { size: "sm", variant: "ghost", isDisabled: options.isDeciding }, [
-									"Deny",
-								]).on("click", options.onDeny),
 							),
 			),
 		)
