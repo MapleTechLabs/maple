@@ -1,5 +1,5 @@
 import { assert, beforeAll, it } from "@effect/vitest"
-import { Deferred, Effect, Fiber, Layer, Result, String as Str } from "effect"
+import { Array as Arr, Deferred, Effect, Fiber, Layer, Result, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { base64url } from "@maple/backend-platform/jwt"
@@ -141,14 +141,16 @@ it.effect("accepts pushes that arrive while a fresh Worker is still fetching Goo
 			yield* Deferred.succeed(gate, undefined)
 			assert.strictEqual((yield* Fiber.join(first)).email, ACCOUNT)
 			assert.strictEqual((yield* Fiber.join(second)).email, ACCOUNT)
-			// Later pushes reuse the keys.
+			// Later pushes reuse the keys, and a made-up key id does not fetch them again.
 			yield* verify
+			const forged = yield* Effect.promise(() => sign(claims(), { kid: "made-up" }))
+			yield* Effect.flip(tokens.verify(forged, { audience: ENDPOINT, email: ACCOUNT }))
 			assert.strictEqual(google.fetches(), 2)
 		}).pipe(Effect.provide(google.layer))
 	}),
 )
 
-it.effect("waits a minute after a failed fetch before asking Google again", () =>
+it.effect("asks Google for keys at most five times a minute while it has none", () =>
 	Effect.gen(function* () {
 		yield* TestClock.setTime(NOW_MS)
 		const gate = yield* Deferred.make<void>()
@@ -161,11 +163,12 @@ it.effect("waits a minute after a failed fetch before asking Google again", () =
 				Effect.flip,
 				Effect.map((error) => error.reason),
 			)
-			assert.deepStrictEqual([yield* reason, yield* reason], ["keys_unavailable", "keys_unavailable"])
-			assert.strictEqual(google.fetches(), 1)
+			const flood = yield* Effect.forEach(Arr.range(1, 20), () => reason, { concurrency: "unbounded" })
+			assert.deepStrictEqual(Arr.dedupe(flood), ["keys_unavailable"])
+			assert.strictEqual(google.fetches(), 5)
 			yield* TestClock.adjust("61 seconds")
 			yield* reason
-			assert.strictEqual(google.fetches(), 2)
+			assert.strictEqual(google.fetches(), 6)
 		}).pipe(Effect.provide(google.layer))
 	}),
 )
