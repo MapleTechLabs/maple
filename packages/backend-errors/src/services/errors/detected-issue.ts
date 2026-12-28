@@ -69,7 +69,10 @@ export const refreshDetectedIssue = (db: MapleDb, id: ErrorIssueId, input: Occur
 				occurrenceCount: $.occurrenceCount.add(1),
 				exceptionMessage: input.description,
 				sourceRefJson: input.sourceRefJson,
-				updatedAt: input.timestamp,
+				updatedAt: PG.greatest(
+					$.updatedAt,
+					PG.typedValue(ErrorIssues.columns.updatedAt, input.timestamp),
+				),
 			}))
 			.where(($) => [$.orgId.eq(input.orgId), $.id.eq(id)]),
 	)

@@ -415,13 +415,23 @@ describe("upsertPlanetScaleIssue", () => {
 					assert.strictEqual(late.action, "refreshed")
 
 					const kept = yield* Effect.promise(() =>
-						queryFirstRow<{ workflow_state: string; occurrence_count: number; seen: boolean }>(
+						queryFirstRow<{
+							workflow_state: string
+							occurrence_count: number
+							seen: boolean
+							updated: boolean
+						}>(
 							testDb,
-							"SELECT workflow_state, occurrence_count, last_seen_at = to_timestamp(3) AS seen FROM error_issues WHERE id = $1",
+							"SELECT workflow_state, occurrence_count, last_seen_at = to_timestamp(3) AS seen, updated_at = to_timestamp(3) AS updated FROM error_issues WHERE id = $1",
 							[first.issueId],
 						),
 					)
-					assert.deepStrictEqual(kept, { workflow_state: "done", occurrence_count: 4, seen: true })
+					assert.deepStrictEqual(kept, {
+						workflow_state: "done",
+						occurrence_count: 4,
+						seen: true,
+						updated: true,
+					})
 				}).pipe(Effect.provide([testDb.layer, DetectedIssueWriterLive]))
 			}
 			{
