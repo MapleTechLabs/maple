@@ -10,10 +10,12 @@ export const DependenciesMessage = UiSchema.TaggedEnum({
 	ClickedScanNow: { repositoryId: VcsRepositoryId },
 	SucceededScanRequest: { repositoryId: VcsRepositoryId },
 	FailedScanRequest: { repositoryId: VcsRepositoryId, failure: LoadFailure },
-	/** While a scan is pending, every 5 s: expired scans are dropped and the repositories read again. */
+	/** While a scan is pending or running, every 5 s: expired scans are dropped and the repositories read again. */
 	TickedScanPoll: { nowMs: Schema.Finite },
 	/** The repositories show a pending scan finished: it stops polling and the findings read again. */
 	SettledScans: {},
+	/** Other scans are running than before: one that stopped has new findings to read. */
+	SawRunningScans: {},
 	/** The URL's `?repo=` names no connected repository: it is dropped. */
 	FoundUnknownRepository: {},
 	PickedStatus: { value: Schema.String },

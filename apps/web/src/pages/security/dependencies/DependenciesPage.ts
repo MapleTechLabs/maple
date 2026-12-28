@@ -23,6 +23,7 @@ import {
 	TriageDependencyFinding,
 } from "../../../queries/security-dependencies"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { runningKeyOf } from "../kit/running-scans"
 import { SECURITY_RAIL, SecurityLayout } from "../SecurityLayout"
 import { breadcrumbsOf, securityRailFlags } from "../sources"
 import { focusedRepositoryOf, settlePendingScans } from "./derive"
@@ -57,7 +58,7 @@ export const DependenciesDef = Html.component({
 type Impl = Parameters<typeof DependenciesDef.make>[0]
 type Clock = Readonly<{ nowMs: number; timeZone: string }>
 
-/** While a scan someone asked for is pending, the repositories are read every 5 s. */
+/** While a scan is pending or running, the repositories are read every 5 s. */
 const SCAN_POLL = Duration.seconds(5)
 
 const body = (
@@ -119,13 +120,14 @@ const settledKey = (state: ViewState): string => {
 
 export const subscriptions: Impl["subscriptions"] = ($) => {
 	const state = viewStateOf($.model, $.props, $.queries)
+	const running = runningKeyOf(state.repositories, state.nowMs)
 	const isUnknownScope =
 		state.scope !== "all" && state.repositories.length > 0 && focusedRepositoryOf(state) === null
 	return [
 		reportBreadcrumbs(breadcrumbsOf("dependencies")),
 		reportRails(SECURITY_RAIL),
-		Subscription.make("scan-poll", $.model.pendingScans.length > 0, (isPending) =>
-			isPending
+		Subscription.make("scan-poll", $.model.pendingScans.length > 0 || running !== "", (isScanning) =>
+			isScanning
 				? pollTicks(SCAN_POLL).pipe(
 						Stream.mapEffect(() =>
 							Effect.map(Clock.currentTimeMillis, (nowMs) => Msg.TickedScanPoll({ nowMs })),
@@ -136,6 +138,7 @@ export const subscriptions: Impl["subscriptions"] = ($) => {
 		Subscription.make("scan-settled", settledKey(state), (key) =>
 			key === "" ? Stream.empty : Stream.make(Msg.SettledScans()),
 		),
+		Subscription.make("running-scans", running, () => Stream.make(Msg.SawRunningScans())),
 		Subscription.make("unknown-repository", isUnknownScope ? state.scope : "", (scope) =>
 			scope === "" ? Stream.empty : Stream.make(Msg.FoundUnknownRepository()),
 		),

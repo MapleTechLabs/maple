@@ -27,6 +27,8 @@ export const RepoScanModel = Schema.Struct({
 	shownRows: Schema.Finite,
 	requestingScans: Schema.Array(VcsRepositoryId),
 	pendingScans: Schema.Array(PendingScan),
+	/** The scans last seen running, as `runningKeyOf` joins them. */
+	runningScans: Schema.String,
 	selectedId: Schema.NullOr(RepoScanFindingId),
 	isSheetOpen: Schema.Boolean,
 	reason: Field.Model,
@@ -41,7 +43,7 @@ export const RepoScanMessage = UiSchema.TaggedEnum({
 	SucceededScanRequest: { repositoryId: VcsRepositoryId },
 	FailedScanRequest: { repositoryId: VcsRepositoryId, failure: LoadFailure },
 	TickedScanPoll: { nowMs: Schema.Finite },
-	/** The repositories answered again: a pending scan that finished settles. */
+	/** The repositories answered again: a pending or running scan that finished settles. */
 	SawScans: {},
 	PickedStatus: { value: Schema.String },
 	PickedRepository: { value: Schema.String },

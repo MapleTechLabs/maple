@@ -5,7 +5,7 @@ import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import {
 	findingsOf,
@@ -133,6 +133,38 @@ describe("security dependencies: Scan now", () => {
 				)
 				s.resolve(RefreshDependencyFindings, Component.noop)
 				expect(s.model.pendingScans).toEqual([])
+				s.loaded("findings", findingsOf(NOW))
+			}),
+		))
+
+	it("a scan nobody here asked for is polled while it runs, and its findings read once it settles", () =>
+		expectRun(
+			Effect.gen(function* () {
+				const done = repositoriesOf(NOW)
+				const running = {
+					...done,
+					repositories: Arr.map(done.repositories, (repository) =>
+						repository.id === PAYMENTS_ID && repository.latestScan !== null
+							? {
+									...repository,
+									latestScan: {
+										...repository.latestScan,
+										status: "running" as const,
+										startedAt: NOW,
+									},
+								}
+							: repository,
+					),
+				}
+				const s = yield* story({ repositories: running })
+				s.send(Msg.SawRunningScans())
+				s.subscription("scan-poll:true", Msg.TickedScanPoll({ nowMs: NOW + 5_000 })).expectExact(
+					PollDependencyRepositories,
+				)
+				s.resolve(PollDependencyRepositories, Component.noop)
+				s.loaded("repositories", done)
+				s.send(Msg.SawRunningScans()).expectExact(RefreshDependencyFindings)
+				s.resolve(RefreshDependencyFindings, Component.noop)
 				s.loaded("findings", findingsOf(NOW))
 			}),
 		))

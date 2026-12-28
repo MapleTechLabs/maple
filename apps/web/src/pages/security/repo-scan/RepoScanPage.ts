@@ -29,6 +29,7 @@ import {
 	ReadRepoScanClock,
 } from "../../../queries/security-repo-scan"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { hasStopped, runningKeyOf } from "../kit/running-scans"
 import { SECURITY_RAIL, SecurityLayout } from "../SecurityLayout"
 import { breadcrumbsOf, securityRailFlags } from "../sources"
 import {
@@ -123,7 +124,7 @@ const TRIAGE_TOAST = {
 const triageStatusOf = (status: RepoScanFindingStatus): RepoScanFindingTriageStatus =>
 	status === "fixed" ? "open" : status
 
-/** While a scan someone asked for is pending, the repositories are read every 5 s. */
+/** While a scan is pending or running, the repositories are read every 5 s. */
 const SCAN_POLL = Duration.seconds(5)
 
 const FAILED_TITLE = {
@@ -166,17 +167,18 @@ const update: Impl["update"] = {
 	TickedScanPoll: ($, { nowMs }) => {
 		const pendingScans = unexpiredScans($.model.pendingScans, nowMs)
 		const next = $.evolve({ pendingScans })
-		return pendingScans.length === 0 ? next : next.run(PollRepoScans.make({}))
+		const isRunning = runningKeyOf(repositoriesOf(dataOf($.props, $.queries)), nowMs) !== ""
+		return pendingScans.length === 0 && !isRunning ? next : next.run(PollRepoScans.make({}))
 	},
 	// A finished scan changes the findings, so they are read again.
 	SawScans: ($) => {
-		if ($.model.pendingScans.length === 0) return $.model
-		const { pending, hasSettled } = settlePendingScans(
-			$.model.pendingScans,
-			repositoriesOf(dataOf($.props, $.queries)),
-		)
-		const next = $.evolve({ pendingScans: pending })
-		return hasSettled ? next.run(RefreshRepoScanFindings.make({})) : next
+		const repositories = repositoriesOf(dataOf($.props, $.queries))
+		const { pending, hasSettled } = settlePendingScans($.model.pendingScans, repositories)
+		const runningScans = runningKeyOf(repositories, nowOf($.queries))
+		const next = $.evolve({ pendingScans: pending, runningScans })
+		return hasSettled || hasStopped($.model.runningScans, runningScans)
+			? next.run(RefreshRepoScanFindings.make({}))
+			: next
 	},
 	PickedStatus: ($, { value }) => $.evolve({ status: value, shownRows: PAGE_ROWS }),
 	PickedRepository: ($, { value }) => $.evolve({ repository: value, shownRows: PAGE_ROWS }),
@@ -267,11 +269,14 @@ const view: Impl["view"] = (h, model) => {
 }
 
 const subscriptions: Impl["subscriptions"] = ($) => {
-	const scans = scansKeyOf(dataOf($.props, $.queries))
+	const data = dataOf($.props, $.queries)
+	const scans = scansKeyOf(data)
+	const isScanning =
+		$.model.pendingScans.length > 0 || runningKeyOf(repositoriesOf(data), nowOf($.queries)) !== ""
 	return [
 		reportBreadcrumbs(breadcrumbsOf($.props.kind === "secret" ? "secrets" : "iac")),
 		reportRails(SECURITY_RAIL),
-		$.model.pendingScans.length > 0 &&
+		isScanning &&
 			Subscription.make("scanPoll", true, () =>
 				pollTicks(SCAN_POLL).pipe(
 					Stream.mapEffect(() =>
@@ -293,6 +298,7 @@ export const seededRepoScanPage = (seed: Partial<RepoScanModel> = {}) =>
 				shownRows: PAGE_ROWS,
 				requestingScans: [],
 				pendingScans: [],
+				runningScans: "",
 				selectedId: null,
 				isSheetOpen: false,
 				reason: fieldInit(),

@@ -95,6 +95,7 @@ const drawn = (answers: Answers = {}, seed: Partial<RepoScanModel> = {}) =>
 				shownRows: 100,
 				requestingScans: [],
 				pendingScans: [],
+				runningScans: "",
 				selectedId: null,
 				isSheetOpen: false,
 				reason: fieldInit(),
@@ -376,6 +377,40 @@ describe("security repository scan pages", () => {
 					)
 					s.resolve(RefreshRepoScanFindings, Component.noop)
 					assert.deepStrictEqual(s.model.pendingScans, [])
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// a scan nobody here asked for is polled while it runs, and its findings read once it settles
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const scanning = (
+						status: "running" | "completed",
+						startedAt = NOW,
+					): RepoScanRepositoriesResponse => ({
+						scanAvailable: true,
+						repositories: Arr.map(repositoriesOf(NOW).repositories, (repository) =>
+							repository.id === PAYMENTS && repository.latestScan !== null
+								? {
+										...repository,
+										latestScan: { ...repository.latestScan, status, startedAt },
+									}
+								: repository,
+						),
+					})
+					const s = yield* storied({ repositories: scanning("running") })
+					s.send(Msg.SawScans()).expectNone()
+					s.subscription("scanPoll:true", Msg.TickedScanPoll({ nowMs: NOW + 5_000 })).expectExact(
+						PollRepoScans,
+					)
+					s.resolve(PollRepoScans, Component.noop)
+					s.loaded("repositories", scanning("completed"))
+					s.send(Msg.SawScans()).expectExact(RefreshRepoScanFindings)
+					s.resolve(RefreshRepoScanFindings, Component.noop)
+					// One left running since yesterday was lost: it is not polled for.
+					s.loaded("repositories", scanning("running", NOW - 86_400_000))
+					s.send(Msg.TickedScanPoll({ nowMs: NOW + 10_000 })).expectNone()
 				}),
 			),
 		).resolves.toBeUndefined()

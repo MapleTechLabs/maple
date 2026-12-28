@@ -33,6 +33,7 @@ export const initialModel: DependenciesModel = {
 	shownRows: PAGE_ROWS,
 	requestingScans: [],
 	pendingScans: [],
+	runningScans: "",
 	selectedId: null,
 	isSheetOpen: false,
 	reason: Field.init(),
