@@ -23,8 +23,7 @@ import {
 	getCostTimeseries,
 	getCostTotals,
 } from "@maple/web-data/warehouse/cost"
-import { parseWarehouseDateTime, zonedDateParts } from "@maple/query-client/datetime"
-import { Array as Arr, Clock, Effect, Schema, Option, String as Str } from "effect"
+import { Clock, Effect, Schema, Option, String as Str } from "effect"
 import { resolveWindow, TimeWindow, type WindowRequest } from "../data/time-range"
 import { readRecentServiceNames } from "../pages/alerts/model/shared/services"
 import { MapleInternalApiClient } from "../platform/api-clients"
@@ -37,27 +36,15 @@ export const CostDataTag = Query.Tag("cost/data")
 export const CostSourcesTag = Query.Tag("cost/sources")
 export const CostLinksTag = Query.Tag("cost/links")
 
-/**
- * The UTC days a range names, as cost is kept by UTC day. A preset counts UTC days, and a picked
- * range keeps the calendar dates it was picked as, whatever the zone they were picked in.
- */
-export const costWindow = (
-	request: WindowRequest & { readonly timeZone: string },
-	nowMs: number,
-): TimeWindow => {
+/** The UTC days a range names, as cost is kept by UTC day: the same for every viewer of a link. */
+export const costWindow = (request: Omit<WindowRequest, "timeZone">, nowMs: number): TimeWindow => {
 	const window = resolveWindow({ ...request, timeZone: "UTC" }, nowMs)
-	if (request.startTime === undefined || request.endTime === undefined) return window
-	const dateOf = (value: string) => {
-		const { year, month, day } = zonedDateParts(parseWarehouseDateTime(value), request.timeZone)
-		return Arr.join(
-			Arr.map([year, month, day], (part) => Str.padStart(2, "0")(String(part))),
-			"-",
-		)
-	}
-	return {
-		startTime: `${dateOf(window.startTime)} 00:00:00`,
-		endTime: `${dateOf(window.endTime)} 23:59:59`,
-	}
+	return request.startTime === undefined || request.endTime === undefined
+		? window
+		: {
+				startTime: `${Str.slice(0, 10)(window.startTime)} 00:00:00`,
+				endTime: `${Str.slice(0, 10)(window.endTime)} 23:59:59`,
+			}
 }
 
 /** The window the URL's range names, and the clock it was read at. Reload reads up to now. */
@@ -66,15 +53,14 @@ export class ResolveCostWindow extends Query.Service<ResolveCostWindow>()("maple
 		startTime: Schema.optional(Schema.String),
 		endTime: Schema.optional(Schema.String),
 		preset: Schema.String,
-		timeZone: Schema.String,
 		refreshVersion: Schema.Number,
 	},
 	success: Schema.Struct({ window: TimeWindow, nowMs: Schema.Number }),
 	staleTime: "Infinity",
 }) {
-	static readonly layer = this.toLayer(({ startTime, endTime, preset, timeZone, refreshVersion }) =>
+	static readonly layer = this.toLayer(({ startTime, endTime, preset, refreshVersion }) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => ({
-			window: costWindow({ startTime, endTime, preset, snap: refreshVersion === 0, timeZone }, nowMs),
+			window: costWindow({ startTime, endTime, preset, snap: refreshVersion === 0 }, nowMs),
 			nowMs,
 		})),
 	)

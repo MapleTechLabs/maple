@@ -203,7 +203,6 @@ export const CostDef = Html.component({
 					startTime: search.startTime,
 					endTime: search.endTime,
 					preset: search.timePreset ?? DEFAULT_PRESET,
-					timeZone: props.context.timeZone,
 					refreshVersion: model.refreshVersion,
 				}
 			},

@@ -34,7 +34,7 @@ import { TimeRangePicker, TimeRangePickerEvents } from "../../../kit/TimeRangePi
 import { BetaNotice } from "../BetaNotice"
 import { CREDENTIAL_COPY } from "../shared/credential-copy"
 import { budgetFormHref } from "../shared/budget-format"
-import { activeFilters, hasSynced, perDimension } from "../shared/derive"
+import { activeFilters, hasSynced, perDimension, shownDays } from "../shared/derive"
 import { canManageSources, cannotManageSources, DEFAULT_PRESET, failureOf, valueOf } from "./def"
 import { type CostMessage, CostMessage as Msg } from "./messages"
 import { DailyChart, FiguresRow } from "./view-summary"
@@ -232,7 +232,8 @@ const TimeActions = (h: H, v: CostView, sources: Read<unknown>) => {
 			search,
 			defaultPreset: DEFAULT_PRESET,
 			window: v.window,
-			timeZone: v.timeZone,
+			// The bounds are billing's UTC days, whatever zone they are read in.
+			timeZone: "UTC",
 			onReset: Msg.ClickedResetTimeRange(),
 			onReload: Msg.ClickedReload(),
 			isReloading: v.model.isReloading,
@@ -245,8 +246,7 @@ const TimeActions = (h: H, v: CostView, sources: Read<unknown>) => {
 							search.timePreset ??
 							(search.startTime === undefined ? DEFAULT_PRESET : undefined),
 						presets: DAY_RANGE_PRESET_VALUES,
-						startTime: search.startTime,
-						endTime: search.endTime,
+						...shownDays(search, v.timeZone),
 						// Cost is per whole day, and the page reads a year at most.
 						maxRangeSeconds: LONG_RANGE_MAX_SECONDS,
 						minRangeSeconds: DAY_SECONDS,
