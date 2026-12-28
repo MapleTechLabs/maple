@@ -9,7 +9,7 @@ import { BrandingField } from "../model/shared/form"
 import { UptimeMonitorKind } from "@maple/primitives"
 import { MapleApiV2Client } from "../../../platform/api-clients"
 import { MonitorsTag } from "../../../queries/alerts-core"
-import { StatusPagesTag } from "../../../queries/status-pages"
+import { StatusPageCustomDomainTag, StatusPagesTag } from "../../../queries/status-pages"
 import { clickFileInput } from "../../../kit/ImageDropzone"
 import { previewPage } from "../api"
 import { EditorMessage as Msg, PickedFile } from "./messages"
@@ -142,6 +142,14 @@ export class RefreshEditorReads extends Command.Service<RefreshEditorReads>()("s
 	mode: "switch",
 	invalidates: () => [StatusPagesTag],
 }) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** Reads the custom domain alone again, while its DNS or certificate is still to come. */
+export class RefreshEditorCustomDomain extends Command.Service<RefreshEditorCustomDomain>()(
+	"statusPageEditor/RefreshCustomDomain",
+	{ mode: "switch", invalidates: () => [StatusPageCustomDomainTag] },
+) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 

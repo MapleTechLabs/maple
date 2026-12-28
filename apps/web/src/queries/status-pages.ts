@@ -25,6 +25,9 @@ import { StatusPageSummary } from "../pages/status-pages/model/shared/derive"
 /** Every query of a status page or its parts; a write to one invalidates it. */
 export const StatusPagesTag = Query.Tag("statusPages")
 
+/** The custom domain alone: it moves on the server's schedule, so it is read again on its own. */
+export const StatusPageCustomDomainTag = Query.Tag("statusPageCustomDomain")
+
 /** The page as visitors would see it now, whatever its visibility: how members read an internal page. */
 export class ViewStatusPage extends Query.Service<ViewStatusPage>()("maple/ViewStatusPage", {
 	args: { orgId: Schema.String, pageId: StatusPageId },
@@ -99,7 +102,7 @@ export class RetrieveStatusPageCustomDomain extends Query.Service<RetrieveStatus
 		success: V2StatusPageCustomDomain,
 		error: LoadFailure,
 		staleTime: "0 seconds",
-		tags: [StatusPagesTag],
+		tags: [StatusPagesTag, StatusPageCustomDomainTag],
 	},
 ) {
 	static readonly layer = this.toLayer(({ pageId }) => retrieveCustomDomain(pageId))

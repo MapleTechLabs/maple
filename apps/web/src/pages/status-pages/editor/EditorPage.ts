@@ -9,6 +9,7 @@ import { Effect, Option, Queue, Schema, Stream } from "effect"
 import { componentDrags } from "../model/shared/component-drag"
 import { appRequestsLayer } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
+import { pollTicks } from "../../../data/poll"
 import { ListMonitors } from "../../../queries/alerts-core"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import {
@@ -21,6 +22,7 @@ import {
 import { previewSelections } from "../preview-model"
 import {
 	FetchEditorPreview,
+	RefreshEditorCustomDomain,
 	RefreshEditorReads,
 	RetryEditorReads,
 	TrackEditorMonitorCreated,
@@ -53,7 +55,7 @@ import { EditorDef, type EditorImpl } from "./def"
 import { hasClickablePreview, isMonitors } from "./location"
 import { EditorMessage as Msg } from "./messages"
 import { type EditorModel, editorInitial } from "./model"
-import { canManage, type Ctx, locationOf } from "./reads"
+import { canManage, type Ctx, customDomainOf, locationOf } from "./reads"
 import { editorInit, editorUpdate } from "./update"
 import { breadcrumbsOf, EditorView } from "./view"
 import { STATUS_PAGE_BASE_URL } from "../api"
@@ -123,6 +125,19 @@ export const editorImpl: EditorImpl = {
 			Subscription.make("editor-location", `${location.tab}|${location.section}`, () =>
 				Stream.make(Msg.ReadLocation({ tab: location.tab, section: location.section })),
 			),
+			// Maple checks a waiting domain every minute, so the page follows it without a reload.
+			Subscription.make(
+				"editor-custom-domain-poll",
+				location.tab === "settings" &&
+					Option.exists(
+						customDomainOf(c),
+						({ status }) => status === "pending_dns" || status === "pending_ssl",
+					),
+				(isWaiting) =>
+					isWaiting
+						? pollTicks("1 minute").pipe(Stream.map(() => Msg.TickedCustomDomainPoll()))
+						: Stream.empty,
+			),
 			Subscription.make("editor-escape", $.model.panel !== null, (active) =>
 				active ? escapes : Stream.empty,
 			),
@@ -165,6 +180,7 @@ export const editorLayers = [
 	ReadSessionGrants.layer,
 	FetchEditorPreview.layer,
 	RetryEditorReads.layer,
+	RefreshEditorCustomDomain.layer,
 	RefreshEditorReads.layer,
 	TrackEditorMonitorCreated.layer,
 	SaveEditorComponent.layer,

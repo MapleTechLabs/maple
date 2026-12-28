@@ -10,6 +10,7 @@ import {
 	FetchEditorPreview,
 	ReadEditorClock,
 	RetryEditorReads,
+	RefreshEditorCustomDomain,
 	RefreshEditorReads,
 } from "./commands-local"
 import * as C from "./components"
@@ -62,6 +63,7 @@ const readHandlers = {
 	ChangedConfig: ($) => (isFresh($.queries.config) ? $.set(D.rebaseJsonDraft(ctxOf($))) : $.model),
 	ClickedRetry: ($) => $.run(RetryEditorReads.make({})),
 	ClickedRetryCustomDomain: ($) => $.run(RefreshEditorReads.make({})),
+	TickedCustomDomainPoll: ($) => $.run(RefreshEditorCustomDomain.make({})),
 	PickedPageMenuItem: ($, { value }) => stepWith($, (c) => pickPageMenuItem(c, value)),
 	ElapsedPreviewDebounce: ($, { generation }) =>
 		generation !== $.model.previewGeneration

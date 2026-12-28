@@ -57,6 +57,8 @@ export const EditorMessage = UiSchema.TaggedEnum({
 	ChangedConfig: {},
 	ClickedRetry: {},
 	ClickedRetryCustomDomain: {},
+	/** A minute passed on a domain still waiting for its DNS or certificate. */
+	TickedCustomDomainPoll: {},
 	PickedPageMenuItem: { value: Schema.String },
 	// Preview and selection
 	ElapsedPreviewDebounce: { generation: Schema.Number },

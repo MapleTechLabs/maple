@@ -40,6 +40,7 @@ import {
 import * as A from "./access"
 import {
 	FetchEditorPreview,
+	RefreshEditorCustomDomain,
 	RefreshEditorReads,
 	RetryEditorReads,
 	TrackEditorMonitorCreated,
@@ -142,6 +143,7 @@ const fixtureData = (reads: EditorReads) =>
 		FetchEditorPreview.toLayer(() => Effect.never),
 		RetryEditorReads.toLayer(() => Effect.void),
 		RefreshEditorReads.toLayer(() => Effect.void),
+		RefreshEditorCustomDomain.toLayer(() => Effect.void),
 		TrackEditorMonitorCreated.toLayer(() => Effect.void),
 		W.SaveEditorComponent.toLayer(() => Effect.never),
 		W.ReorderEditorComponents.toLayer(() => Effect.never),
