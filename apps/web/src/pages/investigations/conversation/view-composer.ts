@@ -93,9 +93,10 @@ export const Composer = <M>(h: Html.H<M>, options: ComposerOptions<M>) =>
 					.on("input", ({ value }) => options.onInput(value))
 					.on(
 						"keydown",
-						({ key, shift }) =>
+						// Enter that confirms an input method's text is not a send.
+						({ key, shift, composing }) =>
 							Option.getOrUndefined(
-								key === "Enter" && !shift && !options.isDisabled
+								key === "Enter" && !shift && !composing && !options.isDisabled
 									? Option.some(options.onSubmit)
 									: Option.none(),
 							),
