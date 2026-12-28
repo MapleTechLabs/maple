@@ -295,6 +295,8 @@ const CHECK_START = "maple_check_start"
 const CHECK_END = "maple_check_end"
 /** Windows one statement answers. A statement costs about the same for one as for all of these. */
 const CHECKS_PER_STATEMENT = 100
+/** What a branch adds around the query, rounded up. */
+const CHECK_BRANCH_LENGTH = 100
 
 /**
  * Evaluates an alert query over up to `perStatement` windows in one statement, each row naming its
@@ -310,7 +312,8 @@ export const prepareRawSqlChecks = Effect.fn("RawSql.prepareChecks")(function* (
 		workload: "alert",
 		wholeRange: true,
 	})
-	const perStatement = Num.clamp(Math.floor(Num.divideUnsafe(MAX_EXPANDED_RAW_SQL_LENGTH, sql.length)), {
+	const branchLength = Num.sum(sql.length, CHECK_BRANCH_LENGTH)
+	const perStatement = Num.clamp(Math.floor(Num.divideUnsafe(MAX_EXPANDED_RAW_SQL_LENGTH, branchLength)), {
 		minimum: 1,
 		maximum: CHECKS_PER_STATEMENT,
 	})
