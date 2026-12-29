@@ -31,6 +31,7 @@ const key = (name: string): Combo => ({ key: name })
 export const SHORTCUTS: ReadonlyArray<ShortcutDef> = [
 	{ label: "Open command palette", group: "Global", combo: { modifiers: ["Mod"], key: "K" } },
 	{ label: "Show keyboard shortcuts", group: "Global", combo: key("?"), display: ["?"] },
+	{ label: "Show or hide the sidebar", group: "Global", combo: { modifiers: ["Mod"], key: "B" } },
 	{ label: "Save unsaved changes", group: "Global", combo: { modifiers: ["Mod"], key: "S" } },
 	{ label: "Toggle dark / light mode", group: "Global", combo: key("T") },
 	{ label: "Focus search", group: "Search & time", combo: key("/") },
