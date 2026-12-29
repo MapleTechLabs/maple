@@ -228,12 +228,12 @@ const isSuccessWrite = (sql: string, params: ReadonlyArray<unknown>) =>
 	Arr.contains(params, "success")
 
 /** Waits, on the real event loop, until `ready` holds, and fails the test if it never does. */
-const until = (ready: () => boolean) =>
+const until = (ready: () => boolean, failure: string) =>
 	Effect.suspend(() =>
 		ready() ? Effect.succeed(true) : Effect.as(TestClock.withLive(Effect.sleep("2 millis")), false),
 	).pipe(
 		Effect.repeat({ until: (ok) => ok, times: 2_500 }),
-		Effect.tap((ok) => Effect.sync(() => assert.isTrue(ok, "no statement reached the test's gate"))),
+		Effect.tap((ok) => Effect.sync(() => assert.isTrue(ok, failure))),
 	)
 
 const settle = TestClock.withLive(Effect.sleep("10 millis"))
@@ -426,7 +426,7 @@ describe("AlertsService send ledger", () => {
 			yield* leaveClaimExpired(testDb, [DELIVERY_ID])
 			yield* recordInLedger(testDb, orgId, destinationId, DELIVERY_KEY)
 			const tick = yield* Effect.forkChild(alerts.runSchedulerTick())
-			yield* until(() => held.gate.held)
+			yield* until(() => held.gate.held, "no statement reached the test's gate")
 			yield* Effect.forEach(
 				Arr.range(1, 4),
 				() => Effect.andThen(TestClock.adjust("10 seconds"), settle),
@@ -462,12 +462,12 @@ describe("AlertsService send ledger", () => {
 			yield* leaveClaimExpired(testDb, [DELIVERY_ID])
 			yield* recordInLedger(testDb, orgId, destinationId, DELIVERY_KEY)
 			const tick = yield* Effect.forkChild(alerts.runSchedulerTick())
-			yield* until(() => held.gate.held)
+			yield* until(() => held.gate.held, "no statement reached the test's gate")
 			held.gate.locked = true
 			yield* Effect.andThen(TestClock.adjust("10 seconds"), settle)
 			held.gate.release()
 			// The recovery's success write waits on the lock past the claim's 30s lease.
-			yield* until(() => held.gate.blocked > 0)
+			yield* until(() => held.gate.blocked > 0, "no write waited on the row lock")
 			yield* Effect.forEach(
 				Arr.range(1, 4),
 				() => Effect.andThen(TestClock.adjust("10 seconds"), settle),
@@ -502,7 +502,7 @@ describe("AlertsService send ledger", () => {
 			// Renewal fails while the recovery stalls, so every claim of the digest runs out.
 			held.gate.refusing = true
 			const tick = yield* Effect.forkChild(alerts.runSchedulerTick())
-			yield* until(() => held.gate.held)
+			yield* until(() => held.gate.held, "no statement reached the test's gate")
 			yield* Effect.forEach(
 				Arr.range(1, 4),
 				() => Effect.andThen(TestClock.adjust("10 seconds"), settle),
