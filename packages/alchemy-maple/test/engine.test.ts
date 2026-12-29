@@ -11,6 +11,12 @@ import { ApiKey, ApiKeyProvider } from "../src/ApiKey"
 import { Dashboard, DashboardProvider } from "../src/Dashboard"
 import { AlertRule, AlertRuleProvider, type AlertRuleProps } from "../src/AlertRule"
 import { AlertDestination, AlertDestinationProvider } from "../src/AlertDestination"
+import {
+	OnCallSchedule,
+	OnCallScheduleProvider,
+	EscalationChain,
+	EscalationChainProvider,
+} from "../src/OnCall"
 import { Providers } from "../src/Providers"
 import { MapleApi, type MapleApiContract } from "../src/MapleApi"
 import { makeMapleApiResponseError, MapleErrorTags } from "../src/errors"
@@ -124,7 +130,14 @@ const makeHarness = () => {
 	}
 	const providers = Layer.effect(
 		Providers,
-		Provider.collection([ApiKey, Dashboard, AlertRule, AlertDestination]),
+		Provider.collection([
+			ApiKey,
+			Dashboard,
+			AlertRule,
+			AlertDestination,
+			OnCallSchedule,
+			EscalationChain,
+		]),
 	).pipe(
 		Layer.provide(
 			Layer.mergeAll(
@@ -132,6 +145,8 @@ const makeHarness = () => {
 				DashboardProvider(),
 				AlertRuleProvider(),
 				AlertDestinationProvider(),
+				OnCallScheduleProvider(),
+				EscalationChainProvider(),
 			),
 		),
 		Layer.provide(Layer.succeed(MapleApi, api)),
@@ -166,6 +181,91 @@ const ruleProps: AlertRuleProps = {
 }
 
 describe("Alchemy engine lifecycle", () => {
+	it.live(
+		"resolves the paging graph, repairs baseline drift and removes resources in reverse order",
+		() => {
+			const h = makeHarness()
+			const stack = h.stack("paging")
+			const program = Effect.gen(function* () {
+				const schedule = yield* OnCallSchedule("primary", {
+					name: "Primary",
+					time_zone: "Europe/Stockholm",
+					layers: [
+						{
+							name: "Weeknights",
+							participants: ["user_ana", "user_ben"],
+							starts_at: "2026-01-05T17:00:00+01:00",
+							rotation: { kind: "custom", length_hours: 12 },
+							restrictions: [
+								{ weekdays: ["mon", "tue"], start_time: "17:00", end_time: "05:00" },
+							],
+						},
+					],
+				})
+				const chain = yield* EscalationChain("page", {
+					name: "Page primary",
+					steps: [
+						{
+							targets: [{ type: "schedule", schedule_id: schedule.scheduleId }],
+							wait_minutes: 5,
+						},
+					],
+				})
+				const rule = yield* AlertRule("errors", {
+					name: "Errors",
+					signal_type: "error_rate",
+					comparator: "gt",
+					window_minutes: 5,
+					thresholds: [
+						{
+							severity: "critical",
+							value: 0.05,
+							destination_ids: [],
+							escalation_chain_id: chain.chainId,
+						},
+					],
+				})
+				return { schedule: schedule.scheduleId, chain: chain.chainId, rule: rule.ruleId }
+			})
+			return h.run(
+				Effect.gen(function* () {
+					const ids = yield* stack.deploy(program)
+					const schedule = `/v2/alerts/oncall_schedules/${ids.schedule}`
+					const chain = `/v2/alerts/escalation_chains/${ids.chain}`
+					const rule = `/v2/alerts/rules/${ids.rule}`
+					expect(h.documents.get(chain)?.steps).toMatchObject([
+						{ targets: [{ schedule_id: ids.schedule }] },
+					])
+					expect(h.documents.get(rule)?.thresholds).toMatchObject([
+						{ escalation_chain_id: ids.chain },
+					])
+					h.calls.length = 0
+					yield* stack.deploy(program)
+					const original = h.documents.get(schedule)!
+					h.documents.set(schedule, {
+						...original,
+						on_call_now: "user_ben",
+						chain_ids: [ids.chain],
+					})
+					yield* h.sync(stack)
+					expect(Arr.filter(h.calls, (call) => call.method !== "GET")).toEqual([])
+					h.documents.set(schedule, { ...original, name: "Changed in UI" })
+					yield* h.sync(stack)
+					expect(h.documents.get(schedule)?.name).toBe("Primary")
+					expect(Arr.filter(h.calls, (call) => call.method === "PATCH")).toMatchObject([
+						{ path: schedule },
+					])
+					yield* stack.destroy()
+					expect(Arr.filter(h.calls, (call) => call.method === "DELETE")).toMatchObject([
+						{ path: rule },
+						{ path: chain },
+						{ path: schedule },
+					])
+				}),
+			)
+		},
+	)
+
 	it.live(
 		"replaces an API key when upstream outputs change, applying reduced scopes and revoking the old key",
 		() => {

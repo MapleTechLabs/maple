@@ -30,7 +30,17 @@ import {
 	AlertDestination,
 	AlertDestinationProvider,
 } from "../../../../../packages/alchemy-maple/src/AlertDestination.ts"
-import { AlertRule, AlertRuleProvider } from "../../../../../packages/alchemy-maple/src/AlertRule.ts"
+import {
+	AlertRule,
+	AlertRuleProvider,
+	type AlertRuleProps,
+} from "../../../../../packages/alchemy-maple/src/AlertRule.ts"
+import {
+	OnCallSchedule,
+	OnCallScheduleProvider,
+	EscalationChain,
+	EscalationChainProvider,
+} from "../../../../../packages/alchemy-maple/src/OnCall.ts"
 import { ApiKey, ApiKeyProvider } from "../../../../../packages/alchemy-maple/src/ApiKey.ts"
 import { Dashboard, DashboardProvider } from "../../../../../packages/alchemy-maple/src/Dashboard.ts"
 import { make as makeMapleApi, MapleApi } from "../../../../../packages/alchemy-maple/src/MapleApi.ts"
@@ -56,6 +66,8 @@ import { AlertDestinationDelivery } from "@maple/backend-notifications/AlertDest
 import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
 import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
 import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
+import { OnCallSchedulesService } from "@maple/backend-alerting/OnCallSchedulesService"
+import { EscalationChainsService } from "@maple/backend-alerting/EscalationChainsService"
 import { LinearOAuthService } from "@maple/backend-integrations/oauth/LinearOAuthService"
 import { LinearIssueTracker } from "@maple/backend-notifications/LinearIssueTracker"
 import { OrgClickHouseRuntimeConfig } from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
@@ -65,6 +77,7 @@ import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import {
 	ApiV2RateLimiterAllowAllLayer,
 	makeWarehouseServiceStub,
+	OrgMembersServiceStubLayer,
 	TelemetryServiceStubsLayer,
 	WarehouseServiceStubLayer,
 } from "./v2-test-support"
@@ -72,6 +85,8 @@ import { DashboardWidgetDataService } from "@maple/backend-observability/dashboa
 import { HttpV2DashboardsLive } from "./dashboards.http"
 import { HttpV2AlertDestinationsLive } from "./alert-destinations.http"
 import { HttpV2AlertRulesLive } from "./alert-rules.http"
+import { HttpV2OnCallSchedulesLive } from "./oncall-schedules.http"
+import { HttpV2EscalationChainsLive } from "./escalation-chains.http"
 import { HttpV2ApiKeysLive } from "./api-keys.http"
 import { InvestigationService } from "@maple/backend-errors/InvestigationService"
 import { compiledQueryOf } from "@maple/query-engine/execution"
@@ -263,6 +278,10 @@ const makeHarness = () => {
 		alertDestinationsLive,
 		alertReadModelsLive,
 		alertRulesLive,
+		Layer.mergeAll(
+			Layer.effect(OnCallSchedulesService, OnCallSchedulesService.make),
+			Layer.effect(EscalationChainsService, EscalationChainsService.make),
+		).pipe(Layer.provide(runtimeLive), Layer.provide(OrgMembersServiceStubLayer)),
 		alertsLive,
 	).pipe(Layer.provideMerge(Layer.mergeAll(envLive, testDb.layer)))
 
@@ -271,6 +290,8 @@ const makeHarness = () => {
 			MapleApiV2.groups.dashboards,
 			MapleApiV2.groups.alertDestinations,
 			MapleApiV2.groups.alertRules,
+			MapleApiV2.groups.oncallSchedules,
+			MapleApiV2.groups.escalationChains,
 			MapleApiV2.groups.apiKeys,
 		),
 	).pipe(
@@ -286,6 +307,8 @@ const makeHarness = () => {
 				),
 				HttpV2AlertDestinationsLive,
 				HttpV2AlertRulesLive,
+				HttpV2OnCallSchedulesLive,
+				HttpV2EscalationChainsLive,
 				HttpV2ApiKeysLive,
 			),
 		),
@@ -334,6 +357,8 @@ const makeHarness = () => {
 			DashboardProvider(),
 			AlertDestinationProvider(),
 			AlertRuleProvider(),
+			OnCallScheduleProvider(),
+			EscalationChainProvider(),
 			ApiKeyProvider(),
 		).pipe(
 			Layer.provideMerge(clientLive),
@@ -588,6 +613,165 @@ describe("@maple-dev/alchemy providers against the real v2 handlers", () => {
 			}).pipe(Effect.provide(layers)) as Effect.Effect<void>,
 		)
 		await harness.dispose()
+	})
+
+	it("keeps a shift swap, updates paging in place and detaches the chain on return to a flat rule", async () => {
+		const harness = makeHarness()
+		const key = await harness.bootstrapKey()
+		const resource = (id: string) => ({
+			id,
+			fqn: id,
+			instanceId: id,
+			session,
+			bindings: [],
+			olds: undefined,
+			output: undefined,
+		})
+
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const api = yield* MapleApi
+				const schedules = yield* OnCallSchedule.Provider
+				const chains = yield* EscalationChain.Provider
+				const rules = yield* AlertRule.Provider
+				const destinations = yield* AlertDestination.Provider
+				const hook = { type: "webhook", name: "Ops", url: "https://example.com/ops" } as const
+				const dest = yield* destinations.reconcile({ ...resource("hook"), news: hook })
+				const rotation = {
+					name: "Primary",
+					time_zone: "Europe/Stockholm",
+					layers: [
+						{
+							name: "Daily",
+							participants: ["user_ana", "user_ben"],
+							starts_at: "2026-01-05T09:00:00+01:00",
+							rotation: { kind: "daily", handoff_time: "09:00" },
+						},
+					],
+				} as const
+				const schedule = yield* schedules.reconcile({ ...resource("rotation"), news: rotation })
+				const base = `/v2/alerts/oncall_schedules/${schedule.scheduleId}`
+				yield* api.post(`${base}/overrides`, {
+					user_id: "user_ben",
+					starts_at: "2030-01-03T17:00:00Z",
+					ends_at: "2030-01-04T08:00:00Z",
+				})
+				const weekly = {
+					...rotation,
+					layers: [
+						{
+							...rotation.layers[0],
+							rotation: { kind: "weekly", handoff_weekday: "mon", handoff_time: "09:00" },
+						},
+					],
+				} as const
+				const updated = yield* schedules.reconcile({
+					...resource("rotation"),
+					news: weekly,
+					olds: rotation,
+					output: schedule,
+				})
+				expect(updated.scheduleId).toBe(schedule.scheduleId)
+				expect(yield* api.get(`${base}/oncall?at=2030-01-03T19:00:00Z`)).toMatchObject({
+					shift: { user_id: "user_ben", source: { kind: "override" } },
+				})
+
+				const policy = {
+					name: "Page primary",
+					steps: [
+						{
+							wait_minutes: 5,
+							targets: [{ type: "schedule", schedule_id: schedule.scheduleId }],
+						},
+						{
+							wait_minutes: 10,
+							targets: [
+								{ type: "user", user_id: "user_ben" },
+								{ type: "destination", destination_id: dest.destinationId },
+							],
+						},
+					],
+				} as const
+				const chain = yield* chains.reconcile({
+					...resource("policy"),
+					news: { ...policy, repeat_count: 1 },
+				})
+				const tracked = { ...resource("policy"), output: chain, olds: chain.configuration }
+				const once = yield* chains.reconcile({ ...tracked, news: policy })
+				expect(once).toMatchObject({ chainId: chain.chainId, configuration: { repeat_count: 0 } })
+				const common = {
+					name: "Errors",
+					signal_type: "error_rate",
+					comparator: "gt",
+					window_minutes: 5,
+				} as const
+				const warning = {
+					severity: "warning" as const,
+					value: 0.02,
+					destination_ids: [dest.destinationId],
+				}
+				const critical = {
+					severity: "critical" as const,
+					value: 0.05,
+					destination_ids: [dest.destinationId],
+				}
+				const tiered: AlertRuleProps = {
+					...common,
+					thresholds: [
+						{ ...critical, destination_ids: [], escalation_chain_id: chain.chainId },
+						warning,
+					],
+				}
+				const rule = yield* rules.reconcile({ ...resource("errors"), news: tiered })
+				expect(rule.configuration?.thresholds).toMatchObject([
+					warning,
+					{ escalation_chain_id: chain.chainId },
+				])
+				expect((yield* Effect.flip(chains.delete(tracked)))._tag).toBe(
+					"@maple/http/errors/EscalationChainInUseError",
+				)
+				const unpaged: AlertRuleProps = { ...common, thresholds: [warning, critical] }
+				const cleared = yield* rules.reconcile({
+					...resource("errors"),
+					news: unpaged,
+					output: rule,
+					olds: tiered,
+				})
+				expect(cleared.configuration?.thresholds).toMatchObject([
+					warning,
+					{ escalation_chain_id: null },
+				])
+				const paged = yield* rules.reconcile({
+					...resource("errors"),
+					news: tiered,
+					output: cleared,
+					olds: unpaged,
+				})
+				const flat = {
+					...common,
+					severity: critical.severity,
+					threshold: critical.value,
+					destination_ids: critical.destination_ids,
+				}
+				const simple = yield* rules.reconcile({
+					...resource("errors"),
+					news: flat,
+					output: paged,
+					olds: tiered,
+				})
+				expect(yield* api.get(`/v2/alerts/rules/${rule.ruleId}`)).toMatchObject({
+					thresholds: [{ ...critical, escalation_chain_id: null }],
+				})
+				yield* chains.delete(tracked)
+				yield* chains.delete(tracked)
+				yield* schedules.delete({ ...resource("rotation"), output: updated, olds: weekly })
+				yield* rules.delete({ ...resource("errors"), output: simple, olds: flat })
+				yield* destinations.delete({ ...resource("hook"), output: dest, olds: hook })
+			}).pipe(
+				Effect.provide(harness.providerLayers(key.secret)),
+				Effect.ensuring(Effect.promise(harness.dispose)),
+			),
+		)
 	})
 
 	it("creates an API key with a one-time secret, preserves it, rolls, and revokes", async () => {

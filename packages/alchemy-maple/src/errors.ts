@@ -33,6 +33,8 @@ export const MapleErrorTags = {
 	dashboardNotFound: "@maple/http/errors/DashboardNotFoundError",
 	alertRuleNotFound: "@maple/http/errors/AlertRuleNotFoundError",
 	alertDestinationNotFound: "@maple/http/errors/AlertDestinationNotFoundError",
+	onCallScheduleNotFound: "@maple/http/errors/OnCallScheduleNotFoundError",
+	escalationChainNotFound: "@maple/http/errors/EscalationChainNotFoundError",
 	uptimeMonitorNotFound: "@maple/http/errors/UptimeMonitorNotFoundError",
 	statusPageNotFound: "@maple/http/errors/StatusPageNotFoundError",
 	statusPageConflict: "@maple/http/errors/StatusPageConflictError",

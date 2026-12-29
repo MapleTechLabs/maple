@@ -13,6 +13,8 @@ This page lists the resources `@maple-dev/alchemy` manages. If you are new to th
 | -------------------------------------------------- | ------------------------------------------------------------------- | --------------- |
 | [`Maple.Dashboard`](#mapledashboard)               | Create, update in place, delete                                     | `dashboardId`   |
 | [`Maple.AlertDestination`](#maplealertdestination) | Create, update in place, delete. Changing `type` replaces it        | `destinationId` |
+| [`Maple.OnCallSchedule`](#mapleoncallschedule)     | Update the rotation in place. Deletion removes overrides            | `scheduleId`    |
+| [`Maple.EscalationChain`](#mapleescalationchain)   | Update in place. Detach from rules before deleting                  | `chainId`       |
 | [`Maple.AlertRule`](#maplealertrule)               | Create, update in place, delete. Ownership-tagged per stack         | `ruleId`        |
 | [`Maple.UptimeMonitor`](#mapleuptimemonitor)       | Create, update in place, delete. Changing `config.type` replaces it | `monitorId`     |
 | [`Maple.StatusPage`](#maplestatuspage)             | Create, update in place, delete                                     | `statusPageId`  |
@@ -91,7 +93,71 @@ Effect.gen(function* () {
 
 Outputs: `destinationId` (`dest_…`), `name`, `type`, `enabled`, `channelLabel` (the non-secret channel handle, such as a Telegram chat ID, or `null`).
 
+## Maple.OnCallSchedule
+
+Give the API key `alerts:read` and `alerts:write` and use a role with `oncall:manage` for schedules and chains. Replace the sample participants with organization member IDs. This example alternates two people every Monday at 09:00 Stockholm time. The first participant takes the shift containing `starts_at`. Supply that instant in ISO 8601 format with a UTC designator or explicit offset.
+
+```typescript
+import * as RemovalPolicy from "alchemy/RemovalPolicy"
+
+Effect.gen(function* () {
+	const primary = yield* Maple.OnCallSchedule("primary", {
+		name: "Primary",
+		time_zone: "Europe/Stockholm",
+		layers: [
+			{
+				name: "Weekly",
+				participants: ["user_ana", "user_ben"],
+				starts_at: "2026-01-05T08:00:00Z",
+				rotation: { kind: "weekly", handoff_weekday: "mon", handoff_time: "09:00" },
+			},
+		],
+	}).pipe(RemovalPolicy.protect())
+
+	const page = yield* Maple.EscalationChain("page", {
+		name: "Page primary",
+		steps: [
+			{
+				targets: [{ type: "schedule", schedule_id: primary.scheduleId }],
+				wait_minutes: 5,
+			},
+		],
+	})
+
+	yield* Maple.AlertRule("api-errors", {
+		name: "API error rate",
+		signal_type: "error_rate",
+		comparator: "gt",
+		window_minutes: 5,
+		thresholds: [
+			{
+				severity: "critical",
+				value: 0.05,
+				destination_ids: [],
+				escalation_chain_id: page.chainId,
+			},
+		],
+	})
+})
+```
+
+Set `time_zone` to an IANA zone. For daily handoff use `{ kind: "daily", handoff_time: "09:00" }`. For fixed shifts use `{ kind: "custom", length_hours: 12 }`. Later layers take precedence during overlaps. Limit a layer to local windows with `restrictions: [{ weekdays: ["mon", "tue"], start_time: "18:00", end_time: "08:00" }]`. An empty or omitted list keeps the layer active all week.
+
+Manage shift swaps as overrides in Maple. A schedule update keeps them. **Deleting a schedule deletes its overrides.** The example uses Alchemy's removal protection to prevent accidental deletion. The schedule exposes `scheduleId` (`onc_…`) and `name`.
+
+## Maple.EscalationChain
+
+Each step pages all its targets together and waits `wait_minutes` for acknowledgement before proceeding. A target takes a `type` and its matching ID, such as `{ type: "user", user_id: "user_ben" }`, `{ type: "destination", destination_id: hook.destinationId }` or the schedule above. A schedule with a coverage gap reaches nobody, so add a fallback step if needed. Set `repeat_count` for extra passes through the steps. It defaults to zero. Acknowledging or resolving the incident stops escalation.
+
+The chain exposes `chainId` (`esc_…`) and `name`. Both resources accept an optional `description`. Alchemy tracks them by ID. Keep the stack state safe because names can repeat and losing state can create duplicates. If `alchemy sync` recreates a missing resource, deploy the stack again to refresh dependent IDs. Before deleting, detach the chain from its rules and the schedule from its chains. Maple refuses deletion while references remain.
+
 ## Maple.AlertRule
+
+For paging, supply `thresholds` as in the [schedule example](#mapleoncallschedule). This replaces the four flat fields `severity`, `threshold`, `threshold_upper` and `destination_ids`. Each tier takes `severity`, `value`, `destination_ids` and an optional `escalation_chain_id`. Destinations notify immediately. A tier with a chain can use an empty destination list.
+
+Use one tier per severity. Ordered comparisons (`gt`, `gte`, `lt`, `lte`) support both warning and critical and an optional `recovery_value`. Other comparisons take a single tier. Ranges require `upper`. Critical incidents also notify warning destinations and fall back to the warning chain if the critical tier has none.
+
+Omitting a tier's chain or setting it to `null` detaches that tier's chain. Switching from tiers to the flat form below replaces them with one unpaged tier. A rule managed only through flat fields leaves an existing chain alone.
 
 ```typescript
 Effect.gen(function* () {
@@ -109,32 +175,33 @@ Effect.gen(function* () {
 })
 ```
 
-| Prop                            | Type                      | Notes                                                               |
-| ------------------------------- | ------------------------- | ------------------------------------------------------------------- |
-| `name`                          | `string`                  | Required. Unique per organization                                   |
-| `severity`                      | `"warning" \| "critical"` | Required                                                            |
-| `signal_type`                   | `AlertSignalType`         | Required. See values below                                          |
-| `comparator`                    | `AlertComparator`         | Required. See values below                                          |
-| `threshold`                     | `number`                  | Required. Error rates are 0-1 ratios                                |
-| `threshold_upper`               | `number`                  | Required for `between` / `not_between`, and only for them           |
-| `window_minutes`                | `number`                  | Required                                                            |
-| `destination_ids`               | `string[]`                | Required. `dest_…` IDs, usually `destination.destinationId` outputs |
-| `enabled`                       | `boolean`                 |                                                                     |
-| `notes`                         | `string \| null`          |                                                                     |
-| `service_names`                 | `string[]`                | Only these services. Not with `group_by`                            |
-| `exclude_service_names`         | `string[]`                | All services except these. Needs `group_by: ["service.name"]`       |
-| `group_by`                      | `string[] \| null`        | One incident per group. Not with `service_names`                    |
-| `tags`                          | `string[]`                | Up to 19. `alchemy:` tags are reserved (see below)                  |
-| `minimum_sample_count`          | `number`                  |                                                                     |
-| `consecutive_breaches_required` | `number`                  | Breaching windows before it fires                                   |
-| `consecutive_healthy_required`  | `number`                  | Healthy windows before it resolves                                  |
-| `renotify_interval_minutes`     | `number`                  |                                                                     |
-| `alert_on_no_data`              | `boolean`                 | Count a window with no data, or a group gone quiet, as a breach     |
-| `apdex_threshold_ms`            | `number \| null`          | For `apdex` rules                                                   |
-| `query_builder_draft`           | `object`                  | Required for `builder_query` rules, passed through verbatim         |
-| `raw_query_sql`                 | `string`                  | Required for `raw_query` rules                                      |
-| `raw_query_reducer`             | `string \| null`          | `identity`, `sum`, `avg`, `min` or `max`                            |
-| `notification_template`         | `object \| null`          |                                                                     |
+| Prop                            | Type                      | Notes                                                              |
+| ------------------------------- | ------------------------- | ------------------------------------------------------------------ |
+| `name`                          | `string`                  | Required. Unique per organization                                  |
+| `severity`                      | `"warning" \| "critical"` | Required for flat rules                                            |
+| `signal_type`                   | `AlertSignalType`         | Required. See values below                                         |
+| `comparator`                    | `AlertComparator`         | Required. See values below                                         |
+| `threshold`                     | `number`                  | Required for flat rules. Error rates are 0-1 ratios                |
+| `threshold_upper`               | `number`                  | Flat rules with `between` / `not_between` require this             |
+| `thresholds`                    | Array of tiers            | One or two severity tiers, in place of the flat fields             |
+| `window_minutes`                | `number`                  | Required                                                           |
+| `destination_ids`               | `string[]`                | Required for flat rules. Takes `destination.destinationId` outputs |
+| `enabled`                       | `boolean`                 |                                                                    |
+| `notes`                         | `string \| null`          |                                                                    |
+| `service_names`                 | `string[]`                | Only these services. Not with `group_by`                           |
+| `exclude_service_names`         | `string[]`                | All services except these. Needs `group_by: ["service.name"]`      |
+| `group_by`                      | `string[] \| null`        | One incident per group. Not with `service_names`                   |
+| `tags`                          | `string[]`                | Up to 19. `alchemy:` tags are reserved (see below)                 |
+| `minimum_sample_count`          | `number`                  |                                                                    |
+| `consecutive_breaches_required` | `number`                  | Breaching windows before it fires                                  |
+| `consecutive_healthy_required`  | `number`                  | Healthy windows before it resolves                                 |
+| `renotify_interval_minutes`     | `number`                  |                                                                    |
+| `alert_on_no_data`              | `boolean`                 | Count a window with no data, or a group gone quiet, as a breach    |
+| `apdex_threshold_ms`            | `number \| null`          | For `apdex` rules                                                  |
+| `query_builder_draft`           | `object`                  | Required for `builder_query` rules, passed through verbatim        |
+| `raw_query_sql`                 | `string`                  | Required for `raw_query` rules                                     |
+| `raw_query_reducer`             | `string \| null`          | `identity`, `sum`, `avg`, `min` or `max`                           |
+| `notification_template`         | `object \| null`          |                                                                    |
 
 - `signal_type`: `error_rate`, `p95_latency`, `p99_latency`, `apdex`, `throughput`, `builder_query`, `raw_query`
 - `comparator`: `gt`, `gte`, `lt`, `lte`, `eq`, `neq`, `between`, `not_between`
@@ -145,7 +212,7 @@ The props type refuses the combinations the API rejects, so they fail to type-ch
 - `exclude_service_names` is allowed only with `group_by: ["service.name"]`.
 - `query_builder_draft` is allowed on `builder_query` rules only, and they require it.
 - `raw_query_sql` and `raw_query_reducer` are allowed on `raw_query` rules only. A `raw_query` rule requires the SQL and reads no named services and no `group_by`.
-- `threshold_upper` is allowed with `between` and `not_between` only, and they require it.
+- Ranges use `threshold_upper` for flat rules and `upper` for a tier.
 
 Every deploy sends `service_names`, `exclude_service_names`, `group_by` and `alert_on_no_data`, so removing one from props clears it.
 

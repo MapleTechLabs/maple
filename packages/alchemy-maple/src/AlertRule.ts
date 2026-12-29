@@ -1,4 +1,4 @@
-import { Option, Schema, Array as Arr, Record as Rec } from "effect"
+import { Option, Schema, Struct, Array as Arr, Record as Rec } from "effect"
 import * as Effect from "effect/Effect"
 import { deepEqual, isResolved } from "alchemy/Diff"
 import { Unowned } from "alchemy/AdoptPolicy"
@@ -32,12 +32,7 @@ export type AlertComparator = "gt" | "gte" | "lt" | "lte" | "eq" | "neq" | "betw
 interface RuleBaseProps {
 	/** Rule name — unique per organization. */
 	name: string
-	severity: "warning" | "critical"
-	/** Error rates are 0–1 ratios. */
-	threshold: number
 	window_minutes: number
-	/** `dest_…` IDs — pass `destination.destinationId` outputs from `Maple.AlertDestination`. */
-	destination_ids: string[]
 	notes?: string | null
 	enabled?: boolean
 	/** Up to 19 user tags; `alchemy:` tags are reserved for stack ownership. */
@@ -56,11 +51,36 @@ interface RuleBaseProps {
  * The comparison: `between` and `not_between` need `threshold_upper`, which no
  * other comparator takes.
  */
-type Comparison =
+type FlatThreshold = {
+	severity: "warning" | "critical"
+	/** Error rates are 0–1 ratios. */
+	threshold: number
+	destination_ids: string[]
+} & (
 	| { comparator: "between" | "not_between"; threshold_upper: number }
 	| {
 			comparator: Exclude<AlertComparator, "between" | "not_between">
 			threshold_upper?: null
+	  }
+)
+
+interface Tier {
+	severity: "warning" | "critical"
+	value: number
+	destination_ids: string[]
+	/** A Maple.EscalationChain chainId. Omit to remove this tier's chain. */
+	escalation_chain_id?: string | null
+}
+
+type DirectionalTier = Tier & { upper?: null; recovery_value?: number | null }
+type Warning = DirectionalTier & { severity: "warning" }
+type Critical = DirectionalTier & { severity: "critical" }
+type TieredThresholds =
+	| { comparator: "between" | "not_between"; thresholds: [Tier & { upper: number; recovery_value?: null }] }
+	| { comparator: "eq" | "neq"; thresholds: [Tier & { upper?: null; recovery_value?: null }] }
+	| {
+			comparator: "gt" | "gte" | "lt" | "lte"
+			thresholds: [DirectionalTier] | [Warning, Critical] | [Critical, Warning]
 	  }
 
 /**
@@ -114,9 +134,11 @@ type Measure =
  * `POST /v2/alerts/rules`. Discriminated so that a combination the API
  * rejects fails to type-check instead of failing the deploy: by `signal_type`
  * for the query fields, by scope for `service_names`, `group_by` and
- * `exclude_service_names`, and by `comparator` for `threshold_upper`.
+ * `exclude_service_names`, and by `comparator` for the flat or tiered thresholds.
  */
-export type AlertRuleProps = ExclusiveVariant<RuleBaseProps & Comparison & Measure>
+export type AlertRuleProps = RuleBaseProps &
+	ExclusiveVariant<Measure> &
+	ExclusiveVariant<FlatThreshold | TieredThresholds>
 
 export type AlertRule = Resource<
 	"Maple.AlertRule",
@@ -178,12 +200,44 @@ const scopeDefaults = {
 	alert_on_no_data: false,
 } satisfies Partial<Record<keyof AlertRuleProps, unknown>>
 
-/** The create/update body: the props the user declared, plus scope defaults. */
-const desiredBody = (props: AlertRuleProps): Record<string, unknown> => ({
-	...scopeDefaults,
-	// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.toEntries would need a cast
-	...Rec.fromEntries(Arr.filter(Object.entries(props), ([, value]) => value !== undefined)),
+// PATCH preserves an omitted chain. Explicitly clear dropped tier fields and
+// match the server's severity order and deduplicated destinations.
+const tierBody = (tier: Tier & { upper?: number | null; recovery_value?: number | null }) => ({
+	...tier,
+	destination_ids: Arr.dedupe(tier.destination_ids),
+	upper: tier.upper ?? null,
+	recovery_value: tier.recovery_value ?? null,
+	escalation_chain_id: tier.escalation_chain_id ?? null,
 })
+
+const desiredBody = (props: AlertRuleProps, collapse = false): Record<string, unknown> => {
+	const fields =
+		collapse || props.thresholds
+			? Struct.omit(props, ["severity", "threshold", "threshold_upper", "destination_ids"])
+			: props
+	const body = {
+		...scopeDefaults,
+		// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.toEntries would need a cast
+		...Rec.fromEntries(Arr.filter(Object.entries(fields), ([, value]) => value !== undefined)),
+	}
+	if (props.thresholds) {
+		const tiers = Arr.map(props.thresholds, tierBody)
+		return { ...body, thresholds: tiers[0]?.severity === "critical" ? Arr.reverse(tiers) : tiers }
+	}
+	if (!collapse) return body
+	// A flat PATCH cannot remove a second tier or detach the last chain.
+	return {
+		...body,
+		thresholds: [
+			tierBody({
+				severity: props.severity,
+				value: props.threshold,
+				upper: props.threshold_upper ?? null,
+				destination_ids: props.destination_ids,
+			}),
+		],
+	}
+}
 
 /** Wire drift compare: declared fields vs the observed wire rule. */
 const drifted = (body: Record<string, unknown>, observed: Record<string, unknown>): boolean => {
@@ -232,7 +286,7 @@ export const AlertRuleProvider = () =>
 					}
 					return undefined
 				}),
-				reconcile: Effect.fn(function* ({ news, output, fqn }) {
+				reconcile: Effect.fn(function* ({ news, olds, output, fqn }) {
 					const owners = yield* ruleOwnerTags(fqn)
 					let observedRaw: unknown
 					if (output?.ruleId) {
@@ -254,7 +308,7 @@ export const AlertRuleProvider = () =>
 						if (!(yield* canAdoptRule(fqn))) return yield* ownershipError(fqn, current.name)
 					}
 					const body = {
-						...desiredBody(news),
+						...desiredBody(news, olds?.thresholds !== undefined),
 						tags: yield* ruleTags(news.tags, current?.tags ?? [], owners[0]),
 					}
 					if (current === undefined) {
