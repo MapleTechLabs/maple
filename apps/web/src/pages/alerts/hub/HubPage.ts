@@ -68,7 +68,11 @@ export const hubSubscriptions: Impl["subscriptions"] = ($) => {
 					? sheet
 					: ""
 	return [
-		reportBreadcrumbs([{ label: "Alerts", href: "/alerts" }, { label: TAB_LABEL[tab] }]),
+		reportBreadcrumbs([
+			// Uptime and SLOs are sidebar rows of their own, not Alerts sections.
+			...(tab === "uptime" || tab === "slos" ? [] : [{ label: "Alerts", href: "/alerts" }]),
+			{ label: TAB_LABEL[tab] },
+		]),
 		clockTicks,
 		// The Inbox's list keys while it lists open incidents; an open menu keeps its arrows.
 		Subscription.make("alerts-hub-list-keys", inboxIncidents(s).length > 0, (active) =>

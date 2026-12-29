@@ -17,6 +17,7 @@ import {
 	chainSummary,
 	newChainHref,
 } from "../model/shared/escalation-chains"
+import { oncallTabHref } from "../model/shared/oncall-schedules"
 import { memberName } from "../model/shared/org-members"
 import { HubMessage as Message } from "./messages"
 import { type HubState as Model, listOf } from "./state"
@@ -187,6 +188,12 @@ const chainsBody = (h: H, model: Model) => {
 			: chainsList(h, model, model.chains.value, destinations)
 }
 
+/** The way to On-call before the org's first schedule, when the sidebar does not list it yet. */
+const setUpOnCall = (h: H, model: Model) =>
+	model.schedules._tag === "Loaded" && model.schedules.value.length === 0 && canManageOnCall(model)
+		? [" ", TextLink(h, { href: oncallTabHref() }).children("Set up on-call")]
+		: []
+
 const hasChains = (model: Model): boolean => listOf(model.chains).length > 0
 
 /** "Escalation chains": the heading, its New chain button once one exists, and the list. */
@@ -207,6 +214,7 @@ export const chainsSection = (h: H, model: Model) =>
 			}),
 			Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
 				"Page step by step until someone acknowledges. Acknowledging pauses a chain and resolving ends it.",
+				...setUpOnCall(h, model),
 			),
 		),
 		chainsBody(h, model),

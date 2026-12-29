@@ -41,10 +41,7 @@ type SloFormProps = typeof SloFormProps.Type
 
 const FORM_WIDTH = "max-w-3xl"
 
-export const SLO_FORM_BREADCRUMBS = [
-	{ label: "Alerts", href: "/alerts" },
-	{ label: "SLOs", href: slosTabHref() },
-]
+export const SLO_FORM_BREADCRUMBS = [{ label: "SLOs", href: slosTabHref() }]
 
 /** The SLO the route edits; `null` creates. */
 export const editingIdOf = (props: SloFormProps): SloId | null =>

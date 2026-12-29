@@ -144,3 +144,19 @@ it("alerts hub, on-call schedules", async () => {
 		),
 	).resolves.toBeUndefined()
 })
+
+it("Routing leads to On-call only before the first schedule, and only who can create one", async () => {
+	const setUp = link("Set up on-call")
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const first = yield* onTab("routing", ENGINEER, [])
+				first.expect(setUp).toExist()
+				const scheduled = yield* onTab("routing", ENGINEER, SCHEDULES)
+				scheduled.expect(setUp).toBeAbsent()
+				const member = yield* onTab("routing", MEMBER, [])
+				member.expect(setUp).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
+})

@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest"
-import { type NavFlags, navGroups, navPreview, partitionSubItems } from "./nav"
+import {
+	isNavItemActive,
+	isOnCallOpenAt,
+	type NavFlags,
+	navGroups,
+	navPreview,
+	partitionSubItems,
+} from "./nav"
 import { canReadSmartAlerts, hasSmartAlerts } from "./state"
 import { Array as Arr, Option } from "effect"
 
@@ -181,5 +188,38 @@ describe("canReadSmartAlerts", () => {
 		expect(hasSmartAlerts(reader, "no_plan", true)).toBe(false)
 		expect(hasSmartAlerts(viewer(["billing:manage"]), null, true)).toBe(false)
 		expect(hasSmartAlerts(null, null, false)).toBe(true)
+	})
+})
+
+describe("where Uptime, SLOs and On-call sit", () => {
+	/** The rows lit at a path, then the lit row's sub-rows. */
+	const activeAt = (path: string, audience: "operator" | "analyst" = "operator") =>
+		Arr.map(
+			Arr.filter(
+				Arr.flatMap(navGroups(OFF, audience), (group) => group.items),
+				(item) => isNavItemActive(path, item),
+			),
+			(item) => item.title,
+		)
+	const alertsSubs = (flags: NavFlags) =>
+		Arr.flatMap(navGroups(flags), (group) =>
+			Arr.flatMap(group.items, (item) =>
+				item.title === "Alerts" ? Arr.map(item.subItems ?? [], (sub) => sub.title) : [],
+			),
+		)
+
+	test("their pages light their own row, never Alerts with it", () => {
+		expect.soft(activeAt("/alerts/slos/slo_1")).toEqual(["SLOs"])
+		expect.soft(activeAt("/alerts/uptime/new")).toEqual(["Uptime"])
+		expect.soft(activeAt("/alerts/rules")).toEqual(["Alerts"])
+		expect.soft(activeAt("/alerts/slos", "analyst")).toEqual(["SLOs"])
+		expect.soft(activeAt("/alerts", "analyst")).toEqual(["Incidents"])
+	})
+
+	test("On-call is listed only with a schedule, or while one of its pages is open", () => {
+		expect.soft(alertsSubs(OFF)).not.toContain("On-call")
+		expect.soft(alertsSubs({ ...OFF, onCall: true })).toContain("On-call")
+		expect.soft(isOnCallOpenAt("/alerts/schedules/new")).toBe(true)
+		expect.soft(isOnCallOpenAt("/alerts/routing")).toBe(false)
 	})
 })

@@ -52,6 +52,8 @@ export interface NavItem {
 	readonly icon: IconName
 	readonly subItems?: ReadonlyArray<NavSubItem>
 	readonly badge?: NavBadge
+	/** As `NavSubItem.count`, for a row without sub-items (the analyst's Incidents). */
+	readonly count?: "alertsInbox"
 	/** Routes with no row of their own that this row stands in for (`/security` under its parent). */
 	readonly alsoActive?: ReadonlyArray<string>
 	/** Routes under this row's path that have their own row elsewhere (`/alerts/slos`). */
@@ -166,11 +168,20 @@ const exploreItem: NavItem = {
 	],
 }
 
+/** Reliability's pages whose routes sit under `/alerts`. */
+const RELIABILITY_UNDER_ALERTS = ["/alerts/uptime", "/alerts/slos"]
+
+const reliabilityItems: ReadonlyArray<NavItem> = [
+	{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon" },
+	{ title: "SLOs", href: "/alerts/slos", icon: "GaugeIcon", badge: "New" },
+	{ title: "Status pages", href: "/status-pages", icon: "WindowChartLineIcon", badge: "New" },
+]
+
 const alertsItem: NavItem = {
 	title: "Alerts",
 	href: "/alerts",
 	icon: "BellIcon",
-	notActive: ["/alerts/uptime", "/alerts/slos"],
+	notActive: RELIABILITY_UNDER_ALERTS,
 	subItems: [
 		{
 			title: "Inbox",
@@ -244,22 +255,13 @@ const alertsItemFor = (flags: Pick<NavFlags, "alertFlows" | "smartAlerts" | "onC
 	),
 })
 
-/** The analyst's Alerts: what is wrong now and how reliable things are, without the setup pages. */
+/** The analyst's Alerts: what is wrong now, without the setup pages. */
 const analystIncidentsItem: NavItem = {
 	title: "Incidents",
 	href: "/alerts",
 	icon: "BellIcon",
-	subItems: [
-		{
-			title: "Inbox",
-			href: "/alerts",
-			icon: "BellIcon",
-			paletteTitle: "Incidents",
-			count: "alertsInbox",
-		},
-		{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon", paletteTitle: "Uptime monitors" },
-		{ title: "SLOs", href: "/alerts/slos", icon: "GaugeIcon" },
-	],
+	notActive: RELIABILITY_UNDER_ALERTS,
+	count: "alertsInbox",
 }
 
 /**
@@ -292,7 +294,7 @@ const analystNavGroups = (): ReadonlyArray<NavGroup> => [
 		items: [
 			analystIncidentsItem,
 			{ title: "Errors", href: "/errors", icon: "CircleWarningIcon" },
-			{ title: "Status pages", href: "/status-pages", icon: "WindowChartLineIcon", badge: "New" },
+			...reliabilityItems,
 		],
 	},
 	{
@@ -408,11 +410,7 @@ const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 	{
 		id: "reliability",
 		label: "Reliability",
-		items: [
-			{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon" },
-			{ title: "SLOs", href: "/alerts/slos", icon: "GaugeIcon", badge: "New" },
-			{ title: "Status pages", href: "/status-pages", icon: "WindowChartLineIcon", badge: "New" },
-		],
+		items: reliabilityItems,
 	},
 ]
 

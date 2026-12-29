@@ -8,7 +8,7 @@ navLabel: "SLOs"
 
 A **service level objective** (SLO) sets the share of a service's requests that must be good over a rolling window, such as 99.9% over 30 days. The share left over is the **error budget**. Maple tracks how much of the budget is left and opens an [incident](/docs/alerting/incidents) when the budget burns too fast, instead of on every short spike.
 
-SLOs live under **Alerts → SLOs**. Org admins and engineers can create, change and delete them (the **Manage SLOs and budgets** permission). Anyone who can read telemetry can view them.
+SLOs have their own **SLOs** page in the sidebar. Org admins and engineers can create, change and delete them (the **Manage SLOs and budgets** permission). Anyone who can read telemetry can view them.
 
 ## What an SLO counts
 
@@ -25,7 +25,7 @@ Counts are weighted by sampling rate, like the service overview's estimates. An 
 
 ## Create an SLO
 
-1. Open **Alerts → SLOs** and click **New SLO**. **New rule** on the Alerts page also offers **SLO** under its arrow.
+1. Open **SLOs** in the sidebar and click **New SLO**. **New rule** on the Alerts page also offers **SLO** under its arrow.
 2. **Name**: a name unique among your organization's SLOs, such as `Checkout API`. It titles the SLO's incidents and notifications. **Description (optional)** says what the objective promises.
 3. **Service**: pick the service from the ones traced in the last day. Under it, **Environments** takes a comma-separated list, such as `production, staging`. Leave it empty to count every environment.
 4. **Indicator**: pick **Availability** or **Latency**. For latency, pick the threshold.
@@ -77,7 +77,7 @@ Each SLO manages a hidden alert rule named `SLO burn: <name>`. Edit the SLO, not
 
 ## Where SLO status shows
 
-**Alerts → SLOs** lists every SLO with its **Indicator**, **Current SLI**, **Budget left**, **Fastest burn** and whether **Alerting** is on.
+The **SLOs** page lists every SLO with its **Indicator**, **Current SLI**, **Budget left**, **Fastest burn** and whether **Alerting** is on.
 
 Open an SLO to see:
 

@@ -27,10 +27,7 @@ import { successValueOf as valueOf } from "../../../queries/result"
 export const UptimeFormProps = nativePageProps({ search: AlertsUptimeNewSearch })
 export type UptimeFormProps = typeof UptimeFormProps.Type
 
-export const UPTIME_FORM_BREADCRUMBS = [
-	{ label: "Alerts", href: "/alerts" },
-	{ label: "Uptime", href: uptimeTabHref() },
-]
+export const UPTIME_FORM_BREADCRUMBS = [{ label: "Uptime", href: uptimeTabHref() }]
 
 /** The monitor the route edits; `null` creates. */
 export const editingIdOf = (props: UptimeFormProps): UptimeMonitorId | null =>
