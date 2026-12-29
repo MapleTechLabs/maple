@@ -533,6 +533,20 @@ describe("ClerkWebhookRouter", () => {
 					calls: [`demote:org_9:user_9:${Arr.join(scoped, ",")}@staging`],
 				},
 			)
+			// Rejoined onto a custom role whose definition has narrowed: the definition decides.
+			const narrowed = Policy.grantsOf(["org:custom"], ["telemetry:read"])
+			assert.deepStrictEqual(
+				yield* deliver(
+					Effect.succeedSome({
+						id: "orgmem_custom",
+						grants: Policy.grantsOf(["org:admin"]),
+						isCustom: true,
+					}),
+					"deleted",
+					settlesAs(() => ({ grants: narrowed })),
+				),
+				{ status: 200, calls: [`demote:org_9:user_9:${Arr.join(narrowed, ",")}`] },
+			)
 			assert.deepStrictEqual(yield* deliver(Effect.succeedNone), {
 				status: 200,
 				calls: ["revoke:org_9:user_9"],

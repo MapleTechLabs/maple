@@ -154,6 +154,14 @@ const handler = Effect.gen(function* () {
 		return webhookText("ok", 200)
 	})
 
+	const customRoleUnsettled = Effect.gen(function* () {
+		yield* Effect.annotateCurrentSpan({
+			"http.response.status_code": 500,
+			"maple.webhook.outcome": "custom_role_settle_failed",
+		})
+		return webhookText("Custom role check failed", 500)
+	})
+
 	const handleMembership = Effect.fn("ClerkWebhook.membership")(function* (
 		data: unknown,
 		event: ClerkMembershipEventType,
@@ -223,13 +231,19 @@ const handler = Effect.gen(function* () {
 		if (event === "organizationMembership.deleted") {
 			const rejoined = yield* rejoinedSince(orgId.value, userId.value, payload.value.id)
 			if (Option.isSome(rejoined)) {
-				// Swept as a demotion to the new membership: a key pinned past its role still goes.
+				// Swept as a demotion to the new membership: a key pinned past its role still goes. A
+				// custom role counts only as its definition has it.
+				const settled =
+					rejoined.value.isCustom === true
+						? yield* roles.settleMembership(orgId.value, userId.value).pipe(Effect.option)
+						: Option.some<SettledMembership>(rejoined.value)
+				if (Option.isNone(settled)) return yield* customRoleUnsettled
 				const demoted = yield* revoke(
 					revocation.demoteMembership(
 						orgId.value,
 						userId.value,
-						rejoined.value.grants,
-						rejoined.value.namespaces,
+						settled.value.grants,
+						settled.value.namespaces,
 					),
 				)
 				if (demoted.status !== 200) return demoted
@@ -292,13 +306,7 @@ const handler = Effect.gen(function* () {
 			: Option.some<SettledMembership>(
 					Option.getOrElse(current, () => ({ grants: Policy.grantsOf([role.value], []) })),
 				)
-		if (Option.isNone(settled)) {
-			yield* Effect.annotateCurrentSpan({
-				"http.response.status_code": 500,
-				"maple.webhook.outcome": "custom_role_settle_failed",
-			})
-			return webhookText("Custom role check failed", 500)
-		}
+		if (Option.isNone(settled)) return yield* customRoleUnsettled
 		const demoted = yield* revoke(
 			revocation.demoteMembership(
 				orgId.value,
