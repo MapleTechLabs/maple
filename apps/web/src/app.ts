@@ -1,3 +1,4 @@
+import { MAPLE_PRODUCT_ID } from "@maple/domain/product"
 import { Option } from "effect"
 import type { DashboardApp } from "./app-definition"
 import { navGroups } from "./root/shell/nav"
@@ -8,4 +9,6 @@ export const APP: DashboardApp = {
 	nav: navGroups,
 	redirect: () => Option.none(),
 	enabledFeatures: {},
+	isSecurityInSidebar: false,
+	plans: { productId: MAPLE_PRODUCT_ID, hasTrial: true, hasEnterprise: true },
 }

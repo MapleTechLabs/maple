@@ -1,5 +1,6 @@
 import type { CatalogPlan, CatalogPlanItem } from "@maple/domain/http"
 import { isAdvertisedPricingFeature } from "@maple/domain/billing"
+import { MAPLE_PRODUCT_ID, type ProductId } from "@maple/domain/product"
 import { formatCurrency } from "@maple/domain/format"
 import { formatCount, formatQuoteUnits, quoteUnits } from "../../../kit/billing/usage"
 import type { IconName } from "@maple/views/kit/icon.helpers"
@@ -40,6 +41,12 @@ export const PLATFORM_FEATURE_ICONS = new Map<string, IconName>([
 	["code", "CodeIcon"],
 	["shield", "ShieldIcon"],
 ])
+
+/** The catalog's plans and add-ons sold under `productId`; the servers' other products share the catalog. */
+export const plansOfProduct = (
+	plans: ReadonlyArray<CatalogPlan>,
+	productId: ProductId,
+): ReadonlyArray<CatalogPlan> => Arr.filter(plans, (plan) => (plan.product ?? MAPLE_PRODUCT_ID) === productId)
 
 export const getPlanSlug = (plan: CatalogPlan): string => {
 	if (plan.autoEnable) return "starter"

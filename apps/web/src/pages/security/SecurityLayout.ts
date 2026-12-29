@@ -1,4 +1,5 @@
 /** The frame of each Security source's page (Effect UI), as `page/security/kit/layout`. */
+import { APP } from "@/app"
 import type { AiCardGate } from "@maple/domain/billing"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -8,7 +9,7 @@ import { AiCardNotice } from "../../kit/AiCardGate"
 import { DashboardPage, type RailSheets } from "../../kit/DashboardPage"
 import { LinkTabStrip } from "../../kit/LinkTabStrip"
 import { NavShell } from "../../kit/NavShell"
-import type { PageRails } from "../../outbox"
+import { NO_RAILS, type PageRails } from "../../outbox"
 import {
 	CODE_TABS,
 	type CodeTab,
@@ -20,8 +21,10 @@ import {
 	SOURCE_LABEL,
 } from "./sources"
 
-/** The rail every Security page reports: its sheet is named "Security" below `lg`. */
-export const SECURITY_RAIL: PageRails = { filters: { label: "Security" }, right: false }
+/** The rail every Security page reports: its sheet is named "Security" below `lg`. None when the app's sidebar lists the pages. */
+export const SECURITY_RAIL: PageRails = APP.isSecurityInSidebar
+	? NO_RAILS
+	: { filters: { label: "Security" }, right: false }
 
 /** The page's blocks at their own height: the scroll area scrolls them, never squeezes them. */
 export const SecurityStack = <M>(h: Html.H<M>) => VStack(h, { gap: "6", className: "shrink-0" })
@@ -62,13 +65,15 @@ export const SecurityLayout = <M, const C extends View.Children<M>, RA = never>(
 	DashboardPage<M, View.Children<M>, never, RA>(
 		h,
 		{
-			filters: NavShell<M, never>(
-				h,
-				sectionsOf(railFlagsFor(options.source, options)),
-				options.source,
-				(tab) => tab,
-				"Security sources",
-			),
+			filters: APP.isSecurityInSidebar
+				? undefined
+				: NavShell<M, never>(
+						h,
+						sectionsOf(railFlagsFor(options.source, options)),
+						options.source,
+						(tab) => tab,
+						"Security sources",
+					),
 			filtersLabel: "Security",
 			filtersWidth: "w-56",
 			title: SOURCE_LABEL[options.source],

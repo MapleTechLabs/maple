@@ -2,10 +2,12 @@
  * Onboarding's pricing cards: a planless org's catalog, a plan's trial or subscribe button (attach,
  * then Autumn's checkout link to Stripe), and the wait on the Autumn sync after a Stripe return.
  */
+import { APP } from "@/app"
 import { Command, UiSchema } from "effect/ui"
 import { AttachRequest } from "@maple/domain/http"
 import { displayError } from "@maple/web-data/lib/error-messages"
 import { Duration, Effect, Schema } from "effect"
+import type { DashboardPlans } from "../../../app-definition"
 import { trackProduct } from "../../../data/analytics"
 import {
 	buildCheckoutSuccessUrl,
@@ -15,9 +17,16 @@ import {
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { BillingPlansTag } from "../../../queries/settings-billing"
 
-/** What a new plan's card offers: `Trial`, the no-card trial (a new org); `Subscribe`, a checkout. */
-export const Offer = Schema.Literals(["Trial", "Subscribe"])
+/**
+ * What a new plan's card offers: `Trial`, the no-card trial (a new org); `Checkout`, a first plan in
+ * an app with no trial; `Subscribe`, a checkout for an org whose plan lapsed.
+ */
+export const Offer = Schema.Literals(["Trial", "Checkout", "Subscribe"])
 export type Offer = typeof Offer.Type
+
+/** The offer for an org with no plan: lapsed ones subscribe again, new ones get the app's trial if it has one. */
+export const offerOf = (isLapsed: boolean, plans: Pick<DashboardPlans, "hasTrial"> = APP.plans): Offer =>
+	isLapsed ? "Subscribe" : plans.hasTrial ? "Trial" : "Checkout"
 
 /** Back from Stripe (`?checkout=complete`): waiting on the Autumn sync, or given up on it. */
 export const CheckoutReturn = Schema.Literals(["Idle", "Confirming", "TimedOut"])

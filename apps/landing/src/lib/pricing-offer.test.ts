@@ -145,6 +145,24 @@ it("pricing offer", async () => {
 		])
 	}
 	{
+		// prices Maple's plan when another product's plan comes first in the shared catalog
+		const [startup, ...rest] = recorded.list
+		const shared = {
+			list: [
+				{
+					...startup,
+					id: "acme_team",
+					name: "Acme Team",
+					items: [],
+				},
+				startup,
+				...rest,
+			],
+		}
+		const offer = resolveOffer(Option.some(Schema.decodeSync(PlansListResponse)(shared)))
+		expect.soft(offer.name).toBe(startup.name)
+	}
+	{
 		// falls back without a request when the secret key is missing
 		const seen: Array<HttpClientRequest.HttpClientRequest> = []
 		const plans = await Effect.runPromise(
