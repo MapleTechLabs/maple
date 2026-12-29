@@ -1,6 +1,6 @@
 # @maple-dev/alchemy
 
-[Alchemy](https://alchemy.run) provider for [Maple](https://maple.dev) resources. Declare Maple API keys, ingest keys, dashboards, alert destinations, alert rules, uptime monitors and status pages in your `alchemy.run.ts` — right next to the infrastructure they observe.
+[Alchemy](https://alchemy.run) provider for [Maple](https://maple.dev) resources. Declare Maple API keys, ingest keys, dashboards, alert destinations, alert rules, on-call schedules, escalation chains, uptime monitors and status pages in your `alchemy.run.ts` — right next to the infrastructure they observe.
 
 ```bash
 npm install @maple-dev/alchemy alchemy @alchemy.run/cloudflare effect
@@ -112,7 +112,9 @@ seam when constructing the API client without the Alchemy provider collection.
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Maple.Dashboard`        | Full CRUD over typed native v2 dashboard data (`snake_case`, see `/v2/docs`). Updates PATCH in place. Set `dashboardId` to adopt an existing dashboard, and `refresh_interval_seconds` to manage its refresh cadence.                                                                                                 |
 | `Maple.AlertDestination` | Full CRUD for declaratively provisionable types (PagerDuty, incident.io, webhook, Discord, Telegram, Google Chat, Microsoft Teams, email, Linear). Channel secrets are write-only and accept `Redacted` values. Chat-connector destinations use workspaces linked in Maple. Changing `type` replaces the destination. |
-| `Maple.AlertRule`        | Full CRUD. `destination_ids` accepts outputs from `Maple.AlertDestination`. Lost state is recovered only when the rule's ownership tag matches the stack, stage, and logical resource. Other rules require explicit adoption.                                                                                         |
+| `Maple.OnCallSchedule`   | Daily, weekly or custom rotations. Pass `scheduleId` to an escalation step. Updates preserve overrides. Deletion removes them.                                                                                                                                                                                        |
+| `Maple.EscalationChain`  | Ordered steps targeting schedules, users or destinations. Pass `chainId` to an alert tier.                                                                                                                                                                                                                            |
+| `Maple.AlertRule`        | Full CRUD. Use `thresholds` for per-severity `escalation_chain_id` and `destination_ids`. Lost state is recovered only when the rule's ownership tag matches the stack, stage, and logical resource. Other rules require explicit adoption.                                                                           |
 | `Maple.ApiKey`           | Create / roll / revoke (the API has no key update). Changing props replaces the key; bumping the `rotate` prop rolls it in place (same name/scopes, new secret). `secret` is captured once and preserved in Alchemy state; it can never be re-read from the API.                                                      |
 | `Maple.UptimeMonitor`    | Create / update / delete. Props are the `POST /v2/uptime_monitors` body; the kind is `config.type`, and changing it replaces the monitor. Outputs `monitorId`, `heartbeatUrl`.                                                                                                                                        |
 | `Maple.StatusPage`       | Create / update / delete through the page's config document, plus `password` and `custom_domain`. Components keep their IDs by name; an unset `manual_status` leaves a responder's override alone. Outputs `statusPageId`, `components`, `customDomain.dnsRecords`.                                                   |
@@ -341,9 +343,10 @@ machine); ingest and queries never leave it.
 
 ## Notes
 
+- [On-call schedules and escalation chains](https://maple.dev/docs/iac/alchemy-resources#mapleoncallschedule) use IDs from stack state. The last line of the description holds an `[alchemy:…]` instance marker to recover interrupted creates. Leave it intact and unique. You have 457 characters for notes. Keep shift overrides, acknowledgements and personal notification settings in Maple.
 - Alert rules reserve one of Maple's 20 tag slots for an `alchemy:` ownership tag, leaving up to 19 user tags. Keep the ownership tag intact. To take over an existing rule deliberately, wrap the resource in Alchemy's `adopt(true)` or deploy with `--adopt`. Use distinct rule names for different stages in the same Maple organization.
 - Existing tracked dashboards and rules gain configuration snapshots on their next deploy; existing tracked rules also gain an ownership tag. If an older rule's state was lost before it had ownership tags, recovery requires explicit adoption.
-- `alchemy sync` restores declared dashboard fields and alert-rule configuration. Fields omitted from those props remain unmanaged. Alert destinations default to `enabled: true` on both create and update.
+- `alchemy drift --repair` restores declared dashboard fields, alert rules, on-call schedules and escalation chains. Alert destinations default to `enabled: true` on both create and update.
 - Store your Alchemy state somewhere durable: the `ApiKey.secret` output lives only there.
 - The client retries 429 on every request, and 5xx on reads and deletes, with bounded exponential backoff (the v2 API allows 600 requests per 60s per key).
 - Deleting an `AlertDestination` fails with a conflict while alert rules still reference it — Alchemy's dependency ordering handles this automatically when the rule is declared in the same stack.

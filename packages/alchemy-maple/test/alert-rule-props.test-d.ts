@@ -15,6 +15,9 @@ const base = {
 	destination_ids: ["dest_1"],
 }
 const errorRate = { ...base, signal_type: "error_rate" as const, comparator: "gt" as const }
+const tiered = { name: "r", window_minutes: 5, signal_type: "error_rate" as const }
+const warning = { severity: "warning" as const, value: 0.02, destination_ids: ["dest_1"] }
+const critical = { ...warning, severity: "critical" as const, value: 0.05 }
 const raw = {
 	...base,
 	signal_type: "raw_query" as const,
@@ -38,6 +41,12 @@ export const acceptsOutputs = (services: Output<string[]>, destination: Output<s
 
 // Every scope, comparison and signal is constructible with its own fields.
 export const accepts = Effect.gen(function* () {
+	yield* AlertRule("tiers", { ...tiered, comparator: "gt", thresholds: [warning, critical] })
+	yield* AlertRule("interval", {
+		...tiered,
+		comparator: "between",
+		thresholds: [{ ...warning, upper: 0.1 }],
+	})
 	// Named services, or every service grouped so each gets its own incident.
 	yield* AlertRule("named", { ...errorRate, service_names: ["task-cache"] })
 	yield* AlertRule("grouped", { ...errorRate, group_by: ["service.name"] })
@@ -75,6 +84,14 @@ export const accepts = Effect.gen(function* () {
 
 // …and only with its own fields.
 export const rejects = Effect.gen(function* () {
+	// @ts-expect-error flat fields and thresholds cannot be combined
+	yield* AlertRule("mixed", { ...errorRate, thresholds: [critical] })
+	// @ts-expect-error a range tier requires upper
+	yield* AlertRule("unbounded", { ...tiered, comparator: "between", thresholds: [warning] })
+	// @ts-expect-error equality allows only a single tier
+	yield* AlertRule("two-eq", { ...tiered, comparator: "eq", thresholds: [warning, critical] })
+	// @ts-expect-error only one tier per severity
+	yield* AlertRule("duplicate", { ...tiered, comparator: "gt", thresholds: [warning, warning] })
 	// @ts-expect-error #1898's example: group_by alongside service_names
 	yield* AlertRule("a", { ...errorRate, service_names: ["task-cache"], group_by: ["service.name"] })
 	// @ts-expect-error exclude_service_names alongside service_names

@@ -1,6 +1,7 @@
 // BOUNDARY: The fake HTTP service models JSON documents owned by the Maple API.
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Exit, Layer, Option, Redacted, Schema, Array as Arr, String as Str } from "effect"
+import { noopSession } from "alchemy/Report"
 import { adopt } from "alchemy/AdoptPolicy"
 
 import * as Core from "@alchemy.run/test/Core"
@@ -11,15 +12,21 @@ import { ApiKey, ApiKeyProvider } from "../src/ApiKey"
 import { Dashboard, DashboardProvider } from "../src/Dashboard"
 import { AlertRule, AlertRuleProvider, type AlertRuleProps } from "../src/AlertRule"
 import { AlertDestination, AlertDestinationProvider } from "../src/AlertDestination"
+import {
+	OnCallSchedule,
+	OnCallScheduleProvider,
+	EscalationChain,
+	EscalationChainProvider,
+} from "../src/OnCall"
 import { Providers } from "../src/Providers"
 import { MapleApi, type MapleApiContract } from "../src/MapleApi"
-import { makeMapleApiResponseError, MapleErrorTags } from "../src/errors"
+import { makeMapleApiResponseError, MapleApiTransportError, MapleErrorTags } from "../src/errors"
 import { V2AlertRuleCreateParams } from "@maple/domain/http/v2"
 
 type Document = Record<string, unknown> & { id: string; name: string }
 const decodeBody = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))
 
-const makeHarness = () => {
+const makeHarness = (loseResponseFor?: string) => {
 	const documents = new Map<string, Document>()
 	const calls: Array<{ method: string; path: string; body?: unknown }> = []
 	let sequence = 0
@@ -28,15 +35,18 @@ const makeHarness = () => {
 			0,
 			Option.getOrElse(Str.lastIndexOf("/")(path), () => -1),
 		)(path)
+	const missingTag = (path: string) => {
+		if (Str.startsWith("/v2/api_keys/")(path)) return MapleErrorTags.apiKeyNotFound
+		if (Str.startsWith("/v2/dashboards/")(path)) return MapleErrorTags.dashboardNotFound
+		if (Str.startsWith("/v2/alerts/rules/")(path)) return MapleErrorTags.alertRuleNotFound
+		if (Str.startsWith("/v2/alerts/oncall_schedules/")(path)) return MapleErrorTags.onCallScheduleNotFound
+		if (Str.startsWith("/v2/alerts/escalation_chains/")(path))
+			return MapleErrorTags.escalationChainNotFound
+		return MapleErrorTags.alertDestinationNotFound
+	}
 	const missing = (path: string) =>
 		makeMapleApiResponseError(404, {
-			_tag: Str.startsWith("/v2/api_keys/")(path)
-				? MapleErrorTags.apiKeyNotFound
-				: Str.startsWith("/v2/dashboards/")(path)
-					? MapleErrorTags.dashboardNotFound
-					: Str.startsWith("/v2/alerts/rules/")(path)
-						? MapleErrorTags.alertRuleNotFound
-						: MapleErrorTags.alertDestinationNotFound,
+			_tag: missingTag(path),
 			type: "not_found_error",
 			code: "resource_missing",
 			title: "Not found",
@@ -85,7 +95,7 @@ const makeHarness = () => {
 				return doc ? Effect.succeed(structuredClone(doc)) : Effect.fail(missing(path))
 			}),
 		post: (path, body) =>
-			Effect.suspend(() => {
+			Effect.suspend((): ReturnType<MapleApiContract["post"]> => {
 				calls.push({ method: "POST", path, body })
 				if (Str.endsWith("/roll")(path)) {
 					const old = documents.get(Str.slice(0, -5)(path))
@@ -95,7 +105,17 @@ const makeHarness = () => {
 					old.revoked = true
 					return Effect.succeed(next)
 				}
-				return Effect.succeed(insert(path, decodeBody(body)))
+				const item = insert(path, decodeBody(body))
+				if (path === loseResponseFor) {
+					loseResponseFor = undefined
+					return Effect.fail(
+						new MapleApiTransportError({
+							message: "Response lost after create",
+							cause: new Error("Connection closed"),
+						}),
+					)
+				}
+				return Effect.succeed(item)
 			}),
 		patch: (path, body) =>
 			Effect.suspend(() => {
@@ -124,7 +144,14 @@ const makeHarness = () => {
 	}
 	const providers = Layer.effect(
 		Providers,
-		Provider.collection([ApiKey, Dashboard, AlertRule, AlertDestination]),
+		Provider.collection([
+			ApiKey,
+			Dashboard,
+			AlertRule,
+			AlertDestination,
+			OnCallSchedule,
+			EscalationChain,
+		]),
 	).pipe(
 		Layer.provide(
 			Layer.mergeAll(
@@ -132,12 +159,15 @@ const makeHarness = () => {
 				DashboardProvider(),
 				AlertRuleProvider(),
 				AlertDestinationProvider(),
+				OnCallScheduleProvider(),
+				EscalationChainProvider(),
 			),
 		),
 		Layer.provide(Layer.succeed(MapleApi, api)),
 	)
 	const options = { providers, state: State.inMemoryState(), stage: "test", adopt: false, dev: false }
 	return {
+		api,
 		calls,
 		documents,
 		insert,
@@ -166,6 +196,229 @@ const ruleProps: AlertRuleProps = {
 }
 
 describe("Alchemy engine lifecycle", () => {
+	it.effect.each(["", "Ops"])("clears %j paging descriptions without repeat writes", (initial) => {
+		const h = makeHarness()
+		return Effect.gen(function* () {
+			const schedules = yield* OnCallSchedule.Provider
+			const chains = yield* EscalationChain.Provider
+			const state = (id: string) => ({
+				id,
+				fqn: id,
+				instanceId: id,
+				session: noopSession,
+				bindings: [],
+				olds: undefined,
+				output: undefined,
+			})
+			const schedule = {
+				...state("schedule"),
+				news: {
+					name: "Primary",
+					description: "",
+					time_zone: "Europe/Stockholm",
+					layers: [
+						{
+							name: "Daily",
+							participants: ["user_ana"],
+							starts_at: "2026-01-05T08:00:00Z",
+							rotation: { kind: "daily", handoff_time: "09:00" },
+						},
+					],
+				} as const,
+			}
+			const chain = {
+				...state("chain"),
+				news: {
+					name: "Page",
+					description: "",
+					steps: [{ wait_minutes: 5, targets: [{ type: "user", user_id: "user_ana" }] }],
+				} as const,
+			}
+			let primary = yield* schedules.reconcile({
+				...schedule,
+				news: { ...schedule.news, description: initial },
+			})
+			let page = yield* chains.reconcile({ ...chain, news: { ...chain.news, description: initial } })
+			expect(primary.configuration.description).toBe(initial || null)
+			expect(page.configuration.description).toBe(initial || null)
+			const schedulePath = `/v2/alerts/oncall_schedules/${primary.scheduleId}`
+			const chainPath = `/v2/alerts/escalation_chains/${page.chainId}`
+			for (const description of [initial, ""]) {
+				primary = yield* schedules.reconcile({
+					...schedule,
+					olds: { ...schedule.news, description },
+					output: primary,
+				})
+				page = yield* chains.reconcile({
+					...chain,
+					olds: { ...chain.news, description },
+					output: page,
+				})
+				expect(primary.configuration.description).toBeNull()
+				expect(page.configuration.description).toBeNull()
+			}
+			const patches = Arr.filter(h.calls, (call) => call.method === "PATCH")
+			expect(Arr.filter(h.calls, (call) => call.method === "POST")).toHaveLength(2)
+			expect(Arr.map(patches, (call) => call.path)).toEqual(initial ? [schedulePath, chainPath] : [])
+			expect(h.documents.get(schedulePath)?.description).toBe("[alchemy:schedule]")
+			expect(h.documents.get(chainPath)?.description).toBe("[alchemy:chain]")
+		}).pipe(
+			Effect.provide(Layer.merge(OnCallScheduleProvider(), EscalationChainProvider())),
+			Effect.provideService(MapleApi, h.api),
+		)
+	})
+
+	it.live("recovers a committed POST after a lost response without matching by name", () => {
+		const path = "/v2/alerts/escalation_chains"
+		const h = makeHarness(path)
+		const stack = h.stack("interrupted")
+		const props = {
+			name: "Page primary",
+			description: "Ops",
+			steps: [{ wait_minutes: 5, targets: [{ type: "user", user_id: "user_ana" }] }],
+		} as const
+		const other = h.insert(path, props)
+		const program = Effect.gen(function* () {
+			const chain = yield* EscalationChain("page", props)
+			return chain.chainId
+		})
+		return h.run(
+			Effect.gen(function* () {
+				expect(Exit.isFailure(yield* Effect.exit(stack.deploy(program)))).toBe(true)
+				const id = yield* stack.deploy(program)
+				expect(id).not.toBe(other.id)
+				expect(Arr.filter(h.calls, (call) => call.method === "POST")).toHaveLength(1)
+				expect(h.documents.get(`${path}/${id}`)?.description).toMatch(/^Ops\n\[alchemy:/)
+				yield* stack.destroy()
+				expect([...h.documents.keys()]).toEqual([`${path}/${other.id}`])
+			}),
+		)
+	})
+	it.live(
+		"resolves the paging graph, repairs baseline drift and removes resources in reverse order",
+		() => {
+			const h = makeHarness()
+			const stack = h.stack("paging")
+			const program = (name: string) =>
+				Effect.gen(function* () {
+					const schedule = yield* OnCallSchedule("primary", {
+						name,
+						time_zone: "Europe/Stockholm",
+						layers: [
+							{
+								name: "Weeknights",
+								participants: ["user_ana", "user_ben"],
+								starts_at: "2026-01-05T17:00:00+01:00",
+								rotation: { kind: "custom", length_hours: 12 },
+								restrictions: [
+									{ weekdays: ["mon", "tue"], start_time: "17:00", end_time: "05:00" },
+								],
+							},
+						],
+					})
+					const chain = yield* EscalationChain("page", {
+						name: "Page primary",
+						steps: [
+							{
+								targets: [{ type: "schedule", schedule_id: schedule.scheduleId }],
+								wait_minutes: 5,
+							},
+						],
+					})
+					const rule = yield* AlertRule("errors", {
+						name: "Errors",
+						signal_type: "error_rate",
+						comparator: "gt",
+						window_minutes: 5,
+						thresholds: [
+							{
+								severity: "critical",
+								value: 0.05,
+								destination_ids: [],
+								escalation_chain_id: chain.chainId,
+							},
+						],
+					})
+					return { schedule: schedule.scheduleId, chain: chain.chainId, rule: rule.ruleId }
+				})
+			return h.run(
+				Effect.gen(function* () {
+					const ids = yield* stack.deploy(program("Primary"))
+					const schedule = `/v2/alerts/oncall_schedules/${ids.schedule}`
+					const chain = `/v2/alerts/escalation_chains/${ids.chain}`
+					const rule = `/v2/alerts/rules/${ids.rule}`
+					expect(h.documents.get(chain)?.steps).toMatchObject([
+						{ targets: [{ schedule_id: ids.schedule }] },
+					])
+					expect(h.documents.get(rule)?.thresholds).toMatchObject([
+						{ escalation_chain_id: ids.chain },
+					])
+					h.calls.length = 0
+					yield* stack.deploy(program("Primary"))
+					const original = h.documents.get(schedule)!
+					h.documents.set(schedule, {
+						...original,
+						on_call_now: "user_ben",
+						chain_ids: [ids.chain],
+					})
+					yield* h.sync(stack)
+					expect(Arr.filter(h.calls, (call) => call.method !== "GET")).toEqual([])
+					h.documents.set(schedule, { ...original, name: "Changed in UI" })
+					h.documents.set(chain, { ...h.documents.get(chain)!, name: "Changed in UI" })
+					yield* h.sync(stack)
+					expect(h.documents.get(schedule)?.name).toBe("Primary")
+					const patches = Arr.filter(h.calls, (call) => call.method === "PATCH")
+					expect(patches).toHaveLength(2)
+					expect(patches).toContainEqual({
+						method: "PATCH",
+						path: schedule,
+						body: { name: "Primary" },
+					})
+					expect(patches).toContainEqual({
+						method: "PATCH",
+						path: chain,
+						body: { name: "Page primary" },
+					})
+					// An operator detaches the rule and removes both paging resources.
+					h.documents.set(rule, {
+						...h.documents.get(rule)!,
+						thresholds: [
+							{
+								severity: "critical",
+								value: 0.05,
+								destination_ids: ["dest_ops"],
+								escalation_chain_id: null,
+							},
+						],
+					})
+					h.documents.delete(chain)
+					h.documents.delete(schedule)
+					h.calls.length = 0
+					yield* stack.deploy(program("Primary"))
+					expect(Arr.filter(h.calls, (call) => call.method !== "GET")).toEqual([])
+					expect(h.documents.has(schedule)).toBe(false)
+					expect(h.documents.has(chain)).toBe(false)
+					const next = yield* stack.deploy(program("Renamed"))
+					const newChain = `/v2/alerts/escalation_chains/${next.chain}`
+					const newSchedule = `/v2/alerts/oncall_schedules/${next.schedule}`
+					expect(h.documents.get(newSchedule)?.name).toBe("Renamed")
+					expect(h.documents.get(newChain)?.steps).toMatchObject([
+						{ targets: [{ schedule_id: next.schedule }] },
+					])
+					expect(h.documents.get(rule)?.thresholds).toMatchObject([
+						{ escalation_chain_id: next.chain },
+					])
+					yield* stack.destroy()
+					expect(Arr.filter(h.calls, (call) => call.method === "DELETE")).toMatchObject([
+						{ path: rule },
+						{ path: newChain },
+						{ path: newSchedule },
+					])
+				}),
+			)
+		},
+	)
+
 	it.live(
 		"replaces an API key when upstream outputs change, applying reduced scopes and revoking the old key",
 		() => {

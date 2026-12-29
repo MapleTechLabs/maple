@@ -2,7 +2,7 @@
  * Alchemy provider for Maple resources.
  *
  * Declare Maple API keys, ingest keys, dashboards, alert destinations, alert
- * rules, uptime monitors, status pages and source map uploads in your `alchemy.run.ts`, authenticated with a `maple_ak_…`
+ * rules, on-call schedules, escalation chains, uptime monitors, status pages and source map uploads in your `alchemy.run.ts`, authenticated with a `maple_ak_…`
  * API key against the Maple public v2 API.
  *
  * @example
@@ -75,6 +75,14 @@ export {
 export { IngestKeys, IngestKeysProvider, type IngestKeysProps } from "./IngestKeys"
 export { listAll, MapleApi, MapleApiFromHttpClient, MapleApiLive, type MapleApiContract } from "./MapleApi"
 export { DEFAULT_BASE_URL, fromEnv, MapleEnvironment } from "./MapleEnvironment"
+export {
+	OnCallSchedule,
+	OnCallScheduleProvider,
+	type OnCallScheduleProps,
+	EscalationChain,
+	EscalationChainProvider,
+	type EscalationChainProps,
+} from "./OnCall"
 export { Providers, providers, providersWithDependencies } from "./Providers"
 export {
 	minifiedPathFor,

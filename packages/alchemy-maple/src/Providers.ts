@@ -8,6 +8,7 @@ import { Dashboard, DashboardProvider } from "./Dashboard"
 import { IngestKeys, IngestKeysProvider } from "./IngestKeys"
 import { MapleApiFromHttpClient } from "./MapleApi"
 import * as MapleEnvironment from "./MapleEnvironment"
+import { OnCallSchedule, OnCallScheduleProvider, EscalationChain, EscalationChainProvider } from "./OnCall"
 import { SourceMaps, SourceMapsProvider } from "./SourceMaps"
 import { StatusPage, StatusPageProvider } from "./StatusPage"
 import { UptimeMonitor, UptimeMonitorProvider } from "./UptimeMonitor"
@@ -57,6 +58,8 @@ export const providersWithDependencies = () =>
 			ApiKey,
 			Dashboard,
 			AlertDestination,
+			OnCallSchedule,
+			EscalationChain,
 			AlertRule,
 			IngestKeys,
 			UptimeMonitor,
@@ -69,6 +72,8 @@ export const providersWithDependencies = () =>
 				ApiKeyProvider(),
 				DashboardProvider(),
 				AlertDestinationProvider(),
+				OnCallScheduleProvider(),
+				EscalationChainProvider(),
 				AlertRuleProvider(),
 				IngestKeysProvider(),
 				UptimeMonitorProvider(),
