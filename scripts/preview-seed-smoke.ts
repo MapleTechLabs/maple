@@ -23,7 +23,8 @@ const PREVIEW_REVIEWER_ORG_NAME = "Preview"
 const TOKEN_TTL_SECONDS = 1800
 const HEALTH_DEADLINE_MS = 180_000
 const REQUEST_TIMEOUT_MS = 60_000
-const SIGN_IN_RETRY_MS = 5_000
+// The API allows 10 sign-in attempts a minute, so retry well below that.
+const SIGN_IN_RETRY_MS = 10_000
 
 const skipSeed = process.argv.includes("--skip-seed")
 
