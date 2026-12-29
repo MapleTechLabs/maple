@@ -169,13 +169,20 @@ const PALETTE_LIST_CLASS =
 const PLACEHOLDER = "Search pages, dashboards, actions…"
 
 /** How the palette's own reads stand: a search over a list not read yet has not found nothing. */
-type Reads = "loading" | "failed" | "ready"
+type Reads = Readonly<{ isLoading: boolean; unread: ReadonlyArray<string> }>
 
-const emptyText = (query: string, reads: Reads): string =>
-	reads === "loading"
+const READ: Reads = { isLoading: false, unread: [] }
+
+const namesOf = (names: ReadonlyArray<string>): string =>
+	names.length < 2
+		? Arr.join(names, "")
+		: `${Arr.join(Arr.dropRight(names, 1), ", ")} and ${Arr.join(Arr.takeRight(names, 1), "")}`
+
+const emptyText = (query: string, { isLoading, unread }: Reads): string =>
+	isLoading
 		? "Searching…"
-		: reads === "failed"
-			? `No results for “${query}”. Couldn't load services, so they are not searched.`
+		: unread.length > 0
+			? `No results for “${query}”. Couldn't load ${namesOf(unread)}, so they are not searched.`
 			: `No results for “${query}”`
 
 /** The input, the grouped entries (or "No results"), the footer hints. */
@@ -241,12 +248,13 @@ type Queries = Parameters<Parameters<typeof PaletteDef.view>[0]>[0]["queries"]
 const serviceNamesOf = (services: Queries["services"]): ReadonlyArray<string> =>
 	AsyncResult.isSuccess(services) ? Arr.map(services.value.data, (item) => item.name) : []
 
-const readsOf = ({ services, resources }: Queries, query: string): Reads =>
-	AsyncResult.isInitial(services) || (isNameQuery(query) && AsyncResult.isInitial(resources))
-		? "loading"
-		: AsyncResult.isFailure(services)
-			? "failed"
-			: "ready"
+const readsOf = ({ services, resources }: Queries, query: string): Reads => ({
+	isLoading: AsyncResult.isInitial(services) || (isNameQuery(query) && AsyncResult.isInitial(resources)),
+	unread: [
+		...(AsyncResult.isFailure(services) ? ["services"] : []),
+		...(AsyncResult.isSuccess(resources) ? resources.value.unread : []),
+	],
+})
 
 const contextOf = (props: PaletteProps): Context => ({
 	dashboards: props.dashboards,
@@ -256,7 +264,7 @@ const contextOf = (props: PaletteProps): Context => ({
 })
 
 const resourcesOf = (resources: Queries["resources"]) =>
-	AsyncResult.isSuccess(resources) ? resources.value : undefined
+	AsyncResult.isSuccess(resources) ? resources.value.items : undefined
 
 /** The entry behind a row's id. A pasted trace ID's row comes from the query, not the list. */
 const entryOf = (props: PaletteProps, queries: Queries, query: string, id: string) =>
@@ -338,7 +346,7 @@ export const CommandPaletteNoDeps = PaletteDef.make({
 					PaletteBody(h, palette, groups, {
 						isSearch: shown.isSearch,
 						query: model.query,
-						reads: h.props.audience === "operator" ? readsOf(h.queries, model.query) : "ready",
+						reads: h.props.audience === "operator" ? readsOf(h.queries, model.query) : READ,
 						onClickItem: (id) => PaletteMessage.ClickedEntry({ id }),
 					}),
 				),

@@ -4,7 +4,9 @@ import { SloPublicId, StatusPagePublicId, UptimeMonitorPublicId } from "@maple/d
 import { Query } from "effect/ui"
 import { Array as Arr, Effect, Schema } from "effect"
 import { ruleHref } from "../kit/alert-links"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../platform/api-clients"
+import { RecordLastApiTrace } from "../platform/last-api-trace"
 import { AppRoute, hrefOf } from "../route"
 import { listAllPages } from "./alerts-snapshot"
 
@@ -21,15 +23,29 @@ const encodeMonitorId = Schema.encodeSync(UptimeMonitorPublicId)
 const encodeSloId = Schema.encodeSync(SloPublicId)
 const encodePageId = Schema.encodeSync(StatusPagePublicId)
 
-/** A list the viewer may not read, or that failed, is left out: the others still answer. */
-const orNone = Effect.orElseSucceed((): ReadonlyArray<PaletteResource> => [])
+/** The lists that answered, and the names of those that failed, which no search covers. */
+export const PaletteResources = Schema.Struct({
+	items: Schema.Array(PaletteResource),
+	unread: Schema.Array(Schema.String),
+})
+export type PaletteResources = typeof PaletteResources.Type
+
+/** A failed list leaves the others to answer and is named; one the viewer may not read is not. */
+const listed = (name: string) =>
+	Effect.match({
+		onSuccess: (items: ReadonlyArray<PaletteResource>): PaletteResources => ({ items, unread: [] }),
+		onFailure: (error: unknown): PaletteResources => ({
+			items: [],
+			unread: toLoadFailure(error).type === "permission_error" ? [] : [name],
+		}),
+	})
 
 /** Alert rules, uptime monitors, SLOs and status pages by name, asked for once something is typed. */
 export class ReadPaletteResources extends Query.Service<ReadPaletteResources>()(
 	"shell/ReadPaletteResources",
 	{
 		args: { orgId: Schema.String },
-		success: Schema.Array(PaletteResource),
+		success: PaletteResources,
 		staleTime: "1 minute",
 	},
 ) {
@@ -53,7 +69,7 @@ export class ReadPaletteResources extends Query.Service<ReadPaletteResources>()(
 										}),
 									),
 								),
-								orNone,
+								listed("alert rules"),
 							),
 							listAllPages((query) => client.uptimeMonitors.list({ query })).pipe(
 								Effect.map(
@@ -69,7 +85,7 @@ export class ReadPaletteResources extends Query.Service<ReadPaletteResources>()(
 										),
 									})),
 								),
-								orNone,
+								listed("uptime monitors"),
 							),
 							listAllPages((query) => client.slos.list({ query })).pipe(
 								Effect.map(
@@ -82,7 +98,7 @@ export class ReadPaletteResources extends Query.Service<ReadPaletteResources>()(
 										),
 									})),
 								),
-								orNone,
+								listed("SLOs"),
 							),
 							listAllPages((query) => client.statusPages.list({ query })).pipe(
 								Effect.map(
@@ -98,13 +114,17 @@ export class ReadPaletteResources extends Query.Service<ReadPaletteResources>()(
 										),
 									})),
 								),
-								orNone,
+								listed("status pages"),
 							),
 						],
 						{ concurrency: "unbounded" },
 					),
-					Arr.flatten,
-				)
+					(lists): PaletteResources => ({
+						items: Arr.flatMap(lists, (list) => list.items),
+						unread: Arr.flatMap(lists, (list) => list.unread),
+					}),
+					// "Inspect trace for last API request" is about the page's request, not these.
+				).pipe(Effect.provideService(RecordLastApiTrace, false))
 		}),
 	)
 }

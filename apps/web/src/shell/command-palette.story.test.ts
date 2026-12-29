@@ -18,6 +18,7 @@ const TRACE: LastApiTrace = {
 	status: 200,
 }
 
+const NO_RESOURCES = { items: [], unread: [] }
 const BASE_PROPS: PaletteProps = {
 	orgId: "org_palette",
 	dashboards: [
@@ -92,7 +93,7 @@ describe("CommandPalette: inspect trace for last API request", () => {
 				})
 				s.expectMount(MeasureCommandList())
 					.loaded("services", DOGFOOD_SERVICES)
-					.loaded("resources", [])
+					.loaded("resources", NO_RESOURCES)
 				s.expect(HtmlLocator.role("option", { name: /Slow queries/ })).toExist()
 				s.expect(HtmlLocator.role("option", { name: /Inspect trace for last API request/ })).toExist()
 			}),
@@ -107,7 +108,7 @@ describe("CommandPalette: inspect trace for last API request", () => {
 				})
 				s.expectMount(MeasureCommandList())
 					.loaded("services", DOGFOOD_SERVICES)
-					.loaded("resources", [])
+					.loaded("resources", NO_RESOURCES)
 				s.expect(HtmlLocator.role("option", { name: /Inspect trace for last API request/ })).toExist()
 			}),
 		)
@@ -123,15 +124,26 @@ describe("CommandPalette: inspect trace for last API request", () => {
 				s.expectMount(MeasureCommandList())
 				s.expect(Locator.text("Searching…")).toExist()
 				s.loadFailed("services", toLoadFailure(new Error("The warehouse timed out")))
-				s.loaded("resources", [])
+				s.loaded("resources", NO_RESOURCES)
 				s.expect(Locator.text("Couldn't load services")).toExist()
+				const partly = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					initialQuery: "qqqq",
+				})
+				partly
+					.expectMount(MeasureCommandList())
+					.loaded("services", CUSTOMER_SERVICES)
+					.loaded("resources", { items: [], unread: ["alert rules", "SLOs"] })
+				partly
+					.expect(Locator.text("Couldn't load alert rules and SLOs, so they are not searched."))
+					.toExist()
 				const read = yield* HtmlScene.make(CommandPaletteNoDeps, {
 					...BASE_PROPS,
 					initialQuery: "qqqq",
 				})
 				read.expectMount(MeasureCommandList())
 					.loaded("services", CUSTOMER_SERVICES)
-					.loaded("resources", [])
+					.loaded("resources", NO_RESOURCES)
 				read.expect(Locator.text("No results for “qqqq”")).toExist()
 				read.expect(Locator.text("Couldn't load services")).toBeAbsent()
 			}),
@@ -158,7 +170,7 @@ describe("CommandPalette: inspect trace for last API request", () => {
 				})
 				s.expectMount(MeasureCommandList())
 					.loaded("services", CUSTOMER_SERVICES)
-					.loaded("resources", resources)
+					.loaded("resources", { items: resources, unread: [] })
 				Arr.forEach(resources, ({ title, href }) => {
 					s.expect(HtmlLocator.role("option", { name: title })).toHaveAttribute("href", href)
 				})
@@ -171,7 +183,7 @@ describe("CommandPalette: inspect trace for last API request", () => {
 				flagged
 					.expectMount(MeasureCommandList())
 					.loaded("services", CUSTOMER_SERVICES)
-					.loaded("resources", resources)
+					.loaded("resources", { items: resources, unread: [] })
 				flagged.expect(HtmlLocator.role("option", { name: "Checkout status" })).toBeAbsent()
 			}),
 		))
@@ -187,7 +199,7 @@ describe("CommandPalette: inspect trace for last API request", () => {
 				operator
 					.expectMount(MeasureCommandList())
 					.loaded("services", DOGFOOD_SERVICES)
-					.loaded("resources", [])
+					.loaded("resources", NO_RESOURCES)
 				operator.expect(option).toExist()
 				operator.expect(HtmlLocator.role("option", { name: "New status page" })).toBeAbsent()
 				const analyst = yield* HtmlScene.make(CommandPaletteNoDeps, {
@@ -209,7 +221,7 @@ describe("CommandPalette: inspect trace for last API request", () => {
 				})
 				s.expectMount(MeasureCommandList())
 					.loaded("services", DOGFOOD_SERVICES)
-					.loaded("resources", [])
+					.loaded("resources", NO_RESOURCES)
 				s.expect(HtmlLocator.role("option", { name: "Investigations" })).toExist()
 			}),
 		))
