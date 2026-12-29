@@ -216,6 +216,7 @@ export function registerRouteUsageTool(server: McpToolRegistrar) {
 									{
 										service: top.service,
 										span_name: top.route,
+										http_method: top.method === "" ? undefined : top.method,
 										environment: output.environment,
 										// Around the newest call: a quiet route has nothing in the default window.
 										start_time: formatWarehouseDateTime(Num.subtract(topLastMs, HOUR_MS)),
