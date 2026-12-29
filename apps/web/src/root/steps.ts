@@ -401,6 +401,7 @@ const loadPage =
 						route: idle.route,
 						breadcrumbs: entry.breadcrumbs,
 						isBlocking: false,
+						leavePrompt: null,
 						source: null,
 						topbar: null,
 						rails: NO_RAILS,
