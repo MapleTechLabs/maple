@@ -1,7 +1,13 @@
 import { Array as Arr, Option } from "effect"
 import { expect, it } from "vitest"
 import { checkoutSchedule, ONCALL_NOW } from "../model/shared/oncall-test-fixtures"
-import { formFromSchedule, localInputMs, payloadOf } from "../model/shared/schedule-draft"
+import {
+	emptyRestriction,
+	formFromSchedule,
+	isSameSchedule,
+	localInputMs,
+	payloadOf,
+} from "../model/shared/schedule-draft"
 
 import { editLayer } from "./edit"
 
@@ -34,4 +40,26 @@ it("schedule form draft", () => {
 		startsAtMs: null,
 	}))
 	expect.soft(startOf(retyped)).toEqual(Option.some("2026-10-26T08:00:00.000Z"))
+})
+
+it("a row added and removed again leaves the same schedule", () => {
+	const form = formFromSchedule(SAVED)
+	expect(isSameSchedule(form, { ...form, nextKey: 99 })).toBe(true)
+	expect(isSameSchedule(form, { ...form, layers: [] })).toBe(false)
+})
+
+it("a start typed back and a day ticked again leave the same schedule", () => {
+	const form = formFromSchedule(SAVED)
+	const layers = Arr.map(form.layers, (layer) => ({
+		...layer,
+		restrictions: [{ ...emptyRestriction(1), weekdays: ["mon", "tue"] as const }],
+	}))
+	const retyped = Arr.map(layers, (layer) => ({
+		...layer,
+		startsAtMs: null,
+		restrictions: [{ ...emptyRestriction(1), weekdays: ["tue", "mon"] as const }],
+	}))
+	expect(isSameSchedule({ ...form, layers }, { ...form, layers: retyped })).toBe(true)
+	const later = Arr.map(retyped, (layer) => ({ ...layer, startsAt: "2030-01-01T09:00" }))
+	expect(isSameSchedule({ ...form, layers }, { ...form, layers: later })).toBe(false)
 })

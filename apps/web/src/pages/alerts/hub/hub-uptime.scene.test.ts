@@ -6,7 +6,7 @@ import { expect, it } from "vitest"
 
 import type { UptimeMonitor } from "../../../kit/uptime/derive"
 import { downMonitor, httpMonitor, monitorId, pausedMonitor } from "../../../kit/uptime/test-monitors"
-import { ShowToast } from "../../../app-requests"
+import { Navigate, ShowToast } from "../../../app-requests"
 
 import { monitorMenuId } from "./def"
 import { HubMessage as Msg } from "./messages"
@@ -97,6 +97,35 @@ it("alerts hub, Uptime tab", async () => {
 				const alertsListed = yield* given(onUptime(THREE, { grants: ALERTS_ONLY }))
 				alertsListed.expect(link("New monitor")).toBeAbsent()
 				alertsListed.expect(button("New monitor")).toBeDisabled()
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// the search, status and type are the URL's, so Back from a monitor and a shared link keep them
+	const down = downMonitor()
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(onUptime(THREE, { at: { tab: "uptime", q: "api", status: "down" } }))
+				s.expect(
+					HtmlLocator.role("textbox", { name: "Filter monitors by name or target" }),
+				).toHaveValue("api")
+				s.expect(link(down.name)).toExist()
+				s.expect(link(httpMonitor().name)).toBeAbsent()
+				const typed = yield* story(onUptime(THREE, { at: { tab: "uptime", status: "down" } }))
+				typed
+					.send(Msg.ChangedUptimeQuery({ value: "pay" }))
+					.expectExact(Navigate.make({ url: "/alerts/uptime?status=down&q=pay", isReplace: true }))
+				typed.resolve(Navigate, Component.noop)
+				typed
+					.send(Msg.ClickedClearUptimeFilters())
+					.expectExact(Navigate.make({ url: "/alerts/uptime", isReplace: false }))
+				typed.resolve(Navigate, Component.noop)
+				const rules = yield* story({ at: { tab: "rules" }, grants: ENGINEER })
+				rules
+					.send(Msg.ChangedRulesQuery({ value: "checkout" }))
+					.expectExact(Navigate.make({ url: "/alerts/rules?q=checkout", isReplace: true }))
+				rules.resolve(Navigate, Component.noop)
 			}),
 		),
 	).resolves.toBeUndefined()

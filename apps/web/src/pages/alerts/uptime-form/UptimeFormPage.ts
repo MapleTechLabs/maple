@@ -13,7 +13,7 @@ import { MONITOR_NOT_FOUND_CODE, monitorHref, uptimeTabHref } from "../../../kit
 import { PROBE_LOCATION } from "../../../kit/uptime/derive"
 import { formIssues, wireConfig, wirePayload } from "../../../kit/uptime/form-derive"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import { confirmUnsavedEdits, reportBreadcrumbs } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { FormActionBar, FormCard, FormScrollArea, ManagersOnlyPage } from "../../../kit/FormSection"
 import { pickedDestination } from "../../../kit/PickList"
@@ -35,6 +35,7 @@ import {
 	ENTRY_MODEL,
 	formOf,
 	hasSavedRequestExtras,
+	isDirty,
 	isSessionLoaded,
 	UPTIME_FORM_BREADCRUMBS,
 	UptimeFormDef,
@@ -172,7 +173,13 @@ export const uptimeFormImpl: Parameters<typeof UptimeFormDef.make>[0] = {
 		// Inline beside the action bar, never a toast over its buttons.
 		FailedSave: ($, { failure }) => $.evolve({ isSaving: false, saveFailure: failure }),
 	},
-	subscriptions: () => [reportBreadcrumbs(UPTIME_FORM_BREADCRUMBS)],
+	subscriptions: ($) => [
+		reportBreadcrumbs(UPTIME_FORM_BREADCRUMBS),
+		confirmUnsavedEdits(
+			!$.model.isSaving && isDirty($),
+			"This monitor has changes you have not saved. Leave without saving them?",
+		),
+	],
 	view: (h, model) => {
 		const editingId = editingIdOf(h.props)
 		const isEdit = editingId !== null

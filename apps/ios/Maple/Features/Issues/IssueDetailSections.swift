@@ -35,6 +35,8 @@ struct IssueDetailContent: View {
 private struct IssueHeader: View {
 	let issue: ErrorIssueDetail
 
+	@Environment(SessionController.self) private var session
+
 	var body: some View {
 		VStack(alignment: .leading, spacing: 8) {
 			HStack(spacing: 6) {
@@ -84,7 +86,9 @@ private struct IssueHeader: View {
 
 	private var assignee: String? {
 		guard let actor = issue.assignedActor else { return nil }
-		return actor.agentName ?? actor.userId ?? actor.id
+		if let agent = actor.agentName { return agent }
+		// The API names no person here, and an id tells a reader nothing.
+		return actor.userId != nil && actor.userId == session.currentUserId ? "You" : "A teammate"
 	}
 }
 

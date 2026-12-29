@@ -26,6 +26,12 @@ enum WidgetFormat {
 		}
 	}
 
+	/// Shares and durations of different things do not add up to a total.
+	static func isAdditive(_ unit: String?) -> Bool {
+		guard let unit else { return true }
+		return !unit.hasPrefix("percent") && !unit.hasPrefix("duration_")
+	}
+
 	/// `formatStatValue`: the unit formatting wrapped in the widget's prefix and suffix.
 	static func stat(_ value: Double, widget: MobileWidget) -> String {
 		(widget.prefix ?? "") + Self.value(value, unit: widget.unit) + (widget.suffix ?? "")
@@ -115,7 +121,7 @@ struct DashboardWidgetCard: View {
 		case .breakdown:
 			guard case .ready(let data) = result else { return nil }
 			let items = DashboardBarList.items(data.rows)
-			guard !items.isEmpty else { return nil }
+			guard !items.isEmpty, WidgetFormat.isAdditive(widget.unit) else { return nil }
 			return WidgetFormat.value(items.reduce(0) { $0 + $1.value }, unit: widget.unit) + " total"
 		default: return nil
 		}

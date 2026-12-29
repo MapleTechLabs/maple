@@ -86,6 +86,40 @@ describe("who can view", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("leaving asks while a setting is unsaved", () => {
+		const s = entered(BASIC)
+		expect.soft(s.subscriptions).toContain("blocking:false")
+		s.send(Msg.PickedVisibility({ visibility: "password" }))
+		expect.soft(s.subscriptions).toContain("blocking:true")
+		s.send(Msg.PickedVisibility({ visibility: "public" }))
+		expect.soft(s.subscriptions).toContain("blocking:false")
+	})
+
+	it("leaving during an access save asks while a part of it is still waiting", () => {
+		const s = entered(BASIC)
+			.send(Msg.PickedVisibility({ visibility: "password" }))
+			.send(Msg.ChangedPassword({ value: "correct horse battery" }))
+			.send(Msg.ClickedSaveAccess())
+		expect(s.model.accessAction).toBe("password")
+		expect(s.subscriptions).toContain("blocking:true")
+		s.resolve(SetEditorPassword, Msg.SucceededAccessChange({ action: "password", page: statusPage() }))
+		expect(s.model.accessAction).toBe("visibility")
+		expect(s.subscriptions).toContain("blocking:false")
+	})
+
+	it("leaving during a save asks only about what was typed since", () => {
+		const s = served()
+			.send(Msg.ChangedSetting({ field: "slug", value: "sent" }))
+			.send(Msg.ClickedSaveSettings())
+			.keepPending(SaveEditorSettings)
+		expect(s.subscriptions).toContain("blocking:false")
+		s.send(Msg.ChangedSetting({ field: "slug", value: "typed-since" }))
+		expect(s.subscriptions).toContain("blocking:true")
+		// Back to the saved address, while the save is sending another.
+		s.send(Msg.ChangedSetting({ field: "slug", value: statusPage().slug }))
+		expect(s.subscriptions).toContain("blocking:true")
+	})
+
 	it("a taken address is the one that was sent, not one typed since", () => {
 		const s = served()
 			.send(Msg.ChangedSetting({ field: "slug", value: "taken" }))

@@ -18,6 +18,13 @@ export { toast }
 export const navigate = (search: typeof AlertsHubSearch.Type, tab: AlertsTab) =>
 	Navigate.make({ url: alertsHref(search, tab), isReplace: false })
 
+/** A search box's text as it is typed: one history entry however many keys. */
+export const searchFor = (search: typeof AlertsHubSearch.Type, value: string, tab: AlertsTab) =>
+	Navigate.make({
+		url: alertsHref({ ...search, q: value === "" ? undefined : value }, tab),
+		isReplace: true,
+	})
+
 /** The hub without its `?sheet=`, in the entry that held it: a closed panel never comes back on Back. */
 export const dropSheet = (search: typeof AlertsHubSearch.Type, tab: AlertsTab) =>
 	Navigate.make({ url: alertsHref({ ...search, sheet: undefined }, tab), isReplace: true })

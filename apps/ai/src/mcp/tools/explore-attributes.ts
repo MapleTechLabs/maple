@@ -33,10 +33,20 @@ interface ServicesFacetRow {
 	readonly count?: number | string
 }
 
+/** User and account properties are read at their current value, whatever window the call names. */
+const isCurrentValue = (output: Output): boolean =>
+	output.source === "user_properties" || output.source === "group_properties"
+
 const timeScope = (output: Output): NonNullable<ToolDoc["scope"]> => [
-	["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
+	[
+		"Time range",
+		isCurrentValue(output) ? undefined : `${output.timeRange.start} to ${output.timeRange.end}`,
+	],
 	["Service", output.service],
 ]
+
+const PROPERTY_SERVICE_NOTE =
+	"`service` was not applied: user and account properties belong to the whole organization, not to the service that sent them."
 
 /** A log record listing leaves the resource out: it has its own scope. */
 const LOG_RESOURCE_NOTE =
@@ -266,10 +276,24 @@ const renderServices = (output: Output): ToolDoc => {
 		blocks,
 		next: [
 			...Arr.map(environments.slice(0, 1), (env) =>
-				doc.next("list_services", { environment: env.name }, "see services in this environment"),
+				doc.next(
+					"list_services",
+					{
+						environment: env.name,
+						start_time: output.timeRange.start,
+						end_time: output.timeRange.end,
+					},
+					"see services in this environment",
+				),
 			),
 			...(commitShas.length > 1
-				? [doc.next("compare_periods", {}, "compare performance between deploys")]
+				? [
+						doc.next(
+							"service_deployments",
+							{ start_time: output.timeRange.start, end_time: output.timeRange.end },
+							"when each commit was first seen, to compare around it",
+						),
+					]
 				: []),
 		],
 	}
@@ -342,10 +366,10 @@ const renderKeys = (output: Output): ToolDoc => {
 						onNone: () => undefined,
 						onSome: (eventName) => ({ event_name: eventName }),
 					}),
-					// A product question names its dates, and log keys are sparse: values come from the same window.
-					...(source === "product_events" || source === "logs"
-						? { start_time: output.timeRange.start, end_time: output.timeRange.end }
-						: undefined),
+					// Values come from the window the keys were listed in, or a past one finds none.
+					...(isCurrentValue(output)
+						? undefined
+						: { start_time: output.timeRange.start, end_time: output.timeRange.end }),
 				},
 				"see values for this key",
 			),
@@ -393,7 +417,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 			),
 			key: P.optionalText("Return this key's values instead of the key list"),
 			service: P.service(
-				"Only this service (exact `service.name`). For product_events, the service that sent a server-side event. Not applied for source=services or source=logs",
+				"Only this service (exact `service.name`). For product_events, the service that sent a server-side event. Not applied for source=services, logs, user_properties or group_properties",
 			),
 			...WINDOW.fields,
 			start_time: WINDOW.fields.start_time.annotate({
@@ -436,6 +460,8 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 				}
 				if (params.source === "user_properties" || params.source === "group_properties") {
 					const kind = params.source === "user_properties" ? "user" : "group"
+					const notes =
+						params.service === undefined ? undefined : { notes: [PROPERTY_SERVICE_NOTE] }
 					if (params.key !== undefined) {
 						const rows = yield* withTenantExecutor(
 							personPropertyValues({ kind, key: params.key, limit: params.limit }),
@@ -445,6 +471,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 							key: params.key,
 							timeRange,
 							values: Arr.map(rows, (row) => ({ value: row.value, count: row.ids })),
+							...notes,
 						}
 					}
 					const rows = yield* withTenantExecutor(
@@ -454,6 +481,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 						source: params.source,
 						timeRange,
 						keys: Arr.map(rows, (row) => ({ key: row.key, count: row.ids })),
+						...notes,
 					}
 				}
 				if (params.source === "product_events") {

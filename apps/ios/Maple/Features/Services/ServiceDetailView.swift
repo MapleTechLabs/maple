@@ -13,9 +13,13 @@ struct ServiceDetail: Codable {
 	/// it succeeds, so an unread list is never shown as an empty one.
 	var incidents: [IncidentCard]?
 	var issues: [ErrorIssue]?
+	/// More issues are open than the ones read. Optional, so a snapshot saved before it still loads.
+	var hasMoreIssues: Bool?
 	var loadedAt: Date
 
 	var service: Service { overview.service }
+	/// `10+` when the read stopped before the last one.
+	var openIssuesLabel: String? { issues.map { "\($0.count)\(hasMoreIssues == true ? "+" : "")" } }
 }
 
 @MainActor
@@ -95,6 +99,7 @@ final class ServiceDetailModel {
 			overview: overview,
 			incidents: previous?.incidents,
 			issues: previous?.issues,
+			hasMoreIssues: previous?.hasMoreIssues,
 			loadedAt: now
 		)
 	}
@@ -102,6 +107,7 @@ final class ServiceDetailModel {
 	private struct Decorations: Sendable {
 		var incidents: [IncidentCard]?
 		var issues: [ErrorIssue]?
+		var hasMoreIssues = false
 	}
 
 	/// The second pass: this service's open alerts and issues, fetched after
@@ -121,7 +127,10 @@ final class ServiceDetailModel {
 				)
 				async let incidentsTask = Self.incidents(for: name, api: api)
 				var result = Decorations()
-				if let issues = try? await issuesTask.items { result.issues = issues }
+				if let page = try? await issuesTask {
+					result.issues = page.items
+					result.hasMoreIssues = page.hasMore
+				}
 				result.incidents = await incidentsTask
 				return result
 			}
@@ -134,7 +143,10 @@ final class ServiceDetailModel {
 			self.loader.update(ifGeneration: generation) { detail in
 				var next = detail
 				if let incidents = decorations.incidents { next.incidents = incidents }
-				if let issues = decorations.issues { next.issues = issues }
+				if let issues = decorations.issues {
+					next.issues = issues
+					next.hasMoreIssues = decorations.hasMoreIssues
+				}
 				return next
 			}
 			self.persist()
@@ -332,7 +344,7 @@ private struct ServiceDetailContent: View {
 					comparison: "vs baseline"
 				)
 			)
-			StatTile(label: "Open issues", value: detail.issues.map { "\($0.count)" } ?? Format.placeholder, note: issuesNote)
+			StatTile(label: "Open issues", value: detail.openIssuesLabel ?? Format.placeholder, note: issuesNote)
 		}
 		.padding(.horizontal, 16)
 		.padding(.top, 16)
@@ -383,7 +395,7 @@ private struct ServiceDetailContent: View {
 	@ViewBuilder
 	private var errors: some View {
 		VStack(alignment: .leading, spacing: 10) {
-			SectionHeader(title: "Open issues", count: detail.issues.flatMap { $0.isEmpty ? nil : "\($0.count)" })
+			SectionHeader(title: "Open issues", count: detail.issues?.isEmpty == false ? detail.openIssuesLabel : nil)
 			if let issues = detail.issues, !issues.isEmpty {
 				VStack(spacing: 0) {
 					ForEach(Array(issues.enumerated()), id: \.element.id) { index, issue in

@@ -12,7 +12,7 @@ import { formIssues, scopeItemOf, wirePayload } from "./derive"
 import { type AlertForm, type Form, SEVERITIES } from "./form"
 import { budgetsHref, isForbidden } from "../shared/budget-format"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import { confirmUnsavedEdits, reportBreadcrumbs } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { FormActionBar, FormCard, FormScrollArea, ManagersOnlyPage } from "../../../kit/FormSection"
 import { pickedDestination } from "../../../kit/PickList"
@@ -37,6 +37,7 @@ import {
 	isAwaitingOptions,
 	isMissingOf,
 	optionsOf,
+	isDirty,
 	optionsReadOf,
 	valueOf,
 } from "./def"
@@ -197,7 +198,13 @@ const ActionBar = (h: H, model: BudgetFormModel, form: Form, isNew: boolean, isA
 export const budgetFormImpl: Parameters<typeof BudgetFormDef.make>[0] = {
 	init: ($) => $.set(ENTRY_MODEL),
 	update: budgetFormUpdate,
-	subscriptions: ($) => [reportBreadcrumbs(budgetFormBreadcrumbs($.props.search))],
+	subscriptions: ($) => [
+		reportBreadcrumbs(budgetFormBreadcrumbs($.props.search)),
+		confirmUnsavedEdits(
+			!$.model.isSaving && isDirty($),
+			"This budget has changes you have not saved. Leave without saving them?",
+		),
+	],
 	view: (h, model) => {
 		const props = h.props
 		const editingId = editingIdOf(props)

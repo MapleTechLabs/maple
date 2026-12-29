@@ -7,7 +7,7 @@ import { Array as Arr, Option, Order, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { DEFAULT_RANGE_DAYS, RangeDays } from "../model/shared/coverage-preview"
 import { oncallTabHref, scheduleIdFromUrl } from "../model/shared/oncall-schedules"
-import { emptyForm, Form, formFromSchedule } from "../model/shared/schedule-draft"
+import { emptyForm, Form, formFromSchedule, isSameSchedule } from "../model/shared/schedule-draft"
 import { AlertsScheduleNewSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
 import { SupportedTimeZones } from "../../../queries/alerts"
@@ -109,6 +109,13 @@ export const formOf = ({ model, props, queries }: Context): Form | null => {
 	const zone = valueOf(queries.zone)
 	return zone === null || model.openedAtMs === null ? null : emptyForm(zone, model.openedAtMs)
 }
+
+/** The form differs from the one it opened with. */
+export const isDirty = ($: Context): boolean =>
+	$.model.form !== null &&
+	!Option.exists(Option.fromNullishOr(formOf({ ...$, model: { ...$.model, form: null } })), (opened) =>
+		isSameSchedule(opened, $.model.form ?? opened),
+	)
 
 /** The browser's zone, the clock and the zone list arrived: a new form can start from them. */
 export const isReady = (model: ScheduleFormModel, queries: Pick<Queries, "zone" | "zones">) =>

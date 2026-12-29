@@ -17,7 +17,7 @@ import type {
 	V2OnCallScheduleCreateParams,
 } from "@maple/domain/http/v2"
 import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-client/datetime"
-import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Equal, Option, Order, Schema, String as Str, Struct } from "effect"
 import { msIso } from "../../../../kit/alert-time"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 
@@ -65,6 +65,21 @@ export const Form = Schema.Struct({
 })
 
 export type Form = typeof Form.Type
+
+const contentOf = (form: Form) => ({
+	...Struct.omit(form, ["nextKey"]),
+	layers: Arr.map(form.layers, (layer) => ({
+		...Struct.omit(layer, ["key", "startsAtMs"]),
+		startMs: Option.getOrNull(layerStartMs(layer, form.timeZone)),
+		restrictions: Arr.map(layer.restrictions, (restriction) => ({
+			...Struct.omit(restriction, ["key"]),
+			weekdays: Arr.sort(restriction.weekdays, Order.String),
+		})),
+	})),
+})
+
+/** Two forms describe the same schedule: row keys and the order days were ticked in aside. */
+export const isSameSchedule = (a: Form, b: Form): boolean => Equal.equals(contentOf(a), contentOf(b))
 
 export const WEEKDAYS: ReadonlyArray<Readonly<{ value: OnCallWeekday; label: string }>> = [
 	{ value: "mon", label: "Mon" },

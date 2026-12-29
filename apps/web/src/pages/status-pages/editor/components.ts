@@ -86,14 +86,16 @@ export const unsavedComponent = (c: Ctx): Option.Option<V2StatusPageComponent> =
 			!isSame(c.model.componentForm, componentFormOf(row)),
 	)
 
-/** Unsaved edits that leaving would lose: not the form a save in flight is sending. */
-const editsAtRisk = (c: Ctx): Option.Option<V2StatusPageComponent> =>
-	Option.filter(
-		unsavedComponent(c),
-		() =>
-			c.model.componentSave?._tag !== "Saving" ||
-			!isSame(c.model.componentSave.form, c.model.componentForm),
-	)
+/** Unsaved edits that leaving would lose: during a save, what differs from the form it is sending. */
+export const editsAtRisk = (c: Ctx): Option.Option<V2StatusPageComponent> => {
+	const { componentForm, componentSave } = c.model
+	return componentSave?._tag === "Saving" && componentSave.componentId === componentForm.editingId
+		? Arr.findFirst(
+				componentsOf(c),
+				(row) => row.id === componentForm.editingId && !isSame(componentSave.form, componentForm),
+			)
+		: unsavedComponent(c)
+}
 
 /** Opens the component in its row; its unsaved edits, left there by a tab switch, open with it. */
 const openComponent = (c: Ctx, componentId: StatusPageComponentId, isRevealed: boolean): Out =>
@@ -376,6 +378,12 @@ export const openAdd = (c: Ctx): Out => {
 /** Whether the Add panel open now is the one `session` started in. */
 const isAddSession = (c: Ctx, session: number): boolean =>
 	c.model.panel?._tag === "Add" && c.model.panel.session === session
+
+/** The Add sheet holds picked components or a typed URL, and no request is adding them. */
+export const isAddAtRisk = (c: Ctx): boolean =>
+	c.model.panel?._tag === "Add" &&
+	!c.model.isAddingComponents &&
+	(draftComponents(c.model.addPicker).length > 0 || Str.trim(c.model.addPicker.url) !== "")
 
 export const addPickerStep = (c: Ctx, message: PickerMessage): Out => {
 	const step = updatePicker(c.model.addPicker, message)

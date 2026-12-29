@@ -43,6 +43,11 @@ resolve: {
 },
 ```
 
+`apps/web/vite.config.ts` also needs `magic-string`, `oxc-parser` and `postcss`, which come from
+Maple's root `package.json`, not from `apps/web`. An app in another workspace (this repo as a submodule)
+lists all three in its own root at the same versions. Without the first two the config fails to load; without `postcss`,
+`vite dev` serves a blank page.
+
 Its own `index.html` and entry module call `startNativeRoot` with its page list, so Maple's other
 pages stay out of its bundle. The `app-swap` Vitest project (`apps/web/vitest.config.ts`) runs
 `src/app-swap/*.test.ts` with `@/app` replaced the same way; add a case there when the definition

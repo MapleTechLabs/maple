@@ -84,7 +84,8 @@ final class IncidentsListModel {
 		guard
 			let page = try? await api.alertIncidents(status: status, ruleId: nil, limit: 30, cursor: cursor)
 		else {
-			if generation == loader.generation {
+			// Scrolling the loading row away cancels its read, which is no failure.
+			if generation == loader.generation, !Task.isCancelled {
 				hasMore = false
 				isCutShort = true
 			}

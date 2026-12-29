@@ -8,7 +8,7 @@ import { isDialogOpen } from "@maple/ui/lib/keyboard"
 import { Effect, Option, Queue, Schema, Stream } from "effect"
 import { componentDrags } from "../model/shared/component-drag"
 import { appRequestsLayer } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import { confirmUnsavedEdits, reportBreadcrumbs } from "../../../chrome"
 import { pollTicks } from "../../../data/poll"
 import { ListMonitors } from "../../../queries/alerts-core"
 import { ReadSessionGrants } from "../../../queries/session-grants"
@@ -51,14 +51,29 @@ import {
 	SetEditorCustomDomain,
 	SetEditorPassword,
 } from "./commands-writes"
+import { isAccessAtRisk } from "./access"
+import { editsAtRisk, isAddAtRisk, unsavedOrder } from "./components"
 import { EditorDef, type EditorImpl } from "./def"
+import { isCustomDomainDirty, isJsonDirty } from "./domain-json"
+import { hasUnsentText } from "./incidents"
 import { hasClickablePreview, isMonitors } from "./location"
 import { EditorMessage as Msg } from "./messages"
 import { type EditorModel, editorInitial } from "./model"
 import { canManage, type Ctx, customDomainOf, locationOf } from "./reads"
+import { isSettingsAtRisk } from "./settings"
 import { editorInit, editorUpdate } from "./update"
 import { breadcrumbsOf, EditorView } from "./view"
 import { STATUS_PAGE_BASE_URL } from "../api"
+
+/** An edit under Settings that is not saved yet, and that no save is sending. */
+const hasUnsavedSettings = (c: Ctx): boolean =>
+	isCustomDomainDirty(c) ||
+	isJsonDirty(c) ||
+	isSettingsAtRisk(c) ||
+	isAccessAtRisk(c) ||
+	isAddAtRisk(c) ||
+	Option.isSome(editsAtRisk(c)) ||
+	(!c.model.isSavingOrder && Option.isSome(unsavedOrder(c)))
 
 /** What Escape's owner is read from on the focused element. */
 export type Focused = Readonly<{
@@ -121,6 +136,10 @@ export const editorImpl: EditorImpl = {
 		const location = locationOf(c)
 		return [
 			reportBreadcrumbs(breadcrumbsOf(c)),
+			confirmUnsavedEdits(
+				hasUnsavedSettings(c) || hasUnsentText(c),
+				"This status page has changes you have not saved. Leave without saving them?",
+			),
 			// The tab and section, at mount and on each search change.
 			Subscription.make("editor-location", `${location.tab}|${location.section}`, () =>
 				Stream.make(Msg.ReadLocation({ tab: location.tab, section: location.section })),

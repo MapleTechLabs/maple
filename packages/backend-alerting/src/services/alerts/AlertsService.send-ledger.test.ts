@@ -221,11 +221,20 @@ const holdingDatabase = (
 	return { gate, testDb: { ...testDb, layer } }
 }
 
-/** Waits, on the real event loop, until `ready` holds. */
-const until = (ready: () => boolean) =>
+/** The write that records the seeded page as sent, whatever order its columns are set in. */
+const isSuccessWrite = (sql: string, params: ReadonlyArray<unknown>) =>
+	Str.startsWith('UPDATE "alert_delivery_events"')(sql) &&
+	Arr.contains(params, DELIVERY_ID) &&
+	Arr.contains(params, "success")
+
+/** Waits, on the real event loop, until `ready` holds, and fails the test if it never does. */
+const until = (ready: () => boolean, failure: string) =>
 	Effect.suspend(() =>
 		ready() ? Effect.succeed(true) : Effect.as(TestClock.withLive(Effect.sleep("2 millis")), false),
-	).pipe(Effect.repeat({ until: (ok) => ok, times: 2_500 }))
+	).pipe(
+		Effect.repeat({ until: (ok) => ok, times: 2_500 }),
+		Effect.tap((ok) => Effect.sync(() => assert.isTrue(ok, failure))),
+	)
 
 const settle = TestClock.withLive(Effect.sleep("10 millis"))
 
@@ -409,13 +418,7 @@ describe("AlertsService send ledger", () => {
 		const testDb = createTestDb(trackedDbs)
 		const sent: Array<{ to: string; subject: string; html: string }> = []
 		// The recovered row's success write stalls past the 30s lease.
-		const held = holdingDatabase(
-			testDb,
-			(sql, params) =>
-				Str.startsWith('UPDATE "alert_delivery_events" SET "attempted_at"')(sql) &&
-				Arr.contains(params, DELIVERY_ID) &&
-				Arr.contains(params, "success"),
-		)
+		const held = holdingDatabase(testDb, isSuccessWrite)
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW)
 			const { alerts, orgId, destinationId } = yield* seedPage(testDb)
@@ -423,7 +426,7 @@ describe("AlertsService send ledger", () => {
 			yield* leaveClaimExpired(testDb, [DELIVERY_ID])
 			yield* recordInLedger(testDb, orgId, destinationId, DELIVERY_KEY)
 			const tick = yield* Effect.forkChild(alerts.runSchedulerTick())
-			yield* until(() => held.gate.held)
+			yield* until(() => held.gate.held, "no statement reached the test's gate")
 			yield* Effect.forEach(
 				Arr.range(1, 4),
 				() => Effect.andThen(TestClock.adjust("10 seconds"), settle),
@@ -459,12 +462,12 @@ describe("AlertsService send ledger", () => {
 			yield* leaveClaimExpired(testDb, [DELIVERY_ID])
 			yield* recordInLedger(testDb, orgId, destinationId, DELIVERY_KEY)
 			const tick = yield* Effect.forkChild(alerts.runSchedulerTick())
-			yield* until(() => held.gate.held)
+			yield* until(() => held.gate.held, "no statement reached the test's gate")
 			held.gate.locked = true
 			yield* Effect.andThen(TestClock.adjust("10 seconds"), settle)
 			held.gate.release()
 			// The recovery's success write waits on the lock past the claim's 30s lease.
-			yield* until(() => held.gate.blocked > 0)
+			yield* until(() => held.gate.blocked > 0, "no write waited on the row lock")
 			yield* Effect.forEach(
 				Arr.range(1, 4),
 				() => Effect.andThen(TestClock.adjust("10 seconds"), settle),
@@ -487,10 +490,7 @@ describe("AlertsService send ledger", () => {
 		const RECLAIMED_ID = "00000000-0000-4000-8000-000000000c01"
 		const held = holdingDatabase(
 			testDb,
-			(sql, params) =>
-				Str.startsWith('UPDATE "alert_delivery_events" SET "attempted_at"')(sql) &&
-				Arr.contains(params, DELIVERY_ID) &&
-				Arr.contains(params, "success"),
+			isSuccessWrite,
 			Str.startsWith('UPDATE "alert_delivery_events" SET "claim_expires_at"'),
 		)
 		return Effect.gen(function* () {
@@ -502,7 +502,7 @@ describe("AlertsService send ledger", () => {
 			// Renewal fails while the recovery stalls, so every claim of the digest runs out.
 			held.gate.refusing = true
 			const tick = yield* Effect.forkChild(alerts.runSchedulerTick())
-			yield* until(() => held.gate.held)
+			yield* until(() => held.gate.held, "no statement reached the test's gate")
 			yield* Effect.forEach(
 				Arr.range(1, 4),
 				() => Effect.andThen(TestClock.adjust("10 seconds"), settle),

@@ -105,3 +105,18 @@ it("a monitor that failed to load can be read again, and a deleted one says so",
 			}),
 		),
 	).resolves.toBeUndefined())
+
+it("leaving asks once something is typed, not for a kind picked", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given()
+				s.click(button(/TCP port/u))
+				expect(s.subscriptions).toContain("blocking:false")
+				s.type(textbox("Host"), "db.acme.dev")
+				expect(s.subscriptions).toContain("blocking:true")
+				s.type(textbox("Host"), "")
+				expect(s.subscriptions).toContain("blocking:false")
+			}),
+		),
+	).resolves.toBeUndefined())

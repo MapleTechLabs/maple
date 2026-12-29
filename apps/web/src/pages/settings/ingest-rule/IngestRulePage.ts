@@ -3,7 +3,7 @@ import { Component } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Array as Arr } from "effect"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import { confirmUnsavedEdits, reportBreadcrumbs } from "../../../chrome"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import {
 	ReadIngestRule,
@@ -38,6 +38,7 @@ import {
 	IngestRuleMessage as Msg,
 	IngestRuleModel,
 	IngestRuleProps,
+	isDirty,
 	isFormReady,
 	isPreviewable,
 	previewSignalFor,
@@ -217,7 +218,13 @@ const update: Impl["update"] = {
 export const ingestRuleImpl: Impl = {
 	init: ($) => $.set(INGEST_RULE_ENTRY),
 	update,
-	subscriptions: () => [reportBreadcrumbs(ingestRuleBreadcrumbs)],
+	subscriptions: ($) => [
+		reportBreadcrumbs(ingestRuleBreadcrumbs),
+		confirmUnsavedEdits(
+			!$.model.isSaving && isDirty($),
+			"This rule has changes you have not saved. Leave without saving them?",
+		),
+	],
 	view: (h, model) => ingestRuleView(h, { model, props: h.props, queries: h.queries }),
 }
 

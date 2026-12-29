@@ -24,6 +24,10 @@ const MIXED_FINGERPRINT = "778"
 const ERROR_ISSUE = "3f1c2b8e-9d4a-4c6b-8e2f-1a2b3c4d5e60"
 const ALERT_ISSUE = "3f1c2b8e-9d4a-4c6b-8e2f-1a2b3c4d5e61"
 const UNKNOWN_ISSUE = "3f1c2b8e-9d4a-4c6b-8e2f-1a2b3c4d5e62"
+// An issue whose own fingerprint has no occurrence left: they sit under one merged into it.
+const MERGED_ISSUE = "3f1c2b8e-9d4a-4c6b-8e2f-1a2b3c4d5e63"
+const EMPTY_FINGERPRINT = "888"
+const MERGED_FINGERPRINT = "889"
 
 const summaryRow = {
 	occurrences: 16,
@@ -86,6 +90,7 @@ const occurrenceRows: Array<Record<string, string>> = [
 
 // First match wins.
 const rules: FixtureRule[] = [
+	{ match: ofFingerprint(EMPTY_FINGERPRINT), rows: [] },
 	{
 		match: (sql) =>
 			isErrorEvents(sql) && isSpanlessFingerprint(sql) && Str.includes("noExceptionCount")(sql),
@@ -376,6 +381,31 @@ it("error_detail", async () => {
 		expect(text).toContain("Occurrences with no span: 2")
 		expect(text).toContain(`inspect_span trace_id="${traceRow.traceId}"`)
 		expect(plain).not.toContain("Occurrences with no span")
+	}
+	{
+		// reads an issue by a fingerprint merged into it when its own has no occurrence
+		await insertIssue({
+			id: MERGED_ISSUE,
+			kind: "error",
+			fingerprintHash: EMPTY_FINGERPRINT,
+			serviceName: "scraper",
+			exceptionType: "ScrapeAttemptFailed",
+			errorLabel: "ScrapeAttemptFailed",
+			lastSeenAt: "2026-09-21T08:00:00Z",
+		})
+		await executeSql(
+			rt.testDb,
+			`INSERT INTO error_issue_fingerprints (org_id, fingerprint_hash, issue_id, source, created_at)
+			 VALUES ($1, $2, $3, 'merge', $4)`,
+			[FIXTURES.orgId, MERGED_FINGERPRINT, MERGED_ISSUE, "2026-09-21T08:00:00Z"],
+		)
+		const result = await call("error_detail", { issue_id: MERGED_ISSUE })
+		const output = Schema.decodeUnknownSync(ErrorDetailOutput)(result.structuredContent)
+		expect(output.fingerprintHash).toBe(MERGED_FINGERPRINT)
+		expect(output.otherFingerprints).toEqual([EMPTY_FINGERPRINT])
+		expect(output.summary?.occurrences).toBe(16)
+		expect(Arr.map(output.traces, (t) => t.traceId)).toEqual([traceRow.traceId])
+		await executeSql(rt.testDb, "DELETE FROM error_issues WHERE id = $1", [MERGED_ISSUE])
 	}
 })
 

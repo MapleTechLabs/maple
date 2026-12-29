@@ -115,6 +115,19 @@ const DiscardComponentDialog = (h: H, c: Ctx) => {
 	})
 }
 
+const DiscardIncidentDialog = (h: H, c: Ctx) =>
+	ConfirmDialog(h, {
+		id: "status-page-discard-incident",
+		open: c.model.discardingIncident !== null,
+		onClose: Msg.RequestedCloseDiscardIncident(),
+		title: "Discard what you wrote?",
+		description: "It has not been posted or saved.",
+		confirmLabel: "Discard",
+		cancelLabel: "Keep editing",
+		onConfirm: Msg.ClickedConfirmDiscardIncident(),
+		isNested: true,
+	})
+
 const DeleteIncidentDialog = (h: H, c: Ctx, page: V2StatusPage) => {
 	const incident = Option.getOrUndefined(
 		Arr.findFirst(incidentsOf(c), (row) => row.id === c.model.confirmDeleteIncidentId),
@@ -167,6 +180,7 @@ export const EditorDialogs = (h: H, c: Ctx, page: V2StatusPage, time: TimeInputs
 	DeleteComponentDialog(h, c, page),
 	DiscardComponentDialog(h, c),
 	...IncidentDialogs(h, c, page, time),
+	DiscardIncidentDialog(h, c),
 	DeleteIncidentDialog(h, c, page),
 	BreakGlassDialog(h, c),
 	BrandingImageDialog(h, c),

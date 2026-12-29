@@ -172,7 +172,8 @@ const nextCalls = (output: Output): ReadonlyArray<NextCall> => {
 		calls.push(
 			doc.next(
 				"error_detail",
-				{ fingerprint: topError.fingerprintHash },
+				// By issue: its events can sit under a fingerprint merged into it, which the hash misses.
+				{ issue_id: topError.id },
 				"sample traces for the most recent issue",
 			),
 		)
@@ -437,8 +438,12 @@ export function registerListErrorIssuesTool(server: McpToolRegistrar) {
 				output.total === 0
 					? []
 					: [
-							// With more pages, the truncation line carries the shown-of-total count.
-							...(output.nextCursor === undefined ? [doc.text(`Total: ${output.total}`)] : []),
+							// Above the table: a long page can be cut before the line that counts it.
+							doc.text(
+								output.nextCursor === undefined || output.totalMatching === undefined
+									? `Total: ${output.total}`
+									: `Total: ${output.totalMatching}, ${output.total} on this page`,
+							),
 							issueTable(output),
 						],
 			// Keyset paging: the cursor continues from this page's last row.

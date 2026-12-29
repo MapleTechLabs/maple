@@ -10,6 +10,7 @@ import { CATALOG } from "../../pages/integrations/model/catalog"
 import { type SettingsTab, visibleSections } from "../../pages/settings/page/nav"
 import { AppRoute, hrefOf } from "../../route"
 import type { IconName } from "@maple/views/kit/icon.helpers"
+import type { PaletteResource } from "../../queries/palette"
 import type { PinnedDashboardRow } from "./dashboards-shape"
 import type { Theme } from "./storage"
 import { APP } from "@/app"
@@ -17,7 +18,15 @@ import type { NavAudience, NavGroup } from "./nav"
 
 // The palette's entries.
 
-export const GROUP_ORDER = ["Navigation", "Services", "Dashboards", "Integrations", "Actions"] as const
+export const GROUP_ORDER = [
+	"Navigation",
+	"Services",
+	"Dashboards",
+	"Alerts",
+	"Status pages",
+	"Integrations",
+	"Actions",
+] as const
 export type Group = (typeof GROUP_ORDER)[number]
 
 export const PaletteAction = Schema.Literals(["ToggleTheme", "ShowShortcuts"])
@@ -47,8 +56,10 @@ export type PaletteEntry = Readonly<{
 	target: Target
 	meta?: PaletteEntryMeta
 	shortcut?: string
-	/** False keeps the row out of browse mode: a settings page, or a provider that is not new. */
+	/** False keeps the row out of browse mode: a settings page, an alert rule, a provider that is not new. */
 	isAdvertised?: boolean
+	/** Left out for an analyst and a role limited to namespaces, whose app has no such page. */
+	isOperatorOnly?: boolean
 	/** The flagged nav row it opens (such as Status pages): listed only while the org's flag shows that row. */
 	flaggedBy?: string
 }>
@@ -56,6 +67,8 @@ export type PaletteEntry = Readonly<{
 /** What the entries are built from: the palette's own services read and the shell's state. */
 export type EntryInputs = Readonly<{
 	serviceNames: ReadonlyArray<string>
+	/** The org's alert rules, monitors, SLOs and status pages, once read. */
+	resources?: ReadonlyArray<PaletteResource> | undefined
 	dashboards: ReadonlyArray<PinnedDashboardRow>
 	favorites: ReadonlyArray<string>
 	theme: Theme
@@ -133,6 +146,7 @@ export const entriesFor = (
 	audience === "operator"
 		? entries
 		: Arr.flatMap(entries, (entry): ReadonlyArray<PaletteEntry> => {
+				if (entry.isOperatorOnly === true) return []
 				if (entry.group === "Actions") return [entry]
 				if (entry.group === "Dashboards") return audience === "analyst" ? [entry] : []
 				if (entry.group !== "Navigation" || entry.target._tag !== "Href") return []
@@ -172,6 +186,18 @@ const navigationEntries = (): ReadonlyArray<PaletteEntry> => {
 		return FLAGGED_HREFS.has(row.href) ? { ...entry, flaggedBy: row.href } : entry
 	})
 }
+
+/** Pages the sidebar has no row for. */
+const unlistedEntries: ReadonlyArray<PaletteEntry> = [
+	{
+		id: "nav:/investigations",
+		title: "Investigations",
+		group: "Navigation",
+		keywords: "go to investigations maple ai root cause diagnosis ask",
+		glyph: icon("PulseIcon"),
+		target: href("/investigations"),
+	},
+]
 
 const footerEntries: ReadonlyArray<PaletteEntry> = [
 	{
@@ -300,6 +326,32 @@ const dashboardEntries = (inputs: EntryInputs): ReadonlyArray<PaletteEntry> => {
 	)
 }
 
+const RESOURCE_ROWS = {
+	rule: { group: "Alerts", keywords: "alert rule", icon: "ChartLineIcon" },
+	monitor: { group: "Alerts", keywords: "uptime monitor check", icon: "GlobeIcon" },
+	slo: { group: "Alerts", keywords: "slo objective error budget", icon: "GaugeIcon" },
+	"status-page": { group: "Status pages", keywords: "status page", icon: "WindowChartLineIcon" },
+} as const satisfies Record<
+	PaletteResource["kind"],
+	Readonly<{ group: Group; keywords: string; icon: IconName }>
+>
+
+/** Each named alert object and status page, under its own page's icon. */
+const resourceEntries = (resources: ReadonlyArray<PaletteResource>): ReadonlyArray<PaletteEntry> =>
+	Arr.map(resources, ({ kind, id, title, href: url }) => {
+		const row = RESOURCE_ROWS[kind]
+		return {
+			id: `${kind}:${id}`,
+			title,
+			group: row.group,
+			keywords: row.keywords,
+			glyph: icon(row.icon),
+			target: href(url),
+			isAdvertised: false,
+			...(kind === "status-page" && { flaggedBy: "/status-pages" }),
+		}
+	})
+
 /**
  * Services emitting Maple's own API/web telemetry. Only an org whose trace warehouse ingests these
  * (Maple's internal dogfood org, or a self-hosted org ingesting its own telemetry) can resolve
@@ -309,6 +361,32 @@ const SELF_TRACE_SERVICES: ReadonlySet<string> = new Set([WEB_SERVICE_NAME, "map
 
 const canInspectSelfTraces = (serviceNames: ReadonlyArray<string>): boolean =>
 	Arr.some(serviceNames, (name) => SELF_TRACE_SERVICES.has(name))
+
+const createEntry = (title: string, url: string, keywords: string): PaletteEntry => ({
+	id: `action:new:${url}`,
+	title,
+	group: "Actions",
+	keywords: `create add ${keywords}`,
+	glyph: icon("PlusIcon"),
+	target: href(url),
+	isAdvertised: false,
+	isOperatorOnly: true,
+})
+
+/** The create forms with a page of their own. A role that may not save is told so by the page. */
+const createEntries: ReadonlyArray<PaletteEntry> = [
+	createEntry("New alert rule", hrefOf(AppRoute.AlertsCreate({ search: {} })), "threshold"),
+	createEntry(
+		"New uptime monitor",
+		hrefOf(AppRoute.AlertsUptimeNew({ search: {} })),
+		"check cron heartbeat ping",
+	),
+	createEntry("New SLO", hrefOf(AppRoute.AlertsSloNew({ search: {} })), "objective error budget"),
+	{
+		...createEntry("New status page", hrefOf(AppRoute.StatusPageNew({ search: {} })), "public"),
+		flaggedBy: "/status-pages",
+	},
+]
 
 const actionEntries = (
 	theme: Theme,
@@ -382,6 +460,7 @@ export const MAX_RESULTS = 12
 /** Every entry fuse searches, flagged rows included (the view drops those the org lacks). */
 export const paletteEntries = (inputs: EntryInputs): ReadonlyArray<PaletteEntry> => [
 	...navigationEntries(),
+	...unlistedEntries,
 	...footerEntries,
 	...settingsEntries,
 	...Arr.map(inputs.serviceNames, (name): PaletteEntry => ({
@@ -393,7 +472,9 @@ export const paletteEntries = (inputs: EntryInputs): ReadonlyArray<PaletteEntry>
 		target: href(hrefOf(AppRoute.Service({ serviceName: name, search: {} }))),
 	})),
 	...dashboardEntries(inputs),
+	...resourceEntries(inputs.resources ?? []),
 	...integrationEntries(),
+	...createEntries,
 	...actionEntries(inputs.theme, inputs.serviceNames, inputs.lastApiTrace),
 ]
 

@@ -258,10 +258,12 @@ export function registerQueryRetentionTool(server: McpToolRegistrar) {
 			)
 			yield* Effect.annotateCurrentSpan("result.rowCount", rows.length)
 
-			// No cohort at all: nobody was new, or the start events cannot be counted by this key.
+			// No cohort, or cohorts nobody came back to: an event may not be countable by this key.
 			const start = params.start_json
+			const nobodyReturned =
+				params.return_json !== undefined && !Arr.some(rows, (row) => row.period > 0 && row.count > 0)
 			const identity =
-				rows.length === 0 && start !== undefined
+				(rows.length === 0 || nobodyReturned) && start !== undefined
 					? yield* eventIdentityNote({
 							// The return event too: a key it lacks would show cohorts nobody comes back to.
 							events: [
@@ -272,6 +274,8 @@ export function registerQueryRetentionTool(server: McpToolRegistrar) {
 											{
 												step: params.return_json,
 												label: funnelStepLabel(params.return_json),
+												// Returns are followed past the cohort window.
+												endTime: returnEndTime,
 											},
 										]),
 							],

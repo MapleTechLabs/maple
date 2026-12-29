@@ -53,7 +53,11 @@ export const IslandReport = Schema.Union([
 	Schema.TaggedStruct("Leave", { url: Schema.String, isReplace: Schema.Boolean }),
 	Schema.TaggedStruct("Breadcrumbs", { entries: Schema.Array(Breadcrumb) }),
 	/** Unsaved state: a link, Back or tab close that would leave the page asks first. */
-	Schema.TaggedStruct("Blocking", { isBlocking: Schema.Boolean }),
+	Schema.TaggedStruct("Blocking", {
+		isBlocking: Schema.Boolean,
+		/** Set, the root asks with this text; left out, the page hears `BlockedNavigation` and asks. */
+		leavePrompt: Schema.optionalKey(Schema.String),
+	}),
 	Schema.TaggedStruct("Source", { source: Schema.NullOr(SourceRef) }),
 	/** The top bar actions' props as JSON, encoded by the page's `topbar.propsSchema`. */
 	Schema.TaggedStruct("Topbar", { json: Schema.String }),

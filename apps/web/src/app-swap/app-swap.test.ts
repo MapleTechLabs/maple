@@ -41,6 +41,7 @@ const modelAt = (route: AppRoute, session: RootModel["session"]): RootModel => (
 	isShortcutsOpen: false,
 	isConnectOpen: false,
 	isSupportChannelOpen: false,
+	heldUrl: null,
 	preload: initPreload(),
 })
 

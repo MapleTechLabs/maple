@@ -1,6 +1,15 @@
 /** The Uptime section's table: each monitor's row, its menu, and the namespace groups. */
 import { pingTrigger } from "../../../kit/UptimeParts"
-import { type H, RECENT_SLOTS, ROW_GRID, toolbar, uptimeEmptyState, WIDE_ONLY } from "./view-uptime"
+import {
+	type H,
+	RECENT_SLOTS,
+	ROW_GRID,
+	toolbar,
+	uptimeEmptyState,
+	uptimeKindOf,
+	uptimeStatusOf,
+	WIDE_ONLY,
+} from "./view-uptime"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
@@ -221,12 +230,15 @@ export const loaded = (
 			noun: "monitors",
 			description: `No monitor checks a service in the ${pinnedNamespace ?? ""} namespace. Clear the namespace pin to see every monitor.`,
 		})
+	const search = model.props.search
+	const status = uptimeStatusOf(search.status)
+	const kind = uptimeKindOf(search.kind)
 	const rows = Arr.filter(
 		Arr.sort(monitors, byStatus),
 		(monitor) =>
-			matchesStatus(monitor, model.model.uptimeStatus) &&
-			(model.model.uptimeKind === "all" || monitor.kind === model.model.uptimeKind) &&
-			matchesQuery(monitor, model.model.uptimeQuery, nowMs),
+			matchesStatus(monitor, status) &&
+			(kind === "all" || monitor.kind === kind) &&
+			matchesQuery(monitor, search.q ?? "", nowMs),
 	)
 	return VStack(h, { gap: "4" }).children(
 		toolbar(h, model, monitors),

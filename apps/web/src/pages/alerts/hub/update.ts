@@ -10,7 +10,15 @@ import { ReconnectOrgCollections } from "../../../app-requests"
 import { type HubSection, RefreshHubReads } from "../../../queries/alerts-hub"
 import { RefreshAlertsSnapshots } from "../../../queries/alerts-snapshot"
 import { RefreshAlertFlows } from "../../../queries/alert-flows"
-import { dropSheet, navigate, navigateTo, rowPick, ScrollFocusedIncident, toggleDestination } from "./actions"
+import {
+	dropSheet,
+	navigate,
+	navigateTo,
+	rowPick,
+	ScrollFocusedIncident,
+	searchFor,
+	toggleDestination,
+} from "./actions"
 import { ENTRY_MODEL, type HubDef, SILENCE_SHEET } from "./def"
 import { resolveStatus } from "./derive"
 import { inboxIncidents, isOverviewLive, type HubState, listOf, stateOf } from "./state"
@@ -121,7 +129,7 @@ export const hubUpdate: HubUpdate = {
 	},
 	ChangedSection: ($) =>
 		$.model.focusedIncidentId === null ? $.model : $.evolve({ focusedIncidentId: null }),
-	ChangedRulesQuery: ($, { value }) => $.evolve({ rulesQuery: value }),
+	ChangedRulesQuery: ($, { value }) => $.run(searchFor($.props.search, value, $.props.tab)),
 	ClickedStatusFilter: ($, { bucket }) =>
 		$.run(
 			navigate(
@@ -133,7 +141,7 @@ export const hubUpdate: HubUpdate = {
 			),
 		),
 	ClickedClearRuleFilters: ($) =>
-		$.evolve({ rulesQuery: "" }).run(navigate({ ...$.props.search, status: undefined }, $.props.tab)),
+		$.run(navigate({ ...$.props.search, q: undefined, status: undefined }, $.props.tab)),
 	// The status and service belong to the signal view: plain Inbox drops them.
 	ClickedInboxSignal: ($, { signal }) =>
 		$.run(
@@ -217,10 +225,13 @@ export const hubUpdate: HubUpdate = {
 			confirmDeleteWindowId: model.deletingWindowId === null ? null : model.confirmDeleteWindowId,
 		})
 	},
-	ChangedUptimeQuery: ($, { value }) => $.evolve({ uptimeQuery: value }),
-	ClickedUptimeStatus: ($, { filter }) => $.evolve({ uptimeStatus: filter }),
-	ChangedUptimeKind: ($, { kind }) => $.evolve({ uptimeKind: kind }),
-	ClickedClearUptimeFilters: ($) => $.evolve({ uptimeQuery: "", uptimeStatus: "all", uptimeKind: "all" }),
+	ChangedUptimeQuery: ($, { value }) => $.run(searchFor($.props.search, value, $.props.tab)),
+	ClickedUptimeStatus: ($, { filter }) =>
+		$.run(navigate({ ...$.props.search, status: filter === "all" ? undefined : filter }, $.props.tab)),
+	ChangedUptimeKind: ($, { kind }) =>
+		$.run(navigate({ ...$.props.search, kind: kind === "all" ? undefined : kind }, $.props.tab)),
+	ClickedClearUptimeFilters: ($) =>
+		$.run(navigate({ ...$.props.search, q: undefined, status: undefined, kind: undefined }, $.props.tab)),
 	ClickedRetryMonitors: ($) => $.run(refresh("monitors")),
 	ClickedRetrySlos: ($) => $.run(refresh("slos")),
 	ClickedRetryChains: ($) => $.run(refresh("chains"), refresh("schedules")),

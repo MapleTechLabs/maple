@@ -31,7 +31,7 @@ import {
 	SaveEditorSettings,
 } from "./commands-writes"
 import type { BreakGlassAction } from "./model"
-import { canBreakGlass, canManage, type Ctx, pageIdOf, pageOf, settingsOf } from "./reads"
+import { canBreakGlass, canManage, type Ctx, isSettingsDirty, pageIdOf, pageOf, settingsOf } from "./reads"
 import { errorToast, navigate, out, type Out, toast } from "./step"
 
 const decodeAutoIncidents = Schema.decodeUnknownOption(StatusPageAutoIncidents)
@@ -151,9 +151,17 @@ export const saveSettings = (c: Ctx): Out => {
 		hasSettingsIssues(edits)
 		? out(c.model)
 		: out(
-				{ ...c.model, isSavingSettings: true, settingsFailure: null },
+				{ ...c.model, isSavingSettings: true, sentSettings: edits, settingsFailure: null },
 				SaveEditorSettings.make({ pageId, payload: settingsPayload(edits) }),
 			)
+}
+
+/** Settings edits that leaving would lose: during a save, what differs from the form it is sending. */
+export const isSettingsAtRisk = (c: Ctx): boolean => {
+	const { isSavingSettings, sentSettings, settingsEdits } = c.model
+	return isSavingSettings && sentSettings !== null
+		? settingsEdits !== null && !isSameSettings(sentSettings, settingsEdits)
+		: isSettingsDirty(c)
 }
 
 /** The saved page shows over the read; edits made while it was in flight stay. */
