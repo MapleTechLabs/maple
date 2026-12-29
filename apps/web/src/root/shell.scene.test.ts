@@ -316,7 +316,31 @@ describe("native shell: alerts and services sections", () => {
 			s.expect(link("Inbox")).toBeAbsent()
 		}))
 
-	it("On-call hides for an org without schedules, and stays through a failed read's retry", () =>
+	it("On-call is listed once the read finds a schedule, and not for an org without one", () =>
+		expectShell(signedIn(at("/alerts/rules"), { onCall: { _tag: "Loading" } }), (s) => {
+			const answer = (scheduleNames: ReadonlyArray<string>) =>
+				ShellMessage.SucceededLoadOnCall({
+					orgId: ORG,
+					readAtMs: 1_000,
+					isFromCache: false,
+					snapshot: {
+						userId: "user_1",
+						viewerTimeZone: "UTC",
+						// A gap: nobody holds the shift, the schedule still counts.
+						shifts: Arr.map(scheduleNames, (scheduleName) => ({
+							scheduleName,
+							userId: null,
+							endsAtMs: null,
+						})),
+					},
+				})
+			send(s, answer([]))
+			s.expect(link("On-call")).toBeAbsent()
+			send(s, answer(["Checkout primary"]))
+			s.expect(link("On-call")).toHaveAttribute("href", "/alerts/on-call")
+		}))
+
+	it("On-call hides until the first read answers, and stays through a failed read's retry", () =>
 		expectShell(signedIn(at("/alerts/rules"), { onCall: { _tag: "Loading" } }), (s) => {
 			s.expect(link("On-call")).toBeAbsent()
 			send(s, ShellMessage.FailedLoadOnCall({ orgId: ORG, failedAtMs: 1_000 }))
