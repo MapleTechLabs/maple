@@ -8,11 +8,11 @@ navLabel: "On-call schedules"
 
 An **on-call schedule** answers one question: who gets paged right now. People take turns in a rotation, and an [escalation chain](/docs/alerting/escalation-chains) pages whoever the schedule says is on call when its step comes up.
 
-Schedules live under **Alerts → On-call**. Org admins and engineers can create and change them. Everyone in the org can read them.
+Schedules live under **Alerts → On-call**, which the sidebar lists once your org has its first schedule. Org admins and engineers can create and change them. Everyone in the org can read them.
 
 ## Create a schedule
 
-1. Open **Alerts → On-call** and select **New schedule** (**Create schedule** while there are none).
+1. Open **Alerts → On-call** and select **New schedule**. For your first schedule, open **Alerts → Routing**, select **Set up on-call** and then **Create schedule**.
 2. Name it, and pick its **Time zone**. Handoff times and restrictions are read in that zone, whatever zone each person is in.
 3. Add a **layer**: the people on it, in rotation order, and when they **hand off**.
 4. Select **Create schedule** at the bottom of the form.

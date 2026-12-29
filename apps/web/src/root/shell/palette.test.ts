@@ -98,7 +98,7 @@ describe("command palette: a pasted trace ID", () => {
 
 describe("command palette: settings pages", () => {
 	test("finds the monitors page by its other name", () => {
-		expect(idsOf({ query: "uptime checks" })[0]).toBe("nav:Alerts:Uptime")
+		expect(idsOf({ query: "uptime checks" })[0]).toBe("nav:Uptime")
 	})
 
 	test("finds a settings page by name or by what it holds, only once searched", () => {

@@ -23,10 +23,7 @@ export const SloProps = nativePageProps({ sloId: Schema.String })
 export type SloProps = typeof SloProps.Type
 
 /** The H1 names the SLO, so the trail stops at the tab. */
-export const SLO_BREADCRUMBS: ReadonlyArray<BreadcrumbEntry> = [
-	{ label: "Alerts", href: "/alerts" },
-	{ label: "SLOs", href: slosTabHref() },
-]
+export const SLO_BREADCRUMBS: ReadonlyArray<BreadcrumbEntry> = [{ label: "SLOs", href: slosTabHref() }]
 
 export const DELETE_DIALOG_ID = "slo-delete"
 

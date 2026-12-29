@@ -26,7 +26,6 @@ export type UptimeMonitorProps = typeof UptimeMonitorProps.Type
 
 /** The H1 names the monitor, so the trail stops at the tab. */
 export const UPTIME_MONITOR_BREADCRUMBS: ReadonlyArray<BreadcrumbEntry> = [
-	{ label: "Alerts", href: "/alerts" },
 	{ label: "Uptime", href: uptimeTabHref() },
 ]
 

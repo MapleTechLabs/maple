@@ -14,7 +14,7 @@ For a service that handles requests, alert on the traces it already sends ([Upti
 
 You need the engineer or admin role in the organization.
 
-1. Open **Alerts → Uptime** and click **New monitor**.
+1. Open **Uptime** in the sidebar and click **New monitor**.
 2. Under **Type**, pick **Heartbeat**.
 3. Enter a **Name**, such as `nightly-billing-export`.
 4. Under **Expect a ping**, set the schedule:

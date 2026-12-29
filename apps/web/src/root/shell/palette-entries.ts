@@ -93,7 +93,7 @@ export const FLAGGED_HREFS: ReadonlySet<string> = new Set([
 const icon = (name: IconName): Glyph => ({ _tag: "Icon", name })
 const href = (url: string): Target => ({ _tag: "Href", href: url })
 
-const EVERY_FLAG = { security: true, alertFlows: true, smartAlerts: true, deployments: true }
+const EVERY_FLAG = { security: true, alertFlows: true, smartAlerts: true, onCall: true, deployments: true }
 
 /** A page's palette row under each title the nav gives it: the section, its children, their views. */
 const navRowsOf = (groups: ReadonlyArray<NavGroup>) =>
@@ -157,7 +157,7 @@ export const entriesFor = (
 			})
 
 /** Other words people search a page by, beside its titles. */
-const PAGE_KEYWORDS: ReadonlyMap<string, string> = new Map([["/alerts/uptime", "uptime checks"]])
+const PAGE_KEYWORDS: ReadonlyMap<string, string> = new Map([["/alerts/uptime", "uptime checks monitors"]])
 
 /** Every section, its children and their views, deduplicated by title and href. */
 const navigationEntries = (): ReadonlyArray<PaletteEntry> => {

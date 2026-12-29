@@ -65,7 +65,7 @@ Panels below the charts:
 - **Open issues**: [error issues](/docs/errors/overview) for this service from the latest 90 days. An issue that first appeared after a deploy in the window is tagged **new since** that commit.
 - **Recent deploys**: each deploy in the window with its commit, author and verdict. See [Deploys](#deploys).
 - **Top operations**, with **View all** to open the **Operations** tab.
-- **Uptime**: the [uptime checks](/docs/alerting/uptime-monitoring) attached to this service, each with its recent results and pass rate. **Open in Alerts** opens the **Uptime** tab. Hidden when no check watches the service.
+- **Uptime**: the [uptime checks](/docs/alerting/uptime-monitoring) attached to this service, each with its recent results and pass rate. **Open Uptime** opens the **Uptime** page. Hidden when no check watches the service.
 - **Source maps**: the newest release you uploaded [source maps](/docs/errors/source-maps) for, with its **Files** count, when it was **Uploaded**, and when a map **Last mapped a stack**. The header links the GitHub repository when the commit resolved through the [GitHub integration](/docs/integrations/github). Hidden when the service has no source maps.
 - **Footprint**, in three sections:
     - **Runs on**: where the service runs. Platform resources from connected integrations come first, then Kubernetes workloads with their pod count, CPU and memory.

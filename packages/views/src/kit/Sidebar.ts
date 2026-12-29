@@ -327,7 +327,11 @@ export const SidebarMenuTriggerButton = <M>(
 ) => h.button.attrs({ type: "button", ...menuButtonAttributes(options, false) })
 
 export const SidebarMenuButton = <M>(h: Html.H<M>, options: SidebarMenuButtonOptions) => {
-	const linkActive = options.link !== undefined && isLinkActive(options.link.currentPath, options.link.href)
+	// `isActive: false` wins over the path: another row may own a page under this one's.
+	const linkActive =
+		options.link !== undefined &&
+		options.isActive !== false &&
+		isLinkActive(options.link.currentPath, options.link.href)
 	const attributes = menuButtonAttributes(options, linkActive)
 	if (options.href !== undefined) return h.a.attrs({ href: options.href, ...attributes })
 	if (options.link === undefined) return h.button.attrs({ type: "button", ...attributes })

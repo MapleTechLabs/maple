@@ -83,11 +83,16 @@ const CollapsedSectionRow = <M>(
 	)
 }
 
-/** The live count a sub-item shows, when it has one and it is above zero. */
-const subCountOf = (inputs: NavInputs<unknown>, sub: NavSubItem): number | undefined =>
-	sub.count === "alertsInbox" && inputs.alertsInboxCount !== null && inputs.alertsInboxCount > 0
+/** The live count a row shows, when it has one and it is above zero. */
+const countOf = (inputs: NavInputs<unknown>, row: Pick<NavItem | NavSubItem, "count">): number | undefined =>
+	row.count === "alertsInbox" && inputs.alertsInboxCount !== null && inputs.alertsInboxCount > 0
 		? inputs.alertsInboxCount
 		: undefined
+
+const CountBadge = <M>(h: Html.H<M>, count: number, className?: string) =>
+	SidebarMenuBadge(h, className).children(
+		Typography(h, { size: "xs", numeric: true, tone: "error" }).children(String(count)),
+	)
 
 const SubList = <M>(h: Html.H<M>, inputs: NavInputs<M>, subItems: ReadonlyArray<NavSubItem>) => {
 	const activeSubHref = activeSubHrefOf(subItems, inputs.currentPath)
@@ -95,7 +100,7 @@ const SubList = <M>(h: Html.H<M>, inputs: NavInputs<M>, subItems: ReadonlyArray<
 		h,
 		undefined,
 		Arr.map(subItems, (sub) => {
-			const count = subCountOf(inputs, sub)
+			const count = countOf(inputs, sub)
 			const isActive = sub.href === activeSubHref
 			return {
 				isActive,
@@ -112,11 +117,7 @@ const SubList = <M>(h: Html.H<M>, inputs: NavInputs<M>, subItems: ReadonlyArray<
 					),
 					count === undefined
 						? sub.badge !== undefined && NavBadge(h, sub.badge, "top-1/2 -translate-y-1/2")
-						: SidebarMenuBadge(h, "top-1/2 -translate-y-1/2").children(
-								Typography(h, { size: "xs", numeric: true, tone: "error" }).children(
-									String(count),
-								),
-							),
+						: CountBadge(h, count, "top-1/2 -translate-y-1/2"),
 				],
 			}
 		}),
@@ -167,6 +168,8 @@ const NavRow = <M>(
 	const isOpen = subItems !== undefined && subItems.length > 0 && isActive
 	// The tint belongs to the sub-item that is the current page, when one is.
 	const hasActiveChild = isOpen && activeSubHrefOf(subItems, currentPath) !== undefined
+	// Read only while Alerts is open, so elsewhere the last count would be stale.
+	const count = isActive ? countOf(inputs, item) : undefined
 	const preview = isOpen || allSubItems === undefined ? undefined : navPreview(item, allSubItems)
 	return SidebarMenuItem(h, className).children(
 		inputs
@@ -185,7 +188,7 @@ const NavRow = <M>(
 				h.span.class("flex-1 truncate").children(item.title),
 				preview !== undefined && Preview(h, preview),
 			),
-		item.badge !== undefined && NavBadge(h, item.badge),
+		count === undefined ? item.badge !== undefined && NavBadge(h, item.badge) : CountBadge(h, count),
 		subItems !== undefined &&
 			isActive &&
 			(subItems.length > 0 || !isGroupFolded) &&

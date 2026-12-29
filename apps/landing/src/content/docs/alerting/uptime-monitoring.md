@@ -16,7 +16,7 @@ Maple watches availability in five ways. Each catches failures the others miss, 
 | [Collector HTTP checks](#check-private-endpoints-from-your-collector) | Your OpenTelemetry Collector probes URLs and exports results as metrics                                                         | Endpoints inside a private network that Maple's hosted probes cannot reach |
 | [SLOs](/docs/alerting/slos)                                           | Rolling availability or latency targets over 7–30 days that page on fast error-budget burn                                      | Long-term reliability targets without paging on brief blips                |
 
-A probe tells you the endpoint answers from outside; traces tell you what real users experience (and failed hosted HTTP checks open as traces too). Hosted checks and heartbeats live under **Alerts → Uptime** and have their own setup pages. This page covers **alerts on traces** and **Collector checks**.
+A probe tells you the endpoint answers from outside; traces tell you what real users experience (and failed hosted HTTP checks open as traces too). Hosted checks and heartbeats live under **Uptime** and have their own setup pages. This page covers **alerts on traces** and **Collector checks**.
 
 > **Background.** [Uptime monitoring with checks and traces](/guides/uptime-monitoring) explains which failures a probe catches, which ones only traces see, and when to add one. This page is the setup.
 
@@ -165,7 +165,7 @@ Open **Metrics** and search for `httpcheck`. The metrics appear after the first 
 Limits of hosted checks are on the [uptime checks](/docs/alerting/uptime-checks#limits) page.
 
 - One Collector probes from one place, through one DNS resolver. A network problem next to the Collector looks the same as an outage.
-- Collector checks are metrics, not monitors: they do not appear under **Alerts → Uptime** or on a [status page](/docs/alerting/status-pages). Use [uptime checks](/docs/alerting/uptime-checks) for public endpoints.
+- Collector checks are metrics, not monitors: they do not appear under **Uptime** or on a [status page](/docs/alerting/status-pages). Use [uptime checks](/docs/alerting/uptime-checks) for public endpoints.
 
 ## Troubleshooting
 
