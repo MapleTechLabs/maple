@@ -167,12 +167,22 @@ const PALETTE_LIST_CLASS =
 
 const PLACEHOLDER = "Search pages, dashboards, actions…"
 
+/** How the palette's own reads stand: a search over a list not read yet has not found nothing. */
+type Reads = "loading" | "failed" | "ready"
+
+const emptyText = (query: string, reads: Reads): string =>
+	reads === "loading"
+		? "Searching…"
+		: reads === "failed"
+			? `No results for “${query}”. Couldn't load services, so they are not searched.`
+			: `No results for “${query}”`
+
 /** The input, the grouped entries (or "No results"), the footer hints. */
 export const PaletteBody = <M>(
 	h: Html.H<M>,
 	palette: ComboboxViewParts,
 	groups: ReadonlyArray<CommandGroupData<M>>,
-	inputs: Readonly<{ isSearch: boolean; query: string; onClickItem: (id: string) => M }>,
+	inputs: Readonly<{ isSearch: boolean; query: string; reads: Reads; onClickItem: (id: string) => M }>,
 ) => [
 	CommandInput(h, palette, { placeholder: PLACEHOLDER, hasDismissButton: true }),
 	h.div.class(PALETTE_LIST_CLASS).children(
@@ -180,7 +190,7 @@ export const PaletteBody = <M>(
 			isUnfiltered: true,
 			itemClassName: hstackClass({ gap: "2" }),
 			onClickItem: inputs.onClickItem,
-			...(inputs.isSearch && { empty: CommandEmpty(h, {}, ["No results for “", inputs.query, "”"]) }),
+			...(inputs.isSearch && { empty: CommandEmpty(h, {}, [emptyText(inputs.query, inputs.reads)]) }),
 			hasMeasuredScrollbar: true,
 		}).onMount(MeasureCommandList()),
 	),
@@ -215,6 +225,9 @@ type Queries = Parameters<Parameters<typeof PaletteDef.view>[0]>[0]["queries"]
 
 const serviceNamesOf = (services: Queries["services"]): ReadonlyArray<string> =>
 	AsyncResult.isSuccess(services) ? Arr.map(services.value.data, (item) => item.name) : []
+
+const readsOf = (services: Queries["services"]): Reads =>
+	AsyncResult.isSuccess(services) ? "ready" : AsyncResult.isFailure(services) ? "failed" : "loading"
 
 const contextOf = (props: PaletteProps): Context => ({
 	dashboards: props.dashboards,
@@ -295,6 +308,7 @@ export const CommandPaletteNoDeps = PaletteDef.make({
 					PaletteBody(h, palette, groups, {
 						isSearch: shown.isSearch,
 						query: model.query,
+						reads: h.props.audience === "operator" ? readsOf(h.queries.services) : "ready",
 						onClickItem: (id) => PaletteMessage.ClickedEntry({ id }),
 					}),
 				),

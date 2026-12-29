@@ -1,6 +1,7 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { MeasureCommandList } from "@maple/views/kit/Command"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, type Scope } from "effect"
 import { describe, it } from "vitest"
 import type { LastApiTrace } from "../platform/last-api-trace"
@@ -107,6 +108,27 @@ describe("CommandPalette: inspect trace for last API request", () => {
 			}),
 		)
 	})
+
+	it("says it is searching until the services are read, and that they were not when the read failed", () =>
+		expectPalette(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					initialQuery: "qqqq",
+				})
+				s.expectMount(MeasureCommandList())
+				s.expect(Locator.text("Searching…")).toExist()
+				s.loadFailed("services", toLoadFailure(new Error("The warehouse timed out")))
+				s.expect(Locator.text("Couldn't load services")).toExist()
+				const read = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					initialQuery: "qqqq",
+				})
+				read.expectMount(MeasureCommandList()).loaded("services", CUSTOMER_SERVICES)
+				read.expect(Locator.text("No results for “qqqq”")).toExist()
+				read.expect(Locator.text("Couldn't load services")).toBeAbsent()
+			}),
+		))
 
 	it("emits Navigated on keyboard pick and Closed on direct link click", () =>
 		expectPalette(
