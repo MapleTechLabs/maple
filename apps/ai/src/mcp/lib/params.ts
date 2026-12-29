@@ -391,6 +391,29 @@ export const offset = (spec: { readonly max: number }) =>
 		Schema.withDecodingDefaultType(Effect.succeed(0)),
 	)
 
+/**
+ * The `nextOffset` of a page, while more rows remain and the parameter's own cap can reach them:
+ * past the cap an offset is clamped, so the next call would read this page again.
+ */
+export const nextOffset = (page: {
+	readonly offset: number
+	readonly shown: number
+	readonly hasMore: boolean
+	readonly max: number
+}): { readonly nextOffset: number } | undefined => {
+	const next = Num.sum(page.offset, page.shown)
+	return page.hasMore && next <= page.max ? { nextOffset: next } : undefined
+}
+
+/** What to say on the last page the offset cap reaches, when more rows match. */
+export const pageLimitNotices = (
+	page: { readonly hasMore: boolean; readonly nextOffset?: number | undefined } | undefined,
+	narrow: string,
+): ReadonlyArray<string> =>
+	page?.hasMore === true && page.nextOffset === undefined
+		? [`Paging limit reached. Narrow ${narrow} to see more results.`]
+		: []
+
 const TIMESTAMP_FORMAT = "UTC (YYYY-MM-DD HH:mm:ss or ISO 8601)"
 
 export const optionalTimestamp = (meaning: string) =>

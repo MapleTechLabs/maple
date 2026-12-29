@@ -6,11 +6,12 @@ import { MCP_DISCOVERY_MAX_HOURS } from "../lib/time"
 import { formatNumber, truncate, untrustedText } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
+import { Effect, Schema, Array as Arr, Option } from "effect"
 import { MetricType } from "@maple/domain/query-engine"
 import { listMetricsWithTemporality } from "@maple/query-engine/observability"
 import { examplePromqlFor, promqlNamesFor } from "@maple/query-engine/promql"
 
+const MAX_OFFSET = 10_000
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_DISCOVERY_MAX_HOURS })
 
 interface MetricSummaryRow {
@@ -31,7 +32,7 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 			service: P.service(),
 			search: P.optionalText("Substring of the metric name"),
 			metric_type: P.optionalOneOf(MetricType.literals, "Only metrics of this type"),
-			offset: P.offset({ max: 10_000 }),
+			offset: P.offset({ max: MAX_OFFSET }),
 			limit: P.limit({ default: 50, max: 500, noun: "metrics" }),
 		}),
 		aliases: P.SERVICE_ALIASES,
@@ -81,7 +82,12 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 					offset: params.offset,
 					limit: params.limit,
 					hasMore,
-					...(hasMore ? { nextOffset: Num.sum(params.offset, metrics.length) } : undefined),
+					...P.nextOffset({
+						offset: params.offset,
+						shown: metrics.length,
+						hasMore,
+						max: MAX_OFFSET,
+					}),
 				},
 				summary: Arr.map(summaryResult.data, (s) => ({
 					metricType: s.metricType,
@@ -220,6 +226,7 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 								),
 							]),
 				],
+				notices: P.pageLimitNotices(pagination, "the search, service or type filter"),
 				...(pagination?.nextOffset === undefined
 					? undefined
 					: {

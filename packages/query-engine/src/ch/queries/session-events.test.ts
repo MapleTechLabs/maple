@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
-import { sessionActivityQuery, sessionTranscriptQuery } from "./session-events"
+import { sessionActivityQuery, sessionEventMatchQuery, sessionTranscriptQuery } from "./session-events"
 import { OrgId } from "@maple/domain"
 
 const sessionParams = { orgId: OrgId.make("org_1"), sessionId: "sess_1" }
@@ -27,5 +27,31 @@ describe("sessionTranscriptQuery order", () => {
 		expect(compileUnsafe(sessionTranscriptQuery({ newestFirst: true }), sessionParams).sql).toMatch(
 			/ORDER BY timestamp DESC, seq DESC/i,
 		)
+	})
+})
+
+describe("sessionEventMatchQuery", () => {
+	const params = {
+		orgId: OrgId.make("org_1"),
+		startTime: "2026-01-01 00:00:00",
+		endTime: "2026-01-01 01:00:00",
+	}
+
+	it("asks for the session's error apart from the matching event", () => {
+		const { sql } = compileUnsafe(
+			sessionEventMatchQuery({ minStatus: 500, sessionHasError: true }),
+			params,
+		)
+		expect(sql).toMatch(/countIf\([^)]*NetStatus >= 500\) AS matchCount/)
+		expect(sql).toMatch(/countIf\([^)]*Type = 'error'\) AS errorEventCount/)
+		expect(sql).toMatch(/NetStatus >= 500 OR [^)]*Type = 'error'/)
+		expect(sql).toMatch(
+			/HAVING countIf\([^)]*NetStatus >= 500\) > 0\s+AND countIf\([^)]*Type = 'error'\) > 0/,
+		)
+	})
+
+	it("matches a URL against the page and the request", () => {
+		const { sql } = compileUnsafe(sessionEventMatchQuery({ urlSearch: "/api/orders" }), params)
+		expect(sql).toMatch(/\bUrl ILIKE '%\/api\/orders%' OR .*NetUrl ILIKE '%\/api\/orders%'/)
 	})
 })

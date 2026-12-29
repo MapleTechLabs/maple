@@ -103,7 +103,6 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 
 			yield* Effect.annotateCurrentSpan("result.rowCount", result.logs.length)
 			const hasMore = result.pagination.hasMore
-			const nextOffset = Num.sum(params.offset, result.logs.length)
 			const emptyHints =
 				result.logs.length === 0 && params.offset === 0
 					? [
@@ -131,7 +130,12 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 					limit,
 					hasMore,
 					total: result.total,
-					...(hasMore && nextOffset <= MAX_LOG_SEARCH_OFFSET ? { nextOffset } : undefined),
+					...P.nextOffset({
+						offset: params.offset,
+						shown: result.logs.length,
+						hasMore,
+						max: MAX_LOG_SEARCH_OFFSET,
+					}),
 				},
 				logs: Arr.map(result.logs, (l) => ({
 					timestamp: l.timestamp,

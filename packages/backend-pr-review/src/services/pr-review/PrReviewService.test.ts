@@ -71,12 +71,18 @@ const freshDb = useFreshTestDb()
 const sha = Schema.decodeUnknownSync(GitCommitSha)
 const HEAD = sha("1111111111111111111111111111111111111111")
 const HEAD_2 = sha("2222222222222222222222222222222222222222")
+const HEAD_3 = sha("3333333333333333333333333333333333333333")
 const HEAD_4 = sha("4444444444444444444444444444444444444444")
 const BASE = sha("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 
 const orgId = asOrgId("org_review")
 const REPO_URL = "https://github.com/octo/repo"
 const UNKNOWN_REVIEW = Schema.decodeSync(PrReviewId)("00000000-0000-0000-0000-000000000000")
+
+/** A concurrent write a fake runs in the middle of a call; a test sets it once its services exist. */
+interface Interleaved {
+	current: Effect.Effect<void>
+}
 
 interface Begun {
 	readonly sessionId: string
@@ -85,10 +91,15 @@ interface Begun {
 }
 
 /** The `ChatSession` namespace as the service sees it off the Worker env. */
-const chatSessionsFake = (begun: Array<Begun>, aborted: Array<string>, options: { busy?: boolean } = {}) =>
+const chatSessionsFake = (
+	begun: Array<Begun>,
+	aborted: Array<string>,
+	options: { readonly busy?: boolean; readonly duringBegin?: Interleaved } = {},
+) =>
 	fakeChatSessionsLayer((sessionId) => ({
 		beginTurn: async (input) => {
 			if (options.busy) return undefined
+			if (options.duringBegin !== undefined) await Effect.runPromise(options.duringBegin.current)
 			begun.push({ sessionId: input.sessionId, text: input.text, origin: input.origin })
 			return { cursor: 0, messageId: "m", turnMessageId: "t" }
 		},
@@ -118,6 +129,8 @@ const layerFor = (
 		readonly duringPublish?: { current: Effect.Effect<void> }
 		/** Runs while a provider is resolved, to land a concurrent write before a status notice. */
 		readonly duringResolve?: { current: Effect.Effect<void> }
+		/** Runs while the turn is claimed, to land a concurrent write mid-claim. */
+		readonly duringBegin?: Interleaved
 		readonly resolvedThreads?: Array<string>
 		readonly unresolvedThreads?: Array<string>
 		/** Present and true: unresolving a review thread fails. */
@@ -337,14 +350,7 @@ const layerFor = (
 	const workerEnv =
 		options.withWorkerEnv === false
 			? Layer.empty
-			: Layer.merge(
-					envPorts({}),
-					chatSessionsFake(
-						options.begun ?? [],
-						options.aborted ?? [],
-						options.busy === undefined ? {} : { busy: options.busy },
-					),
-				)
+			: Layer.merge(envPorts({}), chatSessionsFake(options.begun ?? [], options.aborted ?? [], options))
 	const repo = testRepoLayer(testDb)
 	return Layer.effect(PrReviewService, PrReviewService.make).pipe(
 		Layer.provideMerge(
@@ -3512,4 +3518,279 @@ describe("PrReviewService deferred hydration, post-merge dedup, and dailyLimit",
 			}).pipe(Effect.provide(layerFor(testDb, { begun })))
 		},
 	)
+})
+
+describe("PrReviewService admission", () => {
+	const limited = (dailyLimit: number) =>
+		Effect.gen(function* () {
+			const repositoryId = yield* seed(true)
+			const repo = yield* VcsRepository
+			yield* repo.setPrReviewConfig(orgId, repositoryId, new PrReviewRepositoryConfig({ dailyLimit }))
+			return repositoryId
+		})
+	const submit = (reviewId: PrReviewId | null) =>
+		Effect.gen(function* () {
+			assert.isNotNull(reviewId)
+			const reviews = yield* PrReviewService
+			yield* reviews.submitReview(
+				orgId,
+				reviewId ?? UNKNOWN_REVIEW,
+				new SubmitPrReviewRequest({ report: report([]) }),
+			)
+		})
+	type Queued = Array<{ readonly job: VcsSyncJob; readonly delaySeconds: number | undefined }>
+	/** The delayed copy of a push, as the queue or the cluster delivers it. */
+	const deferred = (overrides: Partial<PullRequestEventJob> = {}) =>
+		job({ action: "synchronize", deferredReview: true, ...overrides })
+
+	it.effect("counts every requested review of one head against the daily limit", () => {
+		const begun: Array<Begun> = []
+		return Effect.gen(function* () {
+			yield* limited(2)
+			const reviews = yield* PrReviewService
+			const first = yield* reviews.onPullRequestEvent(orgId, job())
+			yield* submit(first.reviewId)
+			const second = yield* reviews.reviewNow(orgId, job())
+			yield* submit(second.reviewId)
+			const third = yield* reviews.reviewNow(orgId, job())
+			assert.deepStrictEqual(
+				[first.outcome, second.outcome, third.outcome, third.skipReason],
+				["started", "started", "skipped", "quota"],
+			)
+			assert.lengthOf(begun, 2)
+
+			// A new day opens a new allowance, and asking for the old head takes a slot every time.
+			yield* TestClock.adjust("1 day")
+			const nextDay = yield* reviews.reviewNow(orgId, job())
+			yield* submit(nextDay.reviewId)
+			const again = yield* reviews.reviewNow(orgId, job())
+			yield* submit(again.reviewId)
+			const exhausted = yield* reviews.reviewNow(orgId, job())
+			const other = yield* reviews.onPullRequestEvent(orgId, job({ number: 613, headSha: HEAD_2 }))
+			assert.deepStrictEqual(
+				[nextDay.outcome, again.outcome, exhausted.skipReason, other.skipReason],
+				["started", "started", "quota", "quota"],
+			)
+		}).pipe(Effect.provide(layerFor(freshDb(), { begun })))
+	})
+
+	it.effect("gives the last slot to one of two pull requests admitted at once", () => {
+		const begun: Array<Begun> = []
+		return Effect.gen(function* () {
+			yield* limited(1)
+			const reviews = yield* PrReviewService
+			const results = yield* Effect.all(
+				[
+					reviews.onPullRequestEvent(orgId, job()),
+					reviews.onPullRequestEvent(orgId, job({ number: 613, headSha: HEAD_2 })),
+				],
+				{ concurrency: 2 },
+			)
+			assert.deepStrictEqual(Arr.map(results, (result) => result.outcome).sort(), [
+				"skipped",
+				"started",
+			])
+			assert.lengthOf(begun, 1)
+		}).pipe(Effect.provide(layerFor(freshDb(), { begun })))
+	})
+
+	it.effect("gives the slot back when no turn could be started", () => {
+		const testDb = freshDb()
+		return Effect.gen(function* () {
+			yield* limited(1)
+			const reviews = yield* PrReviewService
+			const failed = yield* reviews.onPullRequestEvent(orgId, job())
+			assert.strictEqual(failed.outcome, "failed")
+			const other = yield* reviews
+				.onPullRequestEvent(orgId, job({ number: 613, headSha: HEAD_2 }))
+				.pipe(Effect.provide(layerFor(testDb, {}), { local: true }))
+			assert.notStrictEqual(other.skipReason, "quota")
+		}).pipe(Effect.provide(layerFor(testDb, { busy: true })))
+	})
+
+	it.effect("asks the limit again of a review whose slot another pull request took", () => {
+		const testDb = freshDb()
+		const queued: Queued = []
+		return Effect.gen(function* () {
+			yield* limited(1)
+			const reviews = yield* PrReviewService
+			const idle = layerFor(testDb, { queued })
+			const onIdle = (event: Parameters<typeof reviews.onPullRequestEvent>[1]) =>
+				Effect.gen(function* () {
+					return yield* (yield* PrReviewService).onPullRequestEvent(orgId, event)
+				}).pipe(Effect.provide(idle, { local: true }))
+			// It never ran and gave its slot back, which the other pull request then took.
+			assert.strictEqual((yield* reviews.onPullRequestEvent(orgId, job())).outcome, "failed")
+			const other = yield* onIdle(job({ number: 613, headSha: HEAD_2 }))
+			const retried = yield* onIdle(job())
+			assert.deepStrictEqual([other.outcome, retried.skipReason], ["started", "quota"])
+
+			// Queued just before midnight, it starts on a day whose one slot is gone.
+			yield* TestClock.adjust("1 day")
+			const late = yield* onIdle(job({ action: "synchronize", number: 614, headSha: HEAD_3 }))
+			yield* TestClock.adjust("1 day")
+			const early = yield* onIdle(job({ number: 615, headSha: HEAD_4 }))
+			const deferredLate = yield* onIdle(deferred({ number: 614, headSha: HEAD_3 }))
+			assert.deepStrictEqual(
+				[late.outcome, early.outcome, deferredLate.skipReason],
+				["deferred", "started", "quota"],
+			)
+		}).pipe(Effect.provide(layerFor(testDb, { busy: true })))
+	})
+
+	it.effect("a slow older push never ends the review of a newer one", () => {
+		const queued: Queued = []
+		const duringResolve: Interleaved = { current: Effect.void }
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			const push = (headSha: typeof HEAD) =>
+				reviews.onPullRequestEvent(orgId, job({ action: "synchronize", headSha }))
+			yield* push(HEAD)
+			// The third push lands while the second is still ending the first one's review.
+			duringResolve.current = Effect.suspend(() => {
+				duringResolve.current = Effect.void
+				return Effect.asVoid(push(HEAD_4))
+			})
+			yield* push(HEAD_2)
+			const middle = yield* reviews.onPullRequestEvent(orgId, deferred({ headSha: HEAD_2 }))
+			const newest = yield* reviews.onPullRequestEvent(orgId, deferred({ headSha: HEAD_4 }))
+			assert.deepStrictEqual([middle.skipReason, newest.outcome], ["superseded", "started"])
+		}).pipe(Effect.provide(layerFor(freshDb(), { queued, duringResolve })))
+	})
+
+	it.effect("hands a waiting push's slot to the newest head", () => {
+		const begun: Array<Begun> = []
+		const queued: Queued = []
+		return Effect.gen(function* () {
+			yield* limited(1)
+			const reviews = yield* PrReviewService
+			const first = yield* reviews.onPullRequestEvent(orgId, job({ action: "synchronize" }))
+			const second = yield* reviews.onPullRequestEvent(
+				orgId,
+				job({ action: "synchronize", headSha: HEAD_2 }),
+			)
+			assert.deepStrictEqual([first.outcome, second.outcome], ["deferred", "deferred"])
+			const outdated = yield* reviews.onPullRequestEvent(orgId, deferred())
+			assert.strictEqual(outdated.skipReason, "superseded")
+			const newest = yield* reviews.onPullRequestEvent(orgId, deferred({ headSha: HEAD_2 }))
+			assert.strictEqual(newest.outcome, "started")
+			assert.lengthOf(begun, 1)
+			assert.include(at(begun, 0).text, HEAD_2)
+			// The slot moved, it was not duplicated.
+			const other = yield* reviews.onPullRequestEvent(orgId, job({ number: 613, headSha: HEAD_4 }))
+			assert.strictEqual(other.skipReason, "quota")
+		}).pipe(Effect.provide(layerFor(freshDb(), { begun, queued })))
+	})
+
+	it.effect("does not start a deferred review once the pull request's head has moved on", () => {
+		const begun: Array<Begun> = []
+		const checks: Array<string> = []
+		const prHead: PullRequestHead = {
+			number: 612,
+			title: "Add the orders route",
+			url: "https://github.com/octo/repo/pull/612",
+			body: "The newer head's description.",
+			authorLogin: "octocat",
+			state: "open",
+			draft: false,
+			headSha: HEAD_2,
+			baseSha: BASE,
+			headRef: "feat/orders",
+			baseRef: "main",
+			headRepoFullName: "octo/repo",
+		}
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			const push = yield* reviews.onPullRequestEvent(orgId, job({ action: "synchronize" }))
+			const woken = yield* reviews.onPullRequestEvent(
+				orgId,
+				deferred({ title: null, body: null, authorLogin: null }),
+			)
+			assert.strictEqual(woken.skipReason, "superseded")
+			assert.lengthOf(begun, 0)
+			const row = Option.getOrThrow(yield* reviews.getReview(orgId, push.reviewId ?? UNKNOWN_REVIEW))
+			assert.strictEqual(row.status, "skipped")
+			assert.deepStrictEqual(checks, ["1111111:skipped"])
+		}).pipe(Effect.provide(layerFor(freshDb(), { begun, queued: [], prHead, checks })))
+	})
+
+	it.effect("reviews a head whose waiting review was cancelled by a close, once it is reopened", () => {
+		const begun: Array<Begun> = []
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			yield* reviews.onPullRequestEvent(orgId, job({ action: "synchronize" }))
+			yield* reviews.onPullRequestEvent(orgId, job({ action: "closed" }))
+			const reopened = yield* reviews.onPullRequestEvent(orgId, job({ action: "reopened" }))
+			assert.strictEqual(reopened.outcome, "started")
+			// The push's delayed copy finds the review already running.
+			const late = yield* reviews.onPullRequestEvent(orgId, deferred())
+			assert.strictEqual(late.skipReason, "superseded")
+			assert.lengthOf(begun, 1)
+
+			// Once reviewed, closing and reopening the same head reviews nothing again.
+			yield* submit(reopened.reviewId)
+			yield* reviews.onPullRequestEvent(orgId, job({ action: "closed" }))
+			const again = yield* reviews.onPullRequestEvent(orgId, job({ action: "reopened" }))
+			assert.strictEqual(again.skipReason, "duplicate")
+			assert.lengthOf(begun, 1)
+		}).pipe(Effect.provide(layerFor(freshDb(), { begun, queued: [] })))
+	})
+
+	it.effect("starts no turn for a review superseded while its starting notice was posted", () => {
+		const begun: Array<Begun> = []
+		const checks: Array<string> = []
+		const duringResolve: Interleaved = { current: Effect.void }
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			const database = yield* Database
+			duringResolve.current = Effect.gen(function* () {
+				const running = yield* database
+					.execute((client) =>
+						client.run(
+							PG.from(PrReviews)
+								.select("id")
+								.where(($) => [$.status.eq("running")]),
+						),
+					)
+					.pipe(Effect.orDie)
+				if (running.length === 0) return
+				duringResolve.current = Effect.void
+				yield* reviews.onPullRequestEvent(orgId, job({ action: "synchronize", headSha: HEAD_2 }))
+			})
+			const first = yield* reviews.onPullRequestEvent(orgId, job())
+			assert.strictEqual(first.skipReason, "superseded")
+			assert.lengthOf(begun, 0)
+			// The starting notice landed after the newer head's, so the check is ended again.
+			const own = Arr.filter(checks, (check) => Str.startsWith("1111111")(check))
+			assert.strictEqual(own.at(-1), "1111111:skipped")
+		}).pipe(Effect.provide(layerFor(freshDb(), { begun, checks, queued: [], duringResolve })))
+	})
+
+	it.effect("aborts a turn claimed for a review superseded meanwhile", () => {
+		const begun: Array<Begun> = []
+		const aborted: Array<string> = []
+		const duringBegin: Interleaved = { current: Effect.void }
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			const database = yield* Database
+			duringBegin.current = database
+				.execute((client) =>
+					client.run(
+						PG.update(PrReviews)
+							.set({ status: "skipped", skipReason: "superseded" })
+							.where(($) => [$.orgId.eq(orgId)]),
+					),
+				)
+				.pipe(Effect.orDie)
+			const first = yield* reviews.onPullRequestEvent(orgId, job())
+			assert.strictEqual(first.skipReason, "superseded")
+			assert.lengthOf(begun, 1)
+			assert.lengthOf(aborted, 1)
+		}).pipe(Effect.provide(layerFor(freshDb(), { begun, aborted, duringBegin })))
+	})
 })

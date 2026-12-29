@@ -1,7 +1,7 @@
 // BOUNDARY-FILE: This module owns unparsed external values and narrows them before domain use.
 import * as Policy from "@maple/domain/policy"
 import { McpToolNotFoundError } from "@maple/domain/mcp-tool-contract"
-import { scopeAllows } from "@maple/domain/http/v2"
+import { INVESTIGATION_READ_FAMILIES, scopeAllows } from "@maple/domain/http/v2"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
 import { McpToolFamilyActions, McpToolOutputs } from "@maple/mcp-outputs"
 import {
@@ -31,6 +31,7 @@ import {
 	type McpToolRegistrar,
 	type McpToolResult,
 	refusalFor,
+	refusesReadOnlyCredential,
 } from "./types"
 import { canonicalToolCall, enumSpelling, retiredOutputKey } from "./tool-name-aliases"
 import { unknownToolMessage } from "../lib/tool-suggestions"
@@ -899,6 +900,19 @@ const finish = Effect.fnUntraced(function* (
 	return result
 })
 
+/**
+ * The families a scoped key must hold to run this tool. A tool that changes data but names none
+ * asks for write access to every family the server reads, so a key never writes past its scopes.
+ */
+const scopeFamiliesOf = (
+	entry: Pick<MapleToolCatalogEntry, "name" | "scopeFamily" | "hints">,
+): ReadonlyArray<string> =>
+	entry.scopeFamily !== undefined
+		? Arr.ensure(entry.scopeFamily)
+		: refusesReadOnlyCredential(entry.name, entry.hints.readOnly)
+			? INVESTIGATION_READ_FAMILIES
+			: []
+
 /** Fails with why the caller may not run this tool or action, naming what they lack. */
 const refuseCaller = (
 	tenant: Parameters<typeof refusalFor>[0],
@@ -971,18 +985,16 @@ export const executeRegisteredTool = Effect.fn("McpToolRegistry.execute")(functi
 	const { target: definition, input } = resolved.success
 	if (definition !== found) yield* refuseCaller(tenant, definition)
 
-	if (definition.scopeFamily !== undefined) {
-		const access = definition.hints.readOnly ? "read" : "write"
-		const missing = Arr.findFirst(
-			Arr.ensure(definition.scopeFamily),
-			(family) => !scopeAllows(tenant.scopes, { family, access }),
-		)
-		if (Option.isSome(missing)) {
-			return yield* new McpAuthInvalidError({
-				message: `\`${definition.name}\` needs the \`${missing.value}:${access}\` scope, which this API key lacks. Add it to the key, or use a full-access key.`,
-				reason: "insufficient_scope",
-			})
-		}
+	const access = definition.hints.readOnly ? "read" : "write"
+	const missing = Arr.findFirst(
+		scopeFamiliesOf(definition),
+		(family) => !scopeAllows(tenant.scopes, { family, access }),
+	)
+	if (Option.isSome(missing)) {
+		return yield* new McpAuthInvalidError({
+			message: `\`${definition.name}\` needs the \`${missing.value}:${access}\` scope, which this API key lacks. Add it to the key, or use a full-access key.`,
+			reason: "insufficient_scope",
+		})
 	}
 
 	const nowMs = yield* Clock.currentTimeMillis

@@ -94,6 +94,16 @@ it.effect("scoped API keys on the MCP server", () =>
 			}
 		}).pipe(Effect.provide(makeLayer()))
 
+		// does not call a key that writes one family read-only: each tool checks its own scope
+		yield* Effect.gen(function* () {
+			const result = yield* resolveWithScopes([...readAll, "slos:write"])
+			expect(result._tag).toBe("Success")
+			if (result._tag === "Success") {
+				expect(result.success.readOnly).toBeUndefined()
+				expect(result.success.scopes).toContain("slos:write")
+			}
+		}).pipe(Effect.provide(makeLayer()))
+
 		// treats a key that writes every family as full access
 		yield* Effect.gen(function* () {
 			const result = yield* resolveWithScopes(

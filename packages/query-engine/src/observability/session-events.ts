@@ -44,6 +44,8 @@ export interface SearchSessionsInput {
 	readonly eventUrlSearch?: string
 	readonly eventMessageSearch?: string
 	readonly eventTraceId?: string
+	/** With another event predicate: only sessions that also recorded an error event. */
+	readonly eventSessionHasError?: boolean
 	readonly limit?: number
 	readonly offset?: number
 }
@@ -75,6 +77,7 @@ export const searchSessions = Effect.fn("Observability.searchSessions")(function
 			eventUrlSearch: input.eventUrlSearch,
 			eventMessageSearch: input.eventMessageSearch,
 			eventTraceId: input.eventTraceId,
+			eventSessionHasError: input.eventSessionHasError,
 			limit: input.limit,
 			offset: input.offset,
 		}),

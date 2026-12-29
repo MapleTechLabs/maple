@@ -491,6 +491,39 @@ it("a job racing the end of its turn", async () => {
 		expect([...state.turnJobs]).toEqual([])
 	}
 	{
+		// keeps no key of a turn that ended, whether or not a job was reading its checkpoint
+		const state = objectState()
+		const run = heavy({
+			event: (host) => Effect.runPromise(host.recordTurn(checkpoint())),
+			settle: "done",
+		})
+		const relay = relayOn(state, run.load)
+		await Effect.runPromise(relay.deliver(message))
+		await Promise.all(state.pending)
+		// A checkpoint found under an ended turn's key can only be an evicted activation's.
+		state.stored.set(TURN_KEY, checkpoint())
+		await Effect.runPromise(relay.turnDue(TURN_KEY))
+		expect(run.settled).toEqual([checkpoint()])
+
+		const read = state.ledger.read
+		Object.assign(state.ledger, {
+			read: (key: string) =>
+				read(key).pipe(
+					Effect.tap(() =>
+						Effect.promise(async () => {
+							await Effect.runPromise(relay.deliver(message))
+							await Promise.all(state.pending)
+						}),
+					),
+				),
+		})
+		await Effect.runPromise(relay.turnDue("turn:other"))
+		Object.assign(state.ledger, { read })
+		state.stored.set(TURN_KEY, checkpoint())
+		await Effect.runPromise(relay.turnDue(TURN_KEY))
+		expect(run.settled).toEqual([checkpoint(), checkpoint()])
+	}
+	{
 		// settles a turn whose forget failed, rather than revisiting it forever
 		const state = objectState()
 		let recordedTurn = () => {}

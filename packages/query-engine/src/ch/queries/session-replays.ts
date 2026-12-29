@@ -233,6 +233,8 @@ export interface SessionReplaysListOpts {
 	eventMessageSearch?: string | undefined
 	/** Only sessions that observed this trace id in an event. */
 	eventTraceId?: string | undefined
+	/** With another event predicate: only sessions that also recorded an error event. */
+	eventSessionHasError?: boolean | undefined
 	limit?: number | undefined
 	offset?: number | undefined
 }
@@ -287,6 +289,9 @@ export interface SessionReplaysListOutput {
 	/** Count of distilled events matching the event predicates. Present only when an
 	 *  `event*` filter is set (the event INNER JOIN selects it); absent otherwise. */
 	readonly matchCount?: number
+	/** Recorded error events, for SDKs that leave `errorCount` 0. Present with `matchCount`: the
+	 *  matching ones, or every one in the session with `eventSessionHasError`. */
+	readonly errorEventCount?: number
 }
 
 // The finalized per-session rows before any post-aggregate predicate. The
@@ -477,6 +482,7 @@ export function sessionReplaysListQuery(
 				urlSearch: opts.eventUrlSearch,
 				messageSearch: opts.eventMessageSearch,
 				traceId: opts.eventTraceId,
+				sessionHasError: opts.eventSessionHasError,
 			}),
 			"e",
 			(s, e) => s.sessionId.eq(e.sessionId),
@@ -484,7 +490,11 @@ export function sessionReplaysListQuery(
 		if (needsActiveFilter) {
 			return eventJoined
 				.leftJoinQuery(sessionActivityAggregateQuery(), "a", (s, a) => s.sessionId.eq(a.sessionId))
-				.select(($) => ({ ...sessionListColumns($), matchCount: $.e.matchCount }))
+				.select(($) => ({
+					...sessionListColumns($),
+					matchCount: $.e.matchCount,
+					errorEventCount: $.e.errorEventCount,
+				}))
 				.where(($) => [...durationConditions(opts, $), ...activeTimeConditions(opts, $.a)])
 				.orderBy(["startTime", "desc"], ["sessionId", "desc"])
 				.limit(limit)
@@ -492,7 +502,11 @@ export function sessionReplaysListQuery(
 				.format("JSON")
 		}
 		return eventJoined
-			.select(($) => ({ ...sessionListColumns($), matchCount: $.e.matchCount }))
+			.select(($) => ({
+				...sessionListColumns($),
+				matchCount: $.e.matchCount,
+				errorEventCount: $.e.errorEventCount,
+			}))
 			.where(($) => durationConditions(opts, $))
 			.orderBy(["startTime", "desc"], ["sessionId", "desc"])
 			.limit(limit)

@@ -585,14 +585,15 @@ export const runChatSessionTurn = (
 						if (prReviewId !== undefined && autonomous) {
 							yield* annotateReviewAttempt(Num.increment(input.resume?.attempt ?? 0))
 						}
-						if (prReviewId !== undefined && input.resume !== undefined) {
+						// The same holds for a kickoff that was superseded while it was being started.
+						if (prReviewId !== undefined && (autonomous || input.resume !== undefined)) {
 							// An unreadable row reviews anyway: the row's own guards still refuse a second report.
 							const current = yield* reviews
 								.getReview(tenant.orgId, prReviewId)
 								.pipe(
 									Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 										Effect.logWarning(
-											"Could not read the review being resumed; reviewing anyway",
+											"Could not read the review being started; reviewing anyway",
 											cause,
 										).pipe(Effect.as(Option.none())),
 									),
@@ -602,7 +603,8 @@ export const runChatSessionTurn = (
 								onSome: (review) => review.status !== "queued" && review.status !== "running",
 							})
 							if (settled) {
-								observability.outcome = "resume_skipped"
+								observability.outcome =
+									input.resume === undefined ? "aborted" : "resume_skipped"
 								input.session.endTurn(input.messageId, { reason: "stop" })
 								yield* annotateTurn()
 								return undefined

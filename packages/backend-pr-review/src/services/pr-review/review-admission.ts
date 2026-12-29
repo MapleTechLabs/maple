@@ -5,15 +5,16 @@ import {
 	type OrgId,
 	PrReviewId,
 	type PrReviewSkipReason,
-	type PrReviewStatus,
 	PullRequestEventJob,
 	type VcsRepo,
 	type VcsRepositoryId,
 } from "@maple/domain/http"
 import { encodeChatTurnTenant, prReviewSessionId, pullRequestTurnOrigin } from "@maple/domain/chat-session"
 import { UserId } from "@maple/primitives"
+import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { PrReviews } from "@maple/db/tables"
+import type { MapleDb } from "@maple/db/client"
+import { type PrReviewRow, PrReviews, VcsRepositories, VcsRepositoryPrActivity } from "@maple/db/tables"
 import {
 	Array as Arr,
 	Clock,
@@ -82,6 +83,65 @@ const DAY_MS = 86_400_000
 /** Start of the current UTC day, for the quota window. */
 const utcDayStart = (nowMs: number): number => Num.subtract(nowMs, Num.remainder(nowMs, DAY_MS))
 
+/** A review superseded before its turn began: it read nothing, spent nothing and may still get its first run. */
+const neverStarted = (row: Pick<PrReviewRow, "status" | "startedAt">): boolean =>
+	row.status === "skipped" && row.startedAt === null
+
+/** One admission or start per repository at a time, so the day's last slot is given once. */
+const lockAdmissions = (db: MapleDb, orgId: OrgId, repositoryId: VcsRepositoryId) =>
+	db.execute(
+		Orm.sql`select pg_advisory_xact_lock(hashtext(${`${orgId}:${repositoryId}`}), hashtext('pr_review_admission'))`,
+	)
+
+/** The day's reviews started, and those other pull requests have waiting: each of them holds a slot. */
+const spentToday = Effect.fnUntraced(function* (
+	db: MapleDb,
+	orgId: OrgId,
+	repositoryId: VcsRepositoryId,
+	number: number,
+	nowMs: number,
+) {
+	const dayStart = utcDayStart(nowMs)
+	const [today] = yield* db.run(
+		PG.from(VcsRepositoryPrActivity)
+			.select("reviewsStarted")
+			.where(($) => [$.repositoryId.eq(repositoryId), $.day.eq(dayStart)]),
+	)
+	const [waiting] = yield* db.run(
+		PG.from(PrReviews)
+			.select(() => ({ total: PG.count() }))
+			.where(($) => [
+				$.orgId.eq(orgId),
+				$.repositoryId.eq(repositoryId),
+				$.number.neq(number),
+				$.status.eq("queued"),
+				$.updatedAt.gte(dayStart),
+			]),
+	)
+	return Num.sum(today?.reviewsStarted ?? 0, waiting?.total ?? 0)
+})
+
+/** What a reclaimed row starts over with: nothing of its earlier attempt's outcome. */
+const freshAttempt = (baseSha: GitCommitSha | null, nowMs: number) =>
+	({
+		status: "queued",
+		// An approval is asked for the base a review read, so the row follows this attempt's.
+		baseSha,
+		error: null,
+		skipReason: null,
+		publishError: null,
+		reportJson: null,
+		score: null,
+		// The new review reads production again and earns its own post-merge look.
+		telemetryJson: null,
+		postMergeStatus: null,
+		postMergeAfter: null,
+		postMergeJson: null,
+		startedAt: null,
+		finishedAt: null,
+		updatedAt: nowMs,
+	}) as const
+
 const newReviewId = (): PrReviewId => Schema.decodeSync(PrReviewId)(randomUUID())
 const encodePullRequestEventJobJson = Schema.encodeSync(Schema.fromJsonString(PullRequestEventJob))
 
@@ -130,63 +190,66 @@ export const makeReviewAdmission = (options: {
 		const syncQueueOption = yield* Effect.serviceOption(VcsSyncQueue)
 		const syncQueue = Option.getOrUndefined(syncQueueOption)
 
-		/** A review of the same pull request still running, whose head this delivery replaces. */
+		const abortTurn = (reviewId: PrReviewId, sessionId: string) =>
+			chatSessions === undefined
+				? Effect.void
+				: chatSessions
+						.session(sessionId)
+						.abort("superseded")
+						.pipe(
+							Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+								Effect.logWarning("Could not abort a superseded review turn").pipe(
+									Effect.annotateLogs({ reviewId, cause: summarizeCause(cause) }),
+								),
+							),
+						)
+
+		/** What a review marked superseded leaves behind: its turn is stopped and its notice replaced. */
+		const settleSuperseded = (
+			orgId: OrgId,
+			repo: VcsRepo,
+			number: number,
+			row: Pick<PrReviewRow, "id" | "sessionId" | "headSha">,
+		) =>
+			Effect.gen(function* () {
+				if (row.sessionId !== null) yield* abortTurn(row.id, row.sessionId)
+				// Its comment would otherwise say it is reviewing forever: drop it, and skip the check.
+				yield* postReviewStatus(orgId, row.id, repo, number, {
+					kind: "superseded",
+					headSha: row.headSha,
+				})
+			})
+
+		/** Ends every review of the pull request in flight, whatever head it read. */
 		const supersede = Effect.fn("PrReviewService.supersede")(function* (
 			orgId: OrgId,
 			repo: VcsRepo,
 			number: number,
-
-			/** The head whose review stays; `null` ends every review in flight, whatever it read. */
-			headSha: GitCommitSha | null,
 			nowMs: number,
 		) {
+			// From an active state only, like completion: whichever moves the row first owns its comment,
+			// so a summary published meanwhile is never deleted.
 			const rows = yield* dbExecute((db) =>
 				db.run(
-					PG.from(PrReviews)
-						.select("id", "sessionId", "headSha")
-						.where(($) => [
-							$.orgId.eq(orgId),
-							$.repositoryId.eq(repo.id),
-							$.number.eq(number),
-							$.status.in_("queued", "running"),
-						]),
-				),
-			)
-			const claimedResults = yield* Effect.forEach(
-				Arr.filter(rows, (row) => headSha === null || row.headSha !== headSha),
-				(row) =>
-					Effect.gen(function* () {
-						if (row.sessionId !== null && chatSessions !== undefined) {
-							const stub = chatSessions.session(row.sessionId)
-							yield* stub.abort("superseded").pipe(
-								Effect.catchCauseFilter(nonInterruptCause, (cause) =>
-									Effect.logWarning("Could not abort a superseded review turn").pipe(
-										Effect.annotateLogs({
-											reviewId: row.id,
-											cause: summarizeCause(cause),
-										}),
-									),
-								),
-							)
-						}
-						// From an active state only, like completion: whichever moves the row first owns
-						// its comment, so a summary published meanwhile is never deleted.
-						const claimed = yield* updateWhere(orgId, row.id, ACTIVE_STATUSES, {
+					PG.update(PrReviews)
+						.set({
 							status: "skipped",
 							skipReason: "superseded",
 							finishedAt: nowMs,
 							updatedAt: nowMs,
 						})
-						if (!claimed) return false
-						// Its comment would otherwise say it is reviewing forever: drop it, and skip the check.
-						yield* postReviewStatus(orgId, row.id, repo, number, {
-							kind: "superseded",
-							headSha: row.headSha,
-						})
-						return true
-					}),
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.repositoryId.eq(repo.id),
+							$.number.eq(number),
+							$.status.in_(...ACTIVE_STATUSES),
+						])
+						.returning("id", "sessionId", "headSha"),
+				),
 			)
-			return Arr.filter(claimedResults, Boolean).length
+			yield* Effect.forEach(rows, (row) => settleSuperseded(orgId, repo, number, row), {
+				discard: true,
+			})
 		})
 
 		const skip = (reason: PrReviewSkipReason): PrReviewTriggerOutcome => ({
@@ -198,9 +261,8 @@ export const makeReviewAdmission = (options: {
 		/**
 		 * A failed row for this head, reclaimed for another attempt.
 		 *
-		 * The unique index means a redelivery of a head that failed to start (or whose turn died)
-		 * conflicts with the failed row, and the row's own error message promises a retry. The
-		 * conditional update is the claim: two deliveries racing here reclaim it once.
+		 * The row's own error message promises a retry. The conditional update is the claim: two
+		 * deliveries racing here reclaim it once.
 		 */
 		const reclaimFailed = Effect.fn("PrReviewService.reclaimFailed")(function* (
 			orgId: OrgId,
@@ -211,47 +273,144 @@ export const makeReviewAdmission = (options: {
 			/** The base this attempt reads against, which may differ from the earlier attempt's. */
 			baseSha: GitCommitSha | null,
 			nowMs: number,
-			statuses: ReadonlyArray<PrReviewStatus> = ["failed"],
 		) {
 			const rows = yield* dbExecute((db) =>
 				db.run(
 					PG.update(PrReviews)
-						.set(($) => ({
-							status: "queued",
-							// An approval is asked for the base a review read, so the row follows this attempt's.
-							baseSha,
-							error: null,
-							// A reclaimed skipped or completed row must not carry its old outcome forward.
-							skipReason: null,
-							publishError: null,
-							// A finished review asked for again is a new review, so it gets a new comment;
-							// a failed one retries in place and replaces its own failure notice.
-							commentAttempt: PG.caseWhen(
-								[[$.status.in_("completed", "skipped"), $.commentAttempt.add(1)]],
-								$.commentAttempt,
-							),
-							reportJson: null,
-							score: null,
-							// The new review reads production again and earns its own post-merge look.
-							telemetryJson: null,
-							postMergeStatus: null,
-							postMergeAfter: null,
-							postMergeJson: null,
-							startedAt: null,
-							finishedAt: null,
-							updatedAt: nowMs,
-						}))
+						// It retries in place, so its comment replaces its own failure notice.
+						.set(freshAttempt(baseSha, nowMs))
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.repositoryId.eq(repositoryId),
 							$.number.eq(number),
 							$.headSha.eq(headSha),
-							$.status.in_(...statuses),
+							$.status.eq("failed"),
 						])
 						.returning("id"),
 				),
 			)
 			return rows[0]?.id
+		})
+
+		/**
+		 * Decide whether this head gets a review, and reserve it. One admission per repository at a
+		 * time, so two pull requests never both take the day's last slot.
+		 */
+		const admit = Effect.fn("PrReviewService.admit")(function* (input: {
+			readonly orgId: OrgId
+			readonly repo: VcsRepo
+			readonly job: PullRequestEventJob
+			readonly headSha: GitCommitSha
+			readonly requested: boolean
+			readonly dailyLimit: number | undefined
+			readonly nowMs: number
+		}) {
+			const { orgId, repo, job, headSha, requested, dailyLimit, nowMs } = input
+			const baseSha = job.baseSha ?? null
+			return yield* dbExecute((db) =>
+				db.transaction(
+					Effect.gen(function* () {
+						yield* lockAdmissions(db, orgId, repo.id)
+						const [existing] = yield* db.run(
+							PG.from(PrReviews)
+								.select("id", "status", "startedAt")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.repositoryId.eq(repo.id),
+									$.number.eq(job.number),
+									$.headSha.eq(headSha),
+								])
+								.limit(1)
+								.forUpdate(),
+						)
+						if (existing?.status === "queued" || existing?.status === "running")
+							return { _tag: "Active", reviewId: existing.id } as const
+						// A failed review is retried in place, which its own error message promises. One that ran
+						// is never refused, though it counts again; one that never ran gave its slot back.
+						const retry = existing?.status === "failed"
+						// Asked for by name, a head already reviewed is reviewed again. Reopening gives a head
+						// whose review the close cancelled its first one.
+						const restart =
+							existing !== undefined &&
+							(requested || (job.action === "reopened" && neverStarted(existing)))
+						if (existing !== undefined && !retry && !restart)
+							return { _tag: "Duplicate" } as const
+
+						// This head replaces the pull request's other reviews, and takes the slot of one still
+						// waiting. Decided here: a later look could end the review of a head newer than this one.
+						const replaced = yield* db.run(
+							PG.from(PrReviews)
+								.select("id", "sessionId", "headSha")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.repositoryId.eq(repo.id),
+									$.number.eq(job.number),
+									$.headSha.neq(headSha),
+									$.status.in_(...ACTIVE_STATUSES),
+								])
+								.forUpdate(),
+						)
+						const replacedIds = Arr.map(replaced, (row) => row.id)
+						const hasSlot = retry && existing.startedAt !== null
+						if (
+							dailyLimit !== undefined &&
+							!hasSlot &&
+							(yield* spentToday(db, orgId, repo.id, job.number, nowMs)) >= dailyLimit
+						)
+							return { _tag: "Quota" } as const
+						if (Arr.isReadonlyArrayNonEmpty(replacedIds))
+							yield* db.run(
+								PG.update(PrReviews)
+									.set({
+										status: "skipped",
+										skipReason: "superseded",
+										finishedAt: nowMs,
+										updatedAt: nowMs,
+									})
+									.where(($) => [$.orgId.eq(orgId), $.id.in_(...replacedIds)]),
+							)
+
+						if (existing !== undefined) {
+							yield* db.run(
+								PG.update(PrReviews)
+									.set(($) => ({
+										...freshAttempt(baseSha, nowMs),
+										// A review that ran and is asked for again is a new one, with its own comment.
+										...(retry || neverStarted(existing)
+											? undefined
+											: { commentAttempt: $.commentAttempt.add(1) }),
+									}))
+									.where(($) => [$.orgId.eq(orgId), $.id.eq(existing.id)]),
+							)
+							return { _tag: "Reclaimed", reviewId: existing.id, replaced } as const
+						}
+						const reviewId = newReviewId()
+						const inserted = yield* db.run(
+							PG.insertInto(PrReviews)
+								.values({
+									id: reviewId,
+									orgId,
+									repositoryId: repo.id,
+									number: job.number,
+									headSha,
+									baseSha,
+									url: job.url,
+									title: job.title,
+									authorLogin: job.authorLogin,
+									status: "queued",
+									sessionId: prReviewSessionId(orgId, reviewId),
+									createdAt: nowMs,
+									updatedAt: nowMs,
+								})
+								.onConflictDoNothing({ target: ["repositoryId", "number", "headSha"] })
+								.returning("id"),
+						)
+						return inserted.length === 0
+							? ({ _tag: "Duplicate" } as const)
+							: ({ _tag: "Inserted", reviewId, replaced } as const)
+					}),
+				),
+			)
 		})
 
 		/**
@@ -267,8 +426,10 @@ export const makeReviewAdmission = (options: {
 			readonly superseded: number
 			readonly nowMs: number
 			readonly config: PrReviewRepositoryConfig
+			/** Whether its admission holds one of today's slots; without one the limit is asked again. */
+			readonly hasSlot: boolean
 		}) {
-			const { orgId, reviewId, repo, job, headSha, superseded, nowMs, config } = input
+			const { orgId, reviewId, repo, job, headSha, superseded, nowMs, config, hasSlot } = input
 			const sessionId = prReviewSessionId(orgId, reviewId)
 			const annotate = (outcome: string, extra?: Record<string, string | number | boolean>) =>
 				Effect.annotateCurrentSpan({
@@ -361,17 +522,141 @@ export const makeReviewAdmission = (options: {
 			})
 			// Claim the row as `running` before starting the turn so a concurrent PR close
 			// (which cancels only `queued` rows) cannot mark an in-flight kickoff `superseded`.
-			const claimedStart = yield* updateWhere(orgId, reviewId, ["queued"], {
-				status: "running",
-				startedAt: nowMs,
-				updatedAt: nowMs,
-			})
-			if (!claimedStart) {
+			const started = yield* dbExecute((db) =>
+				db.transaction(
+					Effect.gen(function* () {
+						yield* lockAdmissions(db, orgId, repo.id)
+						// Before the review, in the order a purge takes them; a purged repository counts nothing.
+						const parent = yield* db.run(
+							PG.from(VcsRepositories)
+								.select("id")
+								.where(($) => [$.orgId.eq(orgId), $.id.eq(repo.id)])
+								.forShare(),
+						)
+						if (
+							config.dailyLimit !== undefined &&
+							!hasSlot &&
+							(yield* spentToday(db, orgId, repo.id, job.number, nowMs)) >= config.dailyLimit
+						) {
+							const refused = yield* db.run(
+								PG.update(PrReviews)
+									.set({
+										status: "skipped",
+										skipReason: "quota",
+										finishedAt: nowMs,
+										updatedAt: nowMs,
+									})
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.id.eq(reviewId),
+										$.status.eq("queued"),
+									])
+									.returning("id"),
+							)
+							return refused.length === 0 ? undefined : ("quota" as const)
+						}
+						const [claimed] = yield* db.run(
+							PG.update(PrReviews)
+								.set({ status: "running", startedAt: nowMs, updatedAt: nowMs })
+								.where(($) => [$.orgId.eq(orgId), $.id.eq(reviewId), $.status.eq("queued")])
+								.returning("commentAttempt"),
+						)
+						if (claimed !== undefined && parent.length > 0)
+							yield* db.run(
+								PG.insertInto(VcsRepositoryPrActivity)
+									.values({
+										orgId,
+										repositoryId: repo.id,
+										day: utcDayStart(nowMs),
+										reviewsStarted: 1,
+									})
+									.onConflictDoUpdate({
+										target: ["repositoryId", "day"],
+										set: ($) => ({ reviewsStarted: $.reviewsStarted.add(1) }),
+									}),
+							)
+						return claimed
+					}),
+				),
+			)
+			if (started === undefined) {
 				yield* annotate("skipped", { "maple.pr_review.skip_reason": "superseded" })
 				return skip("superseded")
 			}
+			if (started === "quota") {
+				yield* annotate("skipped", {
+					"maple.pr_review.skip_reason": "quota",
+					"maple.pr_review.repository_limit": config.dailyLimit ?? 0,
+				})
+				return skip("quota")
+			}
+			const attempt = started.commentAttempt
+			// Whether this start still owns the row. An unreadable row goes on: the turn's own check
+			// refuses a review that is no longer active.
+			const ownership = dbExecute((db) =>
+				db.run(
+					PG.from(PrReviews)
+						.select("status", "commentAttempt")
+						.where(($) => [$.orgId.eq(orgId), $.id.eq(reviewId)])
+						.limit(1),
+				),
+			).pipe(
+				Effect.map(([row]) =>
+					row?.commentAttempt !== attempt
+						? ("restarted" as const)
+						: row.status === "skipped"
+							? ("superseded" as const)
+							: ("ours" as const),
+				),
+				Effect.orElseSucceed(() => "ours" as const),
+			)
+			// No turn ran, so the day gets its slot back; failing to say so only costs that slot.
+			const returnSlot = dbExecute((db) =>
+				db.run(
+					PG.update(VcsRepositoryPrActivity)
+						.set(($) => ({ reviewsStarted: $.reviewsStarted.sub(1) }))
+						.where(($) => [
+							$.repositoryId.eq(repo.id),
+							$.day.eq(utcDayStart(nowMs)),
+							$.reviewsStarted.gt(0),
+						]),
+				),
+			).pipe(
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+					Effect.logWarning("[PrReview] could not return an unused daily review").pipe(
+						Effect.annotateLogs({ orgId, reviewId, cause: summarizeCause(cause) }),
+					),
+				),
+			)
+			const giveUp = Effect.fnUntraced(function* (lostTo: "restarted" | "superseded") {
+				// The starting notice may have landed after the newer head's: say again that this ended.
+				// Asked for again meanwhile, the head's check belongs to that newer attempt.
+				if (lostTo === "superseded")
+					yield* postReviewStatus(
+						orgId,
+						reviewId,
+						repo,
+						job.number,
+						{ kind: "superseded", headSha },
+						attempt,
+					)
+				yield* annotate("skipped", { "maple.pr_review.skip_reason": "superseded" })
+				return skip("superseded")
+			})
 			// Before the turn, so a fast turn's finished summary is never overwritten by this notice.
-			yield* postReviewStatus(orgId, reviewId, repo, job.number, { kind: "reviewing", headSha })
+			yield* postReviewStatus(
+				orgId,
+				reviewId,
+				repo,
+				job.number,
+				{ kind: "reviewing", headSha },
+				attempt,
+			)
+			const beforeTurn = yield* ownership
+			if (beforeTurn !== "ours") {
+				yield* returnSlot
+				return yield* giveUp(beforeTurn)
+			}
 			const claimed = yield* Effect.exit(
 				stub.beginTurn({
 					sessionId,
@@ -392,9 +677,14 @@ export const makeReviewAdmission = (options: {
 						Effect.annotateLogs({ orgId, reviewId, error: summarizeCause(claimed.cause) }),
 					)
 				}
+				yield* returnSlot
+				const afterFailure = yield* ownership
+				if (afterFailure !== "ours") return yield* giveUp(afterFailure)
 				const failed = yield* updateWhere(orgId, reviewId, ACTIVE_STATUSES, {
 					status: "failed",
 					error: START_FAILED_ERROR,
+					// No turn ran, so closing and reopening the pull request still earns its first review.
+					startedAt: null,
 					finishedAt: nowMs,
 					updatedAt: nowMs,
 				}).pipe(Effect.retry({ schedule: Schedule.exponential("200 millis"), times: 2 }))
@@ -407,6 +697,12 @@ export const makeReviewAdmission = (options: {
 					})
 				yield* annotate("failed")
 				return { reviewId, outcome: "failed" as const }
+			}
+			// Superseded while the turn was being claimed: the newer head's abort found nothing to stop.
+			const afterClaim = yield* ownership
+			if (afterClaim !== "ours") {
+				yield* abortTurn(reviewId, sessionId)
+				return yield* giveUp(afterClaim)
 			}
 			yield* annotate("started", { "maple.pr_review.superseded": superseded })
 			return { reviewId, outcome: "started" as const }
@@ -509,7 +805,7 @@ export const makeReviewAdmission = (options: {
 						// A review still running read the diff against the old base: it ends here, so
 						// what it found cannot approve the pull request as it now stands.
 						const editedAt = yield* Clock.currentTimeMillis
-						yield* supersede(orgId, edited.value, job.number, null, editedAt)
+						yield* supersede(orgId, edited.value, job.number, editedAt)
 						yield* withdrawApprovals(
 							orgId,
 							edited.value,
@@ -577,7 +873,7 @@ export const makeReviewAdmission = (options: {
 				const queued = yield* dbExecute((db) =>
 					db.run(
 						PG.from(PrReviews)
-							.select("id", "title", "authorLogin")
+							.select("id", "title", "authorLogin", "updatedAt")
 							.where(($) => [
 								$.orgId.eq(orgId),
 								$.repositoryId.eq(repo.id),
@@ -589,6 +885,8 @@ export const makeReviewAdmission = (options: {
 					),
 				)
 				let reviewId = queued[0]?.id
+				// Queued on an earlier day, or failed before it ran: neither holds one of today's slots.
+				const hasSlot = (queued[0]?.updatedAt ?? 0) >= utcDayStart(nowMs)
 				let storedTitle = queued[0]?.title ?? null
 				let storedAuthor = queued[0]?.authorLogin ?? null
 				if (reviewId === undefined) {
@@ -632,7 +930,6 @@ export const makeReviewAdmission = (options: {
 								headSha,
 								job.baseSha ?? null,
 								nowMs,
-								["failed"],
 							)
 							storedTitle = failedRow.title
 							storedAuthor = failedRow.authorLogin
@@ -671,6 +968,22 @@ export const makeReviewAdmission = (options: {
 							),
 						),
 					)
+					// A newer push already moved the pull request on: its own review reads that head.
+					if (Option.isSome(fetched) && fetched.value.headSha !== headSha) {
+						const ended = yield* updateWhere(orgId, reviewId, ["queued"], {
+							status: "skipped",
+							skipReason: "superseded",
+							finishedAt: nowMs,
+							updatedAt: nowMs,
+						})
+						if (ended)
+							yield* postReviewStatus(orgId, reviewId, repo, job.number, {
+								kind: "superseded",
+								headSha,
+							})
+						yield* annotate("skipped", { "maple.pr_review.skip_reason": "superseded" })
+						return skip("superseded")
+					}
 					if (Option.isSome(fetched)) {
 						hydratedBody = fetched.value.body
 						hydratedTitle = hydratedTitle ?? fetched.value.title
@@ -692,6 +1005,7 @@ export const makeReviewAdmission = (options: {
 					superseded: 0,
 					nowMs,
 					config,
+					hasSlot,
 				})
 			}
 			if (job.authorLogin !== null && BOT_AUTHOR.test(job.authorLogin) && !requested) {
@@ -751,11 +1065,11 @@ export const makeReviewAdmission = (options: {
 			if (automaticLimit !== undefined && !requested) {
 				const limit = automaticLimit
 				// A head that already has a row is a redelivery or a retry, handled below; pausing
-				// it would overwrite that review's own check.
-				const existingHead = yield* dbExecute((db) =>
+				// it would overwrite that review's own check. Reopening one that never ran is a new review.
+				const [existingHead] = yield* dbExecute((db) =>
 					db.run(
 						PG.from(PrReviews)
-							.select("id")
+							.select("status", "startedAt")
 							.where(($) => [
 								$.orgId.eq(orgId),
 								$.repositoryId.eq(repo.id),
@@ -779,7 +1093,9 @@ export const makeReviewAdmission = (options: {
 							]),
 					),
 				)
-				if (existingHead[0] === undefined && (earlier[0]?.total ?? 0) >= limit) {
+				const firstReview =
+					existingHead === undefined || (job.action === "reopened" && neverStarted(existingHead))
+				if (firstReview && (earlier[0]?.total ?? 0) >= limit) {
 					yield* postPausedCheck(orgId, repo, headSha, limit, outsideAuthor)
 					yield* annotate("skipped", {
 						"maple.pr_review.skip_reason": "automatic_limit",
@@ -788,154 +1104,42 @@ export const makeReviewAdmission = (options: {
 					return skip("automatic_limit")
 				}
 			}
-			const handleExistingRow = (
-				existingSuperseded?: number,
-				options?: { readonly allowRestart?: boolean },
-			) =>
-				Effect.gen(function* () {
-					// A row already exists for this head. A failed one is retried in place, which is what
-					// its own error message promises; anything else is a genuine duplicate.
-					// Asked for by name, a head already reviewed is reviewed again.
-					const allowRestart = options?.allowRestart ?? requested
-					const reclaimed = yield* reclaimFailed(
-						orgId,
-						repo.id,
-						job.number,
-						headSha,
-						job.baseSha ?? null,
-						nowMs,
-						allowRestart ? ["failed", "completed", "skipped"] : ["failed"],
-					)
-					if (reclaimed === undefined) {
-						// Asked for while this head's review is queued (the push debounce) or running: that
-						// review is the one asked for, so it is not a failure.
-						if (requested) {
-							const active = yield* dbExecute((db) =>
-								db.run(
-									PG.from(PrReviews)
-										.select("id")
-										.where(($) => [
-											$.orgId.eq(orgId),
-											$.repositoryId.eq(repo.id),
-											$.number.eq(job.number),
-											$.headSha.eq(headSha),
-											$.status.in_(...ACTIVE_STATUSES),
-										])
-										.limit(1),
-								),
-							)
-							if (active[0] !== undefined) {
-								yield* annotate("started", { "maple.pr_review.id": active[0].id })
-								return { reviewId: active[0].id, outcome: "started" as const }
-							}
-						}
-						yield* annotate("skipped", { "maple.pr_review.skip_reason": "duplicate" })
-						return skip("duplicate")
-					}
-					const supersededCount =
-						existingSuperseded ?? (yield* supersede(orgId, repo, job.number, headSha, nowMs))
-					yield* annotate("retrying", { "maple.pr_review.id": reclaimed })
-					return yield* start({
-						orgId,
-						reviewId: reclaimed,
-						repo,
-						job,
-						headSha,
-						superseded: supersededCount,
-						nowMs,
-						config,
-					})
+			const admission = yield* admit({
+				orgId,
+				repo,
+				job,
+				headSha,
+				requested,
+				dailyLimit: config.dailyLimit,
+				nowMs,
+			})
+			// Asked for while this head's review is queued (the push debounce) or running: that
+			// review is the one asked for, so it is not a failure.
+			if (admission._tag === "Active" && requested) {
+				yield* annotate("started", { "maple.pr_review.id": admission.reviewId })
+				return { reviewId: admission.reviewId, outcome: "started" as const }
+			}
+			if (admission._tag === "Active" || admission._tag === "Duplicate") {
+				yield* annotate("skipped", { "maple.pr_review.skip_reason": "duplicate" })
+				return skip("duplicate")
+			}
+			if (admission._tag === "Quota") {
+				yield* annotate("skipped", {
+					"maple.pr_review.skip_reason": "quota",
+					"maple.pr_review.repository_limit": config.dailyLimit ?? 0,
 				})
-
-			// Check for an existing row for this head before enforcing `dailyLimit` on new admissions:
-			// a genuine duplicate (`queued`/`running`, or non-requested `completed`/`skipped`) or a
-			// `failed` in-place retry bypasses `dailyLimit`. Explicitly requested restarts of a
-			// `completed` or `skipped` head must pass `dailyLimit` first so repeated `@maple review`
-			// commands cannot bypass the repository's daily cap.
-			const existingForHead = yield* dbExecute((db) =>
-				db.run(
-					PG.from(PrReviews)
-						.select("id", "status")
-						.where(($) => [
-							$.orgId.eq(orgId),
-							$.repositoryId.eq(repo.id),
-							$.number.eq(job.number),
-							$.headSha.eq(headSha),
-						])
-						.limit(1),
-				),
+				return skip("quota")
+			}
+			const { reviewId } = admission
+			yield* Effect.forEach(
+				admission.replaced,
+				(row) => settleSuperseded(orgId, repo, job.number, row),
+				{ discard: true },
 			)
-			const existingRow = existingForHead[0]
-			const isRequestedRestart =
-				existingRow !== undefined &&
-				requested &&
-				(existingRow.status === "completed" || existingRow.status === "skipped")
-			if (existingRow !== undefined && !isRequestedRestart) {
-				// Never reclaim `completed`/`skipped` before the daily-limit check: if a `running`
-				// row finished concurrently, fall through to `dailyLimit` for requested restarts.
-				const outcome = yield* handleExistingRow(undefined, { allowRestart: false })
-				if (!(requested && outcome.outcome === "skipped" && outcome.skipReason === "duplicate")) {
-					return outcome
-				}
-			}
-
-			if (config.dailyLimit !== undefined) {
-				const repoToday = yield* dbExecute((db) =>
-					db.run(
-						PG.from(PrReviews)
-							.select(() => ({ total: PG.count() }))
-							.where(($) => [
-								$.orgId.eq(orgId),
-								$.repositoryId.eq(repo.id),
-								// Never-started superseded rows (`skipped` with `startedAt IS NULL`)
-								// do not spend quota; once a review actually started (`startedAt` set),
-								// superseding it mid-run still counts toward the daily cap.
-								PG.or($.status.neq("skipped"), $.startedAt.isNotNull()),
-								$.createdAt.gte(utcDayStart(nowMs)),
-							]),
-					),
-				)
-				if ((repoToday[0]?.total ?? 0) >= config.dailyLimit) {
-					yield* annotate("skipped", {
-						"maple.pr_review.skip_reason": "quota",
-						"maple.pr_review.repository_limit": config.dailyLimit,
-					})
-					return skip("quota")
-				}
-			}
-
-			if (existingRow !== undefined) {
-				return yield* handleExistingRow(undefined, { allowRestart: requested })
-			}
-
-			const superseded = yield* supersede(orgId, repo, job.number, headSha, nowMs)
-
-			const reviewId = newReviewId()
-			// `onConflictDoNothing` on the (repo, number, head) index: a redelivery of the same
-			// head is a duplicate, and so is a `synchronize` that carries the head we already have.
-			const inserted = yield* dbExecute((db) =>
-				db.run(
-					PG.insertInto(PrReviews)
-						.values({
-							id: reviewId,
-							orgId,
-							repositoryId: repo.id,
-							number: job.number,
-							headSha,
-							baseSha: job.baseSha ?? null,
-							url: job.url,
-							title: job.title,
-							authorLogin: job.authorLogin,
-							status: "queued",
-							sessionId: prReviewSessionId(orgId, reviewId),
-							createdAt: nowMs,
-							updatedAt: nowMs,
-						})
-						.onConflictDoNothing({ target: ["repositoryId", "number", "headSha"] })
-						.returning("id"),
-				),
-			)
-			if (inserted.length > 0) {
+			const superseded = admission.replaced.length
+			if (admission._tag === "Reclaimed") {
+				yield* annotate("retrying", { "maple.pr_review.id": reviewId })
+			} else {
 				if (job.action === "synchronize" && !requested) {
 					const apiCluster = yield* Effect.serviceOption(ApiClusterWake)
 					if (Option.isSome(apiCluster)) {
@@ -977,9 +1181,18 @@ export const makeReviewAdmission = (options: {
 						}
 					}
 				}
-				return yield* start({ orgId, reviewId, repo, job, headSha, superseded, nowMs, config })
 			}
-			return yield* handleExistingRow(superseded)
+			return yield* start({
+				orgId,
+				reviewId,
+				repo,
+				job,
+				headSha,
+				superseded,
+				nowMs,
+				config,
+				hasSlot: true,
+			})
 		})
 
 		const onPullRequestEvent: PrReviewServiceApi["onPullRequestEvent"] = (orgId, job) =>

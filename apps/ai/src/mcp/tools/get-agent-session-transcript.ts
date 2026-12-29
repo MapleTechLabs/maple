@@ -453,6 +453,8 @@ const turnSummary = (turn: SessionTurn, sessionStartMs: number): Output["turns"]
 	}
 }
 
+const MAX_OFFSET = 50_000
+
 export function registerGetAgentSessionTranscriptTool(server: McpToolRegistrar) {
 	server.define({
 		name: "get_agent_session_transcript",
@@ -480,7 +482,7 @@ export function registerGetAgentSessionTranscriptTool(server: McpToolRegistrar) 
 				description: "Characters kept of each message, argument and result",
 			}),
 			limit: P.limit({ default: 120, max: 500, noun: "steps" }),
-			offset: P.offset({ max: 50_000 }),
+			offset: P.offset({ max: MAX_OFFSET }),
 		}),
 		untrustedOutput: true,
 		hints: { readOnly: true },
@@ -599,7 +601,7 @@ export function registerGetAgentSessionTranscriptTool(server: McpToolRegistrar) 
 						limit,
 						hasMore,
 						total: rows.length,
-						...(hasMore ? { nextOffset: Num.sum(offset, page.length) } : undefined),
+						...P.nextOffset({ offset, shown: page.length, hasMore, max: MAX_OFFSET }),
 					},
 					capture: { capturedCalls, llmCalls: llmSpans.length },
 					...Option.match(Option.fromUndefinedOr(firstFailure), {
@@ -847,6 +849,7 @@ function renderTranscript(output: Output): ToolDoc {
 				}
 			: undefined),
 		blocks,
+		notices: P.pageLimitNotices(output.pagination, "with turn, failed_only or search"),
 		...(output.pagination.nextOffset === undefined
 			? undefined
 			: {
