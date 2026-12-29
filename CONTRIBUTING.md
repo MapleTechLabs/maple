@@ -26,6 +26,10 @@ mise trust
 mise run setup   # installs tools, bun deps, copies .env.example → .env.local, portless CA
 ```
 
+mise trusts a config by path, so review `mise.toml` and run `mise trust` again in each new git worktree.
+Until then every tool that resolves to a mise shim (`timeout`, for example) fails with
+`mise ERROR error parsing config file` before it runs.
+
 Without mise, the same steps manually:
 
 ```bash
