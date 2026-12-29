@@ -6,6 +6,7 @@ import { daysOf } from "../preview-model"
 import { component, componentId } from "../model/shared/test-pages"
 
 import { groupPickerItems, groupPickerValue, groupsOf } from "../shared/GroupPicker"
+import { PickerMessage } from "../shared/picker"
 
 import { DeleteEditorComponent, SaveEditorComponent } from "./commands-writes"
 import {
@@ -70,6 +71,20 @@ describe("a component under Settings > Monitors", () => {
 		expect(s.subscriptions).toContain("blocking:false")
 		s.send(Msg.ChangedComponentField({ field: "name", value: "Payments API" }))
 		expect(s.subscriptions).toContain("blocking:true")
+	})
+
+	it("leaving the page asks about a component picked or a URL typed in the Add sheet", () => {
+		const step = (message: PickerMessage) => Msg.GotAddPickerMessage({ message })
+		const s = entered(MONITORS).send(Msg.ClickedAddComponent())
+		expect(s.subscriptions).toContain("blocking:false")
+		s.send(step(PickerMessage.ChangedUrl({ value: "acme.com" })))
+		expect(s.subscriptions).toContain("blocking:true")
+		s.send(step(PickerMessage.ClickedCancelUrl())).send(step(PickerMessage.ClickedAddManual()))
+		expect(s.subscriptions).toContain("blocking:false")
+		s.send(step(PickerMessage.ChangedRowName({ key: "c:1", value: "Payments" })))
+		expect(s.subscriptions).toContain("blocking:true")
+		s.send(Msg.RequestedCloseSheet())
+		expect(s.subscriptions).toContain("blocking:false")
 	})
 
 	it("Escape closes the panel, and with unsaved edits asks first", () => {

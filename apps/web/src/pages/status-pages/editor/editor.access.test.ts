@@ -95,6 +95,18 @@ describe("who can view", () => {
 		expect.soft(s.subscriptions).toContain("blocking:false")
 	})
 
+	it("leaving during an access save asks while a part of it is still waiting", () => {
+		const s = entered(BASIC)
+			.send(Msg.PickedVisibility({ visibility: "password" }))
+			.send(Msg.ChangedPassword({ value: "correct horse battery" }))
+			.send(Msg.ClickedSaveAccess())
+		expect(s.model.accessAction).toBe("password")
+		expect(s.subscriptions).toContain("blocking:true")
+		s.resolve(SetEditorPassword, Msg.SucceededAccessChange({ action: "password", page: statusPage() }))
+		expect(s.model.accessAction).toBe("visibility")
+		expect(s.subscriptions).toContain("blocking:false")
+	})
+
 	it("leaving during a save asks only about what was typed since", () => {
 		const s = served()
 			.send(Msg.ChangedSetting({ field: "slug", value: "sent" }))

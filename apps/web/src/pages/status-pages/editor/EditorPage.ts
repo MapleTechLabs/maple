@@ -51,8 +51,8 @@ import {
 	SetEditorCustomDomain,
 	SetEditorPassword,
 } from "./commands-writes"
-import { isAccessDirty } from "./access"
-import { editsAtRisk, unsavedOrder } from "./components"
+import { isAccessAtRisk } from "./access"
+import { editsAtRisk, isAddAtRisk, unsavedOrder } from "./components"
 import { EditorDef, type EditorImpl } from "./def"
 import { isCustomDomainDirty, isJsonDirty } from "./domain-json"
 import { hasUnsentText } from "./incidents"
@@ -70,7 +70,8 @@ const hasUnsavedSettings = (c: Ctx): boolean =>
 	isCustomDomainDirty(c) ||
 	isJsonDirty(c) ||
 	isSettingsAtRisk(c) ||
-	isAccessDirty(c) ||
+	isAccessAtRisk(c) ||
+	isAddAtRisk(c) ||
 	Option.isSome(editsAtRisk(c)) ||
 	(!c.model.isSavingOrder && Option.isSome(unsavedOrder(c)))
 

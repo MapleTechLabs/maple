@@ -377,6 +377,12 @@ export const openAdd = (c: Ctx): Out => {
 const isAddSession = (c: Ctx, session: number): boolean =>
 	c.model.panel?._tag === "Add" && c.model.panel.session === session
 
+/** The Add sheet holds picked components or a typed URL, and no request is adding them. */
+export const isAddAtRisk = (c: Ctx): boolean =>
+	c.model.panel?._tag === "Add" &&
+	!c.model.isAddingComponents &&
+	(draftComponents(c.model.addPicker).length > 0 || Str.trim(c.model.addPicker.url) !== "")
+
 export const addPickerStep = (c: Ctx, message: PickerMessage): Out => {
 	const step = updatePicker(c.model.addPicker, message)
 	return Option.match(step.createMonitor, {
