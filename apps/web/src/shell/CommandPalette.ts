@@ -22,9 +22,10 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { ServiceDot } from "@maple/views/kit/Values"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { LastApiTrace, RecordLastApiTrace } from "../platform/last-api-trace"
+import { ReadPaletteResources } from "../queries/palette"
 import { NavAudience } from "../root/shell/nav"
 import {
 	type Glyph,
@@ -212,13 +213,27 @@ export const PaletteDialog = <M, R = never>(
 			DialogPortal(h, dialog, { ariaLabel: "Command palette" })?.children(...body(true)) ?? h.text(""),
 	})
 
+/** Enough typed to look a name up; a pasted trace ID is not a name. */
+const isNameQuery = (query: string): boolean =>
+	Str.trim(query).length > 1 && Option.isNone(traceEntryFor(query))
+
 const PaletteDef = Html.component({
 	name: "CommandPalette",
 	props: PaletteProps,
 	model: Schema.Struct({ query: Schema.String }),
 	message: PaletteMessage,
 	events: PaletteEvents,
-	queries: { services: { query: ReadPaletteServices, args: ({ props }) => ({ orgId: props.orgId }) } },
+	queries: {
+		services: { query: ReadPaletteServices, args: ({ props }) => ({ orgId: props.orgId }) },
+		// Browsing lists none of these, so nothing is read until something is typed.
+		resources: {
+			query: ReadPaletteResources,
+			args: ({ props, model }) =>
+				props.audience === "operator" && isNameQuery(model.query)
+					? { orgId: props.orgId }
+					: undefined,
+		},
+	},
 })
 
 type Queries = Parameters<Parameters<typeof PaletteDef.view>[0]>[0]["queries"]
@@ -226,8 +241,12 @@ type Queries = Parameters<Parameters<typeof PaletteDef.view>[0]>[0]["queries"]
 const serviceNamesOf = (services: Queries["services"]): ReadonlyArray<string> =>
 	AsyncResult.isSuccess(services) ? Arr.map(services.value.data, (item) => item.name) : []
 
-const readsOf = (services: Queries["services"]): Reads =>
-	AsyncResult.isSuccess(services) ? "ready" : AsyncResult.isFailure(services) ? "failed" : "loading"
+const readsOf = ({ services, resources }: Queries, query: string): Reads =>
+	AsyncResult.isInitial(services) || (isNameQuery(query) && AsyncResult.isInitial(resources))
+		? "loading"
+		: AsyncResult.isFailure(services)
+			? "failed"
+			: "ready"
 
 const contextOf = (props: PaletteProps): Context => ({
 	dashboards: props.dashboards,
@@ -236,10 +255,20 @@ const contextOf = (props: PaletteProps): Context => ({
 	lastApiTrace: props.lastApiTrace ?? null,
 })
 
+const resourcesOf = (resources: Queries["resources"]) =>
+	AsyncResult.isSuccess(resources) ? resources.value : undefined
+
 /** The entry behind a row's id. A pasted trace ID's row comes from the query, not the list. */
-const entryOf = (props: PaletteProps, serviceNames: ReadonlyArray<string>, query: string, id: string) =>
+const entryOf = (props: PaletteProps, queries: Queries, query: string, id: string) =>
 	Arr.findFirst(
-		[...paletteEntries({ ...contextOf(props), serviceNames }), ...Option.toArray(traceEntryFor(query))],
+		[
+			...paletteEntries({
+				...contextOf(props),
+				serviceNames: serviceNamesOf(queries.services),
+				resources: resourcesOf(queries.resources),
+			}),
+			...Option.toArray(traceEntryFor(query)),
+		],
 		(entry) => entry.id === id,
 	)
 
@@ -249,7 +278,7 @@ export const CommandPaletteNoDeps = PaletteDef.make({
 		ChangedQuery: ($, { value }) => $.evolve({ query: value }),
 		// A pick: links navigate, actions run; either way the palette closes.
 		PickedEntry: ($, { id }) =>
-			Option.match(entryOf($.props, serviceNamesOf($.queries.services), $.model.query, id), {
+			Option.match(entryOf($.props, $.queries, $.model.query, id), {
 				onNone: () => $.model,
 				onSome: (entry) =>
 					$.emit(
@@ -260,7 +289,7 @@ export const CommandPaletteNoDeps = PaletteDef.make({
 			}),
 		// A link's own click navigates (the router follows it), so only the palette closes.
 		ClickedEntry: ($, { id }) =>
-			Option.match(entryOf($.props, serviceNamesOf($.queries.services), $.model.query, id), {
+			Option.match(entryOf($.props, $.queries, $.model.query, id), {
 				onNone: () => $.model,
 				onSome: (entry) =>
 					$.emit(
@@ -276,6 +305,7 @@ export const CommandPaletteNoDeps = PaletteDef.make({
 			...contextOf(h.props),
 			query: model.query,
 			serviceNames: serviceNamesOf(h.queries.services),
+			resources: resourcesOf(h.queries.resources),
 			visibleFlagged: h.props.visibleFlagged,
 			audience: h.props.audience,
 		})
@@ -308,7 +338,7 @@ export const CommandPaletteNoDeps = PaletteDef.make({
 					PaletteBody(h, palette, groups, {
 						isSearch: shown.isSearch,
 						query: model.query,
-						reads: h.props.audience === "operator" ? readsOf(h.queries.services) : "ready",
+						reads: h.props.audience === "operator" ? readsOf(h.queries, model.query) : "ready",
 						onClickItem: (id) => PaletteMessage.ClickedEntry({ id }),
 					}),
 				),
@@ -316,4 +346,6 @@ export const CommandPaletteNoDeps = PaletteDef.make({
 	},
 })
 
-export const CommandPalette = CommandPaletteNoDeps.pipe(Component.provide([ReadPaletteServices.layer]))
+export const CommandPalette = CommandPaletteNoDeps.pipe(
+	Component.provide([ReadPaletteServices.layer, ReadPaletteResources.layer]),
+)
