@@ -310,6 +310,28 @@ extension AlertIncidentEvent {
 	}
 }
 
+extension AlertDelivery {
+	/// What to say when a silence or the destination itself held this back, in
+	/// the web timeline's words; nil for one that was sent, failed or is on its
+	/// way. `status` calls a skipped delivery a success, so it cannot tell.
+	public var notSentLine: IncidentEventLine? {
+		let notice =
+			switch eventType {
+			case .resolve: "All-clear"
+			case .renotify: "Reminder"
+			case .trigger, .test: "Page"
+			}
+		switch deliveryStatus ?? status.rawValue {
+		case "skipped":
+			return .init(title: "\(notice) to \(destinationName) not sent", detail: providerMessage, tone: .neutral)
+		case "silenced":
+			return .init(title: "\(notice) to \(destinationName) held back by a silence", detail: nil, tone: .neutral)
+		default:
+			return nil
+		}
+	}
+}
+
 extension Sequence where Element == AlertIncidentEvent {
 	/// Whether an escalation step's page reached this person, on any channel. A
 	/// page that was skipped or never got through did not page anyone.

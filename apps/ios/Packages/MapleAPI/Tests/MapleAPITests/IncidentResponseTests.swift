@@ -74,6 +74,45 @@ private func event(_ overrides: [String: Any]) throws -> AlertIncidentEvent {
 	return try JSONDecoder().decode(AlertIncidentEvent.self, from: JSONSerialization.data(withJSONObject: json))
 }
 
+private func delivery(_ overrides: [String: Any]) throws -> AlertDelivery {
+	var json: [String: Any] = [
+		"id": "evt_2Nk8mXqPfR3yZ1aB4cD5eF",
+		"object": "alert_delivery",
+		"rule_id": "alrt_gU26thvJECdQvu54Ad9jiz",
+		"destination_id": "dest_oybbpTBhtSFGShMjjLiCrh",
+		"destination_name": "Payments on-call",
+		"destination_type": "chat",
+		"delivery_key": "inc:trigger",
+		"event_type": "trigger",
+		"attempt_number": 1,
+		"status": "success",
+		"scheduled_at": "2026-11-27T01:12:00.000Z",
+	]
+	json.merge(overrides) { _, new in new }
+	return try JSONDecoder().decode(AlertDelivery.self, from: JSONSerialization.data(withJSONObject: json))
+}
+
+@Suite("Deliveries that sent nothing")
+struct DeliveryNotSentTests {
+	@Test("A skipped delivery reads success on the wire, and still says nobody was told")
+	func skipped() throws {
+		let page = try delivery(["delivery_status": "skipped", "provider_message": "Reminders are off"]).notSentLine
+		#expect(page == .init(title: "Page to Payments on-call not sent", detail: "Reminders are off", tone: .neutral))
+		let reminder = try delivery(["delivery_status": "skipped", "event_type": "renotify"]).notSentLine
+		#expect(reminder?.title == "Reminder to Payments on-call not sent")
+		let silenced = try delivery(["status": "silenced", "event_type": "resolve"]).notSentLine
+		#expect(silenced?.title == "All-clear to Payments on-call held back by a silence")
+	}
+
+	@Test("One that was sent, failed or is on its way is not one of them")
+	func others() throws {
+		#expect(try delivery([:]).notSentLine == nil)
+		#expect(try delivery(["delivery_status": "success"]).notSentLine == nil)
+		#expect(try delivery(["status": "failed", "delivery_status": "failed"]).notSentLine == nil)
+		#expect(try delivery(["status": "queued", "delivery_status": "queued"]).notSentLine == nil)
+	}
+}
+
 @Suite("Incident response state")
 struct IncidentResponseStateTests {
 	@Test("An open incident with a waiting escalation says who is paged next and when")

@@ -414,7 +414,22 @@ struct IncidentTimeline: View {
 			)
 		)
 
-		let trigger = detail.deliveries.filter { $0.eventType == .trigger }
+		// A delivery a silence or its own destination held back notified nobody.
+		let sent = detail.deliveries.filter { $0.notSentLine == nil }
+		for delivery in detail.deliveries {
+			guard let line = delivery.notSentLine else { continue }
+			events.append(
+				Event(
+					id: "not-sent:\(delivery.id)",
+					at: delivery.attemptedAt ?? delivery.scheduledAt,
+					title: line.title,
+					detail: line.detail,
+					dot: line.tone.dot
+				)
+			)
+		}
+
+		let trigger = sent.filter { $0.eventType == .trigger }
 		if let first = trigger.first {
 			let failed = trigger.filter { $0.status == .failed }
 			let others = trigger.count - 1
@@ -431,7 +446,7 @@ struct IncidentTimeline: View {
 			)
 		}
 
-		for delivery in detail.deliveries where delivery.eventType == .renotify {
+		for delivery in sent where delivery.eventType == .renotify {
 			events.append(
 				Event(
 					id: delivery.id,
@@ -463,7 +478,7 @@ struct IncidentTimeline: View {
 		}
 
 		if let resolved = incident.resolvedAt {
-			let sent = detail.deliveries.filter { $0.eventType == .resolve }.map(\.destinationName)
+			let told = sent.filter { $0.eventType == .resolve }.map(\.destinationName)
 			let lasted = "lasted \(Format.duration(from: incident.firstTriggeredAt, to: resolved))"
 			let byHand = detail.events.last { $0._type == .resolved }?.line(viewerUserId: viewerUserId)
 			events.append(
@@ -471,7 +486,7 @@ struct IncidentTimeline: View {
 					id: "resolved",
 					at: resolved,
 					title: byHand?.title ?? "Resolved",
-					detail: sent.isEmpty ? lasted : "\(lasted) · \(sent.joined(separator: ", "))",
+					detail: told.isEmpty ? lasted : "\(lasted) · \(told.joined(separator: ", "))",
 					dot: Token.success
 				)
 			)
