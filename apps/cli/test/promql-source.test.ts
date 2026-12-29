@@ -696,110 +696,106 @@ describeWithChdb("PromQL selector source", () => {
 	]
 
 	test("a counter with a reset, bucketed by minute", () => {
-		{
-			const req = request("requests_total")
-			const data = select(db, ORG_A, req)
-			expect(normalized(asStats(data.series))).toEqual(expected(req, counters))
-			// The reset at 1:45 (80 to 1) is one reset in the second minute: 70 to 80, then 1, then 1 to 5.
-			const routeA = Arr.filter(data.series, (s) => s.labels.route === "/a")
-			expect(
-				Arr.flatMap(routeA, (s) =>
-					Arr.map(s.buckets, (b) => [b.end - BASE_MS, b.count, b.resets, b.resetSum]),
-				),
-			).toEqual([
-				[MINUTE_MS, 4, 0, 0],
-				[2 * MINUTE_MS, 4, 1, 80],
-				[3 * MINUTE_MS, 4, 0, 0],
-				[4 * MINUTE_MS, 4, 0, 0],
-				[5 * MINUTE_MS, 4, 0, 0],
-			])
-		}
-		{
-			// a counter on an unaligned grid, and raw with values
-			const unaligned = request("requests_total", [], {
-				originMs: BASE_MS + 7 * SECOND_MS,
-				widthMs: 45 * SECOND_MS,
-			})
-			expect(selected(db, ORG_A, unaligned)).toEqual(expected(unaligned, counters))
-			const raw = request("requests_total", [], { widthMs: 0, needsValues: true })
-			expect(selected(db, ORG_A, raw)).toEqual(expected(raw, counters))
-		}
-		{
-			// label matchers run in the query with Prometheus semantics
-			const cases: ReadonlyArray<readonly [ReadonlyArray<Matcher>, ReadonlyArray<ExpectedSeries>]> = [
-				[[{ name: "route", op: "=", value: "/a" }], [counters[0]!]],
-				[[{ name: "route", op: "!=", value: "/a" }], [counters[1]!]],
-				[[{ name: "route", op: "=~", value: "/b|/c" }], [counters[1]!]],
-				[[{ name: "route", op: "=~", value: "/" }], []],
-				[[{ name: "route", op: "!~", value: "/a" }], [counters[1]!]],
+		const req = request("requests_total")
+		const data = select(db, ORG_A, req)
+		expect(normalized(asStats(data.series))).toEqual(expected(req, counters))
+		// The reset at 1:45 (80 to 1) is one reset in the second minute: 70 to 80, then 1, then 1 to 5.
+		const routeA = Arr.filter(data.series, (s) => s.labels.route === "/a")
+		expect(
+			Arr.flatMap(routeA, (s) =>
+				Arr.map(s.buckets, (b) => [b.end - BASE_MS, b.count, b.resets, b.resetSum]),
+			),
+		).toEqual([
+			[MINUTE_MS, 4, 0, 0],
+			[2 * MINUTE_MS, 4, 1, 80],
+			[3 * MINUTE_MS, 4, 0, 0],
+			[4 * MINUTE_MS, 4, 0, 0],
+			[5 * MINUTE_MS, 4, 0, 0],
+		])
+	})
+
+	test("a counter on an unaligned grid, and raw with values", () => {
+		const unaligned = request("requests_total", [], {
+			originMs: BASE_MS + 7 * SECOND_MS,
+			widthMs: 45 * SECOND_MS,
+		})
+		expect(selected(db, ORG_A, unaligned)).toEqual(expected(unaligned, counters))
+		const raw = request("requests_total", [], { widthMs: 0, needsValues: true })
+		expect(selected(db, ORG_A, raw)).toEqual(expected(raw, counters))
+	})
+
+	test("label matchers run in the query with Prometheus semantics", () => {
+		const cases: ReadonlyArray<readonly [ReadonlyArray<Matcher>, ReadonlyArray<ExpectedSeries>]> = [
+			[[{ name: "route", op: "=", value: "/a" }], [counters[0]!]],
+			[[{ name: "route", op: "!=", value: "/a" }], [counters[1]!]],
+			[[{ name: "route", op: "=~", value: "/b|/c" }], [counters[1]!]],
+			[[{ name: "route", op: "=~", value: "/" }], []],
+			[[{ name: "route", op: "!~", value: "/a" }], [counters[1]!]],
+			[
 				[
-					[
-						{ name: "job", op: "=", value: "api" },
-						{ name: "instance", op: "=~", value: "i." },
-					],
-					counters,
+					{ name: "job", op: "=", value: "api" },
+					{ name: "instance", op: "=~", value: "i." },
 				],
-				[[{ name: "missing", op: "=", value: "" }], counters],
-				[[{ name: "telemetry_sdk_name", op: "=", value: "opentelemetry" }], []],
-			]
-			for (const [matchers, series] of cases) {
-				const req = request("requests_total", matchers)
-				expect(selected(db, ORG_A, req)).toEqual(expected(req, series))
-				expect(sqlSeriesCount(db, ORG_A, req)).toBe(series.length)
-			}
+				counters,
+			],
+			[[{ name: "missing", op: "=", value: "" }], counters],
+			[[{ name: "telemetry_sdk_name", op: "=", value: "opentelemetry" }], []],
+		]
+		for (const [matchers, series] of cases) {
+			const req = request("requests_total", matchers)
+			expect(selected(db, ORG_A, req)).toEqual(expected(req, series))
+			expect(sqlSeriesCount(db, ORG_A, req)).toBe(series.length)
 		}
-		{
-			// another org's rows never appear
-			const req = request("requests_total", [], { widthMs: 0 })
-			const orgA = Arr.flatMap(select(db, ORG_A, req).series, (s) => Arr.map(s.buckets, (b) => b.lastV))
-			expect(Arr.every(orgA, (v) => v < 1_000)).toBe(true)
-			const orgB = select(db, ORG_B, req)
-			expect(normalized(asStats(orgB.series))).toEqual(
-				expected(req, [
-					{ labels: labels("requests_total", { route: "/a" }), samples: counterOrgB.samples },
+	})
+
+	test("another org's rows never appear", () => {
+		const req = request("requests_total", [], { widthMs: 0 })
+		const orgA = Arr.flatMap(select(db, ORG_A, req).series, (s) => Arr.map(s.buckets, (b) => b.lastV))
+		expect(Arr.every(orgA, (v) => v < 1_000)).toBe(true)
+		const orgB = select(db, ORG_B, req)
+		expect(normalized(asStats(orgB.series))).toEqual(
+			expected(req, [
+				{ labels: labels("requests_total", { route: "/a" }), samples: counterOrgB.samples },
+			]),
+		)
+	})
+
+	test("a delta sum reads as a running counter for rate functions, else as its deltas", () => {
+		const deltaLabels = labels("jobs_processed_total", { queue: "emails" })
+		for (const req of [
+			request("jobs_processed_total", [], { originMs: BASE_MS + 7 * SECOND_MS }),
+			request("jobs_processed_total", [], { widthMs: 0, needsValues: true }),
+			request("jobs_processed_total", [], { startMs: BASE_MS + 90 * SECOND_MS }),
+		]) {
+			const counter = { ...req, accumulateDeltas: true }
+			expect(selected(db, ORG_A, counter)).toEqual(
+				expected(counter, [
+					{
+						labels: deltaLabels,
+						samples: accumulate(deltaSum.samples, req.startMs, req.endMs),
+					},
 				]),
 			)
+			// The deltas as stored, whatever the read's start.
+			expect(selected(db, ORG_A, req)).toEqual(
+				expected(req, [{ labels: deltaLabels, samples: deltaSum.samples }]),
+			)
 		}
-		{
-			// a delta sum reads as a running counter for rate functions, else as its deltas
-			const deltaLabels = labels("jobs_processed_total", { queue: "emails" })
-			for (const req of [
-				request("jobs_processed_total", [], { originMs: BASE_MS + 7 * SECOND_MS }),
-				request("jobs_processed_total", [], { widthMs: 0, needsValues: true }),
-				request("jobs_processed_total", [], { startMs: BASE_MS + 90 * SECOND_MS }),
-			]) {
-				const counter = { ...req, accumulateDeltas: true }
-				expect(selected(db, ORG_A, counter)).toEqual(
-					expected(counter, [
-						{
-							labels: deltaLabels,
-							samples: accumulate(deltaSum.samples, req.startMs, req.endMs),
-						},
-					]),
-				)
-				// The deltas as stored, whatever the read's start.
-				expect(selected(db, ORG_A, req)).toEqual(
-					expected(req, [{ labels: deltaLabels, samples: deltaSum.samples }]),
-				)
-			}
+	})
+
+	test("a gauge with gaps, and the range end is inclusive", () => {
+		const series = [{ labels: labels("queue_depth", { queue_name: "emails" }), samples: gauge.samples }]
+		// `queue_name` matches the stored key `queue.name` through the normalized-key fallback.
+		const byName: Matcher = { name: "queue_name", op: "=", value: "emails" }
+		for (const req of [
+			request("queue_depth", [byName], { widthMs: 45 * SECOND_MS }),
+			request("queue_depth", [], { widthMs: 0, needsValues: true }),
+		]) {
+			expect(selected(db, ORG_A, req)).toEqual(expected(req, series))
 		}
-		{
-			// a gauge with gaps, and the range end is inclusive
-			const series = [
-				{ labels: labels("queue_depth", { queue_name: "emails" }), samples: gauge.samples },
-			]
-			// `queue_name` matches the stored key `queue.name` through the normalized-key fallback.
-			const byName: Matcher = { name: "queue_name", op: "=", value: "emails" }
-			for (const req of [
-				request("queue_depth", [byName], { widthMs: 45 * SECOND_MS }),
-				request("queue_depth", [], { widthMs: 0, needsValues: true }),
-			]) {
-				expect(selected(db, ORG_A, req)).toEqual(expected(req, series))
-			}
-			const other = request("queue_depth", [{ name: "queue_name", op: "=", value: "sms" }])
-			expect(sqlSeriesCount(db, ORG_A, other)).toBe(0)
-			expect(sqlSeriesCount(db, ORG_A, request("queue_depth", [byName]))).toBe(1)
-		}
+		const other = request("queue_depth", [{ name: "queue_name", op: "=", value: "sms" }])
+		expect(sqlSeriesCount(db, ORG_A, other)).toBe(0)
+		expect(sqlSeriesCount(db, ORG_A, request("queue_depth", [byName]))).toBe(1)
 	})
 
 	test("an explicit histogram's buckets, count and sum", () => {
