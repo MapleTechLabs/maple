@@ -190,8 +190,8 @@ const chainsBody = (h: H, model: Model) => {
 
 /** The way to On-call whatever the sidebar lists: its own read can be minutes behind a first schedule. */
 const onCallLink = (h: H, model: Model) => {
-	if (model.schedules._tag !== "Loaded") return []
-	const isEmpty = model.schedules.value.length === 0
+	if (model.schedules._tag === "Loading") return []
+	const isEmpty = model.schedules._tag === "Loaded" && model.schedules.value.length === 0
 	return isEmpty && !canManageOnCall(model)
 		? []
 		: [

@@ -155,6 +155,12 @@ it("Routing always leads to On-call: to set it up for who can, else to the sched
 				const scheduled = yield* onTab("routing", ENGINEER, SCHEDULES)
 				scheduled.expect(setUp).toBeAbsent()
 				scheduled.expect(link("View on-call schedules")).toHaveAttribute("href", "/alerts/on-call")
+				// A failed read hides no schedules: the page says what went wrong.
+				const failed = yield* given({
+					...answersOn("routing", ENGINEER, []),
+					schedules: { failed: "Unavailable" },
+				})
+				failed.expect(link("View on-call schedules")).toExist()
 				const member = yield* onTab("routing", MEMBER, [])
 				member.expect(setUp).toBeAbsent()
 			}),
