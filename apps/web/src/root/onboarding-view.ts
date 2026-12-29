@@ -28,6 +28,7 @@ import { WrongRegionPage } from "../pages/onboarding/clerk/WrongRegionPage"
 import { CliLoginPage } from "../pages/onboarding/cli-login/CliLoginPage"
 import { CreateOrgPage } from "../pages/onboarding/create-org/CreateOrgPage"
 import { McpAuthorizePage } from "../pages/onboarding/mcp-authorize/McpAuthorizePage"
+import { offerOf } from "../pages/onboarding/pricing/messages"
 import { SelectPlanPage } from "../pages/onboarding/select-plan/SelectPlanPage"
 import { UnsubscribePage, tokenOf } from "../pages/onboarding/unsubscribe/UnsubscribePage"
 import { Workspace } from "../pages/onboarding/workspace"
@@ -197,7 +198,7 @@ export const OnboardingScreen = (
 								? hasPlanOf(inputs.customer)
 								: null,
 						isPlanActive: !isClerkAuthEnabled || hasSelectedPlan(customer),
-						offer: hasLapsedPlan(customer) ? "Subscribe" : "Trial",
+						offer: offerOf(hasLapsedPlan(customer)),
 						trialEndsAt: isClerkAuthEnabled
 							? (getNoCardTrial(customer, inputs.customer.readAtMs ?? 0)?.endsAt ?? null)
 							: null,

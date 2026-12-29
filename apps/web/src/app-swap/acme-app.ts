@@ -1,3 +1,4 @@
+import { ProductId } from "@maple/domain/product"
 import { Option, String as Str } from "effect"
 import type { DashboardApp } from "../app-definition"
 import { AppRoute, hrefOf } from "../route"
@@ -16,4 +17,11 @@ export const APP: DashboardApp = {
 			? Option.none()
 			: Option.some({ url: FINDINGS, isReplace: true }),
 	enabledFeatures: { securityPosture: true },
+	isSecurityInSidebar: true,
+	plans: {
+		productId: ProductId.make("acme"),
+		hasTrial: false,
+		hasEnterprise: false,
+		features: [{ icon: "shield", label: "Repositories", value: "Unlimited" }],
+	},
 }

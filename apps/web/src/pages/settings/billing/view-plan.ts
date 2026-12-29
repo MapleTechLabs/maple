@@ -1,4 +1,5 @@
 /** The plan section: the current plan as one row, the picker behind "Compare plans", Enterprise as one line. */
+import { APP } from "@/app"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { isPricingCardFeature, STARTUP_PLAN_ID, TRIAL_PLAN_ID } from "@maple/domain/billing"
@@ -28,6 +29,7 @@ import { Array as Arr, Option, String as Str } from "effect"
 import { getActivePlan, getTrialStatus } from "../../../kit/billing/plan-gating"
 import { getPlanFeatures, sentenceCasePlanName } from "../../../kit/billing/plans"
 import { formatCount } from "../../../kit/billing/usage"
+import { plansOfProduct } from "../../onboarding/model/pricing-plans"
 import { featureUnit, type SpendModel } from "./spend"
 import { ComplianceLine } from "../../../kit/ComplianceLine"
 import { SettingsSection } from "../../../kit/SettingsSection"
@@ -280,7 +282,7 @@ const OfferPanel = (
 	const isActive = !options.isCustom && plan.customerEligibility?.status === "active"
 	const retention = Option.getOrUndefined(
 		Arr.findFirst(
-			getPlanFeatures(Str.toLowerCase(plan.id)),
+			APP.plans.features ?? getPlanFeatures(Str.toLowerCase(plan.id)),
 			(feature) => feature.label === "Data retention",
 		),
 	)
@@ -367,8 +369,9 @@ const PlanOffer = (h: H, ctx: BillingCtx, spend: SpendModel | null, customer: Bi
 			variant: "row",
 			onRetry: Msg.ClickedRetryCustomer(),
 		})
-	const plans = valueOf(ctx.queries.plans)
-	if (plans === null) return OfferSkeleton(h)
+	const catalog = valueOf(ctx.queries.plans)
+	if (catalog === null) return OfferSkeleton(h)
+	const plans = plansOfProduct(catalog, APP.plans.productId)
 	const offers = Arr.filter(plans, (plan) => plan.addOn !== true && plan.autoEnable !== true)
 	const addOns = Arr.filter(plans, (plan) => plan.addOn === true)
 	const isCustom = spend?.isCustomPlan === true && spend.planName !== null
@@ -443,18 +446,22 @@ export const PlanSection = (
 							),
 					]
 				: []),
-			h.p.class(typographyClass({ size: "xs", tone: "muted", className: "px-1" })).children(
-				"Enterprise adds higher volume, custom retention and priority support, from $2,000.",
-				" ",
-				TextLink(h, {
-					href: ENTERPRISE_CALL_URL,
-					tone: "foreground",
-					weight: "medium",
-					className: "inline whitespace-nowrap underline underline-offset-4",
-				})
-					.attrs({ rel: "noopener noreferrer", target: "_blank" })
-					.children("Talk to the founder"),
-			),
+			...(APP.plans.hasEnterprise
+				? [
+						h.p.class(typographyClass({ size: "xs", tone: "muted", className: "px-1" })).children(
+							"Enterprise adds higher volume, custom retention and priority support, from $2,000.",
+							" ",
+							TextLink(h, {
+								href: ENTERPRISE_CALL_URL,
+								tone: "foreground",
+								weight: "medium",
+								className: "inline whitespace-nowrap underline underline-offset-4",
+							})
+								.attrs({ rel: "noopener noreferrer", target: "_blank" })
+								.children("Talk to the founder"),
+						),
+					]
+				: []),
 			...(options.canManage ? [CompareDialog(h, ctx, options.spend, options.customer)] : []),
 		],
 	)

@@ -5,8 +5,8 @@ under its own name and sidebar, against the same API. Two seams make that possib
 
 ## The page list
 
-`startNativeRoot(container, entries)` (`src/native/root/Root.ts`) mounts the root over a list of
-pages. Maple passes every page (`src/native/root/registry.ts`). Another app passes its own list:
+`startNativeRoot(container, entries)` (`src/root/Root.ts`) mounts the root over a list of
+pages. Maple passes every page (`src/root/registry.ts`). Another app passes its own list:
 some of Maple's page modules, plus pages of its own for the same routes (its sign-in or onboarding
 screens, for example). A route with no page in the list renders the not-found body, so the app
 redirects away from the routes it does not serve.
@@ -26,6 +26,10 @@ redirects away from the routes it does not serve.
   and gates. It is client side only. The API still checks each org's own access, so a feature the
   API gates needs the org to qualify there too (for the security pages, the org's `securityPosture`
   rollout, or a plan carrying the `security_product` feature where the API grants access by plan).
+
+- `isSecurityInSidebar` drops the Security pages' own menu, for an app whose sidebar lists them.
+- `plans` says what the app sells: the product whose plans it lists (a `MAPLE_PRODUCTS` id), whether a
+  new org starts on the no-card trial, whether the Enterprise card shows, and the cards' feature lines.
 
 Keep the app's own module to plain data and leaf imports (routes, icons, `effect`): the shell and
 `platform/clerk.ts` import it while they load, so importing them back from it is a cycle.

@@ -13,7 +13,12 @@
  * `label: m.pricing_logs()` freezes whichever locale rendered first and every
  * other locale inherits it.
  */
-import { PRICING_CARD_FEATURE_IDS, TRIAL_PLAN_ID, isAdvertisedPricingFeature } from "@maple/domain/billing"
+import {
+	PRICING_CARD_FEATURE_IDS,
+	SECURITY_PRODUCT_FEATURE_ID,
+	TRIAL_PLAN_ID,
+	isAdvertisedPricingFeature,
+} from "@maple/domain/billing"
 import * as m from "../i18n/messages.js"
 import { DEFAULT_RETENTION_DAYS } from "@maple/domain/retention"
 import { DATA_RATES, STORAGE_FEATURE_IDS, StorageSignal } from "@maple/domain/storage-pricing"
@@ -203,7 +208,14 @@ export const resolveOffer = (plans: Option.Option<PlansListResponse>): Offer => 
 	const list = Option.match(plans, { onNone: () => [], onSome: (r) => r.list })
 	// The no-card trial is a plan of its own: it sets the trial copy, never a pricing tier.
 	const trialPlan = Arr.findFirst(list, (p) => p.id === TRIAL_PLAN_ID)
-	const products = Arr.filter(list, (p) => !p.add_on && p.id !== TRIAL_PLAN_ID)
+	// Another product's plan can share the catalog: one selling security on its own is not Maple's.
+	const products = Arr.filter(
+		list,
+		(p) =>
+			!p.add_on &&
+			p.id !== TRIAL_PLAN_ID &&
+			!Arr.some(p.items, (item) => item.feature_id === SECURITY_PRODUCT_FEATURE_ID),
+	)
 
 	if (products.length > 1) {
 		// The layout renders one offer. A second tier must fail loudly at build
