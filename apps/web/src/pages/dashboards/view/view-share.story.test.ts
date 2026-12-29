@@ -118,7 +118,7 @@ it("an expiry picked before the list is read again never makes the board public 
 		}),
 	))
 
-it("a share write refreshes the entry the next visit opens on", () =>
+it("a share write leaves the list on the cache entry the next visit reads", () =>
 	expectSteps(
 		Effect.gen(function* () {
 			const argsOf = (visit: Scene) =>
