@@ -23,6 +23,7 @@ const PREVIEW_REVIEWER_ORG_NAME = "Preview"
 const TOKEN_TTL_SECONDS = 1800
 const HEALTH_DEADLINE_MS = 180_000
 const REQUEST_TIMEOUT_MS = 60_000
+const SIGN_IN_RETRY_MS = 5_000
 
 const skipSeed = process.argv.includes("--skip-seed")
 
@@ -95,9 +96,10 @@ const previewSignIn = async (key: string) => {
 			body: encodeJson({ key }),
 		})
 		const elapsedMs = Num.subtract(DateTime.nowUnsafe().epochMilliseconds, startedAt)
-		if (response.status !== 503 || elapsedMs >= HEALTH_DEADLINE_MS) return response
+		const nextAttemptMs = Num.sum(elapsedMs, SIGN_IN_RETRY_MS)
+		if (response.status !== 503 || nextAttemptMs >= HEALTH_DEADLINE_MS) return response
 		console.log("Preview sign-in returned 503, retrying")
-		await Bun.sleep(5_000)
+		await Bun.sleep(SIGN_IN_RETRY_MS)
 	}
 }
 
