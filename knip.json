@@ -151,7 +151,7 @@
 			"ignore": ["src/generated/**"]
 		},
 		"apps/scraper": {
-			"entry": ["src/**/*.tear.ts"]
+			"entry": ["src/**/*.tear.ts", "src/probes.dev.ts"]
 		},
 		"lib/cache": {
 			"entry": ["src/**/*.tear.ts"]

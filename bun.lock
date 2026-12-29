@@ -407,6 +407,7 @@
       },
       "devDependencies": {
         "@effect/vitest": "catalog:effect",
+        "@maple-dev/probes": "workspace:*",
         "@maple/oracle": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@types/bun": "^1.4.5",
