@@ -40,7 +40,7 @@ import { ListAlertFlows } from "../../../queries/alert-flows"
 import { GetSmartAlertsShadow, ReadSmartAlertsSettings } from "../../../queries/smart-alerts"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { HubMessage as Msg, UptimeKindFilter, UptimeStatusFilter } from "./messages"
+import { HubMessage as Msg } from "./messages"
 
 export const HubProps = nativePageProps({ tab: AlertsTab, search: AlertsHubSearch })
 export type HubProps = typeof HubProps.Type
@@ -73,8 +73,7 @@ export const HubModel = Schema.Struct({
 	isSnapshotRequested: Schema.Boolean,
 	/** Live destinations sync gave up before answering: plain-HTTP `/v2` destinations stand in until sync returns. */
 	isDestinationsSnapshotRequested: Schema.Boolean,
-	/** Rules tab: the search box and "Show all". */
-	rulesQuery: Schema.String,
+	/** Rules tab: "Show all". */
 	isShowingAllRules: Schema.Boolean,
 	/** The enable/disable PATCH in flight and the last one's failure. */
 	togglingRuleId: Schema.NullOr(AlertRuleId),
@@ -93,9 +92,7 @@ export const HubModel = Schema.Struct({
 	destinationDialog: Schema.NullOr(
 		Schema.Struct({ form: DestinationForm, editingId: Schema.NullOr(AlertDestinationId) }),
 	),
-	uptimeQuery: Schema.String,
-	uptimeStatus: UptimeStatusFilter,
-	uptimeKind: UptimeKindFilter,
+
 	togglingMonitorIds: Schema.Array(UptimeMonitorId),
 	deletingMonitorId: Schema.NullOr(UptimeMonitorId),
 	confirmDeleteMonitorId: Schema.NullOr(UptimeMonitorId),
@@ -126,7 +123,6 @@ export const ENTRY_MODEL: HubModel = {
 	destinationsSyncAttempt: 0,
 	isSnapshotRequested: false,
 	isDestinationsSnapshotRequested: false,
-	rulesQuery: "",
 	isShowingAllRules: false,
 	togglingRuleId: null,
 	toggleFailure: null,
@@ -139,9 +135,7 @@ export const ENTRY_MODEL: HubModel = {
 	brokenLogos: [],
 	openings: 0,
 	destinationDialog: null,
-	uptimeQuery: "",
-	uptimeStatus: "all",
-	uptimeKind: "all",
+
 	togglingMonitorIds: [],
 	deletingMonitorId: null,
 	confirmDeleteMonitorId: null,

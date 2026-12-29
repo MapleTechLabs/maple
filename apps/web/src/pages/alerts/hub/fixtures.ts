@@ -226,9 +226,7 @@ export const hubSeed = (answers: HubAnswers, nowMs = NOW): HubModel => ({
 		answers.isSyncFailed === true ||
 		answers.isDestinationsSyncFailed === true ||
 		answers.destinationsSnapshot !== undefined,
-	rulesQuery: answers.rulesQuery ?? "",
-	uptimeQuery: answers.uptimeQuery ?? "",
-	uptimeStatus: answers.uptimeStatus ?? "all",
+
 	...openedOf(answers),
 	openings: answers.open === undefined ? 0 : 1,
 })

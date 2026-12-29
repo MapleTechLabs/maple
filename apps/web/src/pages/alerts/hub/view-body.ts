@@ -148,6 +148,7 @@ const overviewBody = (h: H, s: HubState, tab: "inbox" | "rules") =>
 						data,
 						destinations: s.destinations,
 						status: resolveStatus(s.props.search.status),
+						search: s.props.search.q ?? "",
 						emptyState,
 					})
 		},
