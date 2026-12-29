@@ -1,3 +1,4 @@
+import { String as Str } from "effect"
 import { expect, it } from "vitest"
 import { applyLocalIngestRules, parseLocalIngestRules } from "../src/ingest-rules"
 import type { Span, TraceRequest } from "../src/otlp/encode"
@@ -159,4 +160,29 @@ it("redacts scope and link attributes under the attributes scope, as the gateway
 		link: email(),
 		untouched: [email(), email()],
 	})
+})
+
+it("redacts a bytes value of a megabyte", () => {
+	const { compiled } = parseLocalIngestRules(
+		JSON.stringify([redact("a", ["attributes"], { detectors: ["email"] })]),
+	)
+	const rest = Str.repeat(1_000_000)("x")
+	const traces = {
+		resourceSpans: [
+			{
+				scopeSpans: [
+					{
+						scope: {
+							attributes: [{ key: "blob", value: { bytesValue: btoa(`a@b.co ${rest}`) } }],
+						},
+						spans: [{ attributes: [str("kind", "a")] }],
+					},
+				],
+			},
+		],
+	}
+	expect(applyLocalIngestRules("traces", traces, compiled).redactedValues).toBeGreaterThan(0)
+	const value = traces.resourceSpans[0]?.scopeSpans[0]?.scope.attributes[0]?.value.bytesValue ?? ""
+	expect(Str.endsWith(rest)(atob(value))).toBe(true)
+	expect(atob(value)).not.toContain("a@b.co")
 })

@@ -1,6 +1,6 @@
 // BOUNDARY-FILE: The direct-route cache accepts arbitrary payloads and their codecs.
-import { createHash } from "node:crypto"
-import { Clock, Context, Effect, identity, Layer, Option, type Schema } from "effect"
+import { createHash, randomUUID } from "node:crypto"
+import { Context, Effect, identity, Layer, Option, type Schema } from "effect"
 import { EdgeCacheService } from "@maple/cache"
 import type { QueryEngineExecuteRequest, QueryEngineExecuteResponse } from "@maple/domain/query-engine"
 import type { QueryEngineTimeoutError, TenantContext } from "@maple/domain/http"
@@ -116,9 +116,9 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 									"cache.destination": "unresolved",
 									"cache.destination_error": error.message,
 								}).pipe(
-									Effect.andThen(Clock.currentTimeMillis),
-									Effect.map((nowMs) => ({
-										key: `|ch:unresolved:${nowMs}`,
+									// A key of its own: nobody else may read what an unknown database answered.
+									Effect.map(() => ({
+										key: `|ch:unresolved:${randomUUID()}`,
 										pinned: Option.none(),
 									})),
 								),

@@ -347,6 +347,8 @@ function wrapXhrSend(original: XMLHttpRequest["send"]): XMLHttpRequest["send"] {
 		} catch (error) {
 			// Nothing was sent, or a synchronous request failed: no `loadend` follows.
 			detach()
+			// A body that cannot be converted leaves the request open, and a second `send` may follow.
+			if (this.readyState === XHR_OPENED) xhrMeta(this).opened ??= opened
 			throw error
 		}
 	}
@@ -403,7 +405,8 @@ function xhrResponseText(xhr: XMLHttpRequest): string | undefined {
 	return undefined
 }
 
-/** `XMLHttpRequest.DONE`. */
+/** `XMLHttpRequest.OPENED` and `XMLHttpRequest.DONE`. */
+const XHR_OPENED = 1
 const XHR_DONE = 4
 
 /** What `open` saw, for the `send` that follows it. */

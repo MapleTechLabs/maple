@@ -131,7 +131,7 @@ export const makeLocalIngestRulesSource = (file: string) => {
 
 const base64ToBytes = (value: string) =>
 	Uint8Array.from(atob(value), (char) => Option.getOrThrow(Str.charCodeAt(char, 0)))
-const bytesToBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))
+const bytesToBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64")
 
 const toValue = (value: AnyValue | undefined): AttrValue => {
 	if (value === undefined) return ""

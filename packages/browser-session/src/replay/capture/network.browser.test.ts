@@ -22,6 +22,11 @@ interface AnyUrlOpen {
 	open(method: string, url: AnyUrl): void
 }
 const openAny = (xhr: AnyUrlOpen, url: AnyUrl): void => xhr.open("GET", url)
+type AnyBody = { toString(): string } | null | undefined
+interface AnyBodySend {
+	send(body?: AnyBody): void
+}
+const sendAny = (xhr: AnyBodySend, body: AnyBody): void => xhr.send(body)
 interface AnyUrlFetch {
 	fetch(input: AnyUrl): Promise<Response>
 }
@@ -385,6 +390,21 @@ describe("installNetworkCapture on a reused XMLHttpRequest", () => {
 		xhr.send()
 		xhr.abort()
 		expect(events.map((event) => [event.net?.url, event.net?.status])).toEqual([[textUrl("allowed"), 0]])
+	})
+
+	it("records the send that follows one whose body could not be read", async () => {
+		const events: SessionEvent[] = []
+		capture(events)
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		const body = {
+			toString: () => {
+				throw new Error("unreadable")
+			},
+		}
+		expect(() => sendAny(xhr, body)).toThrow("unreadable")
+		await request(xhr)
+		expect(recorded(events)).toEqual([[textUrl("allowed"), "allowed"]])
 	})
 
 	it("drops a request reopened before it finished", async () => {
