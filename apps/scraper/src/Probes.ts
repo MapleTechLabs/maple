@@ -5,7 +5,11 @@ const probesConfig = Config.all({
 	apiKey: Config.option(Config.Redacted("MAPLE_PROBE_SDK_KEY")),
 	// Where the scraper's own telemetry goes, in every region: not MAPLE_API_URL, the API it scrapes for.
 	apiUrl: Config.String("MAPLE_PROBE_API_URL").pipe(Config.withDefault("https://api.maple.dev")),
-	environment: Config.String("MAPLE_ENVIRONMENT").pipe(Config.withDefault("development")),
+	// Falls back like the telemetry SDK does, so a capture is found where its span is.
+	environment: Config.String("MAPLE_ENVIRONMENT").pipe(
+		Config.orElse(() => Config.String("NODE_ENV")),
+		Config.withDefault("development"),
+	),
 })
 
 /** Connects the scraper's `probe` calls to Maple. Off without a key. */

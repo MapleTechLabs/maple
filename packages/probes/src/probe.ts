@@ -44,7 +44,7 @@ export function probe(target: string, values: ProbeValues): void {
 	try {
 		const binding = points.get(target) ?? register(target, values)
 		const capture = binding && hooks[binding.slot]
-		if (capture) capture(...binding.parameters.map((name) => values[name]))?.()
+		capture?.(values)?.()
 	} catch {
 		// A getter on the values can throw. A probe never may.
 	}
@@ -75,7 +75,7 @@ export function createProbes(options: ProbesOptions) {
 		{ has: () => true },
 		{ allowValue: options.allowValue ?? (() => true) },
 		options.activeSpan,
-		false,
+		true,
 	)
 	const isNew = newProblems()
 	const closed = new AbortController()

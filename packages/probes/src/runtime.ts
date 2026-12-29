@@ -56,6 +56,9 @@ function scalar(value: unknown): string | number | boolean | undefined {
 	return undefined
 }
 
+const isValues = (input: unknown): input is Readonly<Record<string, unknown>> =>
+	typeof input === "object" && input !== null
+
 export type SpanReader = (expectedName?: string) =>
 	| {
 			addEvent(name: string, attributes: Record<string, string | number | boolean>): void
@@ -89,8 +92,8 @@ export function controller(
 	bound: Pick<ReadonlySet<number>, "has">,
 	options: CaptureOptions,
 	readSpan: SpanReader = recordingSpan,
-	/** False for a single point in the code, which has no duration to report. */
-	timed = true,
+	/** A single point in the code: it passes its named values as one object and has no duration. */
+	point = false,
 ) {
 	const allowValue = options?.allowValue
 	let revision = -1
@@ -151,7 +154,9 @@ export function controller(
 		if (typeof timer === "object") timer.unref()
 		armed = (...args) => {
 			if (!valid() || budget === 0) return
-			const value = scalar(args[index])
+			// Read only the requested name: another one may be a getter that throws.
+			const [values] = args
+			const value = scalar(point && isValues(values) ? values[parameter] : args[index])
 			if (value === undefined) return
 			let span
 			try {
@@ -170,7 +175,7 @@ export function controller(
 					span.addEvent("maple.probe", {
 						"maple.probe.target": target,
 						"maple.probe.revision": activeRevision,
-						...(timed ? { "maple.probe.duration_ms": performance.now() - start } : undefined),
+						...(point ? undefined : { "maple.probe.duration_ms": performance.now() - start }),
 						[`maple.probe.arg.${parameter}`]: value,
 					})
 				} catch {
