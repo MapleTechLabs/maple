@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 import MagicString from "magic-string"
 import { Visitor } from "oxc-parser"
+import { sensitiveParameter } from "./runtime.ts"
 import { parseModule, type Site } from "./transform.ts"
 
 // Only recognize real Effect imports. Conservatively skip an alias if used as
@@ -72,11 +75,25 @@ export function effectFunctions(filename: string, source: string) {
 	return { prefix, functions: functions.filter((fn) => imports.has(fn.alias)) }
 }
 
-export function instrumentEffects(filename: string, source: string, sites: readonly Site[]) {
+interface Hook<S> {
+	readonly specifier: string
+	readonly name: string
+	readonly call: (site: S, offsets: readonly number[]) => string
+	/** Also call it when the module loads, so a function that is only created later is listed at once. */
+	readonly register?: boolean
+}
+
+function rewrite<S extends Pick<Site, "name" | "parameters">>(
+	filename: string,
+	source: string,
+	sites: readonly S[],
+	hook: Hook<S>,
+) {
 	const parsed = effectFunctions(filename, source)
 	if (!parsed) return
 	const output = new MagicString(source)
-	const bound: number[] = []
+	const bound: S[] = []
+	const calls: string[] = []
 	const helper = parsed.prefix + "Hooks"
 	for (const site of sites) {
 		// Recheck at load time. Never reuse argument offsets from a prior scan.
@@ -85,14 +102,68 @@ export function instrumentEffects(filename: string, source: string, sites: reado
 		if (!fn || matches.length !== 1) continue
 		const offsets = site.parameters.map((parameter) => fn.parameters.indexOf(parameter))
 		if (offsets.includes(-1)) continue
-		output.appendLeft(fn.insert, `,${helper}(${site.slot},[${offsets.join(",")}])`)
-		bound.push(site.slot)
+		const call = `${helper}${hook.call(site, offsets)}`
+		output.appendLeft(fn.insert, `,${call}`)
+		calls.push(call)
+		bound.push(site)
 	}
 	if (bound.length === 0) return
-	const runtime = new URL(
-		import.meta.url.endsWith(".ts") ? "./effect-hook.ts" : "./effect-hook.js",
-		import.meta.url,
+	const registered = hook.register ? calls.join(";") + ";\n" : ""
+	output.append(
+		`\nimport { ${hook.name} as ${helper} } from ${JSON.stringify(hook.specifier)};\n${registered}`,
 	)
-	output.append(`\nimport { captureEffect as ${helper} } from ${JSON.stringify(runtime.href)};\n`)
 	return { source: output.toString(), bound }
+}
+
+const extension = import.meta.url.endsWith(".ts") ? "ts" : "js"
+
+export function instrumentEffects(filename: string, source: string, sites: readonly Site[]) {
+	const result = rewrite(filename, source, sites, {
+		specifier: new URL(`./effect-hook.${extension}`, import.meta.url).href,
+		name: "captureEffect",
+		call: (site, offsets) => `(${site.slot},[${offsets.join(",")}])`,
+	})
+	return result && { source: result.source, bound: result.bound.map((site) => site.slot) }
+}
+
+/** For a bundler: the hook carries its own names, since no slot is known before the bundle runs. */
+export function instrumentBundledEffects(
+	filename: string,
+	source: string,
+	sites: ReadonlyArray<Pick<Site, "name" | "parameters">>,
+) {
+	return rewrite(filename, source, sites, {
+		specifier: fileURLToPath(new URL(`./bundle-hook.${extension}`, import.meta.url)),
+		name: "captureBundledEffect",
+		call: (site, offsets) =>
+			`(${JSON.stringify(site.name)},${JSON.stringify(site.parameters)},[${offsets.join(",")}])`,
+		register: true,
+	})
+}
+
+export interface EffectSelection {
+	/** Exact local ESM source files. */
+	readonly modules: readonly URL[]
+	/** Only explicitly approved scalar arguments can appear in discovery or capture. */
+	readonly allow: (candidate: { readonly spanName: string; readonly parameter: string }) => boolean
+}
+
+/** The approved functions of each module, read from its source. */
+export function selectEffects({ modules, allow }: EffectSelection) {
+	const seen = new Set<string>()
+	return modules.flatMap((module) => {
+		const file = fileURLToPath(module)
+		const parsed = effectFunctions(file, readFileSync(file, "utf8"))
+		return (parsed?.functions ?? []).flatMap(({ name, parameters }) => {
+			if (seen.has(name)) throw new Error(`Ambiguous Effect probe span: ${name}`)
+			seen.add(name)
+			const approved = parameters.filter(
+				(parameter) =>
+					/^[A-Za-z_$][\w$]{0,127}$/.test(parameter) &&
+					!sensitiveParameter(parameter) &&
+					allow({ spanName: name, parameter }) === true,
+			)
+			return approved.length > 0 ? [{ module, name, parameters: approved }] : []
+		})
+	})
 }

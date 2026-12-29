@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto"
 import { setTimeout as sleep } from "node:timers/promises"
 import { context, createContextKey, ROOT_CONTEXT, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api"
-import type { installProbes } from "./index.ts"
+import type { controller } from "./runtime.ts"
+
+/** What polling needs of an installation, loaded or bundled. */
+export type Pollable = Pick<ReturnType<typeof controller>, "apply" | "manifest">
 
 export interface ProbeSource {
 	/** Regional Maple API origin, or a loopback URL for local development. */
@@ -50,7 +53,7 @@ function endpoint(source: ProbeSource) {
 
 // BOUNDARY: JSON from the Maple API. Reject a response for another service before
 // considering its revision. The runtime validates all scalar fields and limits.
-function applyResponse(probes: ReturnType<typeof installProbes>, source: ProbeSource, body: unknown) {
+function applyResponse(probes: Pollable, source: ProbeSource, body: unknown) {
 	if (
 		!body ||
 		typeof body !== "object" ||
@@ -141,7 +144,7 @@ function reporter(url: URL, source: ProbeSource, signal: AbortSignal) {
 	const endpoint = new URL("/v2/probe_reports", url)
 	let previous: string | undefined
 	let retryAt = 0
-	return async (probes: ReturnType<typeof installProbes>): Promise<ReportFailure | undefined> => {
+	return async (probes: Pollable): Promise<ReportFailure | undefined> => {
 		const manifest = probes.manifest()
 		if (manifest.revision === undefined) return
 		const body = JSON.stringify({
@@ -165,12 +168,7 @@ function reporter(url: URL, source: ProbeSource, signal: AbortSignal) {
 	}
 }
 
-export async function* poll(
-	probes: ReturnType<typeof installProbes>,
-	source: ProbeSource,
-	signal: AbortSignal,
-	intervalMs = 5000,
-) {
+export async function* poll(probes: Pollable, source: ProbeSource, signal: AbortSignal, intervalMs = 5000) {
 	const url = endpoint(source)
 	const report = source.reportTargets ? reporter(url, source, signal) : undefined
 	while (!signal.aborted) {

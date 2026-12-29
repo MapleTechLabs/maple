@@ -102,7 +102,7 @@ export interface Binding {
 
 export function controller(
 	bindings: ReadonlyMap<string, Binding>,
-	bound: ReadonlySet<number>,
+	bound: Pick<ReadonlySet<number>, "has">,
 	options: CaptureOptions,
 	readSpan: SpanReader = recordingSpan,
 ) {
@@ -188,7 +188,15 @@ export function controller(
 
 	return {
 		apply,
-		observedRevision: () => (closed ? undefined : observedRevision),
+		manifest: () => ({
+			revision: closed ? undefined : observedRevision,
+			targets: [...bindings].map(([target, site]) => ({
+				target,
+				parameters: [...site.parameters],
+				bound: bound.has(site.slot),
+				...(site.spanName ? { span_name: site.spanName } : undefined),
+			})),
+		}),
 		close() {
 			closed = true
 			stop()

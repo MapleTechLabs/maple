@@ -75,6 +75,19 @@ try {
 				},
 			)
 		}
+		// The build plugin and the bundled runtime must resolve to one copy of the installed package.
+		for (const file of ["bundle-build.ts", "bundled-register.ts"]) {
+			const source = readFileSync(new URL(file, import.meta.url), "utf8")
+			writeFileSync(
+				join(cwd, file),
+				source
+					.replace("../src/bun.ts", pkg.name + "/bun")
+					.replace("../src/bundled.ts", pkg.name + "/bundled"),
+			)
+		}
+		const target = manager === "npm" ? "node" : "bun"
+		execFileSync("bun", ["bundle-build.ts", "bundle", target], { cwd, timeout: 20000, stdio: "inherit" })
+		execFileSync(runtime, ["bundle/effect-run.js"], { cwd, timeout: 15000, stdio: "inherit" })
 		console.log(`Packed SDK passed discovery, capture and stop in an isolated ${manager} project.`)
 	}
 } finally {

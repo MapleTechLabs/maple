@@ -182,8 +182,12 @@
 				"src/index.ts",
 				"src/effect.ts",
 				"src/effect-hook.ts",
+				"src/bun.ts",
+				"src/bundled.ts",
+				"src/bundle-hook.ts",
 				"bench/checkout/service.ts",
-				"test/effect-export.mjs"
+				"test/effect-export.mjs",
+				"test/bundled-register.ts"
 			]
 		},
 		"packages/query-client": {

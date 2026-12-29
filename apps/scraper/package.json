@@ -7,12 +7,13 @@
 		"dev": "bun --env-file=../../.env.local --preload ./src/probes.dev.ts --watch src/main.ts",
 		"test": "vitest run",
 		"typecheck": "tsrs --checkers 1 --incremental --noEmit",
-		"bundle": "bun build src/main.ts --target=bun --outfile dist/scraper.js"
+		"bundle": "bun run src/bundle.ts"
 	},
 	"dependencies": {
 		"@alchemy.run/aws": "catalog:alchemy",
 		"@effect/platform-bun": "catalog:effect",
 		"@maple-dev/effect-sdk": "workspace:*",
+		"@maple-dev/probes": "workspace:*",
 		"@maple/domain": "workspace:*",
 		"@maple/prometheus-otlp": "workspace:*",
 		"@maple/safe-fetch": "workspace:*",
@@ -21,7 +22,6 @@
 	},
 	"devDependencies": {
 		"@effect/vitest": "catalog:effect",
-		"@maple-dev/probes": "workspace:*",
 		"@maple/oracle": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@types/bun": "^1.4.5",

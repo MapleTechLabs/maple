@@ -16,7 +16,7 @@ bun add ./maple-dev-probes-0.1.0-pilot.7.tgz
 npm install ./maple-dev-probes-0.1.0-pilot.7.tgz
 ```
 
-Use a machine with a supported native OXC parser build and keep optional dependencies enabled. The SDK ships compiled ESM. The examples below run TypeScript directly on Bun 1.4.5 or Node 24.14.1. A JavaScript service can use an ESM preload and the exact URL of its emitted JavaScript module instead. Keep target modules out of bundles that change function or parameter names.
+Use a machine with a supported native OXC parser build and keep optional dependencies enabled. The SDK ships compiled ESM. The examples below run TypeScript directly on Bun 1.4.5 or Node 24.14.1. A JavaScript service can use an ESM preload and the exact URL of its emitted JavaScript module instead. The preload cannot see inside a bundle. If you deploy one, compile the probes into it as described in [Bundled Effect services](#bundled-effect-services).
 
 ## Test locally in the Maple repository
 
@@ -111,6 +111,41 @@ const modules = globSync("src/pricing/**/*.ts").map((file) => pathToFileURL(file
 ```
 
 Use `pathToFileURL` from `node:url` and run from the project root. Keep the list narrow. The SDK reads these files at registration, then checks the argument positions again when each module loads. It binds up to 128 targets with 32 approved parameters each. `allow` must return `true` for each eligible parameter. The required synchronous `allowValue` receives only the selected scalar, target ID and parameter name. A rejection or exception skips the event without consuming the budget.
+
+## Bundled Effect services
+
+A bundle no longer contains the files a preload would rewrite, so add the hooks while `Bun.build` runs. Minified bundles work, because the hooks are added before names change. The bundle can run on Bun or Node.js.
+
+```ts
+// build.ts
+import { effectProbes } from "@maple-dev/probes/bun"
+
+await Bun.build({
+	entrypoints: ["./server.ts"],
+	outdir: "dist",
+	target: "bun",
+	plugins: [
+		effectProbes({
+			modules: [new URL("./pricing.ts", import.meta.url)],
+			allow: ({ spanName, parameter }) => spanName.startsWith("Pricing.") && parameter === "plan",
+		}),
+	],
+})
+```
+
+In the application, replace `register.ts` with the bundled runtime and provide `probes.layer` with the same source options as above. There is no preload.
+
+```ts
+import { bundledEffectProbes } from "@maple-dev/probes/bundled"
+
+export const probes = bundledEffectProbes({
+	allowValue: ({ value }) => value === "free" || value === "pro",
+})
+```
+
+The build fixes which functions and parameters can be captured, and fails if the selection matches nothing. Changing them needs a new build. Starting and stopping a capture does not. The runtime contains no parser. Bundle `@maple-dev/probes` with the application instead of marking it external, or the hooks and the runtime use two copies. A build without targets logs a warning at startup.
+
+To run the same code from source, pass the plugin to `Bun.plugin` in a preload. Other bundlers and Cloudflare Workers are not supported yet.
 
 ## Connect to Maple
 
@@ -244,7 +279,7 @@ Verification checks one event for the target, revision, duration and argument ke
 
 ## Boundaries
 
-- The loader rewrites only the selected ESM files in memory. It resolves symlinks at installation. Register targets before import, including after closing an earlier installation. Modules already loaded stay cached. The plain OpenTelemetry entry point supports named function declarations with simple named parameters, including async functions. It skips generators, arrow functions, methods, function bodies with directives or direct nested function declarations, and missing parameters. It does not remap stack columns.
+- The loader rewrites only the selected ESM files in memory. The build plugin follows the same selection rules. It resolves symlinks at installation. Register targets before import, including after closing an earlier installation. Modules already loaded stay cached. The plain OpenTelemetry entry point supports named function declarations with simple named parameters, including async functions. It skips generators, arrow functions, methods, function bodies with directives or direct nested function declarations, and missing parameters. It does not remap stack columns.
 - The loader skips modules that reference `eval` because those calls can observe injected bindings. A TypeScript `this` declaration is never eligible for capture.
 - Timing starts after parameter initialization and ends on body exit, including throws and time spent in explicit `await` expressions. A returned promise that the function does not await may finish later. The probe leaves promise identity and return semantics alone.
 - The plain OpenTelemetry entry point requires a recording span active at function entry. Sampling, span limits, early span completion and downstream filtering still apply. Use the dedicated `/effect` entry point for the Effect SDK's fiber-local tracer.

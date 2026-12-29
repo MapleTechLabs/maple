@@ -373,7 +373,7 @@ it("keeps the previous reported revision but refuses replay after local expiry",
 	const { runtime, snapshot, enter, finish } = harness()
 	expect(runtime.apply(snapshot)).toBe("active")
 	expect(runtime.apply({ ...snapshot, revision: 2, expiresAt: Date.now() - 1 })).toBe("invalid")
-	expect(runtime.observedRevision()).toBe(1)
+	expect(runtime.manifest().revision).toBe(1)
 	expect(runtime.apply({ ...snapshot, revision: 2 })).toBe("stale")
 	expect(enter("after")).toBeUndefined()
 	runtime.close()
