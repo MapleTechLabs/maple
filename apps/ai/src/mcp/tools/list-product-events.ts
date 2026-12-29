@@ -147,8 +147,19 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 				kind: "event",
 				eventName: event.eventName,
 			}))
-			// The window and people the suggested funnel has to keep to match the counts above it.
+			// The window and people the suggested funnel has to keep to match the counts above it, and
+			// the key its events carry: counted by person, account-only ones read as nobody.
+			const suggestedKeyBy = Arr.some(
+				customEvents.slice(0, 2),
+				(event) => event.persons === 0 && event.groups > 0,
+			)
+				? "group"
+				: undefined
+			const maxSessions = Num.ReducerMax.combineAll([0, ...Arr.map(events, (event) => event.sessions)])
+			// Every event on one "person" across many sessions means the identity keys are empty.
+			const collapsed = maxSessions > 1 && Arr.every(events, (event) => event.persons <= 1)
 			const samePopulation = {
+				key_by: suggestedKeyBy ?? (collapsed ? "session" : undefined),
 				...output.filters,
 				start_time: output.timeRange.start,
 				end_time: output.timeRange.end,
@@ -156,9 +167,6 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 			const expectsCustom = output.kind === undefined || output.kind === "custom"
 			// Sent for the account alone, as a billing webhook does: no person key will ever count these.
 			const accountOnly = Arr.filter(events, (event) => event.persons === 0 && event.groups > 0)
-			// Every event on one "person" across many sessions means the identity keys are empty.
-			const maxSessions = Num.ReducerMax.combineAll([0, ...Arr.map(events, (event) => event.sessions)])
-			const collapsed = maxSessions > 1 && Arr.every(events, (event) => event.persons <= 1)
 			return {
 				...(collapsed
 					? {

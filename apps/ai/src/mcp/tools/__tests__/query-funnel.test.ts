@@ -218,6 +218,15 @@ describe("list_product_events output", () => {
 		expect(markdown(healthy)).not.toContain("carry no VisitorId")
 	})
 
+	it("suggests a funnel counted by the key its events carry", async () => {
+		const funnel = (text: string) => Str.split("Next:")(text).at(-1) ?? ""
+		// plan_started carries the account alone; by person the second step would be nobody.
+		expect(funnel(markdown(await call("list_product_events", {})))).toContain('key_by="group"')
+		expect(funnel(markdown(await call("list_product_events", { host: "collapsed.test" })))).toContain(
+			'key_by="session"',
+		)
+	})
+
 	it("claims there are no custom events only for a full, unfiltered list", async () => {
 		const filtered = markdown(await call("list_product_events", { host: "collapsed.test" }))
 		expect(filtered).not.toContain("Only page views so far")
