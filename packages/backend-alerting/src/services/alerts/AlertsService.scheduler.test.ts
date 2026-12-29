@@ -575,8 +575,9 @@ describe("AlertsService same-window retries", () => {
 		const testDb = freshDb()
 		const failing = { next: false }
 		const queries = { count: 0 }
+		const rows = [tracesRow({ count: 500, errorRate: 42 })]
 		const warehouse = makeWarehouseStub({
-			tracesAggregateRows: [tracesRow({ count: 500, errorRate: 42 })],
+			tracesAggregateRows: rows,
 			beforeQuery: () =>
 				Effect.suspend(() => {
 					queries.count += 1
@@ -605,7 +606,7 @@ describe("AlertsService same-window retries", () => {
 					threshold: 5,
 					windowMinutes: 5,
 					minimumSampleCount: 10,
-					consecutiveBreachesRequired: 3,
+					consecutiveBreachesRequired: 4,
 					consecutiveHealthyRequired: 2,
 					renotifyIntervalMinutes: 30,
 					destinationIds: [destination.id],
@@ -620,16 +621,18 @@ describe("AlertsService same-window retries", () => {
 				Effect.map(({ rows }) => Arr.map(rows, (row) => [row.group_key, row.consecutive_breaches])),
 			)
 			/** One tick whose second query fails, then the retry of it in the same minute. */
-			const failThenRetry = Effect.gen(function* () {
+			const failThenRetry = Effect.fnUntraced(function* (samplesOnRetry = 500) {
+				rows[0] = tracesRow({ count: 500, errorRate: 42 })
 				queries.count = 0
 				failing.next = true
 				yield* alerts.runSchedulerTick()
 				failing.next = false
+				rows[0] = tracesRow({ count: samplesOnRetry, errorRate: 42 })
 				yield* TestClock.adjust("5 seconds")
 				yield* alerts.runSchedulerTick()
 			})
 
-			yield* failThenRetry
+			yield* failThenRetry()
 			assert.deepStrictEqual(yield* breaches, [
 				["checkout", 1],
 				["payments", 1],
@@ -638,12 +641,20 @@ describe("AlertsService same-window retries", () => {
 
 			// The next window counts both again.
 			yield* TestClock.adjust("1 minute")
-			yield* failThenRetry
+			yield* failThenRetry()
 			assert.deepStrictEqual(yield* breaches, [
 				["checkout", 2],
 				["payments", 2],
 			])
 			assert.lengthOf((yield* alerts.listIncidents(orgId)).incidents, 0)
+
+			// Too few samples on the retry judges nothing: the breach its first check counted stays.
+			yield* TestClock.adjust("1 minute")
+			yield* failThenRetry(3)
+			assert.deepStrictEqual(yield* breaches, [
+				["checkout", 3],
+				["payments", 2],
+			])
 		}).pipe(Effect.provide(makeLayer(testDb, warehouse, { fetch: okFetch })))
 	})
 })

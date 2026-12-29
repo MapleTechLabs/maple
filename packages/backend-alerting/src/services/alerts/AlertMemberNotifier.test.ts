@@ -30,6 +30,7 @@ const USER = Schema.decodeSync(UserId)("user_member_oncall")
 const RULE_ID = Schema.decodeSync(AlertRuleId)("00000000-0000-4000-8000-000000000501")
 const INCIDENT_ID = Schema.decodeSync(AlertIncidentId)("00000000-0000-4000-8000-000000000502")
 const RUN_ID = Schema.decodeSync(AlertEscalationRunId)("00000000-0000-4000-8000-000000000503")
+const WARNING_RUN_ID = Schema.decodeSync(AlertEscalationRunId)("00000000-0000-4000-8000-000000000504")
 const NOTIF_ID = "00000000-0000-4000-8000-000000000504"
 const QUEUED = Schema.decodeSync(AlertIncidentPageStatus)("queued")
 const NOW = Date.parse("2026-08-11T12:00:00.000Z")
@@ -233,27 +234,42 @@ describe("AlertMemberNotifier", () => {
 				const database = yield* Database
 				yield* database.execute((db) =>
 					Effect.gen(function* () {
+						// The warning tier ran the same chain first, which does not keep the critical run's pages.
 						yield* db.run(
-							PG.insertInto(AlertEscalationRuns).values({
-								id: RUN_ID,
-								orgId: ORG,
-								incidentId: INCIDENT_ID,
-								chainId: EscalationChainId.make("99999999-9999-4999-8999-999999999999"),
-								chainName: "Page chain",
-								severity: "critical",
-								stepsJson: [{ targets: [{ type: "user", userId: USER }], waitMinutes: 10 }],
-								repeatCount: 0,
-								stepIndex: 0,
-								passIndex: 0,
-								nextStepAt: NOW,
-								status: "exhausted",
-								payloadJson: {},
-								stepsSent: 1,
-								lastStepAt: NOW - 1_000,
-								endedAt: NOW - 1_000,
-								createdAt: NOW - 1_000,
-								updatedAt: NOW - 1_000,
-							}),
+							PG.insertInto(AlertEscalationRuns).values(
+								Arr.map(
+									[
+										{ id: RUN_ID, severity: "critical" as const },
+										{ id: WARNING_RUN_ID, severity: "warning" as const },
+									],
+									(run) => ({
+										...run,
+										orgId: ORG,
+										incidentId: INCIDENT_ID,
+										chainId: EscalationChainId.make(
+											"99999999-9999-4999-8999-999999999999",
+										),
+										chainName: "Page chain",
+										stepsJson: [
+											{
+												targets: [{ type: "user" as const, userId: USER }],
+												waitMinutes: 10,
+											},
+										],
+										repeatCount: 0,
+										stepIndex: 0,
+										passIndex: 0,
+										nextStepAt: NOW,
+										status: "exhausted" as const,
+										payloadJson: {},
+										stepsSent: 1,
+										lastStepAt: NOW - 1_000,
+										endedAt: NOW - 1_000,
+										createdAt: NOW - 1_000,
+										updatedAt: NOW - 1_000,
+									}),
+								),
+							),
 						)
 						yield* db.run(
 							PG.update(AlertIncidents)

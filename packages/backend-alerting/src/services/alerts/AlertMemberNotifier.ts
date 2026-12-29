@@ -60,7 +60,7 @@ import {
 	truncate,
 } from "@maple/backend-notifications/alert-formatting"
 import { resolveSignalDisplay } from "@maple/backend-notifications/alert-signal-display"
-import { PUSH_CHANNEL, selectChainsAbove } from "./alert-escalation-runs"
+import { PUSH_CHANNEL, selectRunsAbove } from "./alert-escalation-runs"
 import { decodeStoredAlertRuleMetadata, selectStoredAlertRules } from "./AlertRuleModel"
 import { makePersistenceError } from "@maple/backend-notifications/alert-persistence"
 import { AlertRuntime } from "@maple/backend-notifications/AlertRuntime"
@@ -634,8 +634,8 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 					yield* annotateStatus("skipped")
 					return "skipped" as const
 				}
-				const chainsAbove = yield* dbExecute((db) => selectChainsAbove(db, [incident.value]))
-				if (Arr.some(chainsAbove, (run) => run.id === row.runId)) {
+				const runsAbove = yield* dbExecute((db) => selectRunsAbove(db, [incident.value]))
+				if (Arr.some(runsAbove, (run) => run.id === row.runId)) {
 					yield* settle(row, claimedAt, {
 						status: "skipped",
 						errorMessage:

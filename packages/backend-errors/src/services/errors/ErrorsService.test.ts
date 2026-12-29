@@ -263,8 +263,11 @@ describe("ErrorsService.claimIssue audit events", () => {
 			// Proposing a fix renews the claim, it does not replace it with a default one.
 			yield* TestClock.adjust("10 minutes")
 			yield* errors.proposeFix(ORG, actor.id, issueId, { patchSummary: "guard the null" })
-			assert.isAtLeast(yield* remainingMinutes, 110)
-			yield* workflow.heartbeatIssue(ORG, actor.id, issueId)
+			assert.strictEqual(yield* remainingMinutes, 120)
+
+			// A second proposal finds the issue in review: no move follows it to renew the claim.
+			yield* TestClock.adjust("110 minutes")
+			yield* errors.proposeFix(ORG, actor.id, issueId, { patchSummary: "guard the caller too" })
 			assert.strictEqual(yield* remainingMinutes, 120)
 
 			// A claim made before its length was recorded keeps the deadline it has.

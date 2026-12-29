@@ -147,7 +147,11 @@ export const makeAlertEvaluationProcessor = (options: {
 					: {
 							consecutiveBreaches: state.consecutiveBreaches,
 							consecutiveHealthy: state.consecutiveHealthy,
-							history: historyBeforeWindow(state, windowEndMs),
+							// A skipped check adds no tick, so it replaces none either.
+							history:
+								evaluation.status === "skipped"
+									? state.historyJson
+									: historyBeforeWindow(state, windowEndMs),
 						},
 			openIncident:
 				openIncident == null
@@ -177,7 +181,7 @@ export const makeAlertEvaluationProcessor = (options: {
 			lifecycle.eventType === null &&
 			lifecycle.hold === null &&
 			flows.length === 0 &&
-			state.lastStatus === evaluation.status &&
+			(state.lastStatus === evaluation.status || evaluation.status === "skipped") &&
 			state.historyJson.length === lifecycle.state.history.length &&
 			Arr.every(state.historyJson, (code, index) => code === lifecycle.state.history[index])
 		// Only decides whether the group gets a span. A breach that opens nothing and a group

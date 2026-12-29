@@ -200,11 +200,11 @@ export const endEscalationRunsAbove = (
 				.pipe(Effect.asVoid)
 
 /**
- * The chains whose steps a de-escalation stopped: every run of the chain on the incident came from
- * a tier above `severity`. Its status cannot tell, a chain past its last step is already exhausted.
+ * The runs a de-escalation stopped, those a tier above the incident's started. Their status cannot
+ * tell: a chain past its last step is already exhausted. `sharesChain`: a lower tier ran it too.
  * Only for a rule's own incident: a flow's Page node sets its severity apart from the incident's.
  */
-export const selectChainsAbove = (
+export const selectRunsAbove = (
 	db: MapleDb,
 	incidents: Arr.NonEmptyReadonlyArray<{
 		readonly id: AlertIncidentId
@@ -228,17 +228,17 @@ export const selectChainsAbove = (
 					$.incidentId.in_(...Arr.map(warnings, (incident) => incident.id)),
 				]),
 		)
-		return Arr.filter(
-			runs,
-			(run) =>
-				!Arr.some(
-					runs,
-					(other) =>
-						other.incidentId === run.incidentId &&
-						other.chainId === run.chainId &&
-						other.severity !== "critical",
-				),
-		)
+		const above = Arr.filter(runs, (run) => run.severity === "critical")
+		return Arr.map(above, (run) => ({
+			...run,
+			sharesChain: Arr.some(
+				runs,
+				(other) =>
+					other.incidentId === run.incidentId &&
+					other.chainId === run.chainId &&
+					other.severity !== "critical",
+			),
+		}))
 	})
 
 /**
@@ -710,6 +710,7 @@ export const applyEscalationPlan = (db: MapleDb, input: ApplyEscalationPlanInput
 					...stepEvent(row.orgId, moved.payloadJson, nowMs),
 					sentAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
 					escalation: {
+						runId: row.id,
 						chainId: row.chainId,
 						chainName: row.chainName,
 						step: Num.increment(plan.stepIndex),

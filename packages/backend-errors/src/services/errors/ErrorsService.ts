@@ -30,7 +30,7 @@ import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQu
 import { OrgClickHouseRuntimeConfig } from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
 import { EdgeCacheService } from "@maple/cache"
 import { ErrorActorsService } from "./ErrorActorsService"
-import { ErrorIssueWorkflowService, leaseConflict } from "./ErrorIssueWorkflowService"
+import { claimedLeaseMs, ErrorIssueWorkflowService, leaseConflict } from "./ErrorIssueWorkflowService"
 import { IssueFixVerificationService } from "./IssueFixVerificationService"
 import { ErrorPolicyService } from "./ErrorPolicyService"
 import { makeErrorDatabaseExecute } from "./error-persistence"
@@ -349,7 +349,25 @@ const make: Effect.Effect<
 					.returning(),
 			),
 		)
-		if (held !== undefined) return { row: held, leaseExpiresAt: held.leaseExpiresAt ?? timestamp }
+		if (held !== undefined) {
+			// Nothing after this renews an issue already in review, so a longer claim gets its length here.
+			const leaseMs = yield* dbExecute((db) => claimedLeaseMs(db, held))
+			const leaseExpiresAt = Num.max(held.leaseExpiresAt ?? timestamp, Num.sum(timestamp, leaseMs))
+			if (leaseExpiresAt === held.leaseExpiresAt) return { row: held, leaseExpiresAt }
+			yield* dbExecute((db) =>
+				db.run(
+					PG.update(ErrorIssues)
+						.set({ leaseExpiresAt })
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.id.eq(issueId),
+							$.leaseHolderActorId.eq(actorId),
+							$.leaseExpiresAt.lt(leaseExpiresAt),
+						]),
+				),
+			)
+			return { row: { ...held, leaseExpiresAt }, leaseExpiresAt }
+		}
 		return yield* acquireLease(orgId, actorId, issueId, DEFAULT_LEASE_DURATION_MS, timestamp, opts)
 	})
 

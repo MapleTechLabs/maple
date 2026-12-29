@@ -34,7 +34,7 @@ import {
 	Schema,
 } from "effect"
 import { DELIVERY_LEASE_TTL_MS } from "./alert-delivery-leases"
-import { selectChainsAbove } from "./alert-escalation-runs"
+import { selectRunsAbove } from "./alert-escalation-runs"
 import {
 	decodeAlertComparatorSync,
 	decodeAlertIncidentIdSync,
@@ -56,7 +56,10 @@ const STALE_STEP_DEESCALATED_MESSAGE =
 	"Not sent: the incident dropped to a lower severity before this escalation step went out"
 
 const decodeStepPayload = Schema.decodeUnknownOption(
-	Schema.Struct({ escalation: Schema.Struct({ chainId: EscalationChainId }) }),
+	Schema.Struct({
+		// `runId` is absent on a step queued before it was recorded.
+		escalation: Schema.Struct({ chainId: EscalationChainId, runId: Schema.optionalKey(Schema.String) }),
+	}),
 )
 
 /** How far back the late-page repair looks, and how many it repairs per tick. */
@@ -469,8 +472,8 @@ export const makeLatePageOps = (options: {
 					row.incidentId === incident.id && Predicate.hasProperty(row.payloadJson, "escalation"),
 			),
 		)
-		const chainsAbove = Arr.isReadonlyArrayNonEmpty(stepped)
-			? yield* dbExecute((db) => selectChainsAbove(db, stepped))
+		const runsAbove = Arr.isReadonlyArrayNonEmpty(stepped)
+			? yield* dbExecute((db) => selectRunsAbove(db, stepped))
 			: []
 		const byKey = new Map(
 			Arr.map(incidents, (incident) => [`${incident.orgId}:${incident.id}`, incident]),
@@ -485,8 +488,12 @@ export const makeLatePageOps = (options: {
 			if (isStep && incident.acknowledgedAt !== null) return [[row.id, STALE_STEP_ACKNOWLEDGED_MESSAGE]]
 			const isDeescalated = Option.exists(decodeStepPayload(row.payloadJson), ({ escalation }) =>
 				Arr.some(
-					chainsAbove,
-					(run) => run.incidentId === incident.id && run.chainId === escalation.chainId,
+					runsAbove,
+					(run) =>
+						run.incidentId === incident.id &&
+						(escalation.runId === undefined
+							? run.chainId === escalation.chainId && !run.sharesChain
+							: run.id === escalation.runId),
 				),
 			)
 			return isDeescalated ? [[row.id, STALE_STEP_DEESCALATED_MESSAGE]] : []

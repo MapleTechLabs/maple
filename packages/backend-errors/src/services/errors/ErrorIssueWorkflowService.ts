@@ -64,7 +64,7 @@ const DEFAULT_LEASE_DURATION_MS = Num.multiply(30, 60_000)
  * The length the holder's claim asked for, from the event the claim recorded: the row's own dates
  * cannot tell, since each renewal moves the expiry but not `claimedAt`. Never below the default.
  */
-const claimedLeaseMs = (
+export const claimedLeaseMs = (
 	db: MapleDb,
 	row: Pick<ErrorIssueRow, "orgId" | "id" | "leaseHolderActorId" | "leaseExpiresAt" | "claimedAt">,
 ) =>
@@ -706,10 +706,10 @@ const make: Effect.Effect<
 				...(CLOSED_WORKFLOW_STATES.has(toState)
 					? { leaseHolderActorId: null, leaseExpiresAt: null, claimedAt: null }
 					: refreshesLease
-						? // Never shortened: a claim that starts the issue took its lease before its event exists.
-							{ leaseExpiresAt: Num.max(row.leaseExpiresAt ?? 0, Num.sum(timestamp, leaseMs)) }
+						? { leaseExpiresAt: Num.sum(timestamp, leaseMs) }
 						: undefined),
 			}
+			const { leaseExpiresAt } = update
 
 			const notePayload: StoredJsonRecord = opts.note
 				? { ...opts.payload, note: opts.note }
@@ -726,7 +726,21 @@ const make: Effect.Effect<
 				(from) =>
 					db.run(
 						PG.update(ErrorIssues)
-							.set(update)
+							// Never shortened, against the stored value: a renewal may have landed since `row` was read.
+							.set(($) => ({
+								...update,
+								...(refreshesLease && typeof leaseExpiresAt === "number"
+									? {
+											leaseExpiresAt: PG.greatest(
+												$.leaseExpiresAt,
+												PG.typedValue(
+													ErrorIssues.columns.leaseExpiresAt,
+													leaseExpiresAt,
+												),
+											),
+										}
+									: undefined),
+							}))
 							.where(($) => [
 								$.orgId.eq(orgId),
 								$.id.eq(row.id),
