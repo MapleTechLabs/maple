@@ -23,6 +23,8 @@ const PREVIEW_REVIEWER_ORG_NAME = "Preview"
 const TOKEN_TTL_SECONDS = 1800
 const HEALTH_DEADLINE_MS = 180_000
 const REQUEST_TIMEOUT_MS = 60_000
+// The API allows 10 sign-in attempts a minute, so retry well below that.
+const SIGN_IN_RETRY_MS = 10_000
 
 const skipSeed = process.argv.includes("--skip-seed")
 
@@ -85,12 +87,25 @@ await waitForHealth()
 console.log(`API healthy: ${apiUrl}`)
 
 // 2. Preview sign-in: the ticket is discarded, the call provisions the reviewer and its org.
+// While a deploy rolls out, a healthy answer can be followed by the placeholder's 503, so retry that.
+const previewSignIn = async (key: string) => {
+	const startedAt = DateTime.nowUnsafe().epochMilliseconds
+	while (true) {
+		const response = await timedFetch(`${apiUrl}/api/auth/preview/sign-in`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: encodeJson({ key }),
+		})
+		const elapsedMs = Num.subtract(DateTime.nowUnsafe().epochMilliseconds, startedAt)
+		const nextAttemptMs = Num.sum(elapsedMs, SIGN_IN_RETRY_MS)
+		if (response.status !== 503 || nextAttemptMs >= HEALTH_DEADLINE_MS) return response
+		console.log("Preview sign-in returned 503, retrying")
+		await Bun.sleep(SIGN_IN_RETRY_MS)
+	}
+}
+
 if (previewSignInKey) {
-	const response = await timedFetch(`${apiUrl}/api/auth/preview/sign-in`, {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: encodeJson({ key: previewSignInKey }),
-	})
+	const response = await previewSignIn(previewSignInKey)
 	if (response.status !== 200) {
 		fail(`Preview sign-in returned ${response.status}: ${Str.slice(0, 500)(await response.text())}`)
 	}
