@@ -699,6 +699,9 @@ export class ChatSession {
 				if (!target?.messageId) return "stale"
 			}
 		}
+		// Aimed at one turn, it never stops a newer one that took the slot since.
+		else if (target?.messageId != null && target.messageId !== this.sessionRow().running_message_id)
+			return "stale"
 		this.transition({ _tag: "Abort", reason: cause })
 	}
 

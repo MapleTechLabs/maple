@@ -390,12 +390,21 @@ export const makeReviewAdmission = (options: {
 		const syncQueueOption = yield* Effect.serviceOption(VcsSyncQueue)
 		const syncQueue = Option.getOrUndefined(syncQueueOption)
 
-		const abortTurn = (reviewId: PrReviewId, sessionId: string) =>
+		/** `messageId` aims at that turn alone, so a repeat running in the same session goes on. */
+		const abortTurn = (reviewId: PrReviewId, sessionId: string, messageId?: string) =>
 			chatSessions === undefined
 				? Effect.void
 				: chatSessions
 						.session(sessionId)
-						.abort("superseded")
+						.abort(
+							"superseded",
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(messageId), (messageId) => ({
+									messageId,
+									mayStopProbe: false,
+								})),
+							),
+						)
 						.pipe(
 							Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 								Effect.logWarning("Could not abort a superseded review turn").pipe(
@@ -736,7 +745,7 @@ export const makeReviewAdmission = (options: {
 			// Superseded while the turn was being claimed: the newer head's abort found nothing to stop.
 			const afterClaim = yield* ownership
 			if (afterClaim !== "ours") {
-				yield* abortTurn(reviewId, sessionId)
+				yield* abortTurn(reviewId, sessionId, claimed.value.turnMessageId)
 				return yield* giveUp(afterClaim)
 			}
 			yield* annotate("started", { "maple.pr_review.superseded": superseded })
