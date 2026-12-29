@@ -167,14 +167,12 @@ export const formatCoverageWarning = (schedule: ScheduleRow): string | null => {
 	return parts.length === 0 ? null : Arr.join(parts, "; ")
 }
 
-/** One line per layer, e.g. `Primary: weekly, Monday 09:00 · Ana Alves, Ben Brook`. */
+/** One line per layer, e.g. `Primary: weekly, Monday 09:00 · Ana Alves (user_ana), Ben Brook (user_ben)`. */
 export const formatLayers = (schedule: ScheduleRow): string =>
 	Arr.join(
 		Arr.map(schedule.layers, (layer, index) => {
-			const people = Arr.join(
-				Arr.map(layer.participants, (p) => p.name ?? p.userId),
-				", ",
-			)
+			// With their ids: an override or an edited layer names people by id.
+			const people = Arr.join(Arr.map(layer.participants, personLabel), ", ")
 			const windows =
 				layer.restrictions.length === 0 ? "" : ` (only ${Arr.join(layer.restrictions, "; ")})`
 			return `${Num.increment(index)}. ${layer.name}: ${layer.rotation}${windows}, from ${layer.startsAt} · ${people}`
