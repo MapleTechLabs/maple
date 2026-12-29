@@ -87,7 +87,7 @@ export const identityNoteFor = <K extends FunnelKeyBy>(
 			...Arr.map(
 				uncounted,
 				(row) =>
-					`${subjects[Num.decrement(row.step)] ?? "It"} matched ${formatNumber(row.events)} ${row.events === 1 ? "event" : "events"}, but none carries ${KEY_BY_IDENTITY[keyBy]}, so it cannot be counted by ${keyBy}: the 0 is missing identity, not something nobody did.`,
+					`${subjects[Num.decrement(row.step)] ?? "It"} matched ${formatNumber(row.events)} ${row.events === 1 ? "event" : "events"}, but none carries ${KEY_BY_IDENTITY[keyBy]}, so it cannot be counted by ${keyBy}: that is missing identity, not something nobody did.`,
 			),
 			Option.match(fitting, {
 				onNone: () =>

@@ -147,9 +147,11 @@ export function registerQueryCohortTool(server: McpToolRegistrar) {
 							),
 						)
 
-			// Nobody did it, or the events cannot be counted by this key: only the coverage tells.
+			// Nobody did it, or an event cannot be counted by this key: only the coverage tells. An
+			// excluded event nobody did reads as everyone, as one that lacks the key does.
+			const everyone = didNot !== undefined && rows[0]?.total === didTotal
 			const identity =
-				didTotal === 0
+				didTotal === 0 || everyone
 					? yield* eventIdentityNote({
 							// Both events: a key the excluded one lacks would make everyone a member.
 							events: [
