@@ -4,6 +4,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { isPricingCardFeature, STARTUP_PLAN_ID, TRIAL_PLAN_ID } from "@maple/domain/billing"
 import type { BillingCustomer, CatalogPlan } from "@maple/domain/http"
+import { MAPLE_PRODUCT_ID } from "@maple/domain/product"
 import { isStorageFeatureId as isStorageFeature } from "@maple/domain/storage-pricing"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
@@ -173,6 +174,12 @@ const includedRun = (plan: CatalogPlan): string =>
 		" · ",
 	)
 
+/** Another product's plan states its own terms; Maple's are the same for every Maple plan. */
+const offerTerms = (plan: CatalogPlan): string | null =>
+	APP.plans.productId === MAPLE_PRODUCT_ID
+		? "Everything in Maple. Pay per GB past what's included, and per GB-month stored."
+		: (plan.description ?? null)
+
 const CurrentBadge = (h: H, text: string) =>
 	Badge(h, { variant: "live", pill: true, size: "xs", mono: true, className: "px-2" }).children(text)
 
@@ -306,14 +313,10 @@ const OfferPanel = (
 					Typography(h, { size: "2xs", tone: "muted" }).children(
 						"/",
 						plan.price?.interval ?? "month",
-						" + usage",
+						Arr.some(plan.items, (item) => item.price != null) && " + usage",
 					),
 				),
-				h.p
-					.class("mt-3 text-2xs leading-relaxed text-muted-foreground")
-					.children(
-						"Everything in Maple. Pay per GB past what's included, and per GB-month stored.",
-					),
+				h.p.class("mt-3 text-2xs leading-relaxed text-muted-foreground").children(offerTerms(plan)),
 			),
 		h.div
 			.class("flex-1 lg:px-6")
@@ -417,8 +420,13 @@ export const PlanSection = (
 		canManage: boolean
 	}>,
 ) => {
-	const plans = valueOf(ctx.queries.plans)
-	const visiblePlans = failureOf(ctx.queries.plans) !== null ? [] : plans
+	const catalog = valueOf(ctx.queries.plans)
+	const visiblePlans =
+		failureOf(ctx.queries.plans) !== null
+			? []
+			: catalog === null
+				? null
+				: plansOfProduct(catalog, APP.plans.productId)
 	return SettingsSection(
 		h,
 		{

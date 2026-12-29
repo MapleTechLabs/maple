@@ -153,9 +153,7 @@ it("pricing offer", async () => {
 					...startup,
 					id: "acme_team",
 					name: "Acme Team",
-					items: [
-						{ feature_id: "security_product", included: null, unlimited: false, price: null },
-					],
+					items: [],
 				},
 				startup,
 				...rest,

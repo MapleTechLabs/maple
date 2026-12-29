@@ -15,7 +15,7 @@
  */
 import {
 	PRICING_CARD_FEATURE_IDS,
-	SECURITY_PRODUCT_FEATURE_ID,
+	STARTUP_PLAN_ID,
 	TRIAL_PLAN_ID,
 	isAdvertisedPricingFeature,
 } from "@maple/domain/billing"
@@ -208,28 +208,14 @@ export const resolveOffer = (plans: Option.Option<PlansListResponse>): Offer => 
 	const list = Option.match(plans, { onNone: () => [], onSome: (r) => r.list })
 	// The no-card trial is a plan of its own: it sets the trial copy, never a pricing tier.
 	const trialPlan = Arr.findFirst(list, (p) => p.id === TRIAL_PLAN_ID)
-	// Another product's plan can share the catalog: one selling security on its own is not Maple's.
-	const products = Arr.filter(
-		list,
-		(p) =>
-			!p.add_on &&
-			p.id !== TRIAL_PLAN_ID &&
-			!Arr.some(p.items, (item) => item.feature_id === SECURITY_PRODUCT_FEATURE_ID),
-	)
-
-	if (products.length > 1) {
-		// The layout renders one offer. A second tier must fail loudly at build
-		// time rather than silently vanishing off the pricing page.
-		console.warn(
-			`[pricing-offer] Autumn returned ${products.length} non-add-on plans (${Arr.join(
-				Arr.map(products, (p) => p.id),
-				", ",
-			)}); only the first is rendered. Update PricingTable for multiple tiers.`,
-		)
+	// By id: other products' plans share the catalog, and the layout renders one offer.
+	const startup = Arr.findFirst(list, (p) => p.id === STARTUP_PLAN_ID)
+	if (Option.isNone(startup)) {
+		if (list.length > 0)
+			console.warn(`[pricing-offer] Autumn returned no "${STARTUP_PLAN_ID}" plan; using the mirror.`)
+		return fallbackOffer(labels)
 	}
-
-	const product = products[0]
-	if (product === undefined) return fallbackOffer(labels)
+	const product = startup.value
 	const freeTrial =
 		Option.flatMap(trialPlan, (p) => Option.fromNullishOr(p.free_trial)).pipe(Option.getOrUndefined) ??
 		product.free_trial ??
