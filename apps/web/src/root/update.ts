@@ -503,13 +503,14 @@ export const update = (model: RootModel, message: RootMessage, entries: Readonly
 			return stay({ ...model, heldUrl: null })
 		case "ConfirmedLeavePage": {
 			const { heldUrl, page } = model
+			// A second press while the dialog closes: the page stays, so its guard does too.
+			if (heldUrl === null) return stay(model)
 			// The guard drops first, so the root does not hold this navigation again.
 			const left: RootModel = {
 				...model,
 				heldUrl: null,
 				page: page === null ? null : { ...page, isBlocking: false },
 			}
-			if (heldUrl === null) return stay(left)
 			return heldUrl.isPopped
 				? stay(left, [run("ResumePop", resumePop)])
 				: navigateTo(left, heldUrl.href, false, entries)

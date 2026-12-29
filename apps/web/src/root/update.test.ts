@@ -218,6 +218,8 @@ test("native root: page reports", () => {
 		expect.soft(namesOf(popped.commands)).toEqual(["ResumePop"])
 		const stayed = update(asked.model, RootMessage.StayedOnPage(), entries).model
 		expect.soft(stayed.heldUrl).toBeNull()
+		const late = update(stayed, RootMessage.ConfirmedLeavePage(), entries)
+		expect.soft(late.model.page?.isBlocking).toBe(true)
 		expect.soft(update(stayed, link, entries).model.heldUrl?.href).toBe("/logs")
 		const left = update(asked.model, RootMessage.ConfirmedLeavePage(), entries)
 		expect.soft(left.model.heldUrl).toBeNull()
