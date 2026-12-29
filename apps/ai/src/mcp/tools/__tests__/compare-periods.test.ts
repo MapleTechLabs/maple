@@ -108,9 +108,10 @@ describe("compare_periods", () => {
 		expect(seconds(old.currentPeriod)).toBe(1800)
 
 		const ahead = await compare({
-			previous_start_time: "2026-12-21 07:00:00",
-			previous_end_time: "2099-01-01 00:00:00",
+			previous_start: "-2h",
+			previous_end: "2099-01-01 00:00:00",
 		})
+		expect(seconds(ahead.previousPeriod)).toBeGreaterThan(7000)
 		expect(ahead.previousPeriod.end).not.toContain("2099")
 	})
 })
