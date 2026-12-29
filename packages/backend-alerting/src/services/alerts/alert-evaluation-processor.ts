@@ -260,7 +260,13 @@ export const makeAlertEvaluationProcessor = (options: {
 					consecutiveBreaches: lifecycle.state.consecutiveBreaches,
 					consecutiveHealthy: lifecycle.state.consecutiveHealthy,
 					historyJson: lifecycle.state.history,
-					lastStatus: evaluation.status,
+					// A skipped retry leaves the status its window was counted under, for the next retry.
+					lastStatus:
+						evaluation.status === "skipped" &&
+						state !== null &&
+						countedInWindow(state, windowEndMs)
+							? (state.lastStatus ?? evaluation.status)
+							: evaluation.status,
 					lastValue: evaluation.value,
 					lastSampleCount: evaluation.sampleCount,
 				},

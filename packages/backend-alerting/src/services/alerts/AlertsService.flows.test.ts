@@ -232,6 +232,83 @@ describe("saving a rule a flow routes", () => {
 })
 
 describe("alert flow runs", () => {
+	it.effect("counts a window once when a skipped retry falls between two breached ones", () => {
+		const testDb = createTestDb(trackedDbs)
+		const failing = { second: true }
+		const queries = { count: 0 }
+		const rows = [tracesRow({ count: 500, errorRate: 42 })]
+		const warehouse = makeWarehouseStub({
+			tracesAggregateRows: rows,
+			beforeQuery: () =>
+				Effect.suspend(() => {
+					queries.count += 1
+					return failing.second && queries.count === 2
+						? Effect.fail(new WarehouseQueryError({ message: "transient", pipeName: "trace" }))
+						: Effect.void
+				}),
+		})
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const flows = yield* AlertFlowsService
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* alerts.createRule(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertRuleUpsertRequest({
+					name: "two services",
+					severity: "critical",
+					enabled: true,
+					serviceNames: ["checkout", "payments"],
+					signalType: "error_rate",
+					comparator: "gt",
+					threshold: 5,
+					windowMinutes: 5,
+					minimumSampleCount: 10,
+					consecutiveBreachesRequired: 2,
+					consecutiveHealthyRequired: 2,
+					renotifyIntervalMinutes: 30,
+					destinationIds: [destination.id],
+				}),
+			)
+			yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({
+					name: "Two services",
+					mode: "shadow",
+					graph: graphFor(rule.id, destination.id),
+				}),
+			)
+			const check = Effect.fnUntraced(function* (samples: number) {
+				queries.count = 0
+				rows[0] = tracesRow({ count: samples, errorRate: 42 })
+				yield* TestClock.adjust("5 seconds")
+				yield* alerts.runSchedulerTick()
+			})
+			yield* TestClock.adjust("1 minute")
+			yield* check(500)
+			yield* check(3)
+			failing.second = false
+			yield* check(500)
+			const database = yield* Database
+			const states = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertRuleStates)
+						.select("groupKey", "consecutiveBreaches", "lastStatus")
+						.where(($) => [$.orgId.eq(orgId), $.groupKey.in_("checkout", "payments")])
+						.orderBy(["groupKey", "asc"]),
+				),
+			)
+			assert.deepStrictEqual(states, [
+				{ groupKey: "checkout", consecutiveBreaches: 1, lastStatus: "breached" },
+				{ groupKey: "payments", consecutiveBreaches: 1, lastStatus: "breached" },
+			])
+			assert.lengthOf((yield* alerts.listIncidents(orgId)).incidents, 0)
+		}).pipe(Effect.provide(Layer.merge(makeLayer(testDb, warehouse), testDb.layer)))
+	})
+
 	for (const [failure, table, condition] of [
 		["the all-clear", "alert_delivery_events", "event_type <> 'resolve'"],
 		["the episode end", "alert_flow_deferreds", "name <> 'trigger:ended'"],

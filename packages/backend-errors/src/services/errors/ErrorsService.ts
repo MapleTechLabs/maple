@@ -353,7 +353,10 @@ const make: Effect.Effect<
 			// Nothing after this renews an issue already in review, so a longer claim gets its length here.
 			const leaseMs = yield* dbExecute((db) => claimedLeaseMs(db, held))
 			const leaseExpiresAt = Num.max(held.leaseExpiresAt ?? timestamp, Num.sum(timestamp, leaseMs))
-			if (leaseExpiresAt === held.leaseExpiresAt) return { row: held, leaseExpiresAt }
+			const { claimedAt } = held
+			if (claimedAt === null || leaseExpiresAt === held.leaseExpiresAt)
+				return { row: held, leaseExpiresAt }
+			// Only the claim read above: the same actor may have claimed again since, for less time.
 			yield* dbExecute((db) =>
 				db.run(
 					PG.update(ErrorIssues)
@@ -362,6 +365,7 @@ const make: Effect.Effect<
 							$.orgId.eq(orgId),
 							$.id.eq(issueId),
 							$.leaseHolderActorId.eq(actorId),
+							$.claimedAt.eq(claimedAt),
 							$.leaseExpiresAt.lt(leaseExpiresAt),
 						]),
 				),
