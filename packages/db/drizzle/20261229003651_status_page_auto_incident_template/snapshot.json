@@ -1,7 +1,7 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "95cadb6c038ae482f3000a5649527923595367852dfa82657aa35fe890bbf7df",
+	"id": "ef786eac606b5ed0c414a1e1e8009086e8aac81ce2b55863e35daf2a2f10a985",
 	"prevIds": [
 		"5389eb1749f007e1d4f8b391514631319ed7855d4482f5c71be898fbe8c11ce4"
 	],
@@ -1600,6 +1600,17 @@
 				"name": "sources_pkey",
 				"columns": [
 					"id"
+				]
+			}
+		},
+		{
+			"kind": "table",
+			"name": "status_page_auto_incident_openings",
+			"primaryKey": {
+				"name": "status_page_auto_incident_openings_pk",
+				"columns": [
+					"page_id",
+					"alert_incident_id"
 				]
 			}
 		},
@@ -21931,6 +21942,36 @@
 		},
 		{
 			"kind": "column",
+			"table": "status_page_auto_incident_openings",
+			"name": "page_id",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "status_page_auto_incident_openings",
+			"name": "alert_incident_id",
+			"position": 1,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "status_page_auto_incident_openings",
+			"name": "org_id",
+			"position": 2,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
 			"table": "status_page_cleanups",
 			"name": "id",
 			"position": 0,
@@ -28363,6 +28404,17 @@
 		},
 		{
 			"kind": "index",
+			"table": "status_page_auto_incident_openings",
+			"name": "status_page_auto_incident_openings_org_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"org_id\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
 			"table": "status_page_cleanups",
 			"name": "status_page_cleanups_created_idx",
 			"unique": false,
@@ -29279,6 +29331,20 @@
 				"oauth_connection_id"
 			],
 			"foreignTable": "oauth_connections",
+			"foreignColumns": [
+				"id"
+			],
+			"onDelete": "CASCADE",
+			"onUpdate": "NO ACTION"
+		},
+		{
+			"kind": "foreign_key",
+			"table": "status_page_auto_incident_openings",
+			"name": "status_page_auto_incident_openings_page_id_status_pages_id_fk",
+			"columns": [
+				"page_id"
+			],
+			"foreignTable": "status_pages",
 			"foreignColumns": [
 				"id"
 			],
