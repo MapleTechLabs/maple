@@ -1068,6 +1068,34 @@ describe("VercelIntegrationService", () => {
 		)
 	})
 
+	it.effect("crosses the quiet days between a busy hour and older builds in a few ticks", () => {
+		const testDb = freshDb()
+		// The newest five pages cover 50 minutes; two builds are days older.
+		const fake = makeFake(
+			Arr.makeBy(602, (n) => ({
+				uid: `dpl_${n}`,
+				created: now - (n < 600 ? (n + 1) / 10 : n === 600 ? 5_000 : 9_000) * minute,
+				readyState: "READY",
+				target: null,
+				projectId: `prj_${n % 40}`,
+			})),
+		)
+		return run(
+			testDb,
+			fake,
+			Effect.gen(function* () {
+				yield* connect()
+				yield* Effect.forEach(Arr.range(1, 4), (tick) =>
+					TestClock.setTime(now + tick * 5 * minute).pipe(Effect.andThen(poll())),
+				)
+				const stored = yield* Effect.promise(() =>
+					queryFirstRow<{ n: number }>(testDb, "SELECT count(*)::int AS n FROM vercel_deployments"),
+				)
+				assert.strictEqual(stored?.n, 602)
+			}),
+		)
+	})
+
 	it.effect("reads on past a full page of one timestamp", () => {
 		const testDb = freshDb()
 		const fake = makeFake(

@@ -8,7 +8,10 @@ import { settleMemberStorage } from "@maple/backend-core/billing/storage-meterin
 import { ownBillingCustomer } from "@maple/backend-core/billing/billing-customer"
 import { cancelOwnPlans } from "@maple/backend-core/billing/cancel-own-plans"
 import { queueOrgPageRemovals } from "@maple/backend-alerting/status-pages/outbox"
-import { removeOrgMonitors } from "@maple/backend-alerting/uptime/uptime-monitor-removal"
+import {
+	removeOrgMonitors,
+	uptimeMonitorUsageKey,
+} from "@maple/backend-alerting/uptime/uptime-monitor-removal"
 import {
 	DeleteOrganizationResponse,
 	OrganizationForbiddenError,
@@ -44,6 +47,9 @@ const toPersistenceError = (error: unknown) =>
 	new OrganizationPersistenceError({
 		message: error instanceof Error ? error.message : "Organization persistence failed",
 	})
+
+/** One Autumn call per monitor runs under the billing lock, so they overlap. */
+const MONITOR_CREDIT_CONCURRENCY = 10
 
 type PurgedTable = (typeof ORG_DELETE_REGISTRY.orgScoped)[number]
 
@@ -222,8 +228,8 @@ export class OrganizationDeletionService extends Context.Service<
 					),
 				)
 				// One state under the link lock: the member check, the monitors' and the link's removal, and
-				// the credit. Its key names the batch: a commit that failed is credited once when retried,
-				// and monitors made after it are a batch of their own.
+				// the credit. Each monitor is credited under its own key, the one deleting it alone uses, so a
+				// credit that outlived a failed commit counts once however the monitor goes in the end.
 				yield* dbExecute((db) =>
 					db.transaction(
 						unlinkForOrgDeletion(
@@ -231,13 +237,17 @@ export class OrganizationDeletionService extends Context.Service<
 							orgId,
 							Effect.fnUntraced(function* (payer) {
 								const monitors = yield* removeOrgMonitors(db, orgId)
-								if (!Arr.isReadonlyArrayNonEmpty(monitors)) return
-								yield* trackFeatureUsageOrFail({
-									customerId: ownBillingCustomer(payer),
-									featureId: UPTIME_MONITORS_FEATURE_ID,
-									value: -monitors.length,
-									idempotencyKey: `org_delete:${orgId}:uptime_monitors:${Arr.lastNonEmpty(monitors)}`,
-								}).pipe(
+								yield* Effect.forEach(
+									monitors,
+									(monitorId) =>
+										trackFeatureUsageOrFail({
+											customerId: ownBillingCustomer(payer),
+											featureId: UPTIME_MONITORS_FEATURE_ID,
+											value: -1,
+											idempotencyKey: uptimeMonitorUsageKey(monitorId, -1),
+										}),
+									{ concurrency: MONITOR_CREDIT_CONCURRENCY, discard: true },
+								).pipe(
 									Effect.provideService(HttpClient.HttpClient, httpClient),
 									Effect.mapError(
 										(error) =>

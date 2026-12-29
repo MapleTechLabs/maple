@@ -412,12 +412,13 @@ describe("OrganizationDeletionService.delete", () => {
 	it.effect("gives the monitor count back to the org that paid, however often the credit fails", () => {
 		const testDb = createTestDb(trackedDbs)
 		const credits: Array<{ customer: string; value: number }> = []
-		const keys: Array<string | null> = []
+		// What Autumn counted: a key it has seen is refused, even when the first answer was lost.
+		const counted = new Set<string>()
 		const disconnected: Array<OffboardedProvider> = []
 		const offboarding = offboardingOver({
 			teardown: (provider) => Effect.sync(() => void disconnected.push(provider)),
 		})
-		const autumn = { status: 503 }
+		const autumn = { status: 503, counts: false }
 		const sql = (statement: string, params: Array<string> = []) =>
 			Effect.promise(() => executeSql(testDb, statement, params))
 		return Effect.gen(function* () {
@@ -436,6 +437,13 @@ describe("OrganizationDeletionService.delete", () => {
 			// The org is still there, so what it is connected to is too.
 			assert.deepStrictEqual(disconnected, [])
 
+			// Autumn counts the credit and its answer is lost; the org makes another monitor before retrying.
+			autumn.status = 500
+			autumn.counts = true
+			assert.instanceOf(yield* Effect.flip(remove), OrganizationProviderError)
+			assert.strictEqual(counted.size, 1)
+			yield* seedOrgRow(testDb, "uptime_monitors", "org_id", ORG_A)
+
 			// The purge fails after the credit went through: the retry has no payer left to read.
 			autumn.status = 200
 			const scoped = ORG_DELETE_REGISTRY.approvedOrgScoped
@@ -445,19 +453,17 @@ describe("OrganizationDeletionService.delete", () => {
 			yield* sql(`alter table "${last}_away" rename to "${last}"`)
 			yield* remove
 			assert.sameMembers(Arr.dedupe(disconnected), [...OFFBOARDED_PROVIDERS])
-			// Once refused, once taken: the retried deletion credits nobody again.
-			assert.deepStrictEqual(credits, [
-				{ customer: ORG_B, value: -1 },
-				{ customer: ORG_B, value: -1 },
-			])
-			assert.lengthOf(Arr.dedupe(keys), 1)
+			// Two monitors, two credits, however many times the deletion was tried.
+			assert.strictEqual(counted.size, 2)
+			assert.lengthOf(credits, 4)
+			assert.isTrue(Arr.every(credits, ({ customer, value }) => customer === ORG_B && value === -1))
 			assert.strictEqual(yield* countOrgRows(testDb, "org_billing_links", "org_id", ORG_A), 0)
 		}).pipe(
 			Effect.provide(makeLayer(testDb, undefined, offboarding)),
 			Effect.provideService(FetchHttpClient.Fetch, async (_input, init) => {
 				const body = JSON.parse(await new Response(init?.body).text())
 				credits.push({ customer: body.customer_id, value: body.value })
-				keys.push(body.idempotency_key ?? new Headers(init?.headers).get("idempotency-key"))
+				if (autumn.counts) counted.add(body.idempotency_key)
 				return new Response("{}", { status: autumn.status })
 			}),
 			Effect.provide(

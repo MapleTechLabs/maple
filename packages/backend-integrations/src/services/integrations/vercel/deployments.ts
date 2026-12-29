@@ -8,6 +8,8 @@ import type { makeVercelInventory } from "./inventory"
 const DEPLOYMENT_LOOKBACK_MS = Num.multiply(60, 60_000)
 const INITIAL_DEPLOYMENTS_MS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60_000)
 const DEPLOYMENT_PAGES_PER_TICK = 5
+/** Further windows one tick reads after finding the ones before them empty. */
+const EMPTY_WINDOWS_PER_TICK = 6
 
 export const makeDeploymentReader = (
 	httpClient: HttpClient.HttpClient,
@@ -38,8 +40,9 @@ export const makeDeploymentReader = (
 		if (unreadBefore === null || unreadBefore <= readUpTo) {
 			return { watermark: newestAt, upserted: newest.deployments.length }
 		}
-		/** Reads `[readUpTo, until)`, narrowed until it fits: a cut-short read tells how much time does. */
+		/** Reads `[from, until)`, narrowed until it fits: a cut-short read tells how much time does. */
 		const oldestSlice = (
+			from: number,
 			until: number,
 			seen: HashSet.HashSet<string>,
 		): Effect.Effect<
@@ -47,8 +50,8 @@ export const makeDeploymentReader = (
 			VercelApiError | IntegrationsPersistenceError
 		> =>
 			Effect.gen(function* () {
-				const slice = yield* read({ since: Num.decrement(readUpTo), until })
-				const width = Num.subtract(until, readUpTo)
+				const slice = yield* read({ since: Num.decrement(from), until })
+				const width = Num.subtract(until, from)
 				const stored = HashSet.union(
 					seen,
 					HashSet.fromIterable(Arr.map(slice.deployments, (d) => d.id)),
@@ -60,11 +63,24 @@ export const makeDeploymentReader = (
 					minimum: 1,
 					maximum: Math.ceil(Num.divideUnsafe(width, 2)),
 				})
-				return yield* oldestSlice(Num.sum(readUpTo, fits), stored)
+				return yield* oldestSlice(from, Num.sum(from, fits), stored)
 			})
-		const slice = yield* oldestSlice(
-			Num.min(unreadBefore, Num.sum(readUpTo, Num.max(1, Num.subtract(newestAt, unreadBefore)))),
-			HashSet.empty(),
+		/** The oldest slice, past windows with nothing in them: each empty one doubles the next. */
+		const drain = (from: number, width: number, emptyLeft: number): ReturnType<typeof oldestSlice> =>
+			Effect.gen(function* () {
+				const slice = yield* oldestSlice(
+					from,
+					Num.min(unreadBefore, Num.sum(from, width)),
+					HashSet.empty(),
+				)
+				return slice.upserted > 0 || slice.until === unreadBefore || emptyLeft === 0
+					? slice
+					: yield* drain(slice.until, Num.multiply(width, 2), Num.decrement(emptyLeft))
+			})
+		const slice = yield* drain(
+			readUpTo,
+			Num.max(1, Num.subtract(newestAt, unreadBefore)),
+			EMPTY_WINDOWS_PER_TICK,
 		)
 		yield* Effect.annotateCurrentSpan("maple.vercel.deployments_read_up_to", slice.until)
 		return {
