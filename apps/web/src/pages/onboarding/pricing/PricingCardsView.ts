@@ -90,9 +90,7 @@ const DataRow = (h: H, feature: FeatureRow, isDetailed: boolean) => {
 
 const DataIncluded = (h: H, rows: ReadonlyArray<FeatureRow>, isDetailed: boolean) =>
 	h.div.children(
-		Eyebrow(h, { className: "mb-3", as: "div" }, [
-			Arr.every(rows, (row) => row.featureId === "ai_credits") ? "Included" : "Data included",
-		]),
+		Eyebrow(h, { className: "mb-3", as: "div" }, ["Data included"]),
 		h.div.class("space-y-2.5").children(Arr.map(rows, (row) => DataRow(h, row, isDetailed))),
 	)
 
