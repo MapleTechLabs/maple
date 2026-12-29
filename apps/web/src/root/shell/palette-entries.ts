@@ -184,6 +184,18 @@ const navigationEntries = (): ReadonlyArray<PaletteEntry> => {
 	})
 }
 
+/** Pages the sidebar has no row for. */
+const unlistedEntries: ReadonlyArray<PaletteEntry> = [
+	{
+		id: "nav:/investigations",
+		title: "Investigations",
+		group: "Navigation",
+		keywords: "go to investigations maple ai root cause diagnosis ask",
+		glyph: icon("PulseIcon"),
+		target: href("/investigations"),
+	},
+]
+
 const footerEntries: ReadonlyArray<PaletteEntry> = [
 	{
 		id: "nav:/sources",
@@ -419,6 +431,7 @@ export const MAX_RESULTS = 12
 /** Every entry fuse searches, flagged rows included (the view drops those the org lacks). */
 export const paletteEntries = (inputs: EntryInputs): ReadonlyArray<PaletteEntry> => [
 	...navigationEntries(),
+	...unlistedEntries,
 	...footerEntries,
 	...settingsEntries,
 	...Arr.map(inputs.serviceNames, (name): PaletteEntry => ({

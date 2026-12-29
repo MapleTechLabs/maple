@@ -176,6 +176,20 @@ describe("CommandPalette: inspect trace for last API request", () => {
 			}),
 		))
 
+	it("opens the Investigations page, which the sidebar has no row for", () =>
+		expectPalette(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					initialQuery: "investigations",
+				})
+				s.expectMount(MeasureCommandList())
+					.loaded("services", DOGFOOD_SERVICES)
+					.loaded("resources", [])
+				s.expect(HtmlLocator.role("option", { name: "Investigations" })).toExist()
+			}),
+		))
+
 	it("emits Navigated on keyboard pick and Closed on direct link click", () =>
 		expectPalette(
 			Effect.gen(function* () {
