@@ -7,8 +7,15 @@ export const probeLayer = (probes: Pollable & { readonly close: () => void }, so
 		Effect.gen(function* () {
 			const signal = yield* Effect.abortSignal
 			const statuses = Stream.fromAsyncIterable(poll(probes, source, signal), pollFailureReason)
+			// Reports fail between normal polls, so each kind is compared with its own last status.
+			const last = new Map<boolean, string>()
 			yield* statuses.pipe(
-				Stream.changes,
+				Stream.filter((status) => {
+					const isReport = status.startsWith("report-")
+					if (last.get(isReport) === status) return false
+					last.set(isReport, status)
+					return true
+				}),
 				Stream.runForEach((status) =>
 					status === "offline" ||
 					status === "forbidden" ||

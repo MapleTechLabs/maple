@@ -4,6 +4,7 @@ import { promisify } from "node:util"
 import { Effect, Layer, Logger } from "effect"
 import { expect, it, vi } from "vitest"
 import { installEffectProbes } from "../src/effect.ts"
+import * as polling from "../src/poll.ts"
 import { effectFunctions, instrumentEffects } from "../src/effect-transform.ts"
 
 const module = new URL("./effect-app.ts", import.meta.url)
@@ -106,6 +107,37 @@ it.each([
 	)
 	expect(message).toEqual(["Maple Effect probe polling stopped", reason])
 	expect(probes.apply({ target: null, revision: 1 })).toBe("invalid")
+})
+
+it("logs a repeated report failure once, although normal polls come between", async () => {
+	const probes = installEffectProbes({ allowValue: () => false, modules: [module], allow: () => true })
+	const polls = ["active", "report-forbidden", "stale", "report-forbidden", "offline"] as const
+	const messages: unknown[] = []
+	const done = Promise.withResolvers<void>()
+	const logger = Logger.layer([
+		Logger.make(({ message }) => {
+			messages.push(message)
+			if (Array.isArray(message) && message[1] === "offline") done.resolve()
+		}),
+	])
+	const spy = vi.spyOn(polling, "poll").mockImplementation(async function* () {
+		yield* polls
+	})
+	const source = { apiUrl: "http://localhost", apiKey: "test", service: "checkout", environment: "local" }
+	try {
+		await Effect.runPromise(
+			Effect.promise(() => done.promise).pipe(
+				Effect.provide(Layer.provide(probes.layer(source), logger)),
+				Effect.timeout("2 seconds"),
+			),
+		)
+	} finally {
+		spy.mockRestore()
+	}
+	expect(messages).toEqual([
+		["Maple Effect probes", "report-forbidden"],
+		["Maple Effect probes", "offline"],
+	])
 })
 
 it("aborts pending HTTP requests and disarms the controller on scope release", async () => {

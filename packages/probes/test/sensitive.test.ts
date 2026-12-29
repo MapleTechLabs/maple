@@ -13,13 +13,21 @@ it.each([
 	"userPin",
 	"cardCvc",
 	"customer_dob",
+	"OTPCode",
+	"authHeader",
 ])("never offers %s for capture", (name) => {
 	expect(sensitiveParameter(name)).toBe(true)
 })
 
-it.each(["provider", "shippingMethod", "cacheKey", "spinner", "option", "scheduledAtMs"])(
-	"leaves %s to the application's allowlist",
-	(name) => {
-		expect(sensitiveParameter(name)).toBe(false)
-	},
-)
+it.each([
+	"provider",
+	"shippingMethod",
+	"cacheKey",
+	"spinner",
+	"option",
+	"author",
+	"HTTPMethod",
+	"scheduledAtMs",
+])("leaves %s to the application's allowlist", (name) => {
+	expect(sensitiveParameter(name)).toBe(false)
+})

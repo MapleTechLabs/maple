@@ -27,12 +27,12 @@ const credential =
 const personal =
 	/email|phone|firstname|lastname|fullname|address|dateofbirth|socialsecurity|creditcard|cardnumber|cvv|iban/
 // Too short to match inside a longer name: "pin" would block "shipping".
-const sensitiveWord = /^(?:otp|totp|mfa|pin|cvc|dob|dsn)$/i
+const sensitiveWord = /^(?:auth|hmac|pem|sid|mnemonic|passport|otp|totp|mfa|pin|cvc|dob|dsn)$/i
 export function sensitiveParameter(name: string) {
 	const key = name.replace(/[_$]/g, "").toLowerCase()
 	if (credential.test(key) || personal.test(key)) return true
 	// Preserve word boundaries so the end of "class" and start of "Number" cannot form "ssn".
-	const words = name.replace(/([a-z])([A-Z])/g, "$1_$2").split(/[_$0-9]+/)
+	const words = name.replace(/([a-z])([A-Z])|([A-Z])([A-Z][a-z])/g, "$1$3_$2$4").split(/[_$0-9]+/)
 	return words.some((word) => /^ssn|ssn$/i.test(word) || sensitiveWord.test(word)) || key === "ssn"
 }
 
@@ -110,11 +110,14 @@ export function controller(
 	let revision = -1
 	let observedRevision: number | undefined
 	let current: number | undefined
+	let armed: Begin | undefined
+	let missing = false
 	let timer: NodeJS.Timeout | undefined
 	let closed = false
 
 	function stop() {
-		if (current !== undefined) hooks[current] = undefined
+		// Two bundled runtimes share slots: never clear a hook the other one armed.
+		if (current !== undefined && hooks[current] === armed) hooks[current] = undefined
 		current = undefined
 		clearTimeout(timer)
 	}
@@ -122,8 +125,11 @@ export function controller(
 	// BOUNDARY: snapshot from a remote configuration source.
 	function apply(input: unknown) {
 		if (closed || !isSnapshot(input)) return "invalid"
-		if (input.revision <= revision) return "stale"
+		// A bundle can load a target's module after the poll that armed it.
+		const arrived = missing && input.target !== null && bindings.has(input.target)
+		if (input.revision < revision || (input.revision === revision && !arrived)) return "stale"
 		revision = input.revision
+		missing = false
 		stop()
 		// Reject replay and disarm the old capture even when this activation
 		// arrived too late. Keep reporting the last accepted revision.
@@ -134,6 +140,7 @@ export function controller(
 
 		const { target, parameter, expiresAt, maxEvents } = input
 		const binding = bindings.get(target)
+		missing = !binding
 		const index = binding?.parameters.indexOf(parameter) ?? -1
 		if (
 			typeof allowValue !== "function" ||
@@ -154,7 +161,7 @@ export function controller(
 		let budget = maxEvents
 		current = binding.slot
 		timer = setTimeout(stop, remaining).unref()
-		hooks[current] = (...args) => {
+		armed = (...args) => {
 			if (!valid() || budget === 0) return
 			const value = scalar(args[index])
 			if (value === undefined) return
@@ -183,11 +190,14 @@ export function controller(
 				}
 			}
 		}
+		hooks[current] = armed
 		return bound.has(binding.slot) ? "active" : "pending"
 	}
 
 	return {
 		apply,
+		/** End the current capture, keeping its revision. */
+		disarm: stop,
 		manifest: () => ({
 			revision: closed ? undefined : observedRevision,
 			targets: [...bindings].map(([target, site]) => ({

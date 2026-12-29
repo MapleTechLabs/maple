@@ -114,6 +114,7 @@ export function install(
 	const runtime = controller(bindings, bound, options, readSpan)
 	return {
 		apply: runtime.apply,
+		disarm: runtime.disarm,
 		manifest: runtime.manifest,
 		boundTargets: () => [...bindings].filter(([, site]) => bound.has(site.slot)).map(([id]) => id),
 		close() {

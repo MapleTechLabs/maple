@@ -187,7 +187,9 @@
 				"src/bundle-hook.ts",
 				"bench/checkout/service.ts",
 				"test/effect-export.mjs",
-				"test/bundled-register.ts"
+				"test/bundled-register.ts",
+				"test/bundle-cycle.ts",
+				"test/cycle-entry.ts"
 			]
 		},
 		"packages/query-client": {

@@ -4,7 +4,7 @@ import { context, createContextKey, ROOT_CONTEXT, SpanKind, SpanStatusCode, trac
 import type { controller } from "./runtime.ts"
 
 /** What polling needs of an installation, loaded or bundled. */
-export type Pollable = Pick<ReturnType<typeof controller>, "apply" | "manifest">
+export type Pollable = Pick<ReturnType<typeof controller>, "apply" | "disarm" | "manifest">
 
 export interface ProbeSource {
 	/** Regional Maple API origin, or a loopback URL for local development. */
@@ -119,7 +119,7 @@ async function request(url: URL, source: ProbeSource, signal: AbortSignal, repor
 		)
 		status = response.status
 		let body: unknown
-		if (response.ok && report === undefined) body = await response.json()
+		if (response.ok && report === undefined) body = JSON.parse(await readConfig(response))
 		else await response.body?.cancel()
 		completed = true
 		return { status, ok: response.ok, body }
@@ -134,6 +134,19 @@ async function request(url: URL, source: ProbeSource, signal: AbortSignal, repor
 			record(() => span.end())
 		}
 	}
+}
+
+// The body arrives decompressed, so a small response can expand to fill memory. A config is under 2 KB.
+const MAX_CONFIG_BYTES = 16_384
+async function readConfig(response: Response) {
+	const chunks: Uint8Array[] = []
+	let size = 0
+	for await (const chunk of response.body ?? []) {
+		size += chunk.byteLength
+		if (size > MAX_CONFIG_BYTES) throw new Error("Oversized probe configuration")
+		chunks.push(chunk)
+	}
+	return Buffer.concat(chunks).toString("utf8")
 }
 
 type ReportFailure = "report-forbidden" | "report-rejected" | "report-offline"
@@ -182,9 +195,11 @@ export async function* poll(probes: Pollable, source: ProbeSource, signal: Abort
 				yield status
 				// Discovery is best effort. Keep the local result visible even if reporting failed.
 				if (failure && !signal.aborted) yield failure
-			} else {
-				yield response.status === 401 || response.status === 403 ? "forbidden" : "offline"
-			}
+			} else if (response.status === 401 || response.status === 403) {
+				// Revoking the key ends a running capture. An outage does not.
+				probes.disarm()
+				yield "forbidden"
+			} else yield "offline"
 		} catch {
 			// Network loss and invalid JSON leave the local expiration deadline intact.
 			if (signal.aborted) return

@@ -334,3 +334,49 @@ it("continues discovery without acknowledging an expired activation", async () =
 		probes.close()
 	}
 })
+
+async function answers(responses: readonly (() => Response)[]) {
+	const apply = vi.fn((_input: unknown) => "active" as const)
+	const disarm = vi.fn()
+	const probes = { apply, disarm, manifest: () => ({ revision: undefined, targets: [] }) }
+	const queue = [...responses]
+	const mock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+		const next = queue.shift()
+		if (!next) throw new Error("Unexpected request")
+		return next()
+	})
+	try {
+		const updates = poll(probes, { ...source, apiUrl: "http://localhost" }, AbortSignal.timeout(5000), 1)
+		const statuses: unknown[] = []
+		for (const _ of responses) statuses.push((await updates.next()).value)
+		await updates.return(undefined)
+		return { statuses, applied: apply.mock.calls.length, disarmed: disarm.mock.calls.length }
+	} finally {
+		mock.mockRestore()
+	}
+}
+
+it("ends a capture when the key is refused, and not during an outage", async () => {
+	const status = (code: number) => () => new Response(null, { status: code })
+	expect(await answers([status(500), status(429)])).toEqual({
+		statuses: ["offline", "offline"],
+		applied: 0,
+		disarmed: 0,
+	})
+	expect(await answers([status(401), status(403)])).toMatchObject({ disarmed: 2 })
+})
+
+it("stops reading a configuration that is too large", async () => {
+	let sent = 0
+	const endless = () =>
+		new Response(
+			new ReadableStream({
+				pull(controller) {
+					sent++
+					controller.enqueue(new Uint8Array(4096).fill(32))
+				},
+			}),
+		)
+	expect(await answers([endless])).toMatchObject({ statuses: ["offline"], applied: 0 })
+	expect(sent).toBeLessThan(10)
+})

@@ -143,9 +143,9 @@ export const probes = bundledEffectProbes({
 })
 ```
 
-The build fixes which functions and parameters can be captured, and fails if the selection matches nothing. Changing them needs a new build. Starting and stopping a capture does not. The runtime contains no parser. Bundle `@maple-dev/probes` with the application instead of marking it external, or the hooks and the runtime use two copies. A build without targets logs a warning at startup.
+The build fixes which functions and parameters can be captured. It fails if the selection matches nothing or a selected module is not part of the bundle. Changing them needs a new build. Starting and stopping a capture does not. The runtime contains no parser. Bundle `@maple-dev/probes` with the application instead of marking it external, or the hooks and the runtime use two copies. Create one runtime per process. If no target has loaded at startup, it logs a warning.
 
-To run the same code from source, pass the plugin to `Bun.plugin` in a preload. Other bundlers and Cloudflare Workers are not supported yet.
+To run the same code from source, pass the plugin to `Bun.plugin` in a preload. `bun --watch` does not follow files a plugin loads, so only do this when you need probes. Other bundlers and Cloudflare Workers are not supported yet.
 
 ## Connect to Maple
 
@@ -203,7 +203,7 @@ export function closeProbes() {
 }
 ```
 
-Call `closeProbes()` from the service shutdown handler. The poller requests `GET /v2/probes/config?service=checkout&environment=staging` every five seconds by default. It requires HTTPS except on loopback. A repeated revision returns `stale` and leaves the capture budget intact. Network failures cannot extend the local expiry deadline.
+Call `closeProbes()` from the service shutdown handler. The poller requests `GET /v2/probes/config?service=checkout&environment=staging` every five seconds by default. It requires HTTPS except on loopback. A repeated revision returns `stale` and leaves the capture budget intact. Network failures cannot extend the local expiry deadline. A 401 or 403 ends the running capture. A configuration above 16 KB is refused.
 
 With a global OpenTelemetry tracer provider, each poll and report creates a separate client span under `maple-probes`. The span records the API hostname, HTTP method, fixed endpoint path and response status when available. It excludes query strings, credentials, payloads and exception text. The SDK suppresses automatic tracing of the underlying fetch. Set `traceRequests: false` on the source to disable these background spans without changing capture on application spans.
 
@@ -240,7 +240,7 @@ The follow-up can read the original investigation, the traces and the spans. It 
 2. Check `list_probe_targets` for the expected operation and a positive bound count. Verify `get_probe` shows an idle service. Send a fast and a slow request with different synthetic providers. Keep this low-rate traffic alternating during the trial.
 3. Start an investigation with the slow trace ID. Check both citations, the proposed argument, the two next actions and the per-process limit. First deny a proposal and confirm the revision remains idle. Repeat and approve only if the observation is useful.
 4. Inspect the returned traces for a matching revision and the single allowed argument. Confirm Maple stops the revision or reports expiry. After the SDK's next poll, send another request and check it has no new probe event. Exercise a separate failing step with no mapped target and verify there is no request to capture a healthy sibling.
-5. For rollback, stop the active revision, confirm the SDK has seen the stop or wait for local expiry, remove the preload, restart the service and revoke its dedicated key. Revoking a key alone leaves any current capture running until local expiry. Stopping cannot delete already exported events. Apply the same retention and access controls as for your other traces.
+5. For rollback, stop the active revision, confirm the SDK has seen the stop or wait for local expiry, remove the preload, restart the service and revoke its dedicated key. Revoking a key also ends a running capture at the SDK's next poll, unless Maple is unreachable. Stopping cannot delete already exported events. Apply the same retention and access controls as for your other traces.
 
 ## Manual captures over MCP
 

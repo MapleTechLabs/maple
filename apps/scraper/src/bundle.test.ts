@@ -31,7 +31,7 @@ it("reports its compiled probe target from the deploy bundle", async () => {
 			env: {
 				PATH: process.env.PATH,
 				// Per process, so parallel checkouts do not collide.
-				PORT: String(20_000 + (process.pid % 20_000)),
+				PORT: String(20_000 + (process.pid % 12_000)),
 				MAPLE_API_URL: origin,
 				MAPLE_INGEST_URL: origin,
 				MAPLE_ENVIRONMENT: "test",
@@ -39,12 +39,15 @@ it("reports its compiled probe target from the deploy bundle", async () => {
 				MAPLE_PROBE_SDK_KEY: "test",
 			},
 		})
+		// Shorter than the test's own limit, which would skip the cleanup below.
+		const timer = setTimeout(() => report.reject(new Error("No probe report arrived")), 8000)
 		scraper.once("exit", (code) => report.reject(new Error(`The scraper exited with ${code}`)))
 		try {
 			await expect(report.promise).resolves.toMatchObject({
 				targets: [{ target: "uptime.check", parameters: ["scheduledAtMs"], bound: true }],
 			})
 		} finally {
+			clearTimeout(timer)
 			scraper.kill("SIGKILL")
 		}
 	} finally {

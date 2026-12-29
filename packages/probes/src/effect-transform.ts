@@ -72,14 +72,20 @@ export function effectFunctions(filename: string, source: string) {
 			functions.push({ alias: fn.object.name, name: name.value, parameters, insert: body.end })
 		},
 	}).visit(program)
-	return { prefix, functions: functions.filter((fn) => imports.has(fn.alias)) }
+	const start =
+		program.body.find((item) => item.type !== "ExpressionStatement" || typeof item.directive !== "string")
+			?.start ?? 0
+	return { prefix, start, functions: functions.filter((fn) => imports.has(fn.alias)) }
 }
 
 interface Hook<S> {
 	readonly specifier: string
 	readonly name: string
 	readonly call: (site: S, offsets: readonly number[]) => string
-	/** Also call it when the module loads, so a function that is only created later is listed at once. */
+	/**
+	 * Import it before the module's own imports, since in a cycle those can call back into this module.
+	 * Also call it when the module loads, so a function that is only created later is listed at once.
+	 */
 	readonly register?: boolean
 }
 
@@ -108,10 +114,11 @@ function rewrite<S extends Pick<Site, "name" | "parameters">>(
 		bound.push(site)
 	}
 	if (bound.length === 0) return
-	const registered = hook.register ? calls.join(";") + ";\n" : ""
-	output.append(
-		`\nimport { ${hook.name} as ${helper} } from ${JSON.stringify(hook.specifier)};\n${registered}`,
-	)
+	const load = `import { ${hook.name} as ${helper} } from ${JSON.stringify(hook.specifier)};`
+	if (hook.register) {
+		output.appendLeft(parsed.start, load)
+		output.append(`\n${calls.join(";")};\n`)
+	} else output.append(`\n${load}\n`)
 	return { source: output.toString(), bound }
 }
 
