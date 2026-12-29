@@ -32,7 +32,13 @@ import {
 	VcsRepositoryId,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { PrReviewFindingEmbeddings, PrReviewFindings, PrReviewMergeSteps, PrReviews } from "@maple/db/tables"
+import {
+	PrReviewFindingEmbeddings,
+	PrReviewFindings,
+	PrReviewMergeSteps,
+	PrReviews,
+	VcsRepositoryPrActivity,
+} from "@maple/db/tables"
 import { fakeChatSessionsLayer } from "@maple/backend-testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend-platform/env-ports"
 import { Clock, Effect, Layer, Option, Schema, Array as Arr, String as Str, Stream } from "effect"
@@ -3657,6 +3663,39 @@ describe("PrReviewService admission", () => {
 			const newest = yield* reviews.onPullRequestEvent(orgId, deferred({ headSha: HEAD_4 }))
 			assert.deepStrictEqual([middle.skipReason, newest.outcome], ["superseded", "started"])
 		}).pipe(Effect.provide(layerFor(freshDb(), { queued, duringResolve })))
+	})
+
+	it.effect("gives a superseded review's slot back once when its agent never ran", () => {
+		const begun: Array<Begun> = []
+		return Effect.gen(function* () {
+			yield* limited(1)
+			const reviews = yield* PrReviewService
+			const db = yield* Database
+			const first = yield* reviews.onPullRequestEvent(orgId, job())
+			assert.strictEqual(first.outcome, "started")
+			const reviewsStarted = Effect.map(
+				db.execute((client) => client.run(PG.from(VcsRepositoryPrActivity).select("reviewsStarted"))),
+				(rows) => Arr.map(rows, (row) => row.reviewsStarted),
+			)
+
+			// Still running: the slot is in use.
+			yield* reviews.returnUnusedStart(orgId, first.reviewId!)
+			assert.deepStrictEqual(yield* reviewsStarted, [1])
+
+			yield* db.execute((client) =>
+				client.run(
+					PG.update(PrReviews)
+						.set({ status: "skipped", skipReason: "superseded" })
+						.where(($) => [$.id.eq(first.reviewId!)]),
+				),
+			)
+			yield* reviews.returnUnusedStart(orgId, first.reviewId!)
+			yield* reviews.returnUnusedStart(orgId, first.reviewId!)
+			assert.deepStrictEqual(yield* reviewsStarted, [0])
+			const next = yield* reviews.onPullRequestEvent(orgId, job({ headSha: HEAD_2 }))
+			assert.strictEqual(next.outcome, "started")
+			assert.lengthOf(begun, 2)
+		}).pipe(Effect.provide(layerFor(freshDb(), { begun })))
 	})
 
 	it.effect("hands a waiting push's slot to the newest head", () => {

@@ -92,14 +92,9 @@ export function sessionTranscriptQuery(opts: SessionTranscriptOpts = {}) {
 		.format("JSON")
 }
 
-// Row-level filters are ANDed on one event (`sessionHasError` is about the session), so
-// callers pass a coherent predicate set (e.g. type="network" + minStatus=500, or
-// messageSearch="…"). Returns one row per matching session with the match count: an UNFORMATTED grouped builder used as
-// an INNER JOIN by `sessionReplaysListQuery` to refine the (session_replays)
-// session list by what happened inside each session. Binds the same
-// orgId/startTime/endTime params as the list query (same pattern as
-// `sessionActivityAggregateQuery`), so they resolve to one window when compiled
-// together. No limit/offset/format — those belong to the outer list query.
+// One row per matching session with its match count, unformatted: `sessionReplaysListQuery` joins it on
+// the same orgId/startTime/endTime params. Row-level filters are ANDed on one event, so callers pass
+// a coherent set; `sessionHasError` is about the session.
 
 export interface SessionEventMatchOpts {
 	type?: string | undefined

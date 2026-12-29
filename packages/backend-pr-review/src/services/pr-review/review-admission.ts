@@ -86,7 +86,7 @@ const OUTSIDE_AUTHOR_DAILY_REVIEWS = 3
 const DAY_MS = 86_400_000
 
 /** Start of the current UTC day, for the quota window. */
-const utcDayStart = (nowMs: number): number => Num.subtract(nowMs, Num.remainder(nowMs, DAY_MS))
+export const utcDayStart = (nowMs: number): number => Num.subtract(nowMs, Num.remainder(nowMs, DAY_MS))
 
 /** A review superseded before its turn began: it read nothing, spent nothing and may still get its first run. */
 const neverStarted = (row: Pick<PrReviewRow, "status" | "startedAt">): boolean =>
