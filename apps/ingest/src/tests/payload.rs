@@ -294,3 +294,110 @@ async fn otlp_gzip_is_inflated_only_up_to_the_size_it_declares() {
 
     drop(std::fs::remove_dir_all(&queue_dir));
 }
+
+/// Usage reports a metrics export in data points, whatever they are packed in.
+#[test]
+fn a_metrics_export_counts_its_data_points() {
+    let point = r#"{"timeUnixNano":"1","asDouble":1.5}"#;
+    let decoded = decode_json(
+        Signal::Metrics,
+        &format!(
+            r#"{{"resourceMetrics":[{{"scopeMetrics":[{{"metrics":[{{"name":"g","gauge":{{"dataPoints":[{point},{point},{point}]}}}},{{"name":"s","sum":{{"dataPoints":[{point}]}}}}]}}]}}]}}"#
+        ),
+    )
+    .expect("payload accepted");
+    assert_eq!(decoded.item_count(), 4);
+}
+
+/// Items left out of an accepted export are not billed, nor is the whitespace around them.
+#[tokio::test]
+async fn an_undecodable_item_is_not_metered() {
+    let queue_dir = unique_main_test_dir("partial-metered");
+    let raw_key = "maple_sk_test_partial_metered";
+    let state = replay_blob_test_state(raw_key, "org_partial_metered", queue_dir.clone()).await;
+    let mut headers = test_headers(raw_key);
+    headers.insert(CONTENT_TYPE, "application/json".parse().unwrap());
+    let metered = |signal: Signal, body: String| {
+        let (state, headers) = (&state, &headers);
+        async move {
+            let (response, _, _, bytes) =
+                handle_signal_inner(state, headers, Bytes::from(body), Ingress::Otlp(signal))
+                    .await
+                    .expect("accepted");
+            assert_eq!(response.status(), StatusCode::OK);
+            bytes
+        }
+    };
+
+    let text = "x".repeat(2_000);
+    let metrics = |items: serde_json::Value| {
+        serde_json::json!({"resourceMetrics": [{"scopeMetrics": [{"metrics": items}]}]})
+    };
+    let gauge = |time: &str| {
+        serde_json::json!({
+            "name": "m", "description": text,
+            "gauge": {"dataPoints": [{"timeUnixNano": time, "asDouble": 1.5}]},
+        })
+    };
+    let logs = |items: serde_json::Value| {
+        serde_json::json!({"resourceLogs": [{"scopeLogs": [{"logRecords": items}]}]})
+    };
+    let log = |time: &str| serde_json::json!({"timeUnixNano": time, "body": {"stringValue": text}});
+    for (signal, alone, mixed) in [
+        // A metric whose data does not decode still decodes, as a metric with none.
+        (
+            Signal::Metrics,
+            metrics(serde_json::json!([gauge("1")])),
+            metrics(serde_json::json!([gauge("1"), gauge("soon")])),
+        ),
+        (
+            Signal::Logs,
+            logs(serde_json::json!([log("1")])),
+            logs(serde_json::json!([log("1"), log("soon")])),
+        ),
+    ] {
+        let accepted = metered(signal, alone.to_string()).await;
+        let compact = metered(signal, mixed.to_string()).await;
+        assert!(compact.abs_diff(accepted) < 8, "{compact} for {accepted} accepted bytes");
+        let pretty = metered(signal, serde_json::to_string_pretty(&mixed).unwrap()).await;
+        assert_eq!(pretty, compact, "whitespace is not metered");
+    }
+
+    // Escapes in a refused record, long on the wire and short once read, bill nobody.
+    let kept = r#"{"timeUnixNano":"1","body":{"stringValue":"ok"}}"#;
+    let export = |records: &str| {
+        format!(r#"{{"resourceLogs":[{{"scopeLogs":[{{"logRecords":[{records}]}}]}}]}}"#)
+    };
+    let refused = format!(
+        r#"{{"timeUnixNano":"soon","body":{{"stringValue":"{}"}}}}"#,
+        r"\u0061".repeat(500)
+    );
+    let alone = metered(Signal::Logs, export(kept)).await;
+    let mixed = metered(Signal::Logs, export(&format!("{kept},{refused}"))).await;
+    assert!(mixed.abs_diff(alone) < 8, "{mixed} for {alone} accepted bytes");
+
+    // Nor does what normalizing adds: quotes on numeric times, and defaults a sender left out.
+    let refused = |text: usize| {
+        format!(r#"{{"timeUnixNano":"soon","body":{{"stringValue":"{}"}}}}"#, "x".repeat(text))
+    };
+    let numeric = [r#"{"timeUnixNano":1,"body":{"stringValue":"ok"}}"#; 50].join(",");
+    let alone = metered(Signal::Logs, export(&numeric)).await;
+    for text in [1, 1_000] {
+        let mixed = metered(Signal::Logs, export(&format!("{numeric},{}", refused(text)))).await;
+        assert!(mixed.abs_diff(alone) < 8, "{mixed} for {alone} accepted bytes");
+    }
+    let histogram = |time: &str| {
+        format!(
+            r#"{{"name":"h","exponentialHistogram":{{"aggregationTemporality":2,"dataPoints":[{{"timeUnixNano":{time}}}]}}}}"#
+        )
+    };
+    let metrics = |items: String| {
+        format!(r#"{{"resourceMetrics":[{{"scopeMetrics":[{{"metrics":[{items}]}}]}}]}}"#)
+    };
+    let kept = vec![histogram("1"); 20].join(",");
+    let alone = metered(Signal::Metrics, metrics(kept.clone())).await;
+    let mixed = metered(Signal::Metrics, metrics(format!("{kept},{}", histogram(r#""soon""#)))).await;
+    assert!(mixed.abs_diff(alone) < 8, "{mixed} for {alone} accepted bytes");
+
+    drop(std::fs::remove_dir_all(&queue_dir));
+}

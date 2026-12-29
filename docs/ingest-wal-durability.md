@@ -99,6 +99,16 @@ Ordering rules that matter:
   opens it. Replacing the host of a stuck lane loses acknowledged rows unless they are elsewhere: the
   shutdown flush ships the segments it can read and skips the rest, and the instance store goes with
   the host. Copy the lane's directory off the host, or check its segments are in the bucket, first.
+- A batch that cannot be built, such as one whose spilled payload fails to read back, is **held and
+  retried with backoff**, counted in `ingest_export_batch_held_total`: committing the next batch would
+  delete it. Frames of the batch already delivered are not sent again, and one frame's failed read
+  does not hold back the readable ones beside it. Two kinds of frame can never be exported, so they
+  are logged, counted in `ingest_org_data_loss_total` and passed over: `wal_corrupt`, whose bytes read
+  back but fail their checksum, and `wal_missing`, whose segment file is gone while the lane's
+  directory is still there. A missing segment this owner uploaded is read from the bucket first; if
+  the bucket cannot answer, the frame is retried.
+- A Tinybird insert covers at most 30 days, the partitions one Events API request may touch, so a
+  backfill's batch goes out as several inserts, and a retried batch resumes after the accepted ones.
 - Backlog is `committed - exported` bytes per lane, not anything derived from file sizes, so it
   stays exact across rotation and deletion. The shutdown drain and scale-in protection read it.
 
@@ -406,6 +416,7 @@ Frames waiting in a lane's channel are not in this budget: they are bounded per 
 | `ingest_wal_sync_batch_frames`          | Frames per group-commit sync; its count is the fsync count            |
 | `ingest_wal_sync_wait_duration_seconds` | Write to covering sync, per append                                    |
 | `ingest_partial_write_total`            | Requests that failed after part of their rows were durable            |
+| `ingest_export_batch_held_total`        | Batches held for a retry; still rising means a stuck lane             |
 
 `queue_full` means the object store cannot keep up with segment rotation, and those segments stay
 local-only. Sustained non-zero is the signal that the durability tier is not actually covering the

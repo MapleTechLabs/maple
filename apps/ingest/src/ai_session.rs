@@ -70,6 +70,7 @@
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use opentelemetry_proto::tonic::common::v1::{any_value, AnyValue, KeyValue};
 use opentelemetry_proto::tonic::trace::v1::span::{Event, SpanKind};
+use opentelemetry_proto::tonic::trace::v1::Span;
 
 mod claude_code;
 mod cloudflare_ai_gateway;
@@ -214,6 +215,110 @@ pub fn stamp_trace_request(request: &mut ExportTraceServiceRequest) {
     if !tool_failures.is_empty() {
         claude_code::fold_tool_failures(request, &tool_failures);
     }
+}
+
+/// The keys of a stamped span that hold a copy of a value a redact rule names by its source
+/// key, each with what `matches` answered for that source. Rules run after the stamping, so
+/// without this a rule on `gen_ai.tool.call.result` would leave `maple_ai.tool.error_result`.
+pub(crate) fn copies_of_matched<R>(
+    span_attrs: &[KeyValue],
+    matches: impl Fn(&str) -> Option<R>,
+) -> Vec<(&'static str, R)> {
+    let vendor = span_attrs.iter().find(|attr| attr.key == VENDOR_ID_ATTR);
+    let Some(vendor) = vendor.map(value_str) else {
+        return Vec::new();
+    };
+    let restated = match vendor {
+        claude_code::VENDOR_ID => claude_code::COPIES,
+        cloudflare_ai_gateway::VENDOR_ID => cloudflare_ai_gateway::COPIES,
+        _ => &[],
+    };
+    let present = |key: &str| span_attrs.iter().any(|attr| attr.key == key);
+    let mut copies: Vec<(&'static str, R)> = facts::COPIES
+        .iter()
+        .chain(restated)
+        .filter_map(|(copy, sources)| {
+            let mut sources = sources.iter().copied().flatten().filter(|key| present(key));
+            Some((*copy, sources.find_map(|key| matches(key))?))
+        })
+        .collect();
+    // The session key that won, not one that lost: `session.id` is often an app's own.
+    if let Some(session) = session_value(span_attrs, SESSION_ID_ATTR) {
+        let matched = VENDORS
+            .iter()
+            .chain(UNKNOWN_TIER)
+            .filter(|known| known.id == vendor)
+            .flat_map(|known| known.session_keys)
+            .chain(CONVERSATION_ID_ONLY)
+            .filter(|key| session_value(span_attrs, key).as_ref() == Some(&session))
+            .find_map(|key| matches(key));
+        copies.extend(matched.map(|found| (SESSION_ID_ATTR, found)));
+    }
+    if vendor == claude_code::VENDOR_ID {
+        if present(facts::ERROR_ATTR) {
+            copies.extend(
+                claude_code::FAILURE_COPIES
+                    .iter()
+                    .filter_map(|(copy, source)| Some((*copy, matches(source)?))),
+            );
+        }
+    }
+    copies
+}
+
+/// Whether the gateway stamped this span, and so may have copied values on it.
+pub(crate) fn is_stamped(span_attrs: &[KeyValue]) -> bool {
+    span_attrs.iter().any(|attr| attr.key == VENDOR_ID_ATTR)
+}
+
+/// The copies on a stamped span that are not their source's exact text (serialized, wrapped or
+/// cut), with the span's keys each can come from. A text scan can miss in one what it finds in
+/// the other.
+pub(crate) fn restated_copies(span_attrs: &[KeyValue]) -> Vec<(&'static str, Vec<&'static str>)> {
+    if !is_stamped(span_attrs) {
+        return Vec::new();
+    }
+    let value = |key: &str| span_attrs.iter().find(|attr| attr.key == key)?.value.as_ref();
+    facts::COPIES
+        .iter()
+        .chain(claude_code::COPIES)
+        .chain(cloudflare_ai_gateway::COPIES)
+        .filter_map(|(copy, sources)| {
+            let copied = value(copy)?;
+            let sources = sources.iter().copied().flatten().copied();
+            let sources: Vec<_> = sources.filter(|key| value(key).is_some()).collect();
+            let exact = sources.iter().any(|key| value(key) == Some(copied));
+            (!exact && !sources.is_empty()).then_some((*copy, sources))
+        })
+        .collect()
+}
+
+/// The keys of a stamped span that hold a copy of its tool output event, and that event's
+/// index. `None` for a span without one.
+pub(crate) fn copies_of_events(
+    span_attrs: &[KeyValue],
+    events: &[Event],
+) -> Option<(&'static [&'static str], usize)> {
+    let index = events
+        .iter()
+        .position(|event| event.name == claude_code::OUTPUT_EVENT)?;
+    span_attrs
+        .iter()
+        .any(|attr| attr.key == VENDOR_ID_ATTR && value_str(attr) == claude_code::VENDOR_ID)
+        .then_some((claude_code::OUTPUT_COPIES, index))
+}
+
+/// The keys a failed tool call copies from its execution span, with the key each came from.
+pub(crate) const FAILURE_COPIES: &[(&str, &str)] = claude_code::FAILURE_COPIES;
+
+/// The `tool_use_id` of a failed execution span, whose error is copied onto its call's span.
+pub(crate) fn failed_execution_id(span: &Span) -> Option<String> {
+    claude_code::failed_execution_id(span)
+}
+
+/// The `tool_use_id` of a stamped tool call's span.
+pub(crate) fn tool_call_id(span: &Span) -> Option<String> {
+    claude_code::tool_call_id(span)
 }
 
 /// Classify a single span. Prefer [`stamp_trace_request`] on the hot path — it

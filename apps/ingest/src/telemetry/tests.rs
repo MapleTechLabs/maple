@@ -6406,6 +6406,7 @@ async fn a_resumed_pass_adds_to_the_batch_shed_totals() {
     let worker = fencing_export_worker(cfg, Arc::clone(&wal));
     let mut progress = BatchProgress {
         acked: vec![true, false],
+        sent_parts: Mutex::default(),
         shed_frames: 1,
         shed_rows: rows,
     };
@@ -8663,7 +8664,7 @@ async fn shutdown_during_a_failed_replay_read_leaves_the_lane_closed() {
 }
 
 #[tokio::test]
-async fn export_and_mark_releases_org_queue_bytes_and_backlog_on_gzip_error() {
+async fn export_and_mark_keeps_a_batch_whole_when_gzip_fails() {
     let (tinybird_url, _imports) = spawn_fake_tinybird().await;
     let queue_dir = unique_test_dir("export-gzip-error-accounting");
     std::fs::create_dir_all(&queue_dir).unwrap();
@@ -8693,27 +8694,29 @@ async fn export_and_mark_releases_org_queue_bytes_and_backlog_on_gzip_error() {
     );
 
     let mut progress = BatchProgress::from(vec![false; frames.len()]);
-    let err = worker
+    let backlog = wal.backlog_bytes();
+    let pass = worker
         .export_and_mark(&frames, &mut progress)
         .await
-        .expect_err("injected gzip failure must return Err");
-    assert!(err.contains("gzip"), "unexpected error: {err}");
-    assert!(
-        worker.org_queue_bytes.is_empty(),
-        "RAII guard must release and prune org_queue_bytes on gzip error"
-    );
-    assert_eq!(
-        wal.backlog_bytes(),
-        0,
-        "wal_backlog_bytes must reconcile to 0 when a batch leaves memory on error"
-    );
+        .expect("a held batch is not an error");
+    let ExportPass::Retry(error) = pass else {
+        panic!("a failed gzip must hold the batch, got {pass:?}");
+    };
+    assert!(error.contains("gzip"), "unexpected error: {error}");
+    assert_eq!(wal.backlog_bytes(), backlog, "a held batch is still backlog");
+
+    worker.fail_gzip = false;
+    let pass = worker.export_and_mark(&frames, &mut progress).await;
+    assert_eq!(pass, Ok(ExportPass::Done));
+    assert!(worker.org_queue_bytes.is_empty());
+    assert_eq!(wal.backlog_bytes(), 0);
 
     drop(std::fs::remove_dir_all(queue_dir));
 }
 
 #[tokio::test]
-async fn export_and_mark_releases_org_queue_bytes_and_backlog_on_disk_reload_error() {
-    let (tinybird_url, _imports) = spawn_fake_tinybird().await;
+async fn a_batch_whose_spilled_payload_fails_to_reload_holds_the_lane_until_it_reads() {
+    let (tinybird_url, mut imports) = spawn_fake_tinybird().await;
     let queue_dir = unique_test_dir("export-ondisk-error-accounting");
     std::fs::create_dir_all(&queue_dir).unwrap();
     let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
@@ -8734,20 +8737,57 @@ async fn export_and_mark_releases_org_queue_bytes_and_backlog_on_disk_reload_err
     assert_eq!(frames.len(), 1);
     assert!(frames[0].payload.is_on_disk());
 
-    // Remove the segment file so lazy on-disk reload fails inside `combine_frames`.
-    std::fs::remove_file(segment_path(&wal.lanes[0].dir, seq)).unwrap();
+    let mut later = wal_test_frame(0);
+    later.payload = Bytes::from_static(b"{\"x\":3}\n");
+    let (later_seq, _, _) = wal.append(0, &later).await.expect("append");
+    wal.seal_all();
+    let later = wal.replay_segment(0, later_seq, 0, None).await.expect("replay");
 
-    let worker = fencing_export_worker(cfg, Arc::clone(&wal));
-    add_org_queue_bytes(&worker.org_queue_bytes, "org_disk_err", frames[0].queued_bytes);
+    // A directory in the segment's place opens but does not read, as on a disk error.
+    let unreadable = segment_path(&wal.lanes[0].dir, seq);
+    std::fs::rename(&unreadable, unreadable.with_extension("away")).unwrap();
+    std::fs::create_dir(&unreadable).unwrap();
 
-    let mut progress = BatchProgress::from(vec![false; frames.len()]);
-    let result = worker.export_and_mark(&frames, &mut progress).await;
-    assert!(result.is_err(), "missing on-disk segment must return Err");
+    cfg.batch_max_rows = 1;
+    let mut worker = fencing_export_worker(cfg, Arc::clone(&wal));
+    let (sender, receiver) = mpsc::channel(4);
+    worker.receiver = receiver;
+    let (stop, shutdown) = watch::channel(false);
+    worker.shutdown = shutdown;
+    let org_queue_bytes = Arc::clone(&worker.org_queue_bytes);
+    for frame in frames.into_iter().chain(later) {
+        add_org_queue_bytes(&org_queue_bytes, &frame.org_id, frame.queued_bytes);
+        sender.send(frame).await.expect("queue");
+    }
+    let running = tokio::spawn(worker.run());
+
     assert!(
-        worker.org_queue_bytes.is_empty(),
-        "RAII guard must release org_queue_bytes on on-disk reload error"
+        tokio::time::timeout(Duration::from_millis(400), imports.recv())
+            .await
+            .is_err(),
+        "the next batch would commit the cursor past the unread one"
     );
-    assert_eq!(wal.backlog_bytes(), 0);
+    assert!(unreadable.with_extension("away").exists());
+    assert!(org_queue_bytes.contains_key("org_disk_err"));
+
+    std::fs::remove_dir(&unreadable).unwrap();
+    std::fs::rename(unreadable.with_extension("away"), &unreadable).unwrap();
+    for expected in ["{\"x\":2}", "{\"x\":3}"] {
+        let import = tokio::time::timeout(Duration::from_secs(5), imports.recv())
+            .await
+            .expect("the lane resumes")
+            .expect("fake Tinybird channel open");
+        assert_eq!(import.body.trim(), expected);
+    }
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while wal.backlog_bytes() > 0 || !org_queue_bytes.is_empty() {
+            sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("both batches commit");
+    stop.send(true).expect("worker listens");
+    running.await.expect("worker stops");
 
     drop(std::fs::remove_dir_all(queue_dir));
 }
@@ -9353,8 +9393,10 @@ async fn spill_reload_error_in_one_group_still_delivers_healthy_groups_in_batch(
     assert!(frames[0].payload.is_on_disk());
     assert!(!frames[1].payload.is_on_disk());
 
-    // Delete the spilled segment for the first group while keeping the second group readable.
-    std::fs::remove_file(segment_path(&wal.lanes[0].dir, broken_seq)).unwrap();
+    // The first group's spilled segment stops reading while the second group stays readable.
+    let broken_path = segment_path(&wal.lanes[0].dir, broken_seq);
+    std::fs::remove_file(&broken_path).unwrap();
+    std::fs::create_dir(&broken_path).unwrap();
 
     let worker = fencing_export_worker(cfg, Arc::clone(&wal));
     for frame in &frames {
@@ -9363,7 +9405,11 @@ async fn spill_reload_error_in_one_group_still_delivers_healthy_groups_in_batch(
 
     let mut progress = BatchProgress::from(vec![false; frames.len()]);
     let result = worker.export_and_mark(&frames, &mut progress).await;
-    assert!(result.is_err(), "broken spilled group must return Err");
+    assert!(
+        matches!(result, Ok(ExportPass::Retry(_))),
+        "the unread group is held, got {result:?}"
+    );
+    assert!(!progress.acked[0]);
     assert!(
         progress.acked[1],
         "healthy group in the same batch must still be exported and acknowledged"
@@ -9373,8 +9419,306 @@ async fn spill_reload_error_in_one_group_still_delivers_healthy_groups_in_batch(
         .expect("healthy group must be delivered to Tinybird")
         .expect("fake Tinybird channel open");
     assert!(delivered.body.contains("healthy"));
-    assert!(worker.org_queue_bytes.is_empty());
+    assert!(wal.backlog_bytes() > 0, "the held batch is still backlog");
+
+    drop(std::fs::remove_dir_all(queue_dir));
+}
+
+#[tokio::test]
+async fn a_corrupt_spilled_frame_is_counted_lost_and_does_not_block_its_lane() {
+    let (tinybird_url, mut imports) = spawn_fake_tinybird().await;
+    let queue_dir = unique_test_dir("spill-reload-corrupt");
+    std::fs::create_dir_all(&queue_dir).unwrap();
+    let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+    cfg.endpoint = tinybird_url;
+    let wal = Arc::new(ShardedWal::open(&cfg).expect("open WAL"));
+    let mut frame = wal_test_frame(0);
+    frame.payload = Bytes::from_static(b"{\"x\":\"corrupt\"}\n");
+    let (seq, _, end) = wal.append(0, &frame).await.expect("append");
+    frame.payload = Bytes::from_static(b"{\"x\":\"intact\"}\n");
+    wal.append(0, &frame).await.expect("append");
+    wal.seal_all();
+    let frames = wal
+        .replay_segment(0, seq, 0, Some(Arc::new(ExportQueuePayloadBudget::new(0))))
+        .await
+        .expect("replay as on-disk");
+    assert_eq!(frames.len(), 2);
+
+    let path = segment_path(&wal.lanes[0].dir, seq);
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[usize::try_from(end).unwrap() - 4] ^= 0xff;
+    std::fs::write(&path, bytes).unwrap();
+
+    let lost = metrics::data_loss_count("wal_corrupt");
+    let worker = fencing_export_worker(cfg, Arc::clone(&wal));
+    let mut progress = BatchProgress::from(vec![false; frames.len()]);
+    let pass = worker.export_and_mark(&frames, &mut progress).await;
+    assert_eq!(pass, Ok(ExportPass::Done));
+    assert_eq!(imports.recv().await.unwrap().body, "{\"x\":\"intact\"}\n");
+    assert_eq!(metrics::data_loss_count("wal_corrupt"), lost + 1);
     assert_eq!(wal.backlog_bytes(), 0);
 
+    drop(std::fs::remove_dir_all(queue_dir));
+}
+
+/// Two spilled frames of one export group, each in a segment of its own.
+async fn two_spilled_segments(wal: &ShardedWal) -> (u64, Vec<QueuedFrame>) {
+    let mut frames = Vec::new();
+    let mut first = None;
+    for body in ["{\"x\":\"first\"}\n", "{\"x\":\"second\"}\n"] {
+        let mut frame = wal_test_frame(0);
+        frame.payload = Bytes::from_static(body.as_bytes());
+        let (seq, _, _) = wal.append(0, &frame).await.expect("append");
+        wal.seal_all();
+        first.get_or_insert(seq);
+        let budget = Some(Arc::new(ExportQueuePayloadBudget::new(0)));
+        frames.extend(wal.replay_segment(0, seq, 0, budget).await.expect("replay"));
+    }
+    assert!(frames.iter().all(|frame| frame.payload.is_on_disk()));
+    (first.unwrap(), frames)
+}
+
+#[tokio::test]
+async fn a_missing_spilled_segment_is_counted_lost_and_does_not_block_its_lane() {
+    let (tinybird_url, mut imports) = spawn_fake_tinybird().await;
+    let queue_dir = unique_test_dir("spill-reload-missing");
+    std::fs::create_dir_all(&queue_dir).unwrap();
+    let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+    cfg.endpoint = tinybird_url;
+    let wal = Arc::new(ShardedWal::open(&cfg).expect("open WAL"));
+    let (gone, frames) = two_spilled_segments(&wal).await;
+    std::fs::remove_file(segment_path(&wal.lanes[0].dir, gone)).unwrap();
+
+    let lost = metrics::data_loss_count("wal_missing");
+    let worker = fencing_export_worker(cfg, Arc::clone(&wal));
+    let mut progress = BatchProgress::from(vec![false; frames.len()]);
+    let pass = worker.export_and_mark(&frames, &mut progress).await;
+    assert_eq!(pass, Ok(ExportPass::Done));
+    assert_eq!(imports.recv().await.unwrap().body, "{\"x\":\"second\"}\n");
+    assert_eq!(metrics::data_loss_count("wal_missing"), lost + 1);
+    assert_eq!(wal.backlog_bytes(), 0);
+
+    drop(std::fs::remove_dir_all(queue_dir));
+}
+
+#[tokio::test]
+async fn a_missing_spilled_segment_is_read_from_its_uploaded_copy() {
+    let (tinybird_url, mut imports) = spawn_fake_tinybird().await;
+    let queue_dir = unique_test_dir("spill-reload-uploaded");
+    std::fs::create_dir_all(&queue_dir).unwrap();
+    let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+    cfg.endpoint = tinybird_url;
+    let (endpoint, _bucket) = fake_s3::spawn("maple-wal-test").await;
+    let wal = Arc::new(ShardedWal::open(&cfg).expect("open WAL"));
+    let store = test_wal_store(&endpoint);
+    store.heartbeat().await.expect("heartbeat");
+    wal.attach_object_store(&store);
+    let (gone, frames) = two_spilled_segments(&wal).await;
+    let lane_key = wal.lanes[0].lane_key.clone();
+    wait_for("the segment to ship", || store.is_confirmed_uploaded(&lane_key, gone)).await;
+    std::fs::remove_file(segment_path(&wal.lanes[0].dir, gone)).unwrap();
+
+    let worker = fencing_export_worker(cfg, Arc::clone(&wal));
+    let mut progress = BatchProgress::from(vec![false; frames.len()]);
+    let pass = worker.export_and_mark(&frames, &mut progress).await;
+    assert_eq!(pass, Ok(ExportPass::Done));
+    assert_eq!(
+        imports.recv().await.unwrap().body,
+        "{\"x\":\"first\"}\n{\"x\":\"second\"}\n"
+    );
+
+    drop(std::fs::remove_dir_all(queue_dir));
+}
+
+#[tokio::test]
+async fn a_missing_segment_keeps_its_uploaded_copy_until_its_last_batch() {
+    let (tinybird_url, mut imports) = spawn_fake_tinybird().await;
+    let queue_dir = unique_test_dir("spill-reload-two-batches");
+    std::fs::create_dir_all(&queue_dir).unwrap();
+    let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+    cfg.endpoint = tinybird_url;
+    let (endpoint, _bucket) = fake_s3::spawn("maple-wal-test").await;
+    let wal = Arc::new(ShardedWal::open(&cfg).expect("open WAL"));
+    let store = test_wal_store(&endpoint);
+    store.heartbeat().await.expect("heartbeat");
+    wal.attach_object_store(&store);
+
+    let mut segment = 0;
+    for body in ["{\"x\":\"first\"}\n", "{\"x\":\"second\"}\n"] {
+        let mut frame = wal_test_frame(0);
+        frame.payload = Bytes::from_static(body.as_bytes());
+        (segment, _, _) = wal.append(0, &frame).await.expect("append");
+    }
+    wal.seal_all();
+    let budget = Some(Arc::new(ExportQueuePayloadBudget::new(0)));
+    let frames = wal.replay_segment(0, segment, 0, budget).await.expect("replay");
+    assert_eq!(frames.len(), 2);
+    let lane = &wal.lanes[0];
+    let lane_key = lane.lane_key.clone();
+    wait_for("the segment to ship", || store.is_confirmed_uploaded(&lane_key, segment)).await;
+    let held = lane.live_bytes.load(Ordering::Relaxed);
+    std::fs::remove_file(segment_path(&lane.dir, segment)).unwrap();
+
+    let worker = fencing_export_worker(cfg, Arc::clone(&wal));
+    for (index, body) in ["{\"x\":\"first\"}\n", "{\"x\":\"second\"}\n"].into_iter().enumerate() {
+        let mut progress = BatchProgress::from(vec![false]);
+        let pass = worker.export_and_mark(&frames[index..=index], &mut progress).await;
+        assert_eq!(pass, Ok(ExportPass::Done));
+        assert_eq!(imports.recv().await.unwrap().body, body);
+        if index == 0 {
+            // Time for the shipper to act on an `Exported` event, were one sent.
+            sleep(Duration::from_millis(200)).await;
+            assert!(store.is_confirmed_uploaded(&lane_key, segment));
+        }
+    }
+    assert_eq!(wal.backlog_bytes(), 0);
+    assert!(held > 0);
+    assert_eq!(wal.lanes[0].live_bytes.load(Ordering::Relaxed), 0);
+
+    drop(std::fs::remove_dir_all(queue_dir));
+}
+
+#[tokio::test]
+async fn a_failed_read_still_sends_the_healthy_frames_of_its_group_once() {
+    let (tinybird_url, mut imports) = spawn_fake_tinybird().await;
+    let queue_dir = unique_test_dir("spill-reload-partial-group");
+    std::fs::create_dir_all(&queue_dir).unwrap();
+    let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+    cfg.endpoint = tinybird_url;
+    let wal = Arc::new(ShardedWal::open(&cfg).expect("open WAL"));
+    let (broken, frames) = two_spilled_segments(&wal).await;
+    let path = segment_path(&wal.lanes[0].dir, broken);
+    std::fs::rename(&path, path.with_extension("away")).unwrap();
+    std::fs::create_dir(&path).unwrap();
+
+    let worker = fencing_export_worker(cfg, Arc::clone(&wal));
+    let mut progress = BatchProgress::from(vec![false; frames.len()]);
+    let pass = worker.export_and_mark(&frames, &mut progress).await;
+    assert!(matches!(pass, Ok(ExportPass::Retry(_))), "{pass:?}");
+    assert_eq!(progress.acked, [false, true]);
+    assert_eq!(imports.recv().await.unwrap().body, "{\"x\":\"second\"}\n");
+
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::rename(path.with_extension("away"), &path).unwrap();
+    let pass = worker.export_and_mark(&frames, &mut progress).await;
+    assert_eq!(pass, Ok(ExportPass::Done));
+    assert_eq!(imports.recv().await.unwrap().body, "{\"x\":\"first\"}\n");
+
+    drop(std::fs::remove_dir_all(queue_dir));
+}
+
+/// One trace row per day from `first` on, `days` of them.
+fn daily_trace_rows(first: u32, days: u32) -> Bytes {
+    let start = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+    (first..first + days)
+        .map(|day| {
+            let date = start + chrono::Days::new(u64::from(day));
+            format!("{{\"span_name\":\"d{day}\",\"start_time\":\"{date} 10:00:00.000000000\"}}\n")
+        })
+        .collect::<String>()
+        .into()
+}
+
+fn start_dates(body: &str) -> std::collections::BTreeSet<String> {
+    body.lines()
+        .map(|line| {
+            let row: Value = serde_json::from_str(line).unwrap();
+            row["start_time"].as_str().unwrap()[..10].to_owned()
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn an_insert_never_touches_more_days_than_tinybird_takes() {
+    let (tinybird_url, mut imports) = spawn_fake_tinybird().await;
+    let queue_dir = unique_test_dir("export-day-split");
+    std::fs::create_dir_all(&queue_dir).unwrap();
+    let mut cfg = segmented_cfg(queue_dir.clone(), 1024 * 1024, WAL_SEGMENT_MAX_BYTES);
+    cfg.endpoint = tinybird_url;
+    let wal = Arc::new(ShardedWal::open(&cfg).expect("open WAL"));
+    // Two frames share days, one adds more than fit beside them, and one alone has too many.
+    for (first, days) in [(0, 20), (10, 20), (100, 25), (200, 70), (200, 1)] {
+        let mut frame = wal_test_frame(0);
+        frame.payload = daily_trace_rows(first, days);
+        frame.row_count = days as usize;
+        wal.append(0, &frame).await.expect("append");
+    }
+    wal.seal_all();
+    let frames = wal.replay(0).await.expect("replay");
+    let worker = fencing_export_worker(cfg, Arc::clone(&wal));
+    let mut progress = BatchProgress::from(vec![false; frames.len()]);
+    let pass = worker.export_and_mark(&frames, &mut progress).await;
+    assert_eq!(pass, Ok(ExportPass::Done));
+    assert_eq!(wal.backlog_bytes(), 0);
+
+    let mut inserts = Vec::new();
+    while let Ok(import) = imports.try_recv() {
+        inserts.push((import.body.lines().count(), start_dates(&import.body).len()));
+    }
+    assert_eq!(
+        inserts,
+        [(40, 30), (25, 25), (30, 30), (30, 30), (10, 10), (1, 1)],
+        "(rows, days) of each insert"
+    );
+    drop(std::fs::remove_dir_all(queue_dir));
+}
+
+#[tokio::test]
+async fn a_resumed_pass_does_not_resend_the_day_splits_already_accepted() {
+    // Accepts the first insert, throttles the rest until told otherwise.
+    async fn handler(
+        State((tx, open)): State<(mpsc::UnboundedSender<String>, Arc<AtomicBool>)>,
+        body: Bytes,
+    ) -> StatusCode {
+        let body = gunzip_text(&body);
+        if body.contains("\"d0\"") || open.load(Ordering::SeqCst) {
+            drop(tx.send(body));
+            return StatusCode::ACCEPTED;
+        }
+        StatusCode::SERVICE_UNAVAILABLE
+    }
+    let (tx, mut imports) = mpsc::unbounded_channel();
+    let open = Arc::new(AtomicBool::new(false));
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = Router::new()
+        .route("/v0/events", post(handler))
+        .with_state((tx, Arc::clone(&open)));
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let queue_dir = unique_test_dir("export-day-split-resume");
+    std::fs::create_dir_all(&queue_dir).unwrap();
+    let mut cfg = segmented_cfg(queue_dir.clone(), 1024 * 1024, WAL_SEGMENT_MAX_BYTES);
+    cfg.endpoint = format!("http://{addr}");
+    cfg.export_max_attempts = u32::MAX;
+    let wal = Arc::new(ShardedWal::open(&cfg).expect("open WAL"));
+    let mut frame = wal_test_frame(0);
+    frame.payload = daily_trace_rows(0, 45);
+    frame.row_count = 45;
+    wal.append(0, &frame).await.expect("append");
+    wal.seal_all();
+    let frames = wal.replay(0).await.expect("replay");
+    let worker = fencing_export_worker(cfg, Arc::clone(&wal));
+    let mut progress = BatchProgress::from(vec![false; 1]);
+
+    // Cut off mid-export, as the upload fence does.
+    let cut = tokio::time::timeout(
+        Duration::from_millis(500),
+        worker.export_and_mark(&frames, &mut progress),
+    )
+    .await;
+    assert!(cut.is_err());
+    assert!(!progress.acked[0], "half a frame is not an exported frame");
+
+    open.store(true, Ordering::SeqCst);
+    let pass = worker.export_and_mark(&frames, &mut progress).await;
+    assert_eq!(pass, Ok(ExportPass::Done));
+    let mut sizes = Vec::new();
+    while let Ok(body) = imports.try_recv() {
+        sizes.push(body.lines().count());
+    }
+    assert_eq!(sizes, [30, 15], "each part is accepted once");
     drop(std::fs::remove_dir_all(queue_dir));
 }

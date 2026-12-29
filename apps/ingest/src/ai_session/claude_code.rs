@@ -41,6 +41,26 @@ const TOOL_BLOCKED_ON_USER: &str = "claude_code.tool.blocked_on_user";
 /// What Claude Code writes in place of a prompt unless `OTEL_LOG_USER_PROMPTS=1`.
 const REDACTED: &str = "<REDACTED>";
 
+/// The keys `normalize` writes on a span from its own attributes, and those attributes.
+pub(super) const COPIES: &[(&str, &[&[&str]])] = &[
+    ("gen_ai.input.messages", &[&["user_prompt"]]),
+    ("gen_ai.tool.name", &[&["tool_name"]]),
+    (super::facts::TOOL_NAME_ATTR, &[&["tool_name"]]),
+    ("gen_ai.tool.call.arguments", &[&["full_command", "file_path"]]),
+];
+
+/// The keys `fold_tool_failures` writes on a failed call from its phase span's attributes.
+pub(super) const FAILURE_COPIES: &[(&str, &str)] = &[
+    ("error.type", "error_class"),
+    ("gen_ai.tool.call.result", "error"),
+    (super::facts::TOOL_ERROR_RESULT_ATTR, "error"),
+];
+
+/// The span event a tool's result is copied from, and the keys it is copied to.
+pub(super) const OUTPUT_EVENT: &str = "tool.output";
+pub(super) const OUTPUT_COPIES: &[&str] =
+    &["gen_ai.tool.call.result", super::facts::TOOL_ERROR_RESULT_ATTR];
+
 /// A phase of a tool call rather than a call: never stamped as agent work.
 pub(super) fn is_phase(span_name: &str) -> bool {
     span_name == TOOL_EXECUTION || span_name == TOOL_BLOCKED_ON_USER
@@ -54,13 +74,20 @@ pub(super) struct ToolFailure {
     error: Option<String>,
 }
 
+/// The call a failed `claude_code.tool.execution` span belongs to.
+pub(super) fn failed_execution_id(span: &Span) -> Option<String> {
+    let failed = span.name == TOOL_EXECUTION
+        && text(&span.attributes, "success").as_deref() == Some("false");
+    failed.then(|| text(&span.attributes, "tool_use_id")).flatten()
+}
+
+pub(super) fn tool_call_id(span: &Span) -> Option<String> {
+    (span.name == TOOL).then(|| text(&span.attributes, "tool_use_id")).flatten()
+}
+
 /// Record the failure a `claude_code.tool.execution` span holds, if it holds one.
 pub(super) fn note_tool_failure(span: &Span, failures: &mut ToolFailures) {
-    if span.name != TOOL_EXECUTION || text(&span.attributes, "success").as_deref() != Some("false")
-    {
-        return;
-    }
-    let Some(id) = text(&span.attributes, "tool_use_id") else {
+    let Some(id) = failed_execution_id(span) else {
         return;
     };
     failures.insert(
@@ -133,7 +160,7 @@ pub(super) fn normalize(span: &mut Span) {
                     "gen_ai.tool.call.result",
                     span.events
                         .iter()
-                        .find(|event| event.name == "tool.output")
+                        .find(|event| event.name == OUTPUT_EVENT)
                         .and_then(|event| json_object(&event.attributes, &[])),
                 );
             }

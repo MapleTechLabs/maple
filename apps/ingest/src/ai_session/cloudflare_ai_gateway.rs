@@ -35,6 +35,12 @@ const OPERATION: &str = "gen_ai.operation.name";
 /// left untouched so an oversized attribute cannot spike CPU or memory here.
 const MAX_JSON_TEXT_BYTES: usize = 2 * 1024 * 1024;
 
+/// The keys `normalize` lifts out of the request body that hold a caller's text.
+pub(super) const COPIES: &[(&str, &[&[&str]])] = &[
+    ("gen_ai.system_instructions", &[&[INPUT]]),
+    ("gen_ai.tool.definitions", &[&[INPUT]]),
+];
+
 /// Restate one `cf.aig.request` span's raw bodies as `gen_ai.*` keys.
 pub(super) fn normalize(span: &mut Span) {
     let request = json_text(&span.attributes, INPUT);

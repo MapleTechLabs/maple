@@ -39,12 +39,12 @@ use super::{owned_string_attribute, usage};
 use crate::telemetry::any_value_string;
 
 const TOOL_CALL_ATTR: &str = "maple_ai.tool_call";
-const ERROR_ATTR: &str = "maple_ai.error";
+pub(super) const ERROR_ATTR: &str = "maple_ai.error";
 const MODEL_ATTR: &str = "maple_ai.model";
 const AGENT_NAME_ATTR: &str = "maple_ai.agent.name";
-const TOOL_NAME_ATTR: &str = "maple_ai.tool.name";
+pub(super) const TOOL_NAME_ATTR: &str = "maple_ai.tool.name";
 const TOOL_DESCRIPTION_ATTR: &str = "maple_ai.tool.description";
-const TOOL_ERROR_RESULT_ATTR: &str = "maple_ai.tool.error_result";
+pub(super) const TOOL_ERROR_RESULT_ATTR: &str = "maple_ai.tool.error_result";
 const RESPONSE_ID_ATTR: &str = "maple_ai.response.id";
 
 /// A description is a sentence meant for a model, but a framework can inline
@@ -78,6 +78,16 @@ const TOOL_NAME_KEYS: &[&str] = &["gen_ai.tool.name", "ai.toolCall.name", "tool.
 const TOOL_DESCRIPTION_KEYS: &[&str] = &["gen_ai.tool.description", "tool.description"];
 const TOOL_RESULT_KEYS: &[&str] = &["gen_ai.tool.call.result", "ai.toolCall.result"];
 const RESPONSE_ID_KEYS: &[&str] = &["gen_ai.response.id", "ai.response.id"];
+
+/// The stamps that copy a value, with the keys each can be read from.
+pub(super) const COPIES: &[(&str, &[&[&str]])] = &[
+    (MODEL_ATTR, &[RESPONSE_MODEL_KEYS, REQUEST_MODEL_KEYS]),
+    (AGENT_NAME_ATTR, &[AGENT_NAME_KEYS, &["graph.node.id"]]),
+    (TOOL_NAME_ATTR, &[TOOL_NAME_KEYS]),
+    (TOOL_DESCRIPTION_ATTR, &[TOOL_DESCRIPTION_KEYS]),
+    (TOOL_ERROR_RESULT_ATTR, &[TOOL_RESULT_KEYS]),
+    (RESPONSE_ID_ATTR, &[RESPONSE_ID_KEYS]),
+];
 
 /// Text facts, by slot.
 const OPERATION: usize = 0;

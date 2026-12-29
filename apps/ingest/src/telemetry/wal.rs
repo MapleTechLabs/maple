@@ -116,6 +116,9 @@ pub(super) struct WalLane {
     /// Segments holding a partial write that could not be cut off, by sequence: where
     /// their frames end. A cursor there has consumed the segment, stray bytes and all.
     torn_ends: Mutex<BTreeMap<u64, u64>>,
+    /// Length of every sealed segment not yet reclaimed. A file lost from disk has none to
+    /// read, and a zero there would pass frames still owed.
+    sealed_lens: Mutex<BTreeMap<u64, u64>>,
     /// Non-zero: the next frame write stops after this many bytes and fails, as
     /// a full or failing disk would.
     #[cfg(test)]
@@ -501,10 +504,11 @@ impl WalLane {
         // appender.
         let next_seq = live.last().map_or(cursor.seq, |last| last + 1);
         let file = open_segment(&dir, next_seq)?;
-        let on_disk: u64 = live
+        let sealed_lens: BTreeMap<u64, u64> = live
             .iter()
-            .map(|seq| file_len(&segment_path(&dir, *seq)))
-            .sum();
+            .map(|seq| (*seq, file_len(&segment_path(&dir, *seq))))
+            .collect();
+        let on_disk: u64 = sealed_lens.values().sum();
 
         Ok(Self {
             shard,
@@ -538,6 +542,7 @@ impl WalLane {
             shipper: OnceLock::new(),
             sync,
             torn_ends: Mutex::new(BTreeMap::new()),
+            sealed_lens: Mutex::new(sealed_lens),
             #[cfg(test)]
             torn_write_after: AtomicU64::new(0),
             #[cfg(test)]
@@ -551,6 +556,15 @@ impl WalLane {
             .lock()
             .ok()
             .and_then(|ends| ends.get(&seq).copied())
+            .unwrap_or_else(|| self.segment_len(seq))
+    }
+
+    /// The bytes segment `seq` was sealed with, whether or not its file is still there.
+    fn segment_len(&self, seq: u64) -> u64 {
+        self.sealed_lens
+            .lock()
+            .ok()
+            .and_then(|lens| lens.get(&seq).copied())
             .unwrap_or_else(|| file_len(&segment_path(&self.dir, seq)))
     }
 
@@ -968,6 +982,10 @@ impl WalLane {
         let sealed = state.seq;
         let next = sealed + 1;
         let file = open_segment(&self.dir, next)?;
+        let sealed_len = file_len(&segment_path(&self.dir, sealed)).max(state.len);
+        if let Ok(mut lens) = self.sealed_lens.lock() {
+            lens.insert(sealed, sealed_len);
+        }
         // Published before the handle is swapped, so a reader that sees `next`
         // is looking at a segment whose length can no longer change.
         self.active_seq.store(next, Ordering::Release);
@@ -1058,40 +1076,43 @@ impl WalLane {
     /// Read payloads for one or more frames spilled to `FramePayload::OnDisk`,
     /// reusing the open file handle across consecutive frames in the same
     /// segment and verifying each frame's magic, CRC32, and expected end offset.
-    fn read_frame_payloads(&self, coords: &[(u64, u64, u64)]) -> Result<Vec<Vec<u8>>, String> {
-        let mut payloads = Vec::with_capacity(coords.len());
+    fn read_frame_payloads(
+        &self,
+        coords: &[(u64, u64, u64)],
+    ) -> Vec<Result<Vec<u8>, FrameReloadError>> {
         let mut open: Option<(u64, File)> = None;
-        for &(seq, start, end) in coords {
-            let (open_seq, mut file) = match open.take() {
-                Some((open_seq, file)) if open_seq == seq => (open_seq, file),
-                _ => {
-                    let path = segment_path(&self.dir, seq);
-                    let opened = OpenOptions::new().read(true).open(&path).map_err(|error| {
-                        format!(
-                            "open WAL segment {} for on-disk frame reload: {error}",
-                            path.display()
-                        )
-                    })?;
-                    (seq, opened)
-                }
-            };
-            file.seek(SeekFrom::Start(start))
-                .map_err(|error| format!("seek WAL segment {seq} to offset {start}: {error}"))?;
-            let decoded = read_wal_frame(&mut file, start)
-                .map_err(|error| format!("read on-disk WAL frame at ({seq}, {start}): {error}"))?
-                .ok_or_else(|| {
-                    format!("missing on-disk WAL frame at segment {seq} offset {start}")
+        coords
+            .iter()
+            .map(|&(seq, start, end)| {
+                let mut file = match open.take() {
+                    Some((open_seq, file)) if open_seq == seq => file,
+                    _ => self.open_for_reload(seq)?,
+                };
+                file.seek(SeekFrom::Start(start)).map_err(|error| {
+                    FrameReloadError::Io(format!("seek WAL segment {seq} to offset {start}: {error}"))
                 })?;
-            if decoded.end != end {
-                return Err(format!(
-                    "on-disk WAL frame at ({seq}, {start}) ended at {}, expected {end}",
-                    decoded.end
-                ));
+                let payload = reload_frame(&mut file, seq, start, end);
+                open = Some((seq, file));
+                payload
+            })
+            .collect()
+    }
+
+    /// Gone for good only when the lane's directory is there and the segment is not: a
+    /// volume that is away takes both.
+    fn open_for_reload(&self, seq: u64) -> Result<File, FrameReloadError> {
+        let path = segment_path(&self.dir, seq);
+        File::open(&path).map_err(|error| {
+            let message = format!(
+                "open WAL segment {} for on-disk frame reload: {error}",
+                path.display()
+            );
+            if error.kind() == std::io::ErrorKind::NotFound && self.dir.is_dir() {
+                FrameReloadError::Missing(message)
+            } else {
+                FrameReloadError::Io(message)
             }
-            payloads.push(decoded.payload);
-            open = Some((open_seq, file));
-        }
-        Ok(payloads)
+        })
     }
 
     /// Re-apply the export cursor, reclaiming a sealed segment it already finished.
@@ -1156,7 +1177,7 @@ impl WalLane {
         let mut reclaimed = 0u64;
         while state.next_delete < cursor.seq {
             let path = segment_path(&self.dir, state.next_delete);
-            reclaimed += file_len(&path);
+            reclaimed += self.segment_len(state.next_delete);
             if let Err(error) = std::fs::remove_file(&path) {
                 if error.kind() != std::io::ErrorKind::NotFound {
                     warn!(
@@ -1174,6 +1195,9 @@ impl WalLane {
             });
             if let Ok(mut ends) = self.torn_ends.lock() {
                 ends.remove(&state.next_delete);
+            }
+            if let Ok(mut lens) = self.sealed_lens.lock() {
+                lens.remove(&state.next_delete);
             }
             state.next_delete += 1;
         }
@@ -1963,11 +1987,43 @@ impl ShardedWal {
         &self,
         lane: usize,
         coords: Vec<(u64, u64, u64)>,
-    ) -> Result<Vec<Vec<u8>>, String> {
+    ) -> Result<Vec<Result<Vec<u8>, FrameReloadError>>, String> {
         let lane_ref = self.lane(lane)?;
-        tokio::task::spawn_blocking(move || lane_ref.read_frame_payloads(&coords))
-            .await
-            .map_err(|error| format!("join WAL frame payload reload: {error}"))?
+        let lane_key = lane_ref.lane_key.clone();
+        let (coords, mut payloads) = tokio::task::spawn_blocking(move || {
+            let payloads = lane_ref.read_frame_payloads(&coords);
+            (coords, payloads)
+        })
+        .await
+        .map_err(|error| format!("join WAL frame payload reload: {error}"))?;
+        let Some(store) = self.store.get() else {
+            return Ok(payloads);
+        };
+        // A segment gone from disk may still be in the bucket, if this owner shipped it.
+        let mut fetched: Option<(u64, Result<Option<Vec<u8>>, String>)> = None;
+        for (&(seq, start, end), payload) in coords.iter().zip(&mut payloads) {
+            if !matches!(payload, Err(FrameReloadError::Missing(_))) {
+                continue;
+            }
+            if fetched.as_ref().is_none_or(|(have, _)| *have != seq) {
+                let copy = store.fetch_own_segment(&lane_key, seq).await;
+                fetched = Some((seq, copy.map_err(|error| error.to_string())));
+            }
+            match fetched.as_ref().map(|(_, copy)| copy) {
+                Some(Ok(Some(bytes))) => {
+                    let from = usize::try_from(start).unwrap_or(usize::MAX);
+                    let mut rest = bytes.get(from..).unwrap_or_default();
+                    *payload = reload_frame(&mut rest, seq, start, end);
+                }
+                Some(Err(error)) => {
+                    *payload = Err(FrameReloadError::Io(format!(
+                        "fetch the uploaded copy of missing WAL segment {seq}: {error}"
+                    )));
+                }
+                Some(Ok(None)) | None => {}
+            }
+        }
+        Ok(payloads)
     }
 
     pub(super) fn forget_committed(&self, lane: usize, bytes: u64) {
@@ -2736,6 +2792,42 @@ impl std::fmt::Display for WalReadError {
         match self {
             Self::Corrupt(message) | Self::Io(message) => f.write_str(message),
         }
+    }
+}
+
+/// Why a spilled frame's payload could not be read back.
+#[derive(Debug)]
+pub(super) enum FrameReloadError {
+    /// May succeed later, so the frame is still owed.
+    Io(String),
+    /// The bytes no longer decode and never will.
+    Corrupt(String),
+    /// The segment is gone from disk, and no uploaded copy holds it.
+    Missing(String),
+}
+
+/// The payload of the frame at `start` of segment `seq`, from a reader already there.
+fn reload_frame(
+    reader: &mut impl Read,
+    seq: u64,
+    start: u64,
+    end: u64,
+) -> Result<Vec<u8>, FrameReloadError> {
+    match read_wal_frame(reader, start) {
+        Ok(Some(decoded)) if decoded.end == end => Ok(decoded.payload),
+        Ok(Some(decoded)) => Err(FrameReloadError::Corrupt(format!(
+            "on-disk WAL frame at ({seq}, {start}) ended at {}, expected {end}",
+            decoded.end
+        ))),
+        Ok(None) => Err(FrameReloadError::Corrupt(format!(
+            "missing on-disk WAL frame at segment {seq} offset {start}"
+        ))),
+        Err(WalReadError::Corrupt(error)) => Err(FrameReloadError::Corrupt(format!(
+            "corrupt on-disk WAL frame at ({seq}, {start}): {error}"
+        ))),
+        Err(WalReadError::Io(error)) => Err(FrameReloadError::Io(format!(
+            "read on-disk WAL frame at ({seq}, {start}): {error}"
+        ))),
     }
 }
 

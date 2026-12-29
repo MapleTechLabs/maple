@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -24,8 +24,9 @@ use super::breaker::{
     validate_and_build_clickhouse_url, Admission, ClickHouseBreakerRegistry,
     ClickHouseExportOutcome, ClickHouseTarget, ClickHouseTargetProvider,
 };
+use super::encode::{row_day, DayField, RowDay};
 use super::wal::{
-    until_uploads_fenced, wait_for_shutdown, SegmentCursor, ShardedWal, UPLOAD_FENCE_RECHECK,
+    FrameReloadError, until_uploads_fenced, wait_for_shutdown, SegmentCursor, ShardedWal, UPLOAD_FENCE_RECHECK,
 };
 use super::{
     ExportDestination, FramePayload, HttpClient, QueuedFrame, TelemetrySignal, TinybirdConfig,
@@ -101,11 +102,13 @@ fn clickhouse_export_span(
 const EXPORT_GROUP_CONCURRENCY: usize = 4;
 
 /// What one export pass did with its batch.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum ExportPass {
     Done,
     /// Stopped before advancing the cursor; the batch is sent again.
     Fenced,
+    /// A group could not be read or built, so nothing was committed; retried after a backoff.
+    Retry(String),
 }
 
 pub(super) fn add_org_queue_bytes(counters: &Arc<DashMap<String, Arc<AtomicU64>>>, org_id: &str, bytes: u64) {
@@ -195,9 +198,9 @@ pub(super) fn release_org_queue_bytes(
 }
 
 /// Releases `org_queue_bytes` for every frame in a popped export batch on EVERY
-/// exit path (normal completion, `gzip_blocking` or WAL reload error, cursor
-/// write failure, or shutdown cancellation). Disarmed only when returning
-/// `ExportPass::Fenced`, because the caller retries the same `frames` slice.
+/// exit path (normal completion, cursor write failure, or shutdown cancellation).
+/// Disarmed only when returning `ExportPass::Fenced` or `ExportPass::Retry`,
+/// because the caller retries the same `frames` slice.
 struct BatchOrgBytesGuard<'a> {
     counters: &'a Arc<DashMap<String, Arc<AtomicU64>>>,
     frames: &'a [QueuedFrame],
@@ -234,13 +237,14 @@ struct ClickHouseGroupMeta<'a> {
     org_id: &'a str,
     datasource: &'a str,
     signal: TelemetrySignal,
-    has_audit_trail: bool,
 }
 
-/// One batch's state across fenced passes: frames already acknowledged or
-/// shed, and the shed totals its span reports.
+/// One batch's state across fenced and retried passes: frames already acknowledged
+/// or shed, and the shed totals its span reports.
 pub(super) struct BatchProgress {
     pub(super) acked: Vec<bool>,
+    /// Inserts already sent of a frame split by day, by its index in the batch.
+    pub(super) sent_parts: Mutex<BTreeMap<usize, usize>>,
     pub(super) shed_frames: usize,
     pub(super) shed_rows: usize,
 }
@@ -249,6 +253,7 @@ impl From<Vec<bool>> for BatchProgress {
     fn from(acked: Vec<bool>) -> Self {
         Self {
             acked,
+            sent_parts: Mutex::default(),
             shed_frames: 0,
             shed_rows: 0,
         }
@@ -352,12 +357,27 @@ impl ExportWorker {
             }
             let span_handle = span.clone();
             let exported = async {
-                // Frames a post already acknowledged; a fenced pass resumes without them.
+                // Frames a post already acknowledged; a later pass resumes without them.
                 let mut progress = BatchProgress::from(vec![false; frames.len()]);
+                let mut attempt = 0u32;
                 loop {
-                    // Fenced mid-export: wait out the fence and send the rest again.
-                    if self.export_and_mark(&frames, &mut progress).await? == ExportPass::Done {
-                        return Ok::<(), String>(());
+                    match self.export_and_mark(&frames, &mut progress).await? {
+                        ExportPass::Done => return Ok::<(), String>(()),
+                        // Fenced mid-export: wait out the fence and send the rest again.
+                        ExportPass::Fenced => {}
+                        // A later batch's commit would delete these frames, so the lane waits.
+                        ExportPass::Retry(error) => {
+                            attempt = attempt.saturating_add(1);
+                            metrics::export_batch_held(self.shard, self.destination.as_str());
+                            error!(
+                                shard = self.shard,
+                                lane = self.lane,
+                                attempt,
+                                error = %error,
+                                "Failed to build an export batch; holding its lane and retrying"
+                            );
+                            backoff(attempt).await;
+                        }
                     }
                 }
             };
@@ -366,9 +386,8 @@ impl ExportWorker {
                 () = wait_for_shutdown(&mut shutdown) => return,
                 result = exported.instrument(span) => {
                     if let Err(error) = result {
-                        // The WAL cursor did not advance and the batch is gone from memory:
-                        // it is exported again only if a restart replays the lane before a
-                        // later batch moves the cursor past it. A destination drop is Ok.
+                        // Only the cursor write fails here, after every frame was exported
+                        // or shed: a restart before the next commit sends them again.
                         record_stage_error(&span_handle, "export_batch", &error, true);
                         error!(shard = self.shard, error = %error, "Telemetry export worker failed batch");
                     }
@@ -392,15 +411,17 @@ impl ExportWorker {
     ) -> Result<ExportPass, String> {
         let BatchProgress {
             acked,
+            sent_parts,
             shed_frames: batch_shed_frames,
             shed_rows: batch_shed_rows,
         } = progress;
+        let sent_parts = &*sent_parts;
         if frames.is_empty() {
             return Ok(ExportPass::Done);
         }
         // Ensures org_queue_bytes is released on EVERY exit path (normal return,
-        // gzip/disk error, cursor failure, or shutdown cancellation). Disarmed
-        // only on `ExportPass::Fenced` when the same slice will be retried.
+        // cursor failure, or shutdown cancellation). Disarmed only on
+        // `Fenced` and `Retry`, when the same slice will be retried.
         let mut org_bytes_guard = BatchOrgBytesGuard {
             counters: &self.org_queue_bytes,
             frames,
@@ -530,12 +551,12 @@ impl ExportWorker {
             .collect();
         // Shared with the fence watch, so a group acknowledged mid-pass stops counting.
         let acked = Mutex::new(acked);
-        let ack = |indices: Vec<usize>| {
+        let ack = |indices: &[usize]| {
             let mut acked = acked
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             for index in indices {
-                if let Some(done) = acked.get_mut(index) {
+                if let Some(done) = acked.get_mut(*index) {
                     *done = true;
                 }
             }
@@ -556,38 +577,28 @@ impl ExportWorker {
             let tinybird_futs: Vec<_> = by_tinybird
                 .into_iter()
                 .map(|((datasource, retention_days), group)| {
-                    self.export_tinybird_group(datasource, retention_days, group)
+                    self.export_tinybird_group(datasource, retention_days, group, &ack, sent_parts)
                 })
                 .collect();
             let mut tinybird_stream = futures_util::stream::iter(tinybird_futs)
                 .buffer_unordered(EXPORT_GROUP_CONCURRENCY);
             while let Some(result) = tinybird_stream.next().await {
-                match result {
-                    Ok(indices) => ack(indices),
-                    Err(error) => {
-                        if first_error.is_none() {
-                            first_error = Some(error);
-                        }
-                    }
+                if let Err(error) = result {
+                    first_error.get_or_insert(error);
                 }
             }
 
             let clickhouse_futs: Vec<_> = by_clickhouse
                 .into_iter()
                 .map(|((org_id, datasource), group)| {
-                    self.export_clickhouse_group(org_id, datasource, group)
+                    self.export_clickhouse_group(org_id, datasource, group, &ack)
                 })
                 .collect();
             let mut clickhouse_stream = futures_util::stream::iter(clickhouse_futs)
                 .buffer_unordered(EXPORT_GROUP_CONCURRENCY);
             while let Some(result) = clickhouse_stream.next().await {
-                match result {
-                    Ok(indices) => ack(indices),
-                    Err(error) => {
-                        if first_error.is_none() {
-                            first_error = Some(error);
-                        }
-                    }
+                if let Err(error) = result {
+                    first_error.get_or_insert(error);
                 }
             }
 
@@ -615,11 +626,9 @@ impl ExportWorker {
             None => posts.await,
         };
         if let Err(error) = post_result {
-            // The batch leaves memory here; reconcile WAL backlog accounting
-            // while leaving the on-disk cursor untouched, and let
-            // `org_bytes_guard` release every frame's `org_queue_bytes` on drop.
-            self.wal.forget_committed(self.lane, exported_bytes);
-            return Err(error);
+            // Still owed: the batch keeps its place, its backlog and its org bytes.
+            org_bytes_guard.disarm();
+            return Ok(ExportPass::Retry(error));
         }
 
         // The batch drained a contiguous run of this lane, so the furthest
@@ -718,36 +727,75 @@ impl ExportWorker {
         }
     }
 
+    /// Exports one datasource and period in inserts of at most `MAX_INSERT_DAYS` days,
+    /// acknowledging each as it lands so a later pass never sends it again.
     async fn export_tinybird_group(
         &self,
         datasource: String,
         retention_days: Option<u16>,
         group: Vec<(usize, &QueuedFrame)>,
-    ) -> Result<Vec<usize>, String> {
-        let (indices, group_frames): (Vec<usize>, Vec<&QueuedFrame>) = group.into_iter().unzip();
-        let has_audit_trail = group_frames
-            .iter()
-            .any(|frame| frame.signal == TelemetrySignal::AuditTrail);
-        let signal = if has_audit_trail {
-            TelemetrySignal::AuditTrail
-        } else {
-            group_frames[0].signal
+        ack: &(dyn Fn(&[usize]) + Sync),
+        sent_parts: &Mutex<BTreeMap<usize, usize>>,
+    ) -> Result<(), String> {
+        let Some((_, first)) = group.first() else {
+            return Ok(());
         };
-        let org_id = group_frames[0].org_id.as_str();
-        let (body, rows) = self.combine_frames(&group_frames).await?;
-        self.post_tinybird(
-            TinybirdGroupMeta {
-                datasource: &datasource,
-                retention_days,
-                signal,
-                is_audit_trail: has_audit_trail,
-                org_id,
+        let has_audit_trail = group
+            .iter()
+            .any(|(_, frame)| frame.signal == TelemetrySignal::AuditTrail);
+        let meta = TinybirdGroupMeta {
+            datasource: &datasource,
+            retention_days,
+            signal: if has_audit_trail {
+                TelemetrySignal::AuditTrail
+            } else {
+                first.signal
             },
-            body,
-            rows,
-        )
-        .await?;
-        Ok(indices)
+            is_audit_trail: has_audit_trail,
+            org_id: first.org_id.as_str(),
+        };
+        let day_field = self.day_field(first.signal, &datasource);
+        let (combined, unread) = self.combine_frames(&group, ack).await?;
+        let inserts = tokio::task::spawn_blocking(move || split_by_day(combined, day_field))
+            .await
+            .map_err(|error| format!("join export day split: {error}"))?;
+        for insert in inserts {
+            let sent = |index: usize| {
+                sent_parts
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .get(&index)
+                    .copied()
+                    .unwrap_or(0)
+            };
+            if let Some((index, part)) = insert.part {
+                if part < sent(index) {
+                    ack(&insert.completes);
+                    continue;
+                }
+            }
+            self.post_tinybird(meta, insert.body, insert.rows).await?;
+            if let Some((index, part)) = insert.part {
+                sent_parts
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(index, part + 1);
+            }
+            ack(&insert.completes);
+        }
+        unread.map_or(Ok(()), Err)
+    }
+
+    /// The column whose day partitions `datasource`'s table.
+    fn day_field(&self, signal: TelemetrySignal, datasource: &str) -> DayField {
+        match signal {
+            TelemetrySignal::Traces => DayField::StartTime,
+            TelemetrySignal::SessionReplays if datasource == self.cfg.datasource_session_replays => {
+                DayField::StartTime
+            }
+            TelemetrySignal::AuditTrail => DayField::OccurredAt,
+            _ => DayField::Timestamp,
+        }
     }
 
     async fn export_clickhouse_group(
@@ -755,26 +803,24 @@ impl ExportWorker {
         org_id: String,
         datasource: String,
         group: Vec<(usize, &QueuedFrame)>,
-    ) -> Result<Vec<usize>, String> {
-        let (indices, group_frames): (Vec<usize>, Vec<&QueuedFrame>) = group.into_iter().unzip();
-        let has_audit_trail = group_frames
-            .iter()
-            .any(|frame| frame.signal == TelemetrySignal::AuditTrail);
-        let signal = if has_audit_trail {
-            TelemetrySignal::AuditTrail
-        } else {
-            group_frames[0].signal
+        ack: &(dyn Fn(&[usize]) + Sync),
+    ) -> Result<(), String> {
+        let Some((_, first)) = group.first() else {
+            return Ok(());
         };
-        let (body, rows) = self.combine_frames(&group_frames).await?;
+        let (combined, unread) = self.combine_frames(&group, ack).await?;
+        if combined.frames.is_empty() {
+            return unread.map_or(Ok(()), Err);
+        }
+        let rows = combined.frames.iter().map(|frame| frame.rows).sum();
         let outcome = self
             .post_clickhouse(
                 ClickHouseGroupMeta {
                     org_id: &org_id,
                     datasource: &datasource,
-                    signal,
-                    has_audit_trail,
+                    signal: first.signal,
                 },
-                body,
+                combined.body,
                 rows,
             )
             .await?;
@@ -789,14 +835,23 @@ impl ExportWorker {
                 "Advancing WAL cursor after terminal ClickHouse export drop"
             );
         }
-        Ok(indices)
+        let sent: Vec<usize> = combined.frames.iter().map(|frame| frame.index).collect();
+        ack(&sent);
+        unread.map_or(Ok(()), Err)
     }
 
-    async fn combine_frames(&self, frames: &[&QueuedFrame]) -> Result<(Vec<u8>, usize), String> {
-        let on_disk_coords: Vec<(u64, u64, u64)> = frames
+    /// One body from `group`'s payloads, spilled ones read back from the WAL, and the error
+    /// of a read to retry, whose frames stay owed. A corrupt or missing frame never reads, so
+    /// it is counted lost, acknowledged and left out.
+    async fn combine_frames(
+        &self,
+        group: &[(usize, &QueuedFrame)],
+        ack: &(dyn Fn(&[usize]) + Sync),
+    ) -> Result<(CombinedFrames, Option<String>), String> {
+        let on_disk_coords: Vec<(u64, u64, u64)> = group
             .iter()
-            .filter(|frame| matches!(frame.payload, FramePayload::OnDisk))
-            .map(|frame| (frame.segment, frame.start, frame.end))
+            .filter(|(_, frame)| matches!(frame.payload, FramePayload::OnDisk))
+            .map(|(_, frame)| (frame.segment, frame.start, frame.end))
             .collect();
         let mut reloaded = if on_disk_coords.is_empty() {
             Vec::new().into_iter()
@@ -806,28 +861,67 @@ impl ExportWorker {
                 .await?
                 .into_iter()
         };
-        let total_bytes: usize = frames.iter().map(|frame| frame.payload_len()).sum();
-        let mut body = Vec::with_capacity(total_bytes);
-        let mut rows = 0usize;
-        for frame in frames {
+        // One newline may be added per frame.
+        let total_bytes: usize = group.iter().map(|(_, frame)| frame.payload_len() + 1).sum();
+        let mut combined = CombinedFrames {
+            body: Vec::with_capacity(total_bytes),
+            frames: Vec::with_capacity(group.len()),
+        };
+        let mut unread = None;
+        for (index, frame) in group {
             match &frame.payload {
-                FramePayload::Inline(inline) => body.extend_from_slice(&inline.bytes),
+                FramePayload::Inline(inline) => combined.body.extend_from_slice(&inline.bytes),
                 FramePayload::OnDisk => {
-                    let bytes = reloaded.next().ok_or_else(|| {
+                    let payload = reloaded.next().ok_or_else(|| {
                         format!(
                             "missing reloaded payload for WAL frame ({}, {})",
                             frame.segment, frame.start
                         )
                     })?;
-                    body.extend_from_slice(&bytes);
+                    let lost = match payload {
+                        Ok(bytes) => {
+                            combined.body.extend_from_slice(&bytes);
+                            None
+                        }
+                        Err(FrameReloadError::Io(error)) => {
+                            unread.get_or_insert(error);
+                            continue;
+                        }
+                        Err(FrameReloadError::Corrupt(error)) => Some(("wal_corrupt", error)),
+                        Err(FrameReloadError::Missing(error)) => Some(("wal_missing", error)),
+                    };
+                    if let Some((reason, error)) = lost {
+                        metrics::org_data_loss_count(
+                            &frame.org_id,
+                            frame.signal.as_str(),
+                            reason,
+                            frame.row_count as u64,
+                        );
+                        error!(
+                            shard = self.shard,
+                            lane = self.lane,
+                            org_id = %frame.org_id,
+                            datasource = %frame.datasource,
+                            rows = frame.row_count,
+                            reason,
+                            error = %error,
+                            "Dropping a queued ingest WAL frame that can no longer be read"
+                        );
+                        ack(&[*index]);
+                        continue;
+                    }
                 }
             }
-            if !body.ends_with(b"\n") {
-                body.push(b'\n');
+            if !combined.body.ends_with(b"\n") {
+                combined.body.push(b'\n');
             }
-            rows += frame.row_count;
+            combined.frames.push(CombinedFrame {
+                index: *index,
+                end: combined.body.len(),
+                rows: frame.row_count,
+            });
         }
-        Ok((body, rows))
+        Ok((combined, unread))
     }
 
     async fn gzip_payload(&self, body: Vec<u8>) -> Result<Bytes, String> {
@@ -1144,7 +1238,6 @@ impl ExportWorker {
             org_id,
             datasource,
             signal,
-            has_audit_trail,
         } = meta;
         let Some(mapping) = clickhouse_insert_mappings::mapping_for(datasource) else {
             metrics::clickhouse_export_dropped(datasource, "mapping_missing", rows as u64);
@@ -1183,17 +1276,6 @@ impl ExportWorker {
             {
                 Admission::Attempt(permit) => permit,
                 Admission::Shed => {
-                    if has_audit_trail {
-                        self.quarantine_to_dlq(
-                            signal,
-                            datasource,
-                            org_id,
-                            &compressed,
-                            rows,
-                            "circuit_open",
-                        )
-                        .await;
-                    }
                     // A shed makes no HTTP call, but it discards customer data, so it
                     // still gets a span or the drop is invisible in traces.
                     let span =
@@ -1357,10 +1439,6 @@ impl ExportWorker {
                     let reason = error.reason();
                     let detail = error.message();
                     permit.fail_config(Instant::now());
-                    if has_audit_trail {
-                        self.quarantine_to_dlq(signal, datasource, org_id, &compressed, rows, reason)
-                            .await;
-                    }
                     span.record("maple.ingest.outcome", "dropped");
                     record_stage_error(&span, reason, detail, true);
                     metrics::clickhouse_export_dropped(datasource, reason, rows as u64);
@@ -1423,17 +1501,6 @@ impl ExportWorker {
                         // somewhere it could not have configured directly, and
                         // "non_retryable 4xx" would bury that.
                         permit.fail_config(Instant::now());
-                        if has_audit_trail {
-                            self.quarantine_to_dlq(
-                                signal,
-                                datasource,
-                                org_id,
-                                &compressed,
-                                rows,
-                                "redirect_refused",
-                            )
-                            .await;
-                        }
                         span.record("maple.ingest.outcome", "dropped");
                         record_stage_error(&span, "redirect_refused", &body, true);
                         metrics::clickhouse_export_dropped(
@@ -1456,17 +1523,6 @@ impl ExportWorker {
                         // tenant enters fast-shed cooldown instead of stalling
                         // co-sharded tenants forever.
                         permit.fail_config(Instant::now());
-                        if has_audit_trail {
-                            self.quarantine_to_dlq(
-                                signal,
-                                datasource,
-                                org_id,
-                                &compressed,
-                                rows,
-                                "non_retryable",
-                            )
-                            .await;
-                        }
                         span.record("maple.ingest.outcome", "dropped");
                         record_stage_error(&span, "non_retryable", &body, true);
                         metrics::clickhouse_export_dropped(datasource, bucket, rows as u64);
@@ -1498,17 +1554,6 @@ impl ExportWorker {
                 Err(error) if outbound::is_blocked_address(&error) => {
                     // A name that resolves inward is a config fault no retry clears.
                     permit.fail_config(Instant::now());
-                    if has_audit_trail {
-                        self.quarantine_to_dlq(
-                            signal,
-                            datasource,
-                            org_id,
-                            &compressed,
-                            rows,
-                            "blocked_address",
-                        )
-                        .await;
-                    }
                     span.record("maple.ingest.outcome", "dropped");
                     record_stage_error(&span, "blocked_address", &error.to_string(), true);
                     metrics::clickhouse_export_dropped(datasource, "blocked_address", rows as u64);
@@ -1580,6 +1625,113 @@ impl ExportWorker {
         };
         provider.resolve_clickhouse_target(org_id).await
     }
+}
+
+/// Days one Tinybird insert may touch: the Events API refuses an insert over 30
+/// partitions, and a table has one per day and retention period.
+pub(super) const MAX_INSERT_DAYS: usize = 30;
+
+/// One export group's rows as one NDJSON body, and where each of its frames ends in it.
+pub(super) struct CombinedFrames {
+    pub(super) body: Vec<u8>,
+    pub(super) frames: Vec<CombinedFrame>,
+}
+
+pub(super) struct CombinedFrame {
+    /// Position in the export batch.
+    pub(super) index: usize,
+    pub(super) end: usize,
+    pub(super) rows: usize,
+}
+
+pub(super) struct DayInsert {
+    pub(super) body: Vec<u8>,
+    pub(super) rows: usize,
+    /// Batch positions wholly sent once this insert is.
+    pub(super) completes: Vec<usize>,
+    /// The frame and which of its inserts this is, for a frame with too many days for one.
+    /// A frame always splits the same way, so a resumed pass can skip the parts it sent.
+    pub(super) part: Option<(usize, usize)>,
+}
+
+/// Splits a group into inserts of at most `MAX_INSERT_DAYS` days each, on frame bounds
+/// except for a frame that alone holds more.
+pub(super) fn split_by_day(combined: CombinedFrames, field: DayField) -> Vec<DayInsert> {
+    let CombinedFrames { body, frames } = combined;
+    let mut start = 0usize;
+    let frame_days: Vec<BTreeSet<RowDay>> = frames
+        .iter()
+        .map(|frame| {
+            let bytes = &body[start..frame.end];
+            start = frame.end;
+            bytes
+                .split_inclusive(|byte| *byte == b'\n')
+                .map(|row| row_day(row, field))
+                .collect()
+        })
+        .collect();
+    let all_days: BTreeSet<&RowDay> = frame_days.iter().flatten().collect();
+    if all_days.len() <= MAX_INSERT_DAYS {
+        if frames.is_empty() {
+            return Vec::new();
+        }
+        return vec![DayInsert {
+            rows: frames.iter().map(|frame| frame.rows).sum(),
+            completes: frames.iter().map(|frame| frame.index).collect(),
+            body,
+            part: None,
+        }];
+    }
+
+    let mut inserts: Vec<DayInsert> = Vec::new();
+    let mut open_days: BTreeSet<&RowDay> = BTreeSet::new();
+    let mut start = 0usize;
+    for (frame, days) in frames.iter().zip(&frame_days) {
+        let bytes = &body[start..frame.end];
+        start = frame.end;
+        if days.len() > MAX_INSERT_DAYS {
+            let mut parts: Vec<DayInsert> = (0..days.len().div_ceil(MAX_INSERT_DAYS))
+                .map(|part| DayInsert {
+                    body: Vec::new(),
+                    rows: 0,
+                    completes: Vec::new(),
+                    part: Some((frame.index, part)),
+                })
+                .collect();
+            let ranks: BTreeMap<&RowDay, usize> =
+                days.iter().enumerate().map(|(rank, day)| (day, rank)).collect();
+            for row in bytes.split_inclusive(|byte| *byte == b'\n') {
+                let part = &mut parts[ranks[&row_day(row, field)] / MAX_INSERT_DAYS];
+                part.body.extend_from_slice(row);
+                part.rows += 1;
+            }
+            if let Some(last) = parts.last_mut() {
+                last.completes.push(frame.index);
+            }
+            inserts.append(&mut parts);
+            open_days.clear();
+            continue;
+        }
+        let fits = open_days.union(&days.iter().collect()).count() <= MAX_INSERT_DAYS;
+        match inserts.last_mut().filter(|insert| fits && insert.part.is_none()) {
+            Some(insert) => {
+                insert.body.extend_from_slice(bytes);
+                insert.rows += frame.rows;
+                insert.completes.push(frame.index);
+            }
+            None => {
+                open_days.clear();
+                inserts.push(DayInsert {
+                    body: bytes.to_vec(),
+                    rows: frame.rows,
+                    completes: vec![frame.index],
+                    part: None,
+                });
+            }
+        }
+        open_days.extend(days);
+    }
+    inserts
 }
 
 const fn is_batch_full(cfg: &TinybirdConfig, rows: usize, bytes: usize) -> bool {

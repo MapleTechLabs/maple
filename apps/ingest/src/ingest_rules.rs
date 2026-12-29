@@ -5,6 +5,7 @@
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::hash_map::RandomState;
+use std::collections::HashMap;
 use std::hash::BuildHasher;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
@@ -28,6 +29,8 @@ use regex_automata::util::syntax;
 use regex_automata::{Input, MatchKind};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+
+use crate::ai_session;
 
 mod parse;
 pub use parse::{ParseSource, ParseStepSpec, TimestampFormat, PARSE_ERROR_KEY};
@@ -390,6 +393,31 @@ struct Redaction {
     patterns: Vec<Regex>,
     scopes: u8,
     method: RedactMethod,
+}
+
+impl Redaction {
+    /// The first of the rule's key globs the key matches.
+    fn matching_glob(&self, key: &str) -> Option<&KeyGlob> {
+        if self.keys.is_empty() {
+            return None;
+        }
+        let lower = lowercase_key(key);
+        self.keys.iter().find(|glob| glob.matches(&lower))
+    }
+
+    /// The first glob matching a key anywhere inside a value.
+    fn matching_nested(&self, value: &AnyValue) -> Option<&KeyGlob> {
+        match value.value.as_ref()? {
+            any_value::Value::KvlistValue(list) => list.values.iter().find_map(|kv| {
+                self.matching_glob(&kv.key)
+                    .or_else(|| self.matching_nested(kv.value.as_ref()?))
+            }),
+            any_value::Value::ArrayValue(array) => {
+                array.values.iter().find_map(|item| self.matching_nested(item))
+            }
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -1167,6 +1195,13 @@ fn lowercase_key(key: &str) -> Cow<'_, str> {
 /// One redact rule applied to the values of one record.
 struct Redactor<'a> {
     redaction: &'a Redaction,
+    /// The span's own keys that copy a value under a key the rule names, with that key's glob.
+    copies: Vec<(&'static str, &'a KeyGlob)>,
+    /// What the rule changed under each attribute key, noted while `counts_hits`.
+    hits: Vec<(String, u64)>,
+    /// Attribute keys whose text runs past the scanned bytes, noted while `counts_hits`.
+    cut: Vec<String>,
+    counts_hits: bool,
     salt: &'a [u8],
     /// The payload's; once spent, no more text is scanned.
     budget: &'a mut ScanBudget,
@@ -1174,7 +1209,7 @@ struct Redactor<'a> {
     count: u64,
 }
 
-impl Redactor<'_> {
+impl<'a> Redactor<'a> {
     fn scans_text(&self) -> bool {
         !self.redaction.detectors.is_empty() || !self.redaction.patterns.is_empty()
     }
@@ -1184,12 +1219,12 @@ impl Redactor<'_> {
     }
 
     /// The first of the rule's key globs the key matches.
-    fn matching_glob(&self, key: &str) -> Option<&KeyGlob> {
-        if self.redaction.keys.is_empty() {
-            return None;
-        }
-        let lower = lowercase_key(key);
-        self.redaction.keys.iter().find(|glob| glob.matches(&lower))
+    fn matching_glob(&self, key: &str) -> Option<&'a KeyGlob> {
+        self.redaction.matching_glob(key)
+    }
+
+    fn copy_glob(&self, key: &str) -> Option<&'a KeyGlob> {
+        self.copies.iter().find(|(copy, _)| *copy == key).map(|(_, glob)| *glob)
     }
 
     fn replacement(&self, label: &'static str, matched: &str) -> Cow<'static, str> {
@@ -1204,13 +1239,52 @@ impl Redactor<'_> {
         attributes.retain_mut(|kv| self.redact_entry(kv, true, false));
     }
 
+    /// `redact_entry` on a record's own attribute, noting what it changed.
+    fn redact_own(&mut self, kv: &mut KeyValue) -> bool {
+        let before = self.count;
+        let text = kv.value.as_ref().and_then(|value| value.value.as_ref());
+        let is_cut =
+            matches!(text, Some(any_value::Value::StringValue(text)) if text.len() > SCAN_BYTES);
+        if self.counts_hits && is_cut {
+            self.cut.push(kv.key.clone());
+        }
+        let keep = self.redact_entry(kv, true, true);
+        if self.counts_hits && self.count > before {
+            self.hits.push((kv.key.clone(), self.count - before));
+        }
+        keep
+    }
+
+    fn hits_under(&self, key: &str) -> u64 {
+        self.hits.iter().filter(|(hit, _)| hit == key).map(|(_, count)| count).sum()
+    }
+
+    /// Masks a copy whole when its own scan changed less than the `found` in its source, or did
+    /// not reach its end: the rest is still in it, split by an escape or past the scanned bytes.
+    fn mask_missed(&mut self, attributes: &mut [KeyValue], copy: &str, found: u64) {
+        let is_cut = self.cut.iter().any(|key| key == copy);
+        if self.copy_glob(copy).is_some()
+            || found == 0
+            || (!is_cut && self.hits_under(copy) >= found)
+        {
+            return;
+        }
+        for kv in attributes.iter_mut().filter(|kv| kv.key == copy) {
+            self.count += 1;
+            kv.value = string_value(MASK.to_owned());
+        }
+    }
+
     /// As `redact_attributes`, adding to `removed` (sorted and deduped later) the rule's pattern that
     /// removed each attribute, never the key itself: a key name the sender wrote can be private
     /// (`user.a@b.co`), while the pattern is text the customer wrote in the rule.
     fn redact_attributes_noting(&mut self, attributes: &mut Vec<KeyValue>, removed: &mut Vec<String>) {
         attributes.retain_mut(|kv| {
-            let pattern = self.matching_glob(&kv.key).map(|glob| glob.pattern.clone());
-            let keep = self.redact_entry(kv, true, true);
+            let pattern = self
+                .matching_glob(&kv.key)
+                .or_else(|| self.copy_glob(&kv.key))
+                .map(|glob| glob.pattern.clone());
+            let keep = self.redact_own(kv);
             if let (false, Some(pattern)) = (keep, pattern) {
                 removed.push(pattern);
             }
@@ -1228,8 +1302,18 @@ impl Redactor<'_> {
         // `maple.redacted.keys` is Maple's note: no key rule removes or replaces it (that would undo
         // it on a second pass), but detectors and patterns still scan what a sender put in it.
         let is_note = top_level && keeps_note && kv.key == REDACTED_KEYS;
-        if !is_note && self.key_matches(&kv.key) {
+        let copied = top_level && self.copy_glob(&kv.key).is_some();
+        if !is_note && (copied || self.key_matches(&kv.key)) {
             self.count += 1;
+            // One mask on every span would join all sessions into one: without the stamp each
+            // trace is its own.
+            if copied
+                && self.redaction.method == RedactMethod::Mask
+                && kv.key == ai_session::SESSION_ID_ATTR
+                && !self.key_matches(&kv.key)
+            {
+                return false;
+            }
             match self.redaction.method {
                 RedactMethod::Remove => return false,
                 RedactMethod::Mask => kv.value = string_value(MASK.to_owned()),
@@ -1473,6 +1557,15 @@ struct Pass<'a> {
     /// Encoded bytes the sampling weights added inside the current scope, then resource.
     scope_weight: i64,
     resource_weight: i64,
+    /// By `tool_use_id`, the failed execution spans a redact rule matched: the error is copied
+    /// onto the call's span, which the rule itself may not match.
+    failures: HashMap<String, FailedExecution>,
+}
+
+/// What rules may redact of a failed execution span, as received.
+struct FailedExecution {
+    rules: Vec<usize>,
+    attributes: Vec<KeyValue>,
 }
 
 /// The bytes `added` inside a container of `len` encoded bytes put on its own length prefix.
@@ -1481,6 +1574,19 @@ fn prefix_growth(len: usize, added: i64) -> i64 {
     let without = usize::try_from(i64::try_from(len).unwrap_or(i64::MAX) - added).unwrap_or(0);
     let width = |len: usize| i64::try_from(prost::length_delimiter_len(len)).unwrap_or(0);
     width(len) - width(without)
+}
+
+fn span_view<'a>(resource: &'a [KeyValue], span: &'a Span) -> RecordView<'a> {
+    RecordView {
+        resource,
+        attributes: &span.attributes,
+        name: Some(&span.name),
+        body: None,
+        severity: None,
+        span_kind: span_kind_name(span.kind),
+        span_status: span_status_name(span),
+        trace_id: &span.trace_id,
+    }
 }
 
 impl<'a> Pass<'a> {
@@ -1499,6 +1605,83 @@ impl<'a> Pass<'a> {
             written_keys: Vec::new(),
             scope_weight: 0,
             resource_weight: 0,
+            failures: HashMap::new(),
+        }
+    }
+
+    /// Notes a failed execution span's matched redact rules, before any span is changed.
+    fn note_failure(&mut self, resource: &[KeyValue], span: &Span) {
+        let Some(id) = ai_session::failed_execution_id(span) else {
+            return;
+        };
+        let view = span_view(resource, span);
+        let mut matched = Vec::new();
+        for (index, rule) in self.rules.rules.iter().enumerate() {
+            let redacts = matches!(&rule.action, CompiledAction::Redact(redaction)
+                if redaction.scopes & SCOPE_ATTRIBUTES != 0);
+            if redacts && rule.matches(self.signal, &view, &mut self.budget) {
+                matched.push(index);
+            }
+        }
+        if matched.is_empty() {
+            return;
+        }
+        let copied = |kv: &&KeyValue| {
+            ai_session::FAILURE_COPIES.iter().any(|(_, source)| *source == kv.key)
+        };
+        let attributes: Vec<KeyValue> = span.attributes.iter().filter(copied).cloned().collect();
+        // Two runs under one id: either may be the one that was copied, so both count.
+        let failure = self.failures.entry(id).or_insert_with(|| FailedExecution {
+            rules: Vec::new(),
+            attributes: Vec::new(),
+        });
+        failure.rules.extend(matched);
+        failure.rules.sort_unstable();
+        failure.rules.dedup();
+        failure.attributes.extend(attributes);
+    }
+
+    /// Applies the rules a call's failed execution span matched to the error copied from it.
+    fn redact_failure_copies(&mut self, id: &str, attributes: &mut Vec<KeyValue>) {
+        let rules = self.rules;
+        let Some(failure) = self.failures.get(id) else {
+            return;
+        };
+        for &index in &failure.rules {
+            let CompiledAction::Redact(redaction) = &rules.rules[index].action else {
+                continue;
+            };
+            let mut redactor = Redactor {
+                redaction,
+                copies: ai_session::FAILURE_COPIES
+                    .iter()
+                    .filter_map(|(copy, source)| Some((*copy, redaction.matching_glob(source)?)))
+                    .collect(),
+                hits: Vec::new(),
+                cut: Vec::new(),
+                counts_hits: true,
+                salt: rules.hash_salt.as_bytes(),
+                budget: &mut self.budget,
+                count: 0,
+            };
+            // What the rule finds in the sources, to compare with what it finds in the copies.
+            let mut sources = failure.attributes.clone();
+            sources.retain_mut(|kv| redactor.redact_own(kv));
+            let found: Vec<u64> = ai_session::FAILURE_COPIES
+                .iter()
+                .map(|(_, source)| redactor.hits_under(source))
+                .collect();
+            redactor.hits.clear();
+            redactor.cut.clear();
+            redactor.count = 0;
+            attributes.retain_mut(|kv| {
+                !ai_session::FAILURE_COPIES.iter().any(|(copy, _)| *copy == kv.key)
+                    || redactor.redact_own(kv)
+            });
+            for ((copy, _), found) in ai_session::FAILURE_COPIES.iter().zip(found) {
+                redactor.mask_missed(attributes, copy, found);
+            }
+            self.stats.per_rule[index].redacted_values += redactor.count;
         }
     }
 
@@ -1637,6 +1820,14 @@ impl<'a> Pass<'a> {
     fn redact_record(&mut self, mut targets: RecordTargets<'_>) {
         let rules = self.rules;
         let mut removed = Vec::new();
+        let redacts = |(rule, matched): (&CompiledRule, &bool)| {
+            *matched && matches!(rule.action, CompiledAction::Redact(_))
+        };
+        // What copies what is read off the record as stamped: an earlier rule may take the
+        // vendor or a source away, and a later one still has to reach their copies.
+        let stamped = (rules.rules.iter().zip(&self.matched).filter(|pair| redacts(*pair)).count() > 1
+            && ai_session::is_stamped(targets.attributes))
+        .then(|| targets.attributes.clone());
         for (index, rule) in rules.rules.iter().enumerate() {
             let CompiledAction::Redact(redaction) = &rule.action else {
                 continue;
@@ -1646,15 +1837,58 @@ impl<'a> Pass<'a> {
             }
             let mut redactor = Redactor {
                 redaction,
+                copies: Vec::new(),
+                hits: Vec::new(),
+                cut: Vec::new(),
+                counts_hits: false,
                 salt: rules.hash_salt.as_bytes(),
                 budget: &mut self.budget,
                 count: 0,
             };
+            let (event_copies, output_event) =
+                ai_session::copies_of_events(stamped.as_ref().unwrap_or(targets.attributes), targets.events)
+                    .map_or((&[][..], None), |(copies, index)| (copies, Some(index)));
+            let restated = if redactor.scans_text() {
+                ai_session::restated_copies(stamped.as_ref().unwrap_or(targets.attributes))
+            } else {
+                Vec::new()
+            };
+            redactor.counts_hits =
+                redactor.scans_text() && (!restated.is_empty() || output_event.is_some());
+            if redaction.scopes & SCOPE_EVENTS != 0 {
+                let glob = output_event.and_then(|index| {
+                    let mut attributes = targets.events[index].attributes.iter();
+                    attributes.find_map(|kv| redaction.matching_glob(&kv.key))
+                });
+                redactor.copies.extend(
+                    glob.into_iter()
+                        .flat_map(|glob| event_copies.iter().map(move |copy| (*copy, glob))),
+                );
+                if redaction.scopes & SCOPE_ATTRIBUTES == 0 {
+                    targets.attributes.retain_mut(|kv| {
+                        !event_copies.contains(&kv.key.as_str()) || redactor.redact_own(kv)
+                    });
+                }
+            }
             if redaction.scopes & SCOPE_ATTRIBUTES != 0 {
+                if !redaction.keys.is_empty() {
+                    // A copy holds its source's nested values too, serialized.
+                    let sources = stamped.as_ref().unwrap_or(targets.attributes);
+                    redactor.copies.extend(ai_session::copies_of_matched(sources, |key| {
+                        redaction.matching_glob(key).or_else(|| {
+                            let mut sources = sources.iter().filter(|kv| kv.key == key);
+                            sources.find_map(|kv| redaction.matching_nested(kv.value.as_ref()?))
+                        })
+                    }));
+                }
                 if targets.notes_removed {
                     redactor.redact_attributes_noting(targets.attributes, &mut removed);
                 } else {
                     redactor.redact_attributes(targets.attributes);
+                }
+                for (copy, sources) in &restated {
+                    let found = sources.iter().map(|key| redactor.hits_under(key)).sum();
+                    redactor.mask_missed(targets.attributes, copy, found);
                 }
                 targets
                     .links
@@ -1669,11 +1903,23 @@ impl<'a> Pass<'a> {
                 }
             }
             if redaction.scopes & SCOPE_EVENTS != 0 {
-                targets
-                    .events
-                    .iter_mut()
-                    .for_each(|event| redactor.redact_attributes(&mut event.attributes));
+                let copies = std::mem::take(&mut redactor.copies);
+                let mut found = 0;
+                for (index, event) in targets.events.iter_mut().enumerate() {
+                    let before = redactor.count;
+                    redactor.redact_attributes(&mut event.attributes);
+                    if output_event == Some(index) {
+                        found = redactor.count - before;
+                    }
+                }
+                redactor.copies = copies;
+                if redactor.counts_hits {
+                    for copy in event_copies {
+                        redactor.mask_missed(targets.attributes, copy, found);
+                    }
+                }
             }
+            redactor.copies.clear();
             if redaction.scopes & SCOPE_BODY != 0 {
                 if let Some(body) = targets.body.as_deref_mut() {
                     redactor.redact_value(body);
@@ -1728,6 +1974,10 @@ impl<'a> Pass<'a> {
             }
             let mut redactor = Redactor {
                 redaction,
+                copies: Vec::new(),
+                hits: Vec::new(),
+                cut: Vec::new(),
+                counts_hits: false,
                 salt: rules.hash_salt.as_bytes(),
                 budget: total,
                 count: 0,
@@ -1760,6 +2010,10 @@ impl<'a> Pass<'a> {
             };
             let mut redactor = Redactor {
                 redaction,
+                copies: Vec::new(),
+                hits: Vec::new(),
+                cut: Vec::new(),
+                counts_hits: false,
                 salt: rules.hash_salt.as_bytes(),
                 budget: &mut self.budget,
                 count: 0,
@@ -1783,6 +2037,10 @@ impl<'a> Pass<'a> {
             };
             let mut redactor = Redactor {
                 redaction,
+                copies: Vec::new(),
+                hits: Vec::new(),
+                cut: Vec::new(),
+                counts_hits: false,
                 salt: rules.hash_salt.as_bytes(),
                 budget: &mut self.budget,
                 count: 0,
@@ -1834,16 +2092,11 @@ impl Pass<'_> {
         if self.budget.spent() {
             return true;
         }
-        let view = RecordView {
-            resource,
-            attributes: &span.attributes,
-            name: Some(&span.name),
-            body: None,
-            severity: None,
-            span_kind: span_kind_name(span.kind),
-            span_status: span_status_name(span),
-            trace_id: &span.trace_id,
-        };
+        // Read before redaction, which may change the id.
+        let failed_call = (!self.failures.is_empty())
+            .then(|| ai_session::tool_call_id(span))
+            .flatten();
+        let view = span_view(resource, span);
         let Verdict { keep, redact, kept_percent } = self.evaluate(&view, || span.encoded_len());
         let sampled = keep && kept_percent < 100;
         // Read before redaction: a rule that removes or masks `SampleRate` must not reset the
@@ -1859,6 +2112,9 @@ impl Pass<'_> {
                 status_message: span.status.as_mut().map(|status| &mut status.message),
                 notes_removed: true,
             });
+        }
+        if let (true, Some(id)) = (keep, failed_call) {
+            self.redact_failure_copies(&id, &mut span.attributes);
         }
         // Written after redaction, so no rule can mask the weight the gateway writes.
         if sampled {
@@ -2006,6 +2262,12 @@ pub fn apply_traces(
         return Ok(());
     }
     let mut pass = Pass::new(rules, SIGNAL_TRACES, stats);
+    for resource_spans in &request.resource_spans {
+        let resource = resource_attributes(resource_spans.resource.as_ref());
+        for span in resource_spans.scope_spans.iter().flat_map(|scope| &scope.spans) {
+            pass.note_failure(resource, span);
+        }
+    }
     request.resource_spans.retain_mut(|resource_spans| {
         let resource = resource_attributes(resource_spans.resource.as_ref());
         let scopes_before = resource_spans.scope_spans.len();
@@ -2493,6 +2755,10 @@ pub fn redact_profiles(
         };
         let mut redactor = Redactor {
             redaction,
+            copies: Vec::new(),
+            hits: Vec::new(),
+            cut: Vec::new(),
+            counts_hits: false,
             salt: rules.hash_salt.as_bytes(),
             budget: &mut budget,
             count: 0,
@@ -2617,6 +2883,7 @@ mod tests {
     use opentelemetry_proto::tonic::metrics::v1::{Metric, Sum};
     use opentelemetry_proto::tonic::trace::v1::{ResourceSpans, ScopeSpans};
     use serde_json::{json, Value};
+    use std::collections::BTreeMap;
 
     const DROP_FIXTURES: &str = include_str!("../../../packages/ingest-rules/fixtures/drop.json");
     const REDACT_FIXTURES: &str =
@@ -2645,6 +2912,322 @@ mod tests {
             cases.len(),
             failures.join("\n")
         );
+    }
+
+    /// One span stamped as the gateway stamps it, then run through one redact rule.
+    fn redact_stamped(
+        name: &str,
+        attributes: &[(&str, &str)],
+        output: Option<(&str, &str)>,
+        action: Value,
+    ) -> BTreeMap<String, String> {
+        let kv = |key: &str, value: &str| KeyValue {
+            key: key.to_owned(),
+            value: string_value(value.to_owned()),
+            ..Default::default()
+        };
+        let mut request = ExportTraceServiceRequest {
+            resource_spans: vec![ResourceSpans {
+                scope_spans: vec![ScopeSpans {
+                    scope: name.starts_with("claude_code").then(|| {
+                        opentelemetry_proto::tonic::common::v1::InstrumentationScope {
+                            name: "com.anthropic.claude_code.tracing".to_owned(),
+                            ..Default::default()
+                        }
+                    }),
+                    spans: vec![Span {
+                        name: name.to_owned(),
+                        attributes: attributes.iter().map(|(key, value)| kv(key, value)).collect(),
+                        events: output
+                            .map(|(key, value)| span::Event {
+                                name: "tool.output".to_owned(),
+                                attributes: vec![kv(key, value)],
+                                ..Default::default()
+                            })
+                            .into_iter()
+                            .collect(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+        ai_session::stamp_trace_request(&mut request);
+        let (rules, invalid) = compile(vec![(
+            "r".to_owned(),
+            // The stamps are on the span when conditions run.
+            spec(json!({
+                "signals": ["traces"],
+                "conditions": [{"field": "attribute", "key": "maple_ai.vendor.id", "op": "exists"}],
+                "action": action,
+            })),
+        )]);
+        assert!(invalid.is_empty(), "{invalid:?}");
+        apply_traces(&rules, &mut request, &mut RuleStats::default()).expect("within budget");
+        request.resource_spans[0].scope_spans[0].spans[0]
+            .attributes
+            .iter()
+            .map(|kv| (kv.key.clone(), crate::telemetry::any_value_string(kv.value.as_ref().unwrap())))
+            .collect()
+    }
+
+    fn redact(keys: &[&str], scopes: &[&str], method: &str) -> Value {
+        json!({
+            "_tag": "redact", "keys": keys, "detectors": [], "patterns": [],
+            "scopes": scopes, "method": method,
+        })
+    }
+
+    const FAILED_TOOL: &[(&str, &str)] = &[
+        ("gen_ai.operation.name", "execute_tool"),
+        ("gen_ai.tool.name", "lookup"),
+        ("gen_ai.tool.call.result", "no user jane"),
+        ("gen_ai.tool.description", "finds a user"),
+        ("gen_ai.conversation.id", "conv-1"),
+        ("session.id", "web-1"),
+        ("error.type", "NotFound"),
+    ];
+
+    #[test]
+    fn a_rule_on_a_key_reaches_the_stamps_copied_from_it() {
+        let span = redact_stamped("t", FAILED_TOOL, None, redact(&["gen_ai.tool.call.result"], &["attributes"], "mask"));
+        assert_eq!(span["gen_ai.tool.call.result"], MASK);
+        assert_eq!(span["maple_ai.tool.error_result"], MASK);
+        // What the rule does not name keeps its copy, and the span its verdicts.
+        assert_eq!(span["maple_ai.tool.name"], "lookup");
+        assert_eq!(span["maple_ai.tool.description"], "finds a user");
+        assert_eq!(span["maple_ai.error"], "1");
+        assert_eq!(span["maple_ai.session.id"], "conv-1");
+
+        let span = redact_stamped("t", FAILED_TOOL, None, redact(&["*.result", "gen_ai.tool.description"], &["attributes"], "remove"));
+        assert!(!span.contains_key("maple_ai.tool.error_result"), "{span:?}");
+        assert!(!span.contains_key("maple_ai.tool.description"), "{span:?}");
+    }
+
+    #[test]
+    fn a_rule_on_the_session_key_reaches_the_session_stamp() {
+        let with = |key: &str, method: &str| {
+            redact_stamped("t", FAILED_TOOL, None, redact(&[key], &["attributes"], method))
+        };
+        let hashed = with("gen_ai.conversation.id", "hash");
+        assert_eq!(hashed["maple_ai.session.id"], hashed["gen_ai.conversation.id"]);
+        assert_ne!(hashed["maple_ai.session.id"], "conv-1");
+        // One mask on every span would make all sessions one.
+        assert!(!with("gen_ai.conversation.id", "mask").contains_key("maple_ai.session.id"));
+        // Not the key the session was read from.
+        assert_eq!(with("session.id", "mask")["maple_ai.session.id"], "conv-1");
+    }
+
+    #[test]
+    fn a_rule_on_a_native_claude_code_key_reaches_what_it_is_restated_as() {
+        let prompt = redact_stamped(
+            "claude_code.interaction",
+            &[("user_prompt", "call jane")],
+            None,
+            redact(&["user_prompt"], &["attributes"], "mask"),
+        );
+        assert_eq!(prompt["gen_ai.input.messages"], MASK);
+
+        let tool = |action| {
+            redact_stamped(
+                "claude_code.tool",
+                &[("tool_name", "Bash"), ("full_command", "cat jane.txt")],
+                Some(("stdout", "jane@example.com")),
+                action,
+            )
+        };
+        let command = tool(redact(&["full_command"], &["attributes"], "mask"));
+        assert_eq!(command["gen_ai.tool.call.arguments"], MASK);
+        assert!(command["gen_ai.tool.call.result"].contains("jane"));
+        let output = tool(redact(&["stdout"], &["events"], "mask"));
+        assert_eq!(output["gen_ai.tool.call.result"], MASK);
+        assert!(output["gen_ai.tool.call.arguments"].contains("jane"));
+        let mut emails = redact(&[], &["events"], "mask");
+        emails["detectors"] = json!(["email"]);
+        assert!(!tool(emails)["gen_ai.tool.call.result"].contains("jane"));
+    }
+
+    /// Stamps a request given as OTLP/JSON resource spans, then runs one rule over it.
+    fn stamp_and_redact(resource_spans: Value, rule: Value) -> ExportTraceServiceRequest {
+        let mut request: ExportTraceServiceRequest =
+            serde_json::from_value(json!({ "resourceSpans": resource_spans })).unwrap();
+        ai_session::stamp_trace_request(&mut request);
+        let (rules, invalid) = compile(vec![("r".to_owned(), spec(rule))]);
+        assert!(invalid.is_empty(), "{invalid:?}");
+        apply_traces(&rules, &mut request, &mut RuleStats::default()).expect("within budget");
+        request
+    }
+
+    fn otlp_span(name: &str, attributes: &[(&str, Value)]) -> Value {
+        let attributes: Vec<Value> = attributes
+            .iter()
+            .map(|(key, value)| json!({ "key": key, "value": value }))
+            .collect();
+        json!({
+            "traceId": "0af7651916cd43dd8448eb211c80319c", "spanId": "b7ad6b7169203331",
+            "name": name, "attributes": attributes,
+        })
+    }
+
+    fn text(value: &str) -> Value {
+        json!({ "stringValue": value })
+    }
+
+    fn span_text(span: &Span, key: &str) -> Option<String> {
+        let kv = span.attributes.iter().find(|kv| kv.key == key)?;
+        Some(crate::telemetry::any_value_string(kv.value.as_ref()?))
+    }
+
+    #[test]
+    fn a_rule_on_a_nested_key_reaches_the_serialized_copy() {
+        let nested = json!({ "kvlistValue": { "values": [
+            { "key": "logins", "value": { "arrayValue": { "values": [
+                { "kvlistValue": { "values": [{ "key": "password", "value": text("hunter2") }] } },
+            ] } } },
+        ] } });
+        let span = otlp_span("t", &[
+            ("gen_ai.operation.name", text("execute_tool")),
+            ("gen_ai.tool.name", text("lookup")),
+            ("gen_ai.tool.call.result", nested),
+            ("error.type", text("Denied")),
+        ]);
+        for method in ["mask", "hash", "remove"] {
+            let request = stamp_and_redact(
+                json!([{ "scopeSpans": [{ "spans": [span.clone()] }] }]),
+                json!({
+                    "signals": ["traces"], "conditions": [],
+                    "action": redact(&["password"], &["attributes"], method),
+                }),
+            );
+            let span = &request.resource_spans[0].scope_spans[0].spans[0];
+            assert_eq!(span_text(span, "maple_ai.error").as_deref(), Some("1"));
+            assert!(!format!("{:?}", span.attributes).contains("hunter2"), "{method}: {span:?}");
+        }
+    }
+
+    #[test]
+    fn a_rule_that_matches_only_the_execution_span_reaches_the_calls_copy() {
+        let call = otlp_span("claude_code.tool", &[
+            ("tool_name", text("Bash")),
+            ("tool_use_id", text("toolu_1")),
+        ]);
+        let run = otlp_span("claude_code.tool.execution", &[
+            ("tool_use_id", text("toolu_1")),
+            ("success", text("false")),
+            ("error_class", text("ShellError")),
+            ("error", text("no user jane@example.com")),
+        ]);
+        let rule = |action: Value| {
+            json!({
+                "signals": ["traces"],
+                "conditions": [
+                    { "field": "name", "op": "eq", "value": "claude_code.tool.execution" },
+                ],
+                "action": action,
+            })
+        };
+        let mut emails = redact(&[], &["attributes"], "mask");
+        emails["detectors"] = json!(["email"]);
+        for spans in [[call.clone(), run.clone()], [run, call]] {
+            let apply = |action: Value| {
+                let request = stamp_and_redact(
+                    json!([{ "scopeSpans": [{
+                        "scope": { "name": "com.anthropic.claude_code.tracing" }, "spans": spans,
+                    }] }]),
+                    rule(action),
+                );
+                let spans = &request.resource_spans[0].scope_spans[0].spans;
+                assert!(!format!("{spans:?}").contains("jane"), "{spans:?}");
+                spans.iter().find(|span| span.name == "claude_code.tool").unwrap().clone()
+            };
+            let masked = apply(redact(&["error"], &["attributes"], "mask"));
+            assert_eq!(span_text(&masked, "gen_ai.tool.call.result").as_deref(), Some(MASK));
+            assert_eq!(span_text(&masked, "maple_ai.tool.error_result").as_deref(), Some(MASK));
+            // What the rule does not name stays.
+            assert_eq!(span_text(&masked, "error.type").as_deref(), Some("ShellError"));
+            assert_eq!(span_text(&masked, "gen_ai.tool.name").as_deref(), Some("Bash"));
+            let removed = apply(redact(&["error"], &["attributes"], "remove"));
+            assert_eq!(span_text(&removed, "maple_ai.tool.error_result"), None);
+            let scanned = apply(emails.clone());
+            let result = span_text(&scanned, "maple_ai.tool.error_result").unwrap();
+            assert!(result.contains("no user"), "only the email goes: {result}");
+        }
+    }
+
+    #[test]
+    fn a_rule_reaches_a_copy_whose_vendor_an_earlier_rule_took_away() {
+        let span = otlp_span("claude_code.interaction", &[("user_prompt", text("my prompt"))]);
+        let spans = json!([{ "scopeSpans": [{
+            "scope": { "name": "com.anthropic.claude_code.tracing" }, "spans": [span],
+        }] }]);
+        let rule = |key: &str, method: &str| {
+            spec(json!({
+                "signals": ["traces"], "conditions": [],
+                "action": redact(&[key], &["attributes"], method),
+            }))
+        };
+        for method in ["mask", "remove"] {
+            for keys in [["*.id", "user_prompt"], ["user_prompt", "*.id"]] {
+                let mut request: ExportTraceServiceRequest =
+                    serde_json::from_value(json!({ "resourceSpans": spans.clone() })).unwrap();
+                ai_session::stamp_trace_request(&mut request);
+                assert!(format!("{request:?}").matches("my prompt").count() > 1, "{request:?}");
+                let named = keys.map(|key| (key.to_owned(), rule(key, method)));
+                let (rules, invalid) = compile(named.into());
+                assert!(invalid.is_empty(), "{invalid:?}");
+                apply_traces(&rules, &mut request, &mut RuleStats::default()).expect("within budget");
+                assert!(!format!("{request:?}").contains("my prompt"), "{method} {keys:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_secret_the_scan_cuts_in_two_leaves_nothing_in_the_copy() {
+        let token = format!("Bearer {}sensitiveSuffix", "a".repeat(12));
+        let mut span = otlp_span("claude_code.tool", &[("tool_name", text("Bash"))]);
+        span["events"] = json!([{
+            "name": "tool.output",
+            "attributes": [
+                { "key": "stderr", "value": text(&"x".repeat(SCAN_BYTES - 42)) },
+                { "key": "stdout", "value": text(&token) },
+            ],
+        }]);
+        let mut action = redact(&[], &["attributes", "events"], "mask");
+        action["detectors"] = json!(["api_token"]);
+        let request = stamp_and_redact(
+            json!([{ "scopeSpans": [{
+                "scope": { "name": "com.anthropic.claude_code.tracing" }, "spans": [span],
+            }] }]),
+            json!({ "signals": ["traces"], "conditions": [], "action": action }),
+        );
+        assert!(!format!("{request:?}").contains("sensitiveSuffix"));
+    }
+
+    #[test]
+    fn a_copy_whose_secret_the_scan_cannot_reach_is_masked_whole() {
+        // Past the scanned bytes in the copy, at the start of its own value in the source.
+        let output = json!({
+            "name": "tool.output",
+            "attributes": [
+                { "key": "stderr", "value": text(&"x".repeat(SCAN_BYTES)) },
+                { "key": "stdout", "value": text("jane@example.com") },
+            ],
+        });
+        let mut span = otlp_span("claude_code.tool", &[("tool_name", text("Bash"))]);
+        span["events"] = json!([output]);
+        for scopes in [&["events"][..], &["attributes", "events"]] {
+            let mut action = redact(&[], scopes, "mask");
+            action["detectors"] = json!(["email"]);
+            let request = stamp_and_redact(
+                json!([{ "scopeSpans": [{
+                    "scope": { "name": "com.anthropic.claude_code.tracing" }, "spans": [span.clone()],
+                }] }]),
+                json!({ "signals": ["traces"], "conditions": [], "action": action }),
+            );
+            let span = &request.resource_spans[0].scope_spans[0].spans[0];
+            assert_eq!(span_text(span, "gen_ai.tool.call.result").as_deref(), Some(MASK));
+        }
     }
 
     #[test]
