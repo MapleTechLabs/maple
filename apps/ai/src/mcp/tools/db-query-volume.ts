@@ -140,7 +140,9 @@ export function registerDbQueryVolumeTool(server: McpToolRegistrar) {
 										s.service,
 										s.dbNamespace === "" ? s.dbSystem : `${s.dbSystem} ${s.dbNamespace}`,
 										truncate(s.query, 90),
-										formatNumber(s.calls),
+										Num.round(s.estimatedCalls, 0) > s.calls
+											? `${formatNumber(s.calls)} (~${formatNumber(Num.round(s.estimatedCalls, 0))} est.)`
+											: formatNumber(s.calls),
 										s.calls > 0
 											? formatPercent(Num.divideUnsafe(s.errorCount, s.calls))
 											: "",

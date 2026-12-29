@@ -83,7 +83,7 @@ const fixtures: FixtureRule[] = [
 				dbNamespace: "maple",
 				queryLabel: "SELECT * FROM users WHERE id = ?",
 				queryCount: "900",
-				estimatedQueryCount: 900,
+				estimatedQueryCount: 9000,
 				errorCount: "9",
 				avgDurationMs: 2.5,
 				p95DurationMs: 8,
@@ -483,6 +483,8 @@ describe("db_query_volume", () => {
 		})
 		expect(sqlSeen.at(-1)).not.toContain("DbSystem = ")
 		expect(markdown(result)).toContain("| postgresql maple |")
+		// Ranked by the sampling-corrected count, so the table shows it beside the stored one.
+		expect(markdown(result)).toContain("| 900 (~9,000 est.) |")
 		expect(markdown(result)).toContain(
 			`diagnose_service service="api" start_time="2026-09-30 12:00:00" end_time="${END}"`,
 		)
