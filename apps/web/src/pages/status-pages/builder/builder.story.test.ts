@@ -125,3 +125,9 @@ describe("status page builder: the create", () => {
 		s.resolve(Navigate, Component.noop)
 	})
 })
+
+it("status page builder: leaving asks once the page has a name", () => {
+	const s = entered([httpMonitor()])
+	expect.soft(s.subscriptions).toContain("blocking:false")
+	expect.soft(named(s).subscriptions).toContain("blocking:true")
+})

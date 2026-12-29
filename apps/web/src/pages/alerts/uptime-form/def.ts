@@ -5,7 +5,7 @@ import { V2UptimeMonitorTestResult } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { Html } from "effect/ui/html"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { Option, Record as Rec, Schema } from "effect"
+import { Equal, Option, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { monitorIdFromUrl, uptimeTabHref } from "../../../kit/uptime/commands"
 import { formFromMonitor } from "../../../kit/uptime/form-derive"
@@ -20,7 +20,7 @@ import {
 	SupportedTimeZones,
 } from "../../../queries/alerts"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { configKey, kindOf } from "./edit"
+import { configKey, kindOf, named } from "./edit"
 import { UptimeFormMessage as Msg } from "./messages"
 import { successValueOf as valueOf } from "../../../queries/result"
 
@@ -115,6 +115,11 @@ export type Context = Readonly<{
 }>
 
 export const formOf = ($: Context) => currentForm($.model.form, $.props, $.queries.existing)
+
+/** The form differs from the one it opened with, but for the kind: picking one is no work to lose. */
+export const isDirty = ({ model, props, queries }: Context): boolean =>
+	model.form !== null &&
+	!Equal.equals(model.form, named({ ...currentForm(null, props, queries.existing), kind: model.form.kind }))
 
 /** The model with `form`; a shown or running test of another config is dropped. */
 export const withForm = (model: UptimeFormModel, form: Form): UptimeFormModel =>

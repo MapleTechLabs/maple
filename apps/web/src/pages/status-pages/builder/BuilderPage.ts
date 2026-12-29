@@ -24,7 +24,7 @@ import type { ComponentForm } from "../model/shared/form"
 import { SLUG_TAKEN } from "../model/shared/slug"
 import { StatusPageSetupMethod } from "../../../route/search"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import { confirmUnsavedEdits, reportBreadcrumbs } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
@@ -143,6 +143,10 @@ const formInputs = (model: BuilderModel, props: BuilderProps, queries: Queries):
 	}),
 	grants: grantsOf(props, queries.grants),
 })
+
+/** Something typed that a new visit would have to type again. */
+const isStarted = (model: BuilderModel): boolean =>
+	Str.trim(model.name) !== "" || model.customDomain !== "" || model.isSlugEdited
 
 /** An edit: the preview is asked for again once the edits pause. */
 const bumped = (model: BuilderModel): BuilderModel => ({
@@ -423,6 +427,10 @@ const builderImpl = {
 			$.model.isSeeded && canManage(grantsOf($.props, $.queries.grants)) && $.model.submitting === null
 		return [
 			reportBreadcrumbs(BUILDER_BREADCRUMBS),
+			confirmUnsavedEdits(
+				$.model.submitting === null && isStarted($.model),
+				"This status page has not been created yet. Leave without creating it?",
+			),
 			Subscription.make("component-drag", canDrag, (active) =>
 				active
 					? componentDrags.pipe(

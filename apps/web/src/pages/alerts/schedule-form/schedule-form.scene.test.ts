@@ -116,3 +116,18 @@ it("schedule form", async () => {
 		),
 	).resolves.toBeUndefined()
 })
+
+it("leaving asks only while the schedule differs from the one it opened with", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ existing: SAVED, overrides: [] })
+				const name = HtmlLocator.role("textbox", { name: "Name" })
+				expect(s.subscriptions).toContain("blocking:false")
+				s.type(name, "Payments primary")
+				expect(s.subscriptions).toContain("blocking:true")
+				s.type(name, SAVED.name)
+				expect(s.subscriptions).toContain("blocking:false")
+			}),
+		),
+	).resolves.toBeUndefined())

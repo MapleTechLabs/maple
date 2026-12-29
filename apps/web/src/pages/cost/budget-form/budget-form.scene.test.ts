@@ -281,3 +281,17 @@ describe("cost budget editor", () => {
 		).resolves.toBeUndefined()
 	})
 })
+
+it("leaving asks only while the budget differs from the one it opened with", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ search: editSearch, existing: edited })
+				expect(s.subscriptions).toContain("blocking:false")
+				s.type(textbox("Name"), "Another name")
+				expect(s.subscriptions).toContain("blocking:true")
+				s.type(textbox("Name"), edited.name)
+				expect(s.subscriptions).toContain("blocking:false")
+			}),
+		),
+	).resolves.toBeUndefined())
