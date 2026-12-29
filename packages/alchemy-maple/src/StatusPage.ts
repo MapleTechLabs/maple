@@ -48,6 +48,16 @@ export interface StatusPageThemeProps {
 	font?: "sans" | "serif" | "mono"
 }
 
+/** Template fields left unset take their defaults. */
+export interface StatusPageAutoIncidentTemplateProps {
+	title?: string | null
+	message?: string | null
+	/** Defaults to `major`. */
+	impact?: "none" | "minor" | "major" | "critical"
+	/** 0 to 60. Defaults to `0`. */
+	delay_minutes?: number
+}
+
 /**
  * Status page props: the v2 status page config document (`PUT /v2/status_pages/{id}/config`,
  * snake_case as documented at `/v2/docs`), plus the page password and custom domain.
@@ -70,6 +80,11 @@ export interface StatusPageProps {
 	show_powered_by?: boolean
 	/** Whether a linked monitor going down opens a page incident. Defaults to `off`. */
 	auto_incidents?: "off" | "draft" | "publish"
+	/**
+	 * What automatic incidents say and how long a monitor is down first. `{component}` in the text
+	 * becomes the component's name. Left unset, the page keeps its template.
+	 */
+	auto_incident_template?: StatusPageAutoIncidentTemplateProps
 	/** Left unset, the page keeps its visibility (`public` when created). */
 	visibility?: "public" | "password" | "internal"
 	theme?: StatusPageThemeProps

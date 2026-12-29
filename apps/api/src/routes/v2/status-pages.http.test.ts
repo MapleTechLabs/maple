@@ -310,9 +310,35 @@ describe("v2 status pages", () => {
 			const updated = await harness.request("PATCH", `/v2/status_pages/${id}`, token, {
 				description: "Live status of Acme.",
 				auto_incidents: "draft",
+				auto_incident_template: { title: "  {component} is unavailable ", delay_minutes: 5 },
 				theme: { preset: "paper", appearance: "light", background: "#FFFDF7" },
 			})
 			expect(updated.status).toBe(200)
+			expect(created.body.auto_incident_template).toEqual({
+				title: null,
+				message: null,
+				impact: "major",
+				delay_minutes: 0,
+			})
+			const patched = await harness.request("PATCH", `/v2/status_pages/${id}`, token, {
+				auto_incident_template: { impact: "minor" },
+			})
+			// Omitted template fields keep their values.
+			expect(patched.body.auto_incident_template).toEqual({
+				title: "{component} is unavailable",
+				message: null,
+				impact: "minor",
+				delay_minutes: 5,
+			})
+			// A config that says nothing about the template, as an older Terraform sends, keeps it.
+			const config = await harness.request("GET", `/v2/status_pages/${id}/config`, token)
+			const { auto_incident_template: _template, version: _version, ...without } = config.body
+			const applied = await harness.request("PUT", `/v2/status_pages/${id}/config`, token, without)
+			expect(applied.body.auto_incident_template).toEqual(patched.body.auto_incident_template)
+			const tooLong = await harness.request("PATCH", `/v2/status_pages/${id}`, token, {
+				auto_incident_template: { delay_minutes: 61 },
+			})
+			expect(tooLong.status).toBe(400)
 			// Omitted theme fields keep their values.
 			expect(updated.body.theme).toMatchObject({
 				preset: "paper",
@@ -342,7 +368,7 @@ describe("v2 status pages", () => {
 				id,
 				object: "status_page.publish_result",
 				outcome: "queued",
-				revision: updated.body.revision,
+				revision: patched.body.revision,
 			})
 
 			const removed = await harness.request("DELETE", `/v2/status_pages/${id}`, token)

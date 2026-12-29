@@ -49,6 +49,21 @@ export const daysOf = (history: PreviewHistory, monitorId: UptimeMonitorId | nul
 				),
 			)
 
+/**
+ * A saved component's bars: the ones the page serves, or, with another monitor picked, those up to
+ * yesterday and the new monitor's today. `read` alone when the page serves none.
+ */
+export const daysWithHistory = (
+	served: ReadonlyArray<StatusPageDayBar>,
+	read: ReadonlyArray<StatusPageDayBar>,
+	isMonitorChanged: boolean,
+): ReadonlyArray<StatusPageDayBar> =>
+	served.length === 0 || served.at(-1)?.day !== read.at(-1)?.day
+		? read
+		: isMonitorChanged
+			? [...served.slice(0, -1), ...read.slice(-1)]
+			: served
+
 /** Auto pages preview in the picked scheme, with the overrides Auto ignores left out. */
 export const previewTheme = (theme: StatusPageTheme, scheme: PreviewScheme): StatusPageTheme =>
 	theme.appearance === "auto"

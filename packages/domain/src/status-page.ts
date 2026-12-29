@@ -384,6 +384,45 @@ export const DEFAULT_STATUS_PAGE_THEME: StatusPageTheme = {
 	font: "sans",
 }
 
+/** The longest title and delay an automatic incident takes. */
+export const STATUS_PAGE_AUTO_INCIDENT_TITLE_MAX = 200
+export const STATUS_PAGE_AUTO_INCIDENT_DELAY_MAX_MINUTES = 60
+
+/** What a page's automatic incidents say; null text is the default, `{component}` the component's name. */
+export const StatusPageAutoIncidentTemplate = Schema.Struct({
+	title: Schema.NullOr(Schema.String.check(Schema.isMaxLength(STATUS_PAGE_AUTO_INCIDENT_TITLE_MAX))),
+	message: Schema.NullOr(Schema.String.check(Schema.isMaxLength(STATUS_PAGE_UPDATE_MAX_LENGTH))),
+	impact: StatusPageIncidentImpact,
+	/** How long the monitor must stay down before the incident opens. */
+	delay_minutes: Schema.Number.check(
+		Schema.isInt(),
+		Schema.isGreaterThanOrEqualTo(0),
+		Schema.isLessThanOrEqualTo(STATUS_PAGE_AUTO_INCIDENT_DELAY_MAX_MINUTES),
+	),
+})
+export type StatusPageAutoIncidentTemplate = typeof StatusPageAutoIncidentTemplate.Type
+
+export const DEFAULT_STATUS_PAGE_AUTO_INCIDENT_TEMPLATE: StatusPageAutoIncidentTemplate = {
+	title: null,
+	message: null,
+	impact: "major",
+	delay_minutes: 0,
+}
+
+export const DEFAULT_AUTO_INCIDENT_TITLE = "{component} is down"
+export const DEFAULT_AUTO_INCIDENT_MESSAGE =
+	"Automated checks for {component} are failing. We are investigating."
+
+/** The title and first update an automatic incident on `component` opens with. */
+export const renderAutoIncident = (template: StatusPageAutoIncidentTemplate, component: string) => {
+	// Split and join, not replaceAll: a `$&` in the name must stay text.
+	const fill = (text: string) => Arr.join(Str.split("{component}")(text), component)
+	return {
+		title: fill(template.title ?? DEFAULT_AUTO_INCIDENT_TITLE),
+		message: fill(template.message ?? DEFAULT_AUTO_INCIDENT_MESSAGE),
+	}
+}
+
 /** The font and corners each preset is designed around; picking a preset resets both to these. */
 export const STATUS_PAGE_PRESET_DEFAULTS = {
 	default: { font: "sans", radius: "md" },

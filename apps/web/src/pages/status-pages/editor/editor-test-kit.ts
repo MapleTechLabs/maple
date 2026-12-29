@@ -12,12 +12,13 @@ import type {
 	V2StatusPageIncident,
 } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
-import { statusPageOrgKey } from "@maple/domain/status-page"
+import { type StatusPagePublicSnapshot, statusPageOrgKey } from "@maple/domain/status-page"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect } from "effect"
 import { ORG as ALERT_ORG } from "../../../kit/alert-test-rows"
 import { component, statusPage, statusPageConfig } from "../model/shared/test-pages"
 import { ADMIN, customDomain, EDITOR_NOW } from "../editor-states"
+import { viewerSnapshot } from "../viewer-states"
 import { ComputeEditorOrgKey, FetchEditorPreview, ReadEditorClock, WaitEditorPreview } from "./commands-local"
 import { Navigate } from "../../../app-requests"
 import { EditorPageNoDeps } from "./EditorPage"
@@ -96,6 +97,7 @@ export const entered = (fixture: Fixture = {}) => {
 		s.loadFailed("monitors", toLoadFailure(new Error("monitors unavailable")))
 	else s.loaded("monitors", EDITOR_MONITORS)
 	s.loaded("customDomain", fixture.customDomain ?? customDomain())
+	s.loaded("view", viewerSnapshot())
 	if (isAdvanced(fixture)) {
 		if (fixture.configPending === true) s.keepPending("config")
 		else if (fixture.configFail === true)
@@ -153,6 +155,7 @@ type GivenReads = {
 	components?: ReadonlyArray<V2StatusPageComponent>
 	monitors?: typeof EDITOR_MONITORS
 	config?: StatusPageConfig
+	view: StatusPagePublicSnapshot
 }
 
 /** A scene of `model` over `fixture`'s reads, to read what the page draws. */
@@ -166,7 +169,7 @@ export const drawn = (model: EditorModel, fixture: Fixture = {}) =>
 			s.given(model, { grants: fixture.grants ?? ADMIN })
 			return s
 		}
-		const given: GivenReads = { page, grants: fixture.grants ?? ADMIN }
+		const given: GivenReads = { page, grants: fixture.grants ?? ADMIN, view: viewerSnapshot() }
 		if (fixture.incidentsFail !== true && fixture.incidentsPending !== true)
 			given.incidents = fixture.incidents ?? []
 		if (fixture.customDomainFail !== true) given.customDomain = fixture.customDomain ?? customDomain()

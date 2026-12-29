@@ -74,6 +74,7 @@ export const toV2StatusPage = (page: StatusPageRecord): V2StatusPage => ({
 	theme: page.theme,
 	show_powered_by: page.showPoweredBy,
 	auto_incidents: page.autoIncidents,
+	auto_incident_template: page.autoIncidentTemplate,
 	break_glass_token_suffix: page.breakGlassTokenSuffix,
 	visibility: page.visibility,
 	has_password: page.hasPassword,
@@ -156,6 +157,7 @@ const pageAuditDiff = auditDiff({
 		"theme",
 		"show_powered_by",
 		"auto_incidents",
+		"auto_incident_template",
 		"visibility",
 	],
 })

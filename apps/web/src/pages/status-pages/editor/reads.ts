@@ -2,7 +2,7 @@
  * What the editor reads off its props, queries and Model together: the page as the last write left
  * it, the components in their unsaved order, the grants, where visitors read the page.
  */
-import type { StatusPageId } from "@maple/domain"
+import type { StatusPageComponentId, StatusPageId } from "@maple/domain"
 import type {
 	StatusPageConfig,
 	V2StatusPage,
@@ -11,6 +11,7 @@ import type {
 	V2StatusPageIncident,
 	V2UptimeMonitor,
 } from "@maple/domain/http/v2"
+import type { StatusPageDayBar } from "@maple/domain/status-page"
 import * as Policy from "@maple/domain/policy"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Order } from "effect"
@@ -88,6 +89,19 @@ export const customDomainOf = (c: Ctx): Option.Option<V2StatusPageCustomDomain> 
 	c.model.savedDomain === null ? valueOf(c.queries.customDomain) : Option.some(c.model.savedDomain)
 
 export const configOf = (c: Ctx): Option.Option<StatusPageConfig> => valueOf(c.queries.config)
+
+/** The bars the page serves for a component; none on a draft, whose bars follow its current monitor. */
+export const servedDaysOf = (c: Ctx, componentId: StatusPageComponentId): ReadonlyArray<StatusPageDayBar> =>
+	Option.match(pageOf(c), { onNone: () => true, onSome: (page) => page.draft })
+		? []
+		: Option.match(valueOf(c.queries.view), {
+				onNone: () => [],
+				onSome: (view) =>
+					Option.match(
+						Arr.findFirst(view.components, (component) => component.id === componentId),
+						{ onNone: () => [], onSome: (component) => component.days },
+					),
+			})
 
 /** Statuses need monitors and incidents with the components: before all three land, a monitored component would read operational. */
 export const statusReadsReady = (c: Ctx): boolean =>

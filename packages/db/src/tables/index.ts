@@ -126,6 +126,7 @@ import { RepoScanFindings, RepoScans } from "./repo-scan"
 import { SupabaseConnections, SupabaseProjectInsights, SupabaseProjects } from "./supabase"
 import { OrgSupportChannels } from "./support-channels"
 import {
+	StatusPageComponentDaily,
 	StatusPageComponents,
 	StatusPageIncidentComponents,
 	StatusPageCleanups,
@@ -400,6 +401,7 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	SmartAlertsSettings,
 	StatusPages,
 	StatusPageComponents,
+	StatusPageComponentDaily,
 	StatusPageIncidents,
 	StatusPageIncidentUpdates,
 	StatusPageIncidentComponents,

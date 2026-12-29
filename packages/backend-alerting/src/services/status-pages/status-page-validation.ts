@@ -276,6 +276,7 @@ export const toPageRecord = (row: StatusPageRow): StatusPageRecord => ({
 	theme: row.theme,
 	showPoweredBy: row.showPoweredBy,
 	autoIncidents: row.autoIncidents,
+	autoIncidentTemplate: row.autoIncidentTemplate,
 	breakGlassTokenSuffix: row.breakGlassTokenSuffix,
 	visibility: row.visibility,
 	hasPassword: row.passwordHash !== null,

@@ -49,6 +49,7 @@ export const statusPage = (fields: Partial<V2StatusPage> = {}): V2StatusPage => 
 	theme: DEFAULT_STATUS_PAGE_THEME,
 	show_powered_by: true,
 	auto_incidents: "draft",
+	auto_incident_template: { title: null, message: null, impact: "major", delay_minutes: 0 },
 	visibility: "public",
 	has_password: false,
 	draft: false,
@@ -125,6 +126,7 @@ export const statusPageConfig = (
 		terms_url: page.terms_url,
 		show_powered_by: page.show_powered_by,
 		auto_incidents: page.auto_incidents,
+		auto_incident_template: page.auto_incident_template,
 		theme: page.theme,
 		components: Arr.map(components, (row) => ({
 			id: row.id,

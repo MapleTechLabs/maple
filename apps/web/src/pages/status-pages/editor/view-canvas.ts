@@ -15,6 +15,7 @@ import { monitorStatusOf } from "../model/shared/derive"
 import { orNull, type SettingsForm, settingsFormOf, themeOf } from "../model/shared/form"
 import {
 	daysOf,
+	daysWithHistory,
 	isListedIncident,
 	previewDocument,
 	type PreviewState,
@@ -31,6 +32,7 @@ import {
 	monitorsOf,
 	orgKeyOf,
 	pageUrlOf,
+	servedDaysOf,
 	statusReadsFailed,
 	statusReadsReady,
 } from "./reads"
@@ -74,7 +76,7 @@ export const draftSnapshot = (
 	const shown = simulatePreview(state, {
 		components: Arr.map(listedComponentsOf(c), (saved) => {
 			const component = asEdited(c, saved)
-			const days = daysOf(c.model.previewHistory, component.monitor_id)
+			const read = daysOf(c.model.previewHistory, component.monitor_id)
 			return {
 				id: component.id,
 				name: component.name,
@@ -84,9 +86,15 @@ export const draftSnapshot = (
 				manualStatus: component.manual_status,
 				showUptime: component.show_uptime,
 				monitored: component.monitor_id !== null,
-				...Option.match(Option.fromUndefinedOr(days), {
+				...Option.match(Option.fromUndefinedOr(read), {
 					onNone: () => undefined,
-					onSome: (days) => ({ days }),
+					onSome: (days) => ({
+						days: daysWithHistory(
+							servedDaysOf(c, saved.id),
+							days,
+							component.monitor_id !== saved.monitor_id,
+						),
+					}),
 				}),
 			}
 		}),

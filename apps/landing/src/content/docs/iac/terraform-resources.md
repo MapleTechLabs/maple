@@ -203,6 +203,7 @@ resource "maple_status_page" "acme" {
 
 - Components are matched to the page's existing ones by name, so their IDs, incidents and uptime history survive reordering and edits. Renaming a component recreates it; leaving one out deletes it.
 - When `manual_status` is unset, an override a responder sets during an incident stays: an apply does not undo it. Set `manual_status` to manage the override from Terraform.
+- The wording, impact and delay of [automatic incidents](/docs/alerting/status-pages#automatic-incidents-from-monitors) are set in the dashboard or the API. An apply keeps them.
 - A new page is published once it is fully configured, so a half-made page is never served.
 
 Read-only: `components[*].id` (`stc_…`, for incidents posted through the API), `custom_domain_cname_target` and `custom_domain_dns_records` (a list of `{ type, name, value, purpose }` to create at your DNS provider). These read-only values exist once the page does, so on the first run apply the page with `-target` before the records that use them.

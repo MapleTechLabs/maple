@@ -28,9 +28,22 @@ import {
 	incidentsOf,
 	listedComponentsOf,
 	monitorsOf,
+	pageOf,
 } from "./reads"
 import type { H } from "./view"
 import { FailureAlert } from "./view-panel"
+
+/** What picking another monitor does to the bars of a component visitors already read. */
+const monitorChangeHint = (c: Ctx): string | undefined => {
+	const form = c.model.componentForm
+	const saved = Option.getOrUndefined(
+		Arr.findFirst(componentsOf(c), (component) => component.id === form.editingId),
+	)
+	const isDraft = Option.match(pageOf(c), { onNone: () => true, onSome: (page) => page.draft })
+	return isDraft || saved === undefined || saved.monitor_id === null || saved.monitor_id === form.monitorId
+		? undefined
+		: "Past days keep the previous monitor's uptime. This one counts from today."
+}
 
 const SAVE_LABEL = { Saving: "Saving", Saved: "Saved", Failed: "Not saved" } as const satisfies Record<
 	ComponentSave["_tag"],
@@ -80,6 +93,7 @@ const ComponentBody = (h: H, c: Ctx, component: V2StatusPageComponent) => {
 			form: c.model.componentForm,
 			monitors: monitorsOf(c),
 			isReadOnly,
+			monitorHint: monitorChangeHint(c),
 			onField: (field, value) => Msg.ChangedComponentField({ field, value }),
 			onToggleUptime: Msg.ToggledComponentUptime(),
 			group: GroupPickerField(h, {

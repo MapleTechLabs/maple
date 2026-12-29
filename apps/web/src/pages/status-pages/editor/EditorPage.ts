@@ -17,6 +17,7 @@ import {
 	ListStatusPageIncidents,
 	RetrieveStatusPage,
 	RetrieveStatusPageConfig,
+	ViewStatusPage,
 	RetrieveStatusPageCustomDomain,
 } from "../../../queries/status-pages"
 import { previewSelections } from "../preview-model"
@@ -177,6 +178,7 @@ export const editorLayers = [
 	ListMonitors.layer,
 	RetrieveStatusPageCustomDomain.layer,
 	RetrieveStatusPageConfig.layer,
+	ViewStatusPage.layer,
 	ReadSessionGrants.layer,
 	FetchEditorPreview.layer,
 	RetryEditorReads.layer,

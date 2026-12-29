@@ -1,7 +1,8 @@
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { downMonitor } from "../../../kit/uptime/test-monitors"
+import { downMonitor, httpMonitor } from "../../../kit/uptime/test-monitors"
+import { daysWithHistory } from "../preview-model"
 import { component, componentId } from "../model/shared/test-pages"
 
 import { groupPickerItems, groupPickerValue, groupsOf } from "../shared/GroupPicker"
@@ -122,6 +123,36 @@ describe("a component under Settings > Monitors", () => {
 					)
 					s.expect(role("button", { name: "Add a component without a monitor" })).toBeDisabled()
 					s.expect(role("button", { name: "Add component" })).toBeDisabled()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("another monitor keeps the past days' bars, and the panel says so", () => {
+		const served = Arr.map(["2026-10-26", "2026-10-27", "2026-10-28"], (day) => ({
+			day,
+			checks: 10,
+			failures: 0,
+			downChecks: 0,
+		}))
+		const read = Arr.map(served, (bar) => ({ ...bar, checks: 20 }))
+		const checks = (days: typeof served) => Arr.map(days, (bar) => bar.checks)
+		expect(checks([...daysWithHistory(served, read, true)])).toEqual([10, 10, 20])
+		expect(checks([...daysWithHistory(served, read, false)])).toEqual([10, 10, 10])
+		expect(checks([...daysWithHistory([], read, true)])).toEqual([20, 20, 20])
+		const rows = [component(1, { monitor_id: downMonitor().id })]
+		const s = entered({ ...MONITORS, components: rows })
+			.send(Msg.ClickedComponent({ componentId: componentId(1) }))
+			.send(Msg.ChangedComponentField({ field: "monitorId", value: httpMonitor().id }))
+		return expect(
+			run(
+				Effect.gen(function* () {
+					const scene = yield* drawn(s.model, { ...MONITORS, components: rows })
+					scene
+						.expect(
+							text("Past days keep the previous monitor's uptime. This one counts from today."),
+						)
+						.toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

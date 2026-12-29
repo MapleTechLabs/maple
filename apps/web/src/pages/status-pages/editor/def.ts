@@ -11,6 +11,7 @@ import {
 	RetrieveStatusPage,
 	RetrieveStatusPageConfig,
 	RetrieveStatusPageCustomDomain,
+	ViewStatusPage,
 } from "../../../queries/status-pages"
 import { pageIdFromUrl } from "../api"
 import { resolveView } from "./location"
@@ -47,6 +48,8 @@ export const EditorDef = Html.component({
 			args: ({ props }: PropsOnly) =>
 				Option.isSome(pageIdFromUrl(props.pageId)) ? { orgId: props.context.orgId } : undefined,
 		},
+		// The page's own bars: a component whose monitor was changed keeps its earlier days.
+		view: { query: ViewStatusPage, args: pageArgs },
 		customDomain: {
 			query: RetrieveStatusPageCustomDomain,
 			args: pageArgs,
