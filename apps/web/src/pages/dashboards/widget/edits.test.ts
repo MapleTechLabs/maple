@@ -70,7 +70,7 @@ describe("edits over a widget someone else changed meanwhile", () => {
 		display: { ...opened.display, ...display },
 	})
 	const mergedOver = (edited: Widget, current: Widget) =>
-		mergedWidget({ opened, untouched: opened, edited }, current)
+		mergedWidget({ opened, untouched: opened, edited, isTitleDerived: false }, current)
 
 	test("keep their changes to every other field, nested ones too", () => {
 		const legend = (visibility: "visible" | "hidden", showPoints: boolean) => ({
@@ -118,8 +118,8 @@ describe("a query edit beside an edit of what is built from the query", () => {
 	const grouped = (state: EditorState) => ({
 		queries: Arr.map(state.queries, (query) => ({ ...query, groupBy: ["service.name"] })),
 	})
-	const mergedOver = (opened: Widget, edited: Widget, current: Widget) =>
-		mergedWidget({ opened, untouched: lowered(opened), edited }, current)
+	const mergedOver = (opened: Widget, edited: Widget, current: Widget, isTitleDerived = false) =>
+		mergedWidget({ opened, untouched: lowered(opened), edited, isTitleDerived }, current)
 
 	test("is refused for a sparkline, which would draw the other query", () => {
 		const stat = openedAs("stat")
@@ -167,9 +167,48 @@ describe("a query edit beside an edit of what is built from the query", () => {
 			queries: Arr.map(state.queries, (query) => ({ ...query, groupBy: ["span.name"] })),
 		}))
 		expect(cleared.display.title).toBe("Count of traces by service.name")
-		expect(Result.getOrThrow(mergedOver(opened, cleared, current)).display.title).toBe(
+		expect(Result.getOrThrow(mergedOver(opened, cleared, current, true)).display.title).toBe(
 			"Count of traces by span.name",
 		)
+		// Typed out, the same words are a name somebody chose.
+		expect(Result.getOrThrow(mergedOver(opened, cleared, current)).display.title).toBe(
+			"Count of traces by service.name",
+		)
+	})
+
+	test("takes a list's filter over their rename, whose save only made a new query id", () => {
+		const savedAs =
+			(id: string, patch: (state: EditorState) => Partial<EditorState>) => (state: EditorState) => ({
+				...patch(state),
+				queries: Arr.map(state.queries, (query) => ({ ...query, id })),
+			})
+		const opened = openedAs(
+			"list",
+			savedAs("first", () => ({})),
+		)
+		const filter = lowered(
+			opened,
+			savedAs("mine", () => ({ listRootOnly: false })),
+		)
+		const renamed = lowered(
+			opened,
+			savedAs("theirs", () => ({ title: "Renamed" })),
+		)
+		const both = Result.succeed({ ...filter, display: { ...filter.display, title: "Renamed" } })
+		expect(
+			mergedWidget(
+				{
+					opened,
+					untouched: lowered(
+						opened,
+						savedAs("mine", () => ({})),
+					),
+					edited: filter,
+					isTitleDerived: false,
+				},
+				renamed,
+			),
+		).toEqual(both)
 	})
 
 	test("leaves a cleared title empty once the source is SQL, which names none", () => {
@@ -177,7 +216,7 @@ describe("a query edit beside an edit of what is built from the query", () => {
 		const cleared = lowered(opened, () => ({ title: "" }))
 		const source = { kind: "rawSql" as const, draft: initRawSql(opened).draft }
 		const current = editedWidget(opened, toInitialState(opened), source)
-		const { dataSource, display } = Result.getOrThrow(mergedOver(opened, cleared, current))
+		const { dataSource, display } = Result.getOrThrow(mergedOver(opened, cleared, current, true))
 		expect(dataSource.kind).toBe("raw_sql")
 		expect(display.title).toBeUndefined()
 	})

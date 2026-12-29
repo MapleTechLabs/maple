@@ -14,6 +14,8 @@ export const WidgetEdits = Schema.Struct({
 	untouched: DashboardWidgetSchema,
 	/** What Apply writes. */
 	edited: DashboardWidgetSchema,
+	/** Whether the title field was left empty, so `edited` is named after its query. */
+	isTitleDerived: Schema.Boolean,
 })
 export type WidgetEdits = typeof WidgetEdits.Type
 
@@ -23,6 +25,7 @@ type Json = Readonly<Record<string, unknown>>
 type Versions<A> = Readonly<{ opened: A; untouched: A; edited: A; current: A }>
 
 const isJson = Schema.is(Schema.Record(Schema.String, Schema.Unknown))
+const isString = Schema.is(Schema.String)
 const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))
 const decodeWidget = Schema.decodeUnknownOption(DashboardWidgetSchema)
 
@@ -103,19 +106,37 @@ const withOneQuery = (json: Json, versions: Versions<Json>): Result.Result<Json,
 	})
 }
 
+/** `json` with a list query's generated id set to `id`: every save makes a new one, so it is no edit. */
+const withListQueryId = (json: Json, id: Option.Option<string>): Json => {
+	const source = jsonOrEmpty(json.dataSource)
+	const queries = source.queries
+	return json.visualization !== "list" || Option.isNone(id) || !Arr.isArray(queries)
+		? json
+		: {
+				...json,
+				dataSource: {
+					...source,
+					queries: Arr.map(queries, (query, index) =>
+						index === 0 ? { ...jsonOrEmpty(query), id: id.value } : query,
+					),
+				},
+			}
+}
+
+const listQueryIdOf = (json: Json): Option.Option<string> => {
+	const { queries } = jsonOrEmpty(json.dataSource)
+	return Option.liftPredicate(isString)(Arr.isArray(queries) ? jsonOrEmpty(queries[0]).id : undefined)
+}
+
 const queryTitleOf = (widget: Widget) =>
 	Option.map(Option.fromNullishOr(dataSourceQuerySet(widget.dataSource)), (set) =>
 		deriveDefaultWidgetTitle(loadQueryDrafts(set).queries),
 	)
 
 /** A title the edit derived from its query names the merged query instead, or goes when that names none. */
-const retitled = ({ opened, edited }: WidgetEdits, merged: Widget): Widget => {
+const retitled = ({ opened, edited, isTitleDerived }: WidgetEdits, merged: Widget): Widget => {
 	const { title, ...display } = merged.display
-	const isDerived =
-		title !== opened.display.title &&
-		title === edited.display.title &&
-		Option.contains(queryTitleOf(edited), title)
-	if (!isDerived) return merged
+	if (!isTitleDerived || title === opened.display.title || title !== edited.display.title) return merged
 	return Option.match(queryTitleOf(merged), {
 		onNone: () => ({ ...merged, display }),
 		onSome: (title) => ({ ...merged, display: { ...display, title } }),
@@ -124,8 +145,10 @@ const retitled = ({ opened, edited }: WidgetEdits, merged: Widget): Widget => {
 
 /** `current` with only the edited fields changed, or the name of the field both sides changed. */
 export const mergedWidget = (edits: WidgetEdits, current: Widget): Result.Result<Widget, string> => {
-	const versions: Versions<Widget> = { ...edits, current }
-	const jsons = eachOf(versions, jsonOf)
+	const { opened, untouched, edited } = edits
+	const versions: Versions<Widget> = { opened, untouched, edited, current }
+	const stored = eachOf(versions, jsonOf)
+	const jsons = eachOf(stored, (json) => withListQueryId(json, listQueryIdOf(stored.edited)))
 	// The type is two fields: half of each side's pick is a type nobody chose.
 	return picked("visualization", eachOf(versions, typeOf)).pipe(
 		Result.flatMap(() => merged("", jsons)),

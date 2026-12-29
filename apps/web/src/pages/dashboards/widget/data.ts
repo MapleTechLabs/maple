@@ -10,7 +10,7 @@ import {
 	resolveTimeRangeWindow,
 } from "@maple/query-client"
 import * as AsyncData from "@maple/views/data/async-data"
-import { Array as Arr, Option, Record as Rec, Result, Schema, Struct } from "effect"
+import { Array as Arr, Option, Record as Rec, Result, Schema, String as Str, Struct } from "effect"
 import { DEFAULT_WIDGET_WIDTH_PX, maxDataPointsForWidth, toPanelType } from "../model/kit/chart-registry"
 import { type OptionsSlots, planOptionRequests, planVariablesOf } from "../model/kit/variables"
 import { planWidget, type WidgetFailure, type WidgetGate } from "../model/kit/widget-data"
@@ -199,6 +199,7 @@ export const widgetEditsOf = (model: Model, listQueryId: string | null): WidgetE
 			editedSourceOf(model, "draft"),
 			metricUnits,
 		),
+		isTitleDerived: Str.trim(state.title) === "",
 	}
 }
 
