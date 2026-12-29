@@ -128,6 +128,22 @@ const fixtures: FixtureRule[] = [
 			{ eventName: "page_view", kind: "navigation", count: 40, sessions: 12, persons: 0, groups: 0 },
 		],
 	},
+	// One signed-in person over several sessions.
+	{
+		match: (sql) => /product_events/i.test(sql) && Str.includes("returning.test")(sql),
+		rows: [
+			{ eventName: "signup_completed", kind: "custom", count: 1, sessions: 1, persons: 1, groups: 0 },
+			{ eventName: "report_exported", kind: "custom", count: 4, sessions: 3, persons: 1, groups: 0 },
+		],
+	},
+	// A person's event and an account's event, with no id in common.
+	{
+		match: (sql) => /product_events/i.test(sql) && Str.includes("disjoint.test")(sql),
+		rows: [
+			{ eventName: "signup_completed", kind: "custom", count: 9, sessions: 9, persons: 9, groups: 0 },
+			{ eventName: "plan_started", kind: "custom", count: 6, sessions: 0, persons: 0, groups: 6 },
+		],
+	},
 	// More names than the tool reads.
 	{
 		match: (sql) => /product_events/i.test(sql) && Str.includes("busy.test")(sql),
@@ -225,6 +241,19 @@ describe("list_product_events output", () => {
 		expect(funnel(markdown(await call("list_product_events", { host: "collapsed.test" })))).toContain(
 			'key_by="session"',
 		)
+	})
+
+	it("keeps counting by person when one person spans several sessions", async () => {
+		const text = markdown(await call("list_product_events", { host: "returning.test" }))
+		expect(text).toContain("query_funnel")
+		expect(text).not.toContain("key_by=")
+		expect(text).not.toContain("carry no VisitorId")
+	})
+
+	it("suggests no funnel for two events that share no id", async () => {
+		const text = markdown(await call("list_product_events", { host: "disjoint.test" }))
+		expect(text).toContain("plan_started")
+		expect(text).not.toContain("steps_json")
 	})
 
 	it("claims there are no custom events only for a full, unfiltered list", async () => {
