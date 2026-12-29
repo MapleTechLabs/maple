@@ -125,7 +125,7 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 			),
 			previous_end: P.optionalWindowBound("End of the previous period (default: current_start)"),
 			around_time: P.optionalWindowBound(
-				"Compare the 30 minutes before this time with the 30 minutes after it; overrides the four period bounds",
+				"Compare the 30 minutes before this time with the 30 minutes after it (both shorter when it was under 30 minutes ago); overrides the four period bounds",
 			),
 			service: P.service("Scope the comparison to this service (exact `service.name`)"),
 			environment: P.environment(),
