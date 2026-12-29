@@ -1,6 +1,6 @@
 /**
- * Advances alert flow runs (docs/multi-step-alerts-plan.md). Each tick claims due runs under a
- * lease and replays their journaled workflow. Each activity commits its effects under the
+ * Advances alert flow runs (docs/multi-step-alerts-plan.md). Each wake claims its run under a
+ * lease and replays its journaled workflow. Each activity commits its effects under the
  * claim's attempt so losing a lease cannot page twice.
  */
 import { AlertPersistenceError } from "@maple/domain/http"
@@ -22,26 +22,14 @@ import { makeFlowAdvance } from "./alert-flow-advance"
 
 export { classifyDiagnosis } from "./alert-flow-run-inputs"
 
-export const FLOW_RUNS_PER_TICK = 100
-/** A claim older than this is abandoned and another tick may take the run (renewed every 20s). */
+/** A claim older than this is abandoned and another wake may take the run (renewed every 20s). */
 export const FLOW_RUN_LEASE_MS = PG_WORKFLOW_LEASE_MS
-/**
- * A wake due this close after the tick is decided now, at its wake time: ticks are a minute apart,
- * so a one minute wait set by the last tick would otherwise slip to the tick after next.
- */
+/** A run due this close after a wake is decided now, at its due time, not put off to another wake. */
 export const FLOW_WAKE_SLACK_MS = 15_000
 /** Advances in a row that may fail before the run is given up as failed. */
 const MAX_FAILURES = 10
 
-export interface AlertFlowTickResult {
-	readonly claimed: number
-	readonly acted: number
-	readonly ended: number
-	readonly failed: number
-}
-
 export interface AlertFlowRunnerApi {
-	readonly runTick: Effect.Effect<AlertFlowTickResult, AlertPersistenceError>
 	/**
 	 * Single-run advance for the Effect Cluster `AlertFlowRunEntity`. Keeps `PgWorkflowEngine`
 	 * as the authoritative transactional state/journal engine and returns the exact next epoch ms
@@ -69,23 +57,6 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 			const inputs = makeFlowRunInputs(dbExecute, warehouse)
 			const options = { dbExecute, runtime, alerts, starter, inputs }
 			const advance = makeFlowAdvance(options, database, handoffSuccessorEpisode)
-
-			const selectDue = (nowMs: number) =>
-				dbExecute((db) =>
-					db.run(
-						PG.from(AlertFlowRuns)
-							.select("id", "attempt", "nextWakeAt")
-							.where(($) => [
-								$.status.in_("running", "incident_open"),
-								$.nextWakeAt.lte(Num.sum(nowMs, FLOW_WAKE_SLACK_MS)),
-								$.claimedAt
-									.isNull()
-									.or($.claimedAt.lt(Num.subtract(nowMs, FLOW_RUN_LEASE_MS))),
-							])
-							.orderBy(["nextWakeAt", "asc"], ["id", "asc"])
-							.limit(FLOW_RUNS_PER_TICK),
-					),
-				)
 
 			/** Claims one run right before it is advanced, so its lease starts when its work does. */
 			const claim = (due: { readonly id: AlertFlowRunRow["id"]; readonly attempt: number }) =>
@@ -122,7 +93,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					return { run, nowMs: decideAt }
 				})
 
-			const advanceClaimed = (run: AlertFlowRunRow, nowMs: number, rethrow: boolean) =>
+			const advanceClaimed = (run: AlertFlowRunRow, nowMs: number) =>
 				Effect.gen(function* () {
 					if (run.failures >= MAX_FAILURES) {
 						yield* alerts.flowResolveRun(
@@ -132,10 +103,9 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							false,
 						)
 						yield* failRun(run, nowMs)
-						return { claimed: true, acted: false, ended: true, failed: true }
+						return
 					}
-					const result = yield* advance(run, nowMs)
-					return { ...result, claimed: true, failed: false }
+					yield* advance(run, nowMs)
 				}).pipe(
 					Effect.catchCauseIf(
 						(cause) => !Cause.hasInterruptsOnly(cause),
@@ -154,8 +124,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 											.where(($) => [$.id.eq(run.id), $.attempt.eq(run.attempt)]),
 									),
 								).pipe(Effect.ignore)
-								if (rethrow) return yield* Effect.failCause(cause)
-								return { claimed: true, acted: false, ended: false, failed: true }
+								return yield* Effect.failCause(cause)
 							}),
 					),
 					Effect.onInterrupt(() =>
@@ -168,39 +137,6 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 						).pipe(Effect.ignore),
 					),
 				)
-
-			const runTick = Effect.gen(function* () {
-				const tickStart = yield* runtime.now
-				const due = yield* selectDue(tickStart)
-				const results = yield* Effect.forEach(
-					due,
-					(next) =>
-						Effect.gen(function* () {
-							const { run: claimed, nowMs } = yield* claim(next)
-							if (Option.isNone(claimed)) {
-								return { claimed: false, acted: false, ended: false, failed: false }
-							}
-							return yield* advanceClaimed(claimed.value, nowMs, false)
-						}).pipe(
-							Effect.withSpan("AlertFlowRunner.runOne", {
-								attributes: { "maple.alert_flow.run_id": next.id },
-							}),
-						),
-					{ concurrency: 4 },
-				)
-				const result: AlertFlowTickResult = {
-					claimed: Arr.filter(results, (r) => r.claimed).length,
-					acted: Arr.filter(results, (r) => r.acted).length,
-					ended: Arr.filter(results, (r) => r.ended).length,
-					failed: Arr.filter(results, (r) => r.failed).length,
-				}
-				yield* Effect.annotateCurrentSpan({
-					"maple.alert_flow.claimed": result.claimed,
-					"maple.alert_flow.acted": result.acted,
-					"maple.alert_flow.failed": result.failed,
-				})
-				return result
-			}).pipe(Effect.withSpan("AlertFlowRunner.runTick"))
 
 			const advanceById: AlertFlowRunnerApi["advanceById"] = Effect.fn("AlertFlowRunner.advanceById")(
 				function* (
@@ -229,7 +165,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					}
 					const { run: claimed, nowMs } = yield* claim({ id: due.id, attempt: due.attempt })
 					if (Option.isSome(claimed)) {
-						yield* advanceClaimed(claimed.value, nowMs, true)
+						yield* advanceClaimed(claimed.value, nowMs)
 					}
 					const [refreshed] = yield* dbExecute((db) =>
 						db.run(
@@ -249,7 +185,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 				},
 			)
 
-			return { runTick, advanceById } satisfies AlertFlowRunnerApi
+			return { advanceById } satisfies AlertFlowRunnerApi
 		}),
 	},
 ) {

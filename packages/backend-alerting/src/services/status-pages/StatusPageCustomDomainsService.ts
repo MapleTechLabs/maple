@@ -44,8 +44,6 @@ import { bumpPage, queueCustomDomainRemoval } from "./outbox"
 // the alerting tick or "Check now" until active, then routed by the publisher. Removing or
 // replacing it queues the old one's teardown on the cleanup queue the publisher drains.
 
-/** Domains one poll checks at most; the rest wait for the next minute. */
-export const CUSTOM_DOMAIN_POLL_BATCH = 20
 /** A new domain is checked every minute for its first hour, when the customer is setting DNS up. */
 const FRESH_FOR_MS = Num.multiply(60, 60_000)
 const FRESH_INTERVAL_MS = 60_000
@@ -55,7 +53,6 @@ const PENDING_INTERVAL_MS = Num.multiply(10, 60_000)
 const SETTLED_INTERVAL_MS = Num.multiply(Num.multiply(6, 60), 60_000)
 /** A domain that never went live is dropped after a week, so stale claims do not pile up. */
 const CLAIM_EXPIRES_MS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60_000)
-const POLL_CONCURRENCY = 4
 
 /** The custom domain section of a page: whether this deployment offers them, and the page's one. */
 export interface StatusPageCustomDomainView {
@@ -63,16 +60,6 @@ export interface StatusPageCustomDomainView {
 	readonly available: boolean
 	readonly cnameTarget: string | null
 	readonly domain: StatusPageCustomDomainRow | null
-}
-
-export interface StatusPageCustomDomainPollResult {
-	readonly checked: number
-	readonly activated: number
-	readonly failed: number
-	/** Checks that failed before recording anything (the database); tried again next time. */
-	readonly errored: number
-	/** Domains dropped for never going live within a week. */
-	readonly expired: number
 }
 
 type DomainError =
@@ -111,10 +98,6 @@ export interface StatusPageCustomDomainsServiceApi {
 		| StatusPageCustomDomainsUnavailableError
 		| StatusPagePersistenceError
 	>
-	/** Checks domains whose next check is due, and drops claims that never went live. A failing one is skipped. */
-	readonly poll: (
-		nowMs: number,
-	) => Effect.Effect<StatusPageCustomDomainPollResult, StatusPagePersistenceError>
 	/**
 	 * Single-domain check for the Effect Cluster `CustomDomainEntity`.
 	 * Expires claims past 7 days, refreshes DNS/Cloudflare state, and returns the exact next wake
@@ -616,27 +599,6 @@ export class StatusPageCustomDomainsService extends Context.Service<
 			return { row: saved, activated, failed: progress.status === "failed" }
 		})
 
-		/** Drops domains that never went live within a week of being added. */
-		const expireClaims = (nowMs: number) =>
-			dbExecute((db) =>
-				db.transaction(
-					Effect.gen(function* () {
-						const expired = yield* db.run(
-							PG.from(StatusPageCustomDomains)
-								.select()
-								.where(($) => [
-									$.activatedAt.isNull(),
-									$.createdAt.lte(Num.subtract(nowMs, CLAIM_EXPIRES_MS)),
-								])
-								.limit(CUSTOM_DOMAIN_POLL_BATCH)
-								.forUpdate(),
-						)
-						yield* Effect.forEach(expired, (domain) => dropDomain(db, domain), { discard: true })
-						return expired.length
-					}),
-				),
-			)
-
 		const get = Effect.fn("StatusPageCustomDomainsService.get")(function* (
 			orgId: OrgId,
 			pageId: StatusPageId,
@@ -845,73 +807,6 @@ export class StatusPageCustomDomainsService extends Context.Service<
 			return view(pageId, finalRow)
 		})
 
-		const poll = Effect.fn("StatusPageCustomDomainsService.poll")(function* (nowMs: number) {
-			if (cnameTarget === null) return { checked: 0, activated: 0, failed: 0, errored: 0, expired: 0 }
-			const expired = yield* expireClaims(nowMs)
-			// Due by status: never checked, settled after hours, pending every minute for its first
-			// hour and every ten minutes after. Never-checked first, then the oldest check.
-			const due = yield* dbExecute((db) =>
-				db.run(
-					PG.from(StatusPageCustomDomains)
-						.select()
-						.where(($) => [
-							PG.or(
-								$.lastCheckedAt.isNull(),
-								$.lastCheckedAt.lte(Num.subtract(nowMs, SETTLED_INTERVAL_MS)),
-								PG.and(
-									$.status.in_("pending_dns", "pending_ssl"),
-									PG.or(
-										$.lastCheckedAt.lte(Num.subtract(nowMs, PENDING_INTERVAL_MS)),
-										PG.and(
-											$.createdAt.gt(Num.subtract(nowMs, FRESH_FOR_MS)),
-											$.lastCheckedAt.lte(Num.subtract(nowMs, FRESH_INTERVAL_MS)),
-										),
-									),
-								),
-							),
-						])
-						.orderBy(($) => [
-							[PG.asBoolean($.lastCheckedAt.isNotNull()), "asc"],
-							[$.lastCheckedAt, "asc"],
-							[$.pageId, "asc"],
-						])
-						.limit(CUSTOM_DOMAIN_POLL_BATCH),
-				),
-			)
-			const outcomes = yield* Effect.forEach(
-				due,
-				(row) =>
-					refresh(row, { revalidate: false }).pipe(
-						Effect.map((outcome) => ({ ...outcome, ok: true })),
-						Effect.catch((error) =>
-							Effect.logWarning("Custom domain poll failed").pipe(
-								Effect.annotateLogs({
-									"maple.status_page.id": row.pageId,
-									"error.type": error._tag,
-									"error.message": error.message,
-								}),
-								Effect.as({ row: null, activated: false, failed: false, ok: false }),
-							),
-						),
-					),
-				{ concurrency: POLL_CONCURRENCY },
-			)
-			const result = {
-				checked: Arr.filter(outcomes, (outcome) => outcome.ok).length,
-				activated: Arr.filter(outcomes, (outcome) => outcome.activated).length,
-				failed: Arr.filter(outcomes, (outcome) => outcome.failed).length,
-				errored: Arr.filter(outcomes, (outcome) => !outcome.ok).length,
-				expired,
-			}
-			yield* Effect.annotateCurrentSpan({
-				"maple.status_page.custom_domains_checked": result.checked,
-				"maple.status_page.custom_domains_activated": result.activated,
-				"maple.status_page.custom_domains_errored": result.errored,
-				"maple.status_page.custom_domains_expired": result.expired,
-			})
-			return result
-		})
-
 		const nextDomainCheckAt = (row: StatusPageCustomDomainRow, baseMs: number): number => {
 			const normalNext =
 				row.status === "pending_dns" || row.status === "pending_ssl"
@@ -995,7 +890,7 @@ export class StatusPageCustomDomainsService extends Context.Service<
 			return { nextAtMs: nextDomainCheckAt(updated, afterMs) }
 		})
 
-		return { get, set, remove, check, poll, pollOne } satisfies StatusPageCustomDomainsServiceApi
+		return { get, set, remove, check, pollOne } satisfies StatusPageCustomDomainsServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(

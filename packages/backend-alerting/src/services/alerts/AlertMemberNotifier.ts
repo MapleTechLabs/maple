@@ -60,7 +60,7 @@ import {
 	truncate,
 } from "@maple/backend-notifications/alert-formatting"
 import { resolveSignalDisplay } from "@maple/backend-notifications/alert-signal-display"
-import { PUSH_CHANNEL } from "./alert-escalation-runs"
+import { PUSH_CHANNEL, selectChainsAbove } from "./alert-escalation-runs"
 import { decodeStoredAlertRuleMetadata, selectStoredAlertRules } from "./AlertRuleModel"
 import { makePersistenceError } from "@maple/backend-notifications/alert-persistence"
 import { AlertRuntime } from "@maple/backend-notifications/AlertRuntime"
@@ -337,6 +337,9 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 					db.run(
 						PG.from(AlertIncidents)
 							.select(
+								"id",
+								"orgId",
+								"flowId",
 								"status",
 								"ruleId",
 								"acknowledgedAt",
@@ -627,6 +630,18 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 							: acknowledged
 								? "Not sent: the incident was acknowledged before this page went out"
 								: "Not sent: the incident resolved before this page went out",
+					})
+					yield* annotateStatus("skipped")
+					return "skipped" as const
+				}
+				const chainsAbove = yield* dbExecute((db) => selectChainsAbove(db, [incident.value]))
+				if (Arr.some(chainsAbove, (run) => run.id === row.runId)) {
+					yield* settle(row, claimedAt, {
+						status: "skipped",
+						errorMessage:
+							row.attemptNumber > 0
+								? "Stopped retrying: the incident dropped to a lower severity"
+								: "Not sent: the incident dropped to a lower severity before this page went out",
 					})
 					yield* annotateStatus("skipped")
 					return "skipped" as const

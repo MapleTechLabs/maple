@@ -3,7 +3,20 @@ import { StatusPageCleanups, StatusPageCustomDomains, StatusPages } from "@maple
 import type { StatusPageCleanupRow } from "@maple/db/tables"
 import type { StatusPageId } from "@maple/primitives"
 import { statusPageAddress } from "@maple/domain/status-page"
-import { Number as Num, Clock, Context, Effect, Layer, Result, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Cause,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Result,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
 import { encodePlainJson } from "@maple/backend-platform/json"
@@ -13,8 +26,14 @@ import {
 	encodeCleanupDeleteLease,
 	parseCleanupCloudflareId,
 } from "./cleanup-delete-lease"
-import { bumpPage } from "./outbox"
 import { StatusPageGoneError, StatusPagePublishDbError } from "./publish-errors"
+import {
+	encodePublishLease,
+	isPublishLeaseHeld,
+	PUBLISH_LEASE_MS,
+	PUBLISH_LEASE_PREFIX,
+	PUBLISH_TIMEOUT_MS,
+} from "./publish-lease"
 import { StatusPageSnapshotBuilder } from "./StatusPageSnapshotBuilder"
 import { StatusPageStore, StatusPageStoreError } from "./StatusPageStore"
 
@@ -31,6 +50,8 @@ export interface StatusPagePublishResult {
 	readonly revision: number
 	/** False when the content matched the last publish, or the page is a draft, and nothing was written. */
 	readonly written: boolean
+	/** Another publish owns the page right now: nothing was done, and the next sweep publishes it. */
+	readonly queued?: true
 }
 
 export interface StatusPageSweepResult {
@@ -49,6 +70,7 @@ export interface StatusPagePublisherApi {
 	/**
 	 * A draft page is a no-op: nothing reaches the edge until it is made public. An internal page
 	 * is taken off the edge instead: its slug route and snapshot go, each leaving an R2 tombstone.
+	 * One publish runs per page at a time; a failed one leaves the page due with its hash cleared.
 	 */
 	readonly publish: (pageId: StatusPageId) => Effect.Effect<StatusPagePublishResult, StatusPagePublishError>
 	/**
@@ -111,27 +133,32 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 			const customHostnames = yield* CloudflareCustomHostnames
 			const dbExecute = makeDbExecute(database, "StatusPagePublisher", toDbError)
 
-			const recordFailure = (pageId: StatusPageId, nowMs: number, error: StatusPageStoreError) =>
+			/**
+			 * Leaves the page due with no hash, whoever holds its lease: the next publish rewrites the
+			 * edge even for the same content. Answers false when the page is gone.
+			 */
+			const requeue = (pageId: StatusPageId, nowMs: number, lastPublishError: string | null) =>
 				dbExecute((db) =>
 					db.run(
 						PG.update(StatusPages)
-							.set({ lastPublishError: error.message, publishAttemptedAt: nowMs })
-							.where(($) => [$.id.eq(pageId)]),
+							.set(($) => ({
+								publishedHash: null,
+								publishedRevision: PG.least($.publishedRevision, $.revision.add(-1)),
+								publishAttemptedAt: nowMs,
+								lastPublishError,
+							}))
+							.where(($) => [$.id.eq(pageId)])
+							.returning("id"),
 					),
-				).pipe(
-					Effect.ignore({ log: "Warn", message: "Failed to record status page publish error" }),
-					Effect.andThen(Effect.fail(error)),
-				)
+				).pipe(Effect.map((rows) => rows.length > 0))
 
-			const publish = Effect.fn("StatusPagePublisher.publish")(function* (pageId: StatusPageId) {
-				yield* Effect.annotateCurrentSpan({ "maple.status_page.id": pageId })
-				const [current] = yield* dbExecute((db) =>
+			const readPage = (pageId: StatusPageId) =>
+				dbExecute((db) =>
 					db.run(
 						PG.from(StatusPages)
 							.select(($) => ({
 								orgId: $.orgId,
 								revision: $.revision,
-								publishedRevision: $.publishedRevision,
 								publishedHash: $.publishedHash,
 								draft: $.draft,
 								visibility: $.visibility,
@@ -140,141 +167,182 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 							.where(($) => [$.id.eq(pageId)])
 							.limit(1),
 					),
+				).pipe(Effect.map((rows) => Option.fromUndefinedOr(rows[0])))
+
+			const pageGone = (pageId: StatusPageId) =>
+				new StatusPageGoneError({ message: `Status page ${pageId} not found`, pageId })
+
+			/** Writes, or takes down, the edge copy of a page this publish holds the lease of. */
+			const publishLeased: (
+				pageId: StatusPageId,
+				lease: string,
+				previousHash: string | null,
+				nowMs: number,
+			) => Effect.Effect<StatusPagePublishResult, StatusPagePublishError> = Effect.fn(
+				"StatusPagePublisher.publishLeased",
+			)(function* (pageId, lease, previousHash, nowMs) {
+				// Read under the lease: no older publish can still be writing what a newer one hides.
+				const current = yield* readPage(pageId).pipe(
+					Effect.flatMap(
+						Option.match({
+							onNone: () => pageGone(pageId),
+							onSome: (page) => Effect.succeed(page),
+						}),
+					),
 				)
-				if (current === undefined) {
-					return yield* new StatusPageGoneError({
-						message: `Status page ${pageId} not found`,
-						pageId,
-					})
-				}
-				if (current.draft) {
-					yield* Effect.annotateCurrentSpan({ "maple.status_page.draft": true })
-					return { pageId, revision: current.revision, written: false }
-				}
-				const nowMs = yield* Clock.currentTimeMillis
-				if (current.visibility === "internal") {
-					yield* Effect.annotateCurrentSpan({ "maple.status_page.visibility": "internal" })
-					const address = yield* statusPageAddress(current.orgId, current.slug)
-					yield* unpublish(pageId, address).pipe(
-						Effect.catch((error) => recordFailure(pageId, nowMs, error)),
-					)
-					// A lost race leaves the revision ahead, so the next sweep takes the page off again.
-					yield* dbExecute((db) =>
+				/** Ends the publish; false when the lease was lost, to another publish or the page's delete. */
+				const finish = (publishedHash: string | null) =>
+					dbExecute((db) =>
 						db.run(
 							PG.update(StatusPages)
 								.set({
+									// The read revision, not the build's: a bump since then republishes next sweep.
 									publishedRevision: current.revision,
 									publishedAt: nowMs,
-									// Made public again, the page must be written even if nothing else changed.
-									publishedHash: null,
+									publishedHash,
 									publishAttemptedAt: nowMs,
 									lastPublishError: null,
 								})
-								.where(($) => [
-									$.id.eq(pageId),
-									$.publishedRevision.eq(current.publishedRevision),
-								]),
+								.where(($) => [$.id.eq(pageId), $.publishedHash.eq(lease)])
+								.returning("id"),
 						),
-					)
+					).pipe(Effect.map((rows) => rows.length > 0))
+
+				if (current.visibility === "internal") {
+					yield* Effect.annotateCurrentSpan({ "maple.status_page.visibility": "internal" })
+					const address = yield* statusPageAddress(current.orgId, current.slug)
+					yield* unpublish(pageId, address)
+					// No hash: made public again, the page is written even if nothing else changed.
+					if (!(yield* finish(null))) yield* requeue(pageId, nowMs, null)
 					return { pageId, revision: current.revision, written: false }
 				}
 				const snapshot = yield* builder.build(pageId, nowMs)
-				// The read revision, not the build's: a bump during the build republishes next sweep.
-				const revision = current.revision
 				// What a visitor sees: a bump or a stale republish with no visible change writes nothing.
 				const contentJson = encodePlainJson({ ...snapshot, generatedAt: 0, revision: 0 })
 				const hash = yield* sha256Hex(contentJson)
-				const written = hash !== current.publishedHash
+				const written = hash !== previousHash
 				// An active custom domain routes here too; the snapshot carries it, so its hash covers it.
 				const customDomain = snapshot.page.customDomain
 				const routes = {
 					address: yield* statusPageAddress(current.orgId, snapshot.page.slug),
 					hostnames: customDomain === null ? [] : [customDomain],
 				}
+				// The build may have read what a visibility change made meanwhile hides: start over then.
+				const latest = yield* readPage(pageId)
+				if (Option.exists(latest, (page) => page.visibility !== current.visibility)) {
+					return yield* publishLeased(pageId, lease, previousHash, nowMs)
+				}
 				if (written) {
-					const snapshotJson = encodePlainJson(snapshot)
-					yield* store.putSnapshot(pageId, snapshotJson).pipe(
-						Effect.andThen(store.putRoutes(pageId, routes)),
-						Effect.catch((error) => recordFailure(pageId, nowMs, error)),
+					yield* store.putSnapshot(pageId, encodePlainJson(snapshot))
+					yield* store.putRoutes(pageId, routes)
+				} else {
+					// The hash covers content only, so a route lost at the edge is checked for on its own.
+					const [slugTo, hostTo] = yield* Effect.all(
+						[
+							store.readSlugRoute(routes.address),
+							customDomain === null
+								? Effect.succeed(pageId)
+								: store.readHostRoute(customDomain),
+						],
+						{ concurrency: "unbounded" },
 					)
+					if (slugTo !== pageId || hostTo !== pageId) yield* store.putRoutes(pageId, routes)
 				}
-				// The hash covers content only, so a route lost at the edge is checked for on its own.
-				const reroutedOnly = written
-					? false
-					: yield* Effect.all(
-							[
-								store.readSlugRoute(routes.address),
-								customDomain === null
-									? Effect.succeed(pageId)
-									: store.readHostRoute(customDomain),
-							],
-							{ concurrency: "unbounded" },
-						).pipe(
-							Effect.flatMap(([slugTo, hostTo]) =>
-								slugTo === pageId && hostTo === pageId
-									? Effect.succeed(false)
-									: store.putRoutes(pageId, routes).pipe(Effect.as(true)),
-							),
-							Effect.catch((error) => recordFailure(pageId, nowMs, error)),
-						)
-				// Advances only while no other publish moved it since our read, stale republishes included.
-				const advanced = yield* dbExecute((db) =>
-					db.run(
-						PG.update(StatusPages)
-							.set({
-								publishedRevision: revision,
-								publishedAt: nowMs,
-								publishedHash: hash,
-								publishAttemptedAt: nowMs,
-								lastPublishError: null,
-							})
-							.where(($) => [
-								$.id.eq(pageId),
-								$.publishedRevision.eq(current.publishedRevision),
-							])
-							.returning("id"),
-					),
-				)
-				if (advanced.length === 0) {
-					// A concurrent publish got further; ours may have overwritten its snapshot or put back
-					// routes it took down (the page went internal), so go again.
-					// Clearing the hash makes that next publish rewrite the body even if it builds the same.
-					const [still] = yield* dbExecute((db) =>
-						db.run(
-							PG.update(StatusPages)
-								.set({
-									publishedAt: nowMs,
-									publishAttemptedAt: nowMs,
-									lastPublishError: null,
-									...(written ? { publishedHash: null } : undefined),
-								})
-								.where(($) => [$.id.eq(pageId)])
-								.returning("id"),
-						),
-					)
-					if (still === undefined) {
-						// Deleted mid-publish, maybe after its cleanup drained: take back what we wrote.
-						if (written)
-							yield* cleanEdgeSnapshot({
-								orgId: current.orgId,
-								pageId,
-								slug: snapshot.page.slug,
-								deleteSnapshot: true,
-								hostname: customDomain,
-							})
-						return yield* new StatusPageGoneError({
-							message: `Status page ${pageId} not found`,
+				if (!(yield* finish(hash)) && !(yield* requeue(pageId, nowMs, null))) {
+					// Deleted mid-publish, maybe after its cleanup drained: take back what we wrote.
+					if (written)
+						yield* cleanEdgeSnapshot({
+							orgId: current.orgId,
 							pageId,
+							slug: snapshot.page.slug,
+							deleteSnapshot: true,
+							hostname: customDomain,
 						})
-					}
-					if (written || reroutedOnly) yield* dbExecute((db) => bumpPage(db, current.orgId, pageId))
+					return yield* pageGone(pageId)
 				}
-				yield* Effect.annotateCurrentSpan({
-					"maple.status_page.revision": revision,
-					"maple.status_page.written": written,
-				})
-				return { pageId, revision, written }
+				return { pageId, revision: current.revision, written }
 			})
+
+			const publish: StatusPagePublisherApi["publish"] = Effect.fn("StatusPagePublisher.publish")(
+				function* (pageId: StatusPageId) {
+					yield* Effect.annotateCurrentSpan({ "maple.status_page.id": pageId })
+					const page = yield* readPage(pageId)
+					if (Option.isNone(page)) return yield* pageGone(pageId)
+					const { draft, publishedHash, revision } = page.value
+					if (draft) {
+						yield* Effect.annotateCurrentSpan({ "maple.status_page.draft": true })
+						return { pageId, revision, written: false }
+					}
+					const nowMs = yield* Clock.currentTimeMillis
+					const lease = encodePublishLease(
+						Num.sum(nowMs, PUBLISH_LEASE_MS),
+						SecureRandom.uuidV4Unsafe(),
+					)
+					// One publish at a time touches a page's edge copy: an older one finishing last would put
+					// back what a newer one hid. The lease replaces the hash it read, so one caller wins it.
+					const taken = isPublishLeaseHeld(publishedHash, nowMs)
+						? []
+						: yield* dbExecute((db) =>
+								db.run(
+									PG.update(StatusPages)
+										.set({ publishedHash: lease })
+										.where(($) => [
+											$.id.eq(pageId),
+											publishedHash === null
+												? $.publishedHash.isNull()
+												: $.publishedHash.eq(publishedHash),
+										])
+										.returning("id"),
+								),
+							)
+					if (taken.length === 0) {
+						yield* Effect.annotateCurrentSpan({ "maple.status_page.queued": true })
+						return { pageId, revision, written: false, queued: true as const }
+					}
+					const result = yield* publishLeased(pageId, lease, publishedHash, nowMs).pipe(
+						// Interrupted, a write may still be in flight: the lease stays until it expires.
+						Effect.tapCause((cause) =>
+							Cause.hasInterrupts(cause)
+								? Effect.void
+								: requeue(
+										pageId,
+										nowMs,
+										Option.getOrNull(
+											Option.map(
+												Option.filter(
+													Cause.findErrorOption(cause),
+													Schema.is(StatusPageStoreError),
+												),
+												(error) => error.message,
+											),
+										),
+									).pipe(
+										Effect.ignore({
+											log: "Warn",
+											message: "Failed to requeue a failed status page publish",
+										}),
+									),
+						),
+						Effect.timeoutOrElse({
+							duration: PUBLISH_TIMEOUT_MS,
+							orElse: () =>
+								Effect.fail(
+									new StatusPageStoreError({
+										message: `Status page publish timed out for ${pageId}`,
+										operation: "publish",
+										key: pageId,
+										cause: new Error("publish timed out"),
+									}),
+								),
+						}),
+					)
+					yield* Effect.annotateCurrentSpan({
+						"maple.status_page.revision": result.revision,
+						"maple.status_page.written": result.written,
+					})
+					return result
+				},
+			)
 
 			/**
 			 * Takes an internal page off the edge: its address route while it still names the page, and its
@@ -617,6 +685,10 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 								// An internal page has nothing at the edge to refresh, only a change to take down.
 								PG.or(
 									$.revision.gt($.publishedRevision),
+									// A publish that never finished: its worker died, or it is still running.
+									PG.sql.cond`${$.publishedHash} LIKE ${`${PUBLISH_LEASE_PREFIX}%`}`,
+									// A worker of the version before leases may have failed after writing a page hidden since.
+									PG.and($.visibility.eq("internal"), $.lastPublishError.isNotNull()),
 									PG.and(
 										$.visibility.neq("internal"),
 										PG.or($.publishedAt.isNull(), $.publishedAt.lt(staleBefore)),

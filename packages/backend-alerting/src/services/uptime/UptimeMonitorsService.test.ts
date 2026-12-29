@@ -12,6 +12,7 @@ import {
 	Array as Arr,
 	String as Str,
 } from "effect"
+import { TestClock } from "effect/testing"
 import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http"
 
 import { BillingCustomer, OrgId, UserId } from "@maple/domain/http"
@@ -297,6 +298,28 @@ describe("UptimeMonitorsService", () => {
 				}).pipe(Effect.provide(makeLayer(testDb)))
 			}
 		}),
+	)
+
+	it.effect("drops a late report of the settings an edit replaced", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(10_000)
+			const service = yield* UptimeMonitorsService
+			const monitor = yield* createHttp("API", { failuresToDown: 1 })
+			const late = yield* current(monitor.id, 11_000, false)
+			yield* TestClock.setTime(12_000)
+			yield* service.update(ORG, monitor.id, {
+				config: httpConfig("https://new.example.com/health"),
+				updatedBy: USER,
+			})
+			assert.strictEqual(yield* service.recordChecks([late]), 0)
+			const { state } = yield* service.get(ORG, monitor.id)
+			assert.strictEqual(state.status, "pending")
+			assert.isNull(state.lastCheck)
+			assert.deepStrictEqual(state.recent, [])
+
+			yield* service.recordChecks([late, yield* current(monitor.id, 13_000, true)])
+			assert.strictEqual((yield* service.get(ORG, monitor.id)).state.status, "up")
+		}).pipe(Effect.provide(makeLayer(freshDb()))),
 	)
 
 	it.effect("goes down after failures_to_down failures in a row and recovers on a success", () =>

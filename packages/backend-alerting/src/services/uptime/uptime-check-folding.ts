@@ -229,17 +229,16 @@ export const certificateOrigin = (config: UptimeMonitorConfig): string | null =>
 }
 
 /**
- * Whether a report's check ran against the monitor's current settings, by the revision it echoes.
- * A start time cannot tell: a check that starts after an edit can still run a target the scraper
- * cached before it. A report without a revision (a target from an API that predates it) is not
- * trusted with a certificate.
+ * Whether a report's check ran against settings edited since, by the revision it echoes. A start
+ * time cannot tell: the scraper may still run a target it cached before the edit. A report without
+ * a revision (from a scraper or API that predates it) counts, but sets no certificate.
  */
-export const probedCurrentTarget = (report: UptimeCheckReport, configUpdatedAt: number): boolean =>
-	report.targetRevision === configUpdatedAt
+export const probedReplacedTarget = (report: UptimeCheckReport, configUpdatedAt: number): boolean =>
+	report.targetRevision !== undefined && report.targetRevision !== configUpdatedAt
 
 /**
- * `detail` with the certificate `previous` held: a check that started before the monitor's last
- * edit probed the old target, so it neither sets nor clears the certificate.
+ * `detail` with the certificate `previous` held: a check that names no revision may have probed an
+ * old target, so it neither sets nor clears the certificate.
  */
 export const keepCertificate = (
 	detail: UptimeCheckDetail,

@@ -1,4 +1,4 @@
-import { AlertFlowRunner } from "./AlertFlowRunner"
+import { AlertFlowRunner, FLOW_WAKE_SLACK_MS } from "./AlertFlowRunner"
 import { AlertFlowsService } from "./AlertFlowsService"
 import { AlertFlowBacktestService } from "./AlertFlowBacktestService"
 import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
@@ -32,8 +32,11 @@ import {
 	String as Str,
 } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { AlertFlowRuns } from "@maple/db/tables"
 import { FetchHttpClient } from "effect/http"
 import {
+	type WarehouseQueryError,
 	AlertRecipientSelectionError,
 	type AlertDestinationId,
 	AlertRuleUpsertRequest,
@@ -158,7 +161,7 @@ export function makeWarehouseStub(state: {
 	logsAggregateByServiceRows?: ReadonlyArray<Record<string, unknown>>
 	rawQueryRows?: ReadonlyArray<Record<string, unknown>>
 	/** Runs before each query answers: lets a test interleave other work mid-evaluation. */
-	beforeQuery?: () => Effect.Effect<void>
+	beforeQuery?: () => Effect.Effect<void, WarehouseQueryError>
 }): WarehouseQueryServiceApi {
 	const succeedRows = (rows: ReadonlyArray<Record<string, unknown>>) =>
 		state.beforeQuery === undefined ? Effect.succeed(rows) : Effect.as(state.beforeQuery(), rows)
@@ -543,6 +546,25 @@ export const alertServices = Effect.gen(function* () {
 		...(yield* AlertsService),
 	}
 	return services
+})
+
+/** Advances every due flow run once, as the cluster wakes do; a run that fails leaves the rest alone. */
+export const advanceDueFlowRuns = Effect.gen(function* () {
+	const database = yield* Database
+	const runner = yield* AlertFlowRunner
+	const now = yield* Clock.currentTimeMillis
+	const due = yield* database.execute((db) =>
+		db.run(
+			PG.from(AlertFlowRuns)
+				.select("id", "orgId", "nextWakeAt")
+				.where(($) => [
+					$.status.in_("running", "incident_open"),
+					$.nextWakeAt.lte(Num.sum(now, FLOW_WAKE_SLACK_MS)),
+				])
+				.orderBy(["nextWakeAt", "asc"], ["id", "asc"]),
+		),
+	)
+	return yield* Effect.forEach(due, (run) => Effect.exit(runner.advanceById(run.orgId, run.id)))
 })
 
 export const asOrgId = Schema.decodeUnknownSync(OrgId)

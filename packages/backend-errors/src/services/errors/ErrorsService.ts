@@ -211,7 +211,7 @@ const make: Effect.Effect<
 			// state change a human or agent is entitled to make, and `applyTransition`
 			// already renews the lease of a holder who is still working.
 			if (toState === "in_progress" && actorId !== null) {
-				yield* acquireLease(orgId, actorId, issueId, DEFAULT_LEASE_DURATION_MS, timestamp, {
+				yield* holdLease(orgId, actorId, issueId, timestamp, {
 					whileState: current.workflowState,
 				}).pipe(
 					Effect.flatMap(({ leaseExpiresAt }) =>
@@ -311,6 +311,48 @@ const make: Effect.Effect<
 		return { row, leaseExpiresAt }
 	})
 
+	/**
+	 * The lease for work that implies one. A lease the actor already holds keeps its claim, and so
+	 * the length it asked for; only a new one gets the default.
+	 */
+	const holdLease = Effect.fn("ErrorsService.holdLease")(function* (
+		orgId: OrgId,
+		actorId: ActorId,
+		issueId: ErrorIssueId,
+		timestamp: number,
+		opts?: { readonly whileState?: WorkflowState },
+	) {
+		const [held] = yield* dbExecute((db) =>
+			db.run(
+				PG.update(ErrorIssues)
+					.set(($) => ({
+						leaseExpiresAt: PG.greatest(
+							$.leaseExpiresAt,
+							PG.typedValue(
+								ErrorIssues.columns.leaseExpiresAt,
+								Num.sum(timestamp, DEFAULT_LEASE_DURATION_MS),
+							),
+						),
+						updatedAt: timestamp,
+					}))
+					.where(($) => [
+						$.orgId.eq(orgId),
+						$.id.eq(issueId),
+						$.leaseHolderActorId.eq(actorId),
+						$.leaseExpiresAt.gte(timestamp),
+						Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(opts?.whileState), (whileState) =>
+								$.workflowState.eq(whileState),
+							),
+						),
+					])
+					.returning(),
+			),
+		)
+		if (held !== undefined) return { row: held, leaseExpiresAt: held.leaseExpiresAt ?? timestamp }
+		return yield* acquireLease(orgId, actorId, issueId, DEFAULT_LEASE_DURATION_MS, timestamp, opts)
+	})
+
 	const claimIssue: ErrorsServiceApi["claimIssue"] = Effect.fn("ErrorsService.claimIssue")(
 		function* (orgId, actorId, issueId, leaseDurationMs) {
 			const timestamp = yield* Clock.currentTimeMillis
@@ -345,7 +387,7 @@ const make: Effect.Effect<
 				row.workflowState === "todo"
 			) {
 				next = yield* applyTransition(orgId, actorId, row, "in_progress", {
-					payload: { viaClaim: true },
+					payload: { viaClaim: true, leaseDurationMs: leaseMs },
 					timestamp,
 				})
 			} else {
@@ -429,13 +471,7 @@ const make: Effect.Effect<
 			// somebody else holds one this fails here, before any write — which is
 			// the duplicate-work collision the lease exists to catch, finally caught
 			// on the path agents actually take.
-			const { row, leaseExpiresAt } = yield* acquireLease(
-				orgId,
-				actorId,
-				issueId,
-				DEFAULT_LEASE_DURATION_MS,
-				timestamp,
-			)
+			const { row, leaseExpiresAt } = yield* holdLease(orgId, actorId, issueId, timestamp)
 			if (row.leaseHolderActorId !== current.leaseHolderActorId) {
 				yield* recordEvent(orgId, issueId, actorId, "claim", {
 					payload: {

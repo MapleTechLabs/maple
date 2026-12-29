@@ -42,6 +42,7 @@ import { AlertFlowsService } from "./AlertFlowsService"
 import { AlertSilencesService } from "./AlertSilencesService"
 import {
 	adminGrants,
+	advanceDueFlowRuns,
 	alertServices,
 	asOrgId,
 	asUserId,
@@ -153,10 +154,9 @@ const confirmGraph = (ruleId: AlertRuleId, destinationId: AlertDestinationId) =>
 /** One minute: the rule tick, then the flow runner, as the alerting worker runs them. */
 const minute = Effect.gen(function* () {
 	const alerts = yield* alertServices
-	const runner = yield* AlertFlowRunner
 	yield* TestClock.adjust(Duration.minutes(1))
 	yield* alerts.runSchedulerTick()
-	yield* runner.runTick
+	yield* advanceDueFlowRuns
 })
 const minutes = (count: number) => Effect.forEach(Arr.range(1, count), () => minute, { discard: true })
 
@@ -395,7 +395,6 @@ describe("alert flow runs", () => {
 		return Effect.gen(function* () {
 			const alerts = yield* alertServices
 			const flows = yield* AlertFlowsService
-			const runner = yield* AlertFlowRunner
 			const destination = yield* createWebhookDestination(alerts, orgId, userId)
 			const errors = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
 			const latency = yield* createErrorRateRule(alerts, orgId, userId, destination.id, "Latency")
@@ -499,7 +498,7 @@ describe("alert flow runs", () => {
 					),
 				]),
 			)
-			yield* runner.runTick
+			yield* advanceDueFlowRuns
 			const steps = yield* runSteps
 			assert.deepStrictEqual(
 				Arr.flatMap(steps, (step) => (step.nodeId === "route" ? [step.port] : [])),
@@ -514,7 +513,6 @@ describe("alert flow runs", () => {
 		return Effect.gen(function* () {
 			const alerts = yield* alertServices
 			const flows = yield* AlertFlowsService
-			const runner = yield* AlertFlowRunner
 			const destination = yield* createWebhookDestination(alerts, orgId, userId)
 			const flowFor = (name: string) =>
 				Effect.flatMap(createErrorRateRule(alerts, orgId, userId, destination.id, name), (rule) =>
@@ -567,8 +565,8 @@ describe("alert flow runs", () => {
 				),
 			)
 			yield* TestClock.adjust(Duration.minutes(1))
-			const result = yield* runner.runTick
-			assert.deepStrictEqual(result, { claimed: 2, acted: 0, ended: 1, failed: 2 })
+			const exits = yield* advanceDueFlowRuns
+			assert.sameMembers(Arr.map(exits, Exit.isSuccess), [true, false])
 			assert.sameDeepMembers(
 				Arr.map(yield* incidentsNow, ({ flowId, status }) => ({ flowId, status })),
 				[
@@ -854,8 +852,7 @@ describe("alert flow investigation retries", () => {
 				),
 			)
 			assert.deepStrictEqual(runs, [{ engineVersion: 2 }])
-			const runner = yield* AlertFlowRunner
-			yield* runner.runTick
+			yield* advanceDueFlowRuns
 			const failed = yield* database.execute((db) =>
 				db.run(
 					PG.update(Investigations)
@@ -1124,7 +1121,7 @@ describe("second review (Devin on the engine PR)", () => {
 					Effect.suspend(() => {
 						if (interruptAfterClaim) {
 							callsAfterArm += 1
-							// Call 1 selects due runs; call 2 claims the run; call 3 loads facts inside `step`.
+							// Call 1 reads the run; call 2 claims the run; call 3 loads facts inside `step`.
 							// Interrupt only call 3 so the `onInterrupt` claim release (call 4) can run.
 							if (callsAfterArm === 3) return Effect.interrupt
 						}
@@ -1143,8 +1140,16 @@ describe("second review (Devin on the engine PR)", () => {
 			yield* minutes(3)
 			// Flow run is waiting; now arm the interrupt inside `advance` on the next tick.
 			yield* TestClock.adjust(Duration.minutes(4))
+			const [run] = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertFlowRuns)
+						.select("id")
+						.where(($) => [$.orgId.eq(orgId)]),
+				),
+			)
+			if (run === undefined) return yield* Effect.die("expected a waiting flow run")
 			interruptAfterClaim = true
-			const exit = yield* Effect.exit(runner.runTick)
+			const exit = yield* Effect.exit(runner.advanceById(orgId, run.id))
 			assert.isTrue(Exit.isFailure(exit))
 			if (Exit.isFailure(exit)) {
 				assert.isTrue(Cause.hasInterruptsOnly(exit.cause))

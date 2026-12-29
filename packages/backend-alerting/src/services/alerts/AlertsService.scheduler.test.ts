@@ -569,3 +569,81 @@ describe("AlertsService investigation starts", () => {
 		}).pipe(Effect.provide(layer))
 	})
 })
+
+describe("AlertsService same-window retries", () => {
+	it.effect("counts each service of a rule once per window when one of them fails and is retried", () => {
+		const testDb = freshDb()
+		const failing = { next: false }
+		const queries = { count: 0 }
+		const warehouse = makeWarehouseStub({
+			tracesAggregateRows: [tracesRow({ count: 500, errorRate: 42 })],
+			beforeQuery: () =>
+				Effect.suspend(() => {
+					queries.count += 1
+					return failing.next && queries.count === 2
+						? Effect.fail(new WarehouseQueryError({ message: "transient", pipeName: "trace" }))
+						: Effect.void
+				}),
+		})
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_same_window")
+			const userId = asUserId("user_same_window")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			yield* alerts.createRule(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertRuleUpsertRequest({
+					name: "two breaches",
+					severity: "critical",
+					enabled: true,
+					serviceNames: ["checkout", "payments"],
+					signalType: "error_rate",
+					comparator: "gt",
+					threshold: 5,
+					windowMinutes: 5,
+					minimumSampleCount: 10,
+					consecutiveBreachesRequired: 3,
+					consecutiveHealthyRequired: 2,
+					renotifyIntervalMinutes: 30,
+					destinationIds: [destination.id],
+				}),
+			)
+			const breaches = Effect.promise(() =>
+				testDb.pglite.query<{ group_key: string; consecutive_breaches: number }>(
+					`SELECT group_key, consecutive_breaches FROM alert_rule_states
+					 WHERE group_key <> '__total__' ORDER BY group_key`,
+				),
+			).pipe(
+				Effect.map(({ rows }) => Arr.map(rows, (row) => [row.group_key, row.consecutive_breaches])),
+			)
+			/** One tick whose second query fails, then the retry of it in the same minute. */
+			const failThenRetry = Effect.gen(function* () {
+				queries.count = 0
+				failing.next = true
+				yield* alerts.runSchedulerTick()
+				failing.next = false
+				yield* TestClock.adjust("5 seconds")
+				yield* alerts.runSchedulerTick()
+			})
+
+			yield* failThenRetry
+			assert.deepStrictEqual(yield* breaches, [
+				["checkout", 1],
+				["payments", 1],
+			])
+			assert.lengthOf((yield* alerts.listIncidents(orgId)).incidents, 0)
+
+			// The next window counts both again.
+			yield* TestClock.adjust("1 minute")
+			yield* failThenRetry
+			assert.deepStrictEqual(yield* breaches, [
+				["checkout", 2],
+				["payments", 2],
+			])
+			assert.lengthOf((yield* alerts.listIncidents(orgId)).incidents, 0)
+		}).pipe(Effect.provide(makeLayer(testDb, warehouse, { fetch: okFetch })))
+	})
+})

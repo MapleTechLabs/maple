@@ -200,6 +200,48 @@ export const endEscalationRunsAbove = (
 				.pipe(Effect.asVoid)
 
 /**
+ * The chains whose steps a de-escalation stopped: every run of the chain on the incident came from
+ * a tier above `severity`. Its status cannot tell, a chain past its last step is already exhausted.
+ * Only for a rule's own incident: a flow's Page node sets its severity apart from the incident's.
+ */
+export const selectChainsAbove = (
+	db: MapleDb,
+	incidents: Arr.NonEmptyReadonlyArray<{
+		readonly id: AlertIncidentId
+		readonly orgId: OrgId
+		readonly severity: string
+		readonly flowId: string | null
+	}>,
+) =>
+	Effect.gen(function* () {
+		// Two tiers: only a warning incident has a tier above it.
+		const warnings = Arr.filter(
+			incidents,
+			(incident) => incident.severity === "warning" && incident.flowId === null,
+		)
+		if (!Arr.isReadonlyArrayNonEmpty(warnings)) return []
+		const runs = yield* db.run(
+			PG.from(AlertEscalationRuns)
+				.select("id", "incidentId", "chainId", "severity")
+				.where(($) => [
+					$.orgId.in_(...Arr.map(warnings, (incident) => incident.orgId)),
+					$.incidentId.in_(...Arr.map(warnings, (incident) => incident.id)),
+				]),
+		)
+		return Arr.filter(
+			runs,
+			(run) =>
+				!Arr.some(
+					runs,
+					(other) =>
+						other.incidentId === run.incidentId &&
+						other.chainId === run.chainId &&
+						other.severity !== "critical",
+				),
+		)
+	})
+
+/**
  * The running chain's next steps carry the incident's new trigger (its severity), on an
  * escalation. Returns the runs it reached: none means no chain is live on the incident.
  */

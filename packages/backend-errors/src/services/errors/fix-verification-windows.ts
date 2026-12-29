@@ -14,7 +14,6 @@ import {
 	ErrorIssueEvents,
 	ErrorIssues,
 	ErrorIssueVerifications,
-	Investigations,
 	type ErrorIssuePullRequestRow,
 	type ErrorIssueRow,
 	type ErrorIssueVerificationRow,
@@ -29,8 +28,6 @@ import type { ErrorIssueWorkflowServiceApi } from "./ErrorIssueWorkflowService"
 
 const decodeVerificationIdSync = Schema.decodeUnknownSync(ErrorIssueVerificationIdSchema)
 const decodeDateTimeSync = Schema.decodeUnknownSync(ErrorIssueVerificationDocument.fields.createdAt)
-
-const decodeReportSummary = Schema.decodeUnknownOption(Schema.Struct({ summary: Schema.String }))
 
 const HOUR_MS = Duration.toMillis(Duration.hours(1))
 
@@ -371,56 +368,6 @@ export const makeFixVerificationWindows = (
 			},
 		)
 
-	const settledRuns: IssueFixVerificationServiceApi["settledRuns"] = Effect.fn(
-		"IssueFixVerificationService.settledRuns",
-	)(function* (limit) {
-		const rows = yield* dbExecute((db) =>
-			db.run(
-				PG.from(ErrorIssueVerifications)
-					// On the org too: the run's summary is written into this org's issue.
-					.innerJoin(Investigations, "inv", (verification, inv) =>
-						verification.investigationId.eq(inv.id).and(verification.orgId.eq(inv.orgId)),
-					)
-					.select(({ inv, ...verification }) => ({
-						...verification,
-						investigationStatus: inv.status,
-						// Undecoded: a malformed report must not stall every settled run behind it.
-						reportJson: PG.undecoded(inv.reportJson),
-					}))
-					.where(($) => [
-						$.status.eq("running"),
-						// `investigating` is still in flight. Everything else — diagnosed,
-						// inconclusive, failed — is a finished run with something to say.
-						$.inv.status.neq("investigating"),
-					])
-					.limit(limit),
-			),
-		)
-		return Arr.map(rows, ({ investigationStatus, reportJson, ...verification }) => ({
-			verification,
-			investigationStatus,
-			summary: Option.getOrNull(
-				Option.map(decodeReportSummary(reportJson), (report) => report.summary),
-			),
-		}))
-	})
-
-	const dueVerifications: IssueFixVerificationServiceApi["dueVerifications"] = Effect.fn(
-		"IssueFixVerificationService.dueVerifications",
-	)(function* (nowMs, limit) {
-		return yield* dbExecute((db) =>
-			db.run(
-				PG.from(ErrorIssueVerifications)
-					.select()
-					.where(($) => [$.status.eq("waiting"), $.verifyAfter.lte(nowMs)])
-					// Least recently touched first, so a row the tick deferred goes to the
-					// back. Unordered, the same rows could fill every page while the rest never came up.
-					.orderBy(["updatedAt", "asc"])
-					.limit(limit),
-			),
-		)
-	})
-
 	const markRunning: IssueFixVerificationServiceApi["markRunning"] = Effect.fn(
 		"IssueFixVerificationService.markRunning",
 	)(function* (row, investigationId, nowMs) {
@@ -664,9 +611,7 @@ export const makeFixVerificationWindows = (
 		openMergedVerifications,
 		operations: {
 			listVerifications,
-			settledRuns,
 			refuteOnPostMergeOccurrence,
-			dueVerifications,
 			markRunning,
 			abandonVerification,
 			deferVerification,

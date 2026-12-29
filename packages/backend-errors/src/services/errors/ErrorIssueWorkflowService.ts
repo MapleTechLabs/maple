@@ -52,12 +52,48 @@ const StoredJsonRecord = Schema.Record(Schema.String, Schema.Unknown)
 type StoredJsonRecord = typeof StoredJsonRecord.Type
 
 const decodeStoredJsonRecord = Schema.decodeUnknownOption(StoredJsonRecord)
+const decodeClaimPayload = Schema.decodeUnknownOption(Schema.Struct({ leaseDurationMs: Schema.Number }))
 const decodeEventIdSync = Schema.decodeUnknownSync(ErrorIssueEventIdSchema)
 const decodeIssueEscalationIdSync = Schema.decodeUnknownSync(IssueEscalationIdSchema)
 const decodeIssueDateTimeSync = Schema.decodeUnknownSync(ErrorIssueDocument.fields.firstSeenAt)
 
 const DEFAULT_EVENTS_LIMIT = 100
 const DEFAULT_LEASE_DURATION_MS = Num.multiply(30, 60_000)
+
+/**
+ * The length the holder's claim asked for, from the event the claim recorded: the row's own dates
+ * cannot tell, since each renewal moves the expiry but not `claimedAt`. Never below the default.
+ */
+const claimedLeaseMs = (
+	db: MapleDb,
+	row: Pick<ErrorIssueRow, "orgId" | "id" | "leaseHolderActorId" | "leaseExpiresAt" | "claimedAt">,
+) =>
+	Effect.gen(function* () {
+		const { claimedAt, leaseExpiresAt, leaseHolderActorId } = row
+		if (
+			claimedAt === null ||
+			leaseExpiresAt === null ||
+			leaseHolderActorId === null ||
+			Num.subtract(leaseExpiresAt, claimedAt) <= DEFAULT_LEASE_DURATION_MS
+		)
+			return DEFAULT_LEASE_DURATION_MS
+		const events = yield* db.run(
+			PG.from(ErrorIssueEvents)
+				.select("payloadJson")
+				.where(($) => [
+					$.orgId.eq(row.orgId),
+					$.issueId.eq(row.id),
+					$.createdAt.eq(claimedAt),
+					$.actorId.eq(leaseHolderActorId),
+				]),
+		)
+		return Arr.reduce(events, DEFAULT_LEASE_DURATION_MS, (longest, event) =>
+			Option.match(decodeClaimPayload(event.payloadJson), {
+				onNone: () => longest,
+				onSome: ({ leaseDurationMs }) => Num.max(longest, leaseDurationMs),
+			}),
+		)
+	})
 
 /** The 409 for an issue somebody else holds. `row` is the holder's row, when one was read. */
 export const leaseConflict = (issueId: ErrorIssueId, row: ErrorIssueRow | null) =>
@@ -631,9 +667,9 @@ const make: Effect.Effect<
 			if (fromState === toState) return false
 			yield* validateTransition(row.id, fromState, toState)
 
-			const previousLease = row.leaseExpiresAt ?? timestamp
 			const refreshesLease =
 				actorId !== null && actorId !== undefined && row.leaseHolderActorId === actorId
+			const leaseMs = refreshesLease ? yield* claimedLeaseMs(db, row) : DEFAULT_LEASE_DURATION_MS
 			const update: PG.UpdateSetOf<typeof ErrorIssues> = {
 				workflowState: toState,
 				updatedAt: timestamp,
@@ -670,15 +706,8 @@ const make: Effect.Effect<
 				...(CLOSED_WORKFLOW_STATES.has(toState)
 					? { leaseHolderActorId: null, leaseExpiresAt: null, claimedAt: null }
 					: refreshesLease
-						? {
-								leaseExpiresAt: Num.sum(
-									timestamp,
-									Num.ReducerMax.combine(
-										DEFAULT_LEASE_DURATION_MS,
-										Num.subtract(previousLease, row.claimedAt ?? previousLease),
-									),
-								),
-							}
+						? // Never shortened: a claim that starts the issue took its lease before its event exists.
+							{ leaseExpiresAt: Num.max(row.leaseExpiresAt ?? 0, Num.sum(timestamp, leaseMs)) }
 						: undefined),
 			}
 
@@ -808,16 +837,19 @@ const make: Effect.Effect<
 		if (current.leaseHolderActorId !== actorId) {
 			return yield* leaseConflict(issueId, current)
 		}
-		const previous = current.leaseExpiresAt ?? timestamp
-		const leaseMs = Num.ReducerMax.combine(
-			DEFAULT_LEASE_DURATION_MS,
-			Num.subtract(previous, current.claimedAt ?? previous),
-		)
+		const leaseMs = yield* dbExecute((db) => claimedLeaseMs(db, current))
 		const leaseExpiresAt = Num.sum(timestamp, leaseMs)
 		const heartbeatRows = yield* dbExecute((db) =>
 			db.run(
 				PG.update(ErrorIssues)
-					.set({ leaseExpiresAt, updatedAt: timestamp })
+					// Never shortened: a claim from before its length was recorded may have asked for more.
+					.set(($) => ({
+						leaseExpiresAt: PG.greatest(
+							$.leaseExpiresAt,
+							PG.typedValue(ErrorIssues.columns.leaseExpiresAt, leaseExpiresAt),
+						),
+						updatedAt: timestamp,
+					}))
 					.where(($) => [$.orgId.eq(orgId), $.id.eq(issueId), $.leaseHolderActorId.eq(actorId)])
 					.returning(() => ({ txid: currentTxid })),
 			),
@@ -849,17 +881,17 @@ const make: Effect.Effect<
 		timestamp: number,
 	) {
 		if (current.leaseHolderActorId !== actorId) return
-		const previous = current.leaseExpiresAt ?? timestamp
-		// Preserve the lease LENGTH the holder originally asked for, exactly as
-		// `heartbeatIssue` does — a claim with a 2h lease should keep renewing at 2h.
-		const leaseMs = Num.ReducerMax.combine(
-			DEFAULT_LEASE_DURATION_MS,
-			Num.subtract(previous, current.claimedAt ?? previous),
-		)
+		// The length the holder asked for, as `heartbeatIssue` does: a 2h claim keeps renewing at 2h.
+		const leaseMs = yield* dbExecute((db) => claimedLeaseMs(db, current))
 		yield* dbExecute((db) =>
 			db.run(
 				PG.update(ErrorIssues)
-					.set({ leaseExpiresAt: Num.sum(timestamp, leaseMs) })
+					.set(($) => ({
+						leaseExpiresAt: PG.greatest(
+							$.leaseExpiresAt,
+							PG.typedValue(ErrorIssues.columns.leaseExpiresAt, Num.sum(timestamp, leaseMs)),
+						),
+					}))
 					.where(($) => [$.orgId.eq(orgId), $.id.eq(issueId), $.leaseHolderActorId.eq(actorId)]),
 			),
 		)

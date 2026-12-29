@@ -522,6 +522,70 @@ describe("Error tick environment routing", () => {
 	)
 
 	it.effect(
+		"sends the auto-resolve to the destination that was paged, not where the policy routes now",
+		() => {
+			const { sent, dispatcher } = makeRecordingDispatcher()
+			let currentRows: Array<Record<string, unknown>> = [
+				scanRow({
+					fingerprintHash: SCAN_FINGERPRINT,
+					exceptionType: "TypeError",
+					serviceName: "checkout-api",
+					serviceVersions: ["v2"],
+					count: 2,
+				}),
+			]
+			tickEnvironments.rows = [
+				{ fingerprintHash: SCAN_FINGERPRINT, deploymentEnv: "qa", serviceVersions: ["v2"], count: 2 },
+			]
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedResolvedIssue(SCAN_FINGERPRINT)
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: true,
+							notifyOnFirstSeen: false,
+							notifyOnRegression: true,
+							notifyOnResolve: true,
+							destinationIdsJson: [DEST_FALLBACK],
+							environmentRoutesJson: [{ environments: ["qa"], destinationIds: [DEST_QA] }],
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+				yield* errors.runTick
+				expect(Arr.map(sent, (entry) => entry.destinationIds)).toEqual([[DEST_QA]])
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.update(ErrorNotificationPolicies)
+							.set({
+								environmentRoutesJson: [
+									{ environments: ["qa"], destinationIds: [DEST_ALERTS] },
+								],
+							})
+							.where(($) => [$.orgId.eq(ORG)]),
+					),
+				)
+				currentRows = []
+				yield* TestClock.setTime(TICK_MS + 35 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				const resolves = Arr.filter(sent, (entry) => entry.request.eventType === "resolve")
+				expect(Arr.map(resolves, (entry) => entry.destinationIds)).toEqual([[DEST_QA]])
+			}).pipe(
+				Effect.provide(
+					makeErrorsLayer(() => currentRows, undefined, undefined, undefined, dispatcher),
+				),
+			)
+		},
+	)
+
+	it.effect(
 		"records triggering environments even when notifications are disabled at open time so later resolve alerts route by env",
 		() => {
 			const { sent, dispatcher } = makeRecordingDispatcher()

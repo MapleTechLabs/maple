@@ -41,7 +41,10 @@ import { toCamelKeys } from "@/routes/v2/wire-keys"
 import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import { timestampMs } from "@maple/backend-platform/time"
 import * as Policy from "@maple/domain/policy"
-import { StatusPagePublisher } from "@maple/backend-alerting/status-pages/StatusPagePublisher"
+import {
+	StatusPagePublisher,
+	type StatusPagePublishResult,
+} from "@maple/backend-alerting/status-pages/StatusPagePublisher"
 import {
 	StatusPageSnapshotBuilder,
 	toStatusPageDraft,
@@ -57,6 +60,10 @@ import { cleanDeletedPageEdge } from "@maple/backend-alerting/status-pages/edge-
 // the whole org. The page password and visibility decide who can read the page, so they need
 // `status_pages:access` as well; engineers hold both. The break-glass token is a credential and
 // stays admin-only. Incidents stay open to any writer, so responders can post.
+
+/** What a publish came to: a page another publish still owns goes out with the next sweep. */
+const publishOutcome = (result: StatusPagePublishResult): "queued" | "published" | "unchanged" =>
+	result.queued ? "queued" : result.written ? "published" : "unchanged"
 
 export const toV2StatusPage = (page: StatusPageRecord): V2StatusPage => ({
 	id: page.id,
@@ -315,7 +322,7 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 						? { outcome: "queued" as const, revision: created.revision }
 						: yield* publisher.value.publish(created.id).pipe(
 								Effect.map((result) => ({
-									outcome: result.written ? ("published" as const) : ("unchanged" as const),
+									outcome: publishOutcome(result),
 									revision: result.revision,
 								})),
 								Effect.catch((error) =>
@@ -400,7 +407,7 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 						? { outcome: "queued" as const, revision: page.revision }
 						: yield* publisher.value.publish(page.id).pipe(
 								Effect.map((result) => ({
-									outcome: result.written ? ("published" as const) : ("unchanged" as const),
+									outcome: publishOutcome(result),
 									revision: result.revision,
 								})),
 								Effect.catchTags({

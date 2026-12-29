@@ -4,7 +4,7 @@
  * - `repairLatePages` (tick-head scan for unanswered late pages)
  * - `stalePages` and `resolveClosesNewerPage`
  */
-import type { AlertPersistenceError } from "@maple/domain/http"
+import { type AlertPersistenceError, EscalationChainId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertDeliveryEvents,
@@ -21,8 +21,20 @@ import {
 	lateResolveDeliveryEventRow,
 } from "@maple/backend-notifications/alert-delivery-rows"
 import type { AlertDestinationDeliveryApi } from "@maple/backend-notifications/AlertDestinationDelivery"
-import { Array as Arr, Duration, Effect, Metric, Number as Num, Option, Predicate, Ref, Result } from "effect"
+import {
+	Array as Arr,
+	Duration,
+	Effect,
+	Metric,
+	Number as Num,
+	Option,
+	Predicate,
+	Ref,
+	Result,
+	Schema,
+} from "effect"
 import { DELIVERY_LEASE_TTL_MS } from "./alert-delivery-leases"
+import { selectChainsAbove } from "./alert-escalation-runs"
 import {
 	decodeAlertComparatorSync,
 	decodeAlertIncidentIdSync,
@@ -40,6 +52,12 @@ const STALE_PAGE_MESSAGE = "Not sent: the incident resolved before this page wen
 const STALE_STEP_RESOLVED_MESSAGE = "Not sent: the incident resolved before this escalation step went out"
 const STALE_STEP_ACKNOWLEDGED_MESSAGE =
 	"Not sent: the incident was acknowledged before this escalation step went out"
+const STALE_STEP_DEESCALATED_MESSAGE =
+	"Not sent: the incident dropped to a lower severity before this escalation step went out"
+
+const decodeStepPayload = Schema.decodeUnknownOption(
+	Schema.Struct({ escalation: Schema.Struct({ chainId: EscalationChainId }) }),
+)
 
 /** How far back the late-page repair looks, and how many it repairs per tick. */
 const LATE_PAGE_REPAIR_WINDOW_MS = Duration.toMillis(Duration.days(1))
@@ -417,7 +435,8 @@ export const makeLatePageOps = (options: {
 
 	/**
 	 * The pages among `rows` that must no longer go out, with why: a trigger or reminder whose
-	 * incident resolved (or is gone), and an escalation step whose incident was acknowledged.
+	 * incident resolved (or is gone), and an escalation step whose incident was acknowledged or
+	 * dropped below the tier that started its chain.
 	 * Read now, not from the claim batch, which can be a drain old.
 	 */
 	const stalePages = Effect.fn("AlertsService.stalePages")(function* (
@@ -439,10 +458,20 @@ export const makeLatePageOps = (options: {
 		const incidents = yield* dbExecute((db) =>
 			db.run(
 				PG.from(AlertIncidents)
-					.select("id", "orgId", "status", "acknowledgedAt")
+					.select("id", "orgId", "status", "acknowledgedAt", "severity", "flowId")
 					.where(($) => [$.orgId.in_(...orgIds), $.id.in_(...incidentIds)]),
 			),
 		)
+		const stepped = Arr.filter(incidents, (incident) =>
+			Arr.some(
+				pages,
+				(row) =>
+					row.incidentId === incident.id && Predicate.hasProperty(row.payloadJson, "escalation"),
+			),
+		)
+		const chainsAbove = Arr.isReadonlyArrayNonEmpty(stepped)
+			? yield* dbExecute((db) => selectChainsAbove(db, stepped))
+			: []
 		const byKey = new Map(
 			Arr.map(incidents, (incident) => [`${incident.orgId}:${incident.id}`, incident]),
 		)
@@ -453,9 +482,14 @@ export const makeLatePageOps = (options: {
 			if (incident === undefined || incident.status !== "open") {
 				return [[row.id, isStep ? STALE_STEP_RESOLVED_MESSAGE : STALE_PAGE_MESSAGE]]
 			}
-			return isStep && incident.acknowledgedAt !== null
-				? [[row.id, STALE_STEP_ACKNOWLEDGED_MESSAGE]]
-				: []
+			if (isStep && incident.acknowledgedAt !== null) return [[row.id, STALE_STEP_ACKNOWLEDGED_MESSAGE]]
+			const isDeescalated = Option.exists(decodeStepPayload(row.payloadJson), ({ escalation }) =>
+				Arr.some(
+					chainsAbove,
+					(run) => run.incidentId === incident.id && run.chainId === escalation.chainId,
+				),
+			)
+			return isDeescalated ? [[row.id, STALE_STEP_DEESCALATED_MESSAGE]] : []
 		}
 		return new Map<string, string>(Arr.flatMap(pages, reasonOf))
 	})
