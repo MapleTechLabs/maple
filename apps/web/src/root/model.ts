@@ -101,8 +101,8 @@ export const RootModel = Schema.Struct({
 	isShortcutsOpen: Schema.Boolean,
 	isConnectOpen: Schema.Boolean,
 	isSupportChannelOpen: Schema.Boolean,
-	/** Where a link or Back would go while the root asks about unsaved edits; else `null`. */
-	heldUrl: Schema.NullOr(Schema.String),
+	/** Where a link, Back or Forward (popped) would go while the root asks about unsaved edits. */
+	heldUrl: Schema.NullOr(Schema.Struct({ href: Schema.String, isPopped: Schema.Boolean })),
 	/** Links under the pointer or focus, waiting out the preload delay. */
 	preload: PreloadState,
 })

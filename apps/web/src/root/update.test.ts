@@ -207,14 +207,18 @@ test("native root: page reports", () => {
 			entries,
 		).model
 		const asked = update(prompting, link, entries)
-		expect.soft(asked.model.heldUrl).toBe("/logs")
+		expect.soft(asked.model.heldUrl?.href).toBe("/logs")
 		expect.soft(namesOf(asked.commands)).toEqual([])
 		const back = update(prompting, RootMessage.PoppedUrl({ href: "http://app.test/logs" }), entries)
-		expect.soft(back.model.heldUrl).toBe("http://app.test/logs")
+		expect.soft(back.model.heldUrl?.href).toBe("http://app.test/logs")
 		expect.soft(namesOf(back.commands)).toEqual(["RestoreUrl"])
+		// Leaving after Back goes back; a push would put the form behind the page it leads to.
+		const popped = update(back.model, RootMessage.ConfirmedLeavePage(), entries)
+		expect.soft(popped.model.page?.isBlocking).toBe(false)
+		expect.soft(namesOf(popped.commands)).toEqual(["ResumePop"])
 		const stayed = update(asked.model, RootMessage.StayedOnPage(), entries).model
 		expect.soft(stayed.heldUrl).toBeNull()
-		expect.soft(update(stayed, link, entries).model.heldUrl).toBe("/logs")
+		expect.soft(update(stayed, link, entries).model.heldUrl?.href).toBe("/logs")
 		const left = update(asked.model, RootMessage.ConfirmedLeavePage(), entries)
 		expect.soft(left.model.heldUrl).toBeNull()
 		expect.soft(left.model.page?.isBlocking).toBe(false)

@@ -87,12 +87,12 @@ const isLeavingEdits = (page: OpenedPage, href: string, entries: ReadonlyArray<P
 		))
 
 /** Holds a navigation: the root asks when the page gave it the words, else the page does. */
-const held = (model: RootModel, page: OpenedPage, url: string): Step =>
+const held = (model: RootModel, page: OpenedPage, url: string, isPopped: boolean): Step =>
 	page.leavePrompt === null
 		? stay(model, [
 				run("HoldNavigation", publishToPage(page.islandKey, { _tag: "BlockedNavigation", url })),
 			])
-		: stay({ ...model, heldUrl: url })
+		: stay({ ...model, heldUrl: { href: url, isPopped } })
 
 /** The identity the model names; `undefined` before Clerk's first answer. */
 const sessionIdentityOf = (model: RootModel): SessionIdentity | null | undefined =>
@@ -380,14 +380,14 @@ export const update = (model: RootModel, message: RootMessage, entries: Readonly
 			if (page !== null && isLeavingEdits(page, message.href, entries))
 				return andThen(
 					stay(model, [run("RestoreUrl", navigateUrlBack(hrefOf(model.route)))]),
-					(next) => held(next, page, message.href),
+					(next) => held(next, page, message.href, true),
 				)
 			return changedUrl(model, message.href, entries)
 		}
 		case "ClickedInternalLink": {
 			const page = model.page
 			return page !== null && isLeavingEdits(page, message.href, entries)
-				? held(model, page, message.href)
+				? held(model, page, message.href, false)
 				: navigateTo(model, message.href, false, entries)
 		}
 		case "SucceededCheckSession":
@@ -509,7 +509,10 @@ export const update = (model: RootModel, message: RootMessage, entries: Readonly
 				heldUrl: null,
 				page: page === null ? null : { ...page, isBlocking: false },
 			}
-			return heldUrl === null ? stay(left) : navigateTo(left, heldUrl, false, entries)
+			if (heldUrl === null) return stay(left)
+			return heldUrl.isPopped
+				? stay(left, [run("ResumePop", resumePop)])
+				: navigateTo(left, heldUrl.href, false, entries)
 		}
 		case "ChangedConnectOpen":
 			return stay({ ...model, isConnectOpen: message.isOpen })
@@ -572,6 +575,12 @@ const waitPreloadDelay = (href: string, version: number, isImmediate: boolean) =
 			RootMessage.ElapsedPreloadDelay({ href, version, nowMs }),
 		),
 	)
+
+/** Goes to the entry a held Back or Forward was for: `RestoreUrl` pushed the page right after it. */
+const resumePop = Effect.sync(() => {
+	window.history.back()
+	return RootMessage.Completed()
+})
 
 /** Puts the URL back without re-entering the route (a held Back). */
 const navigateUrlBack = (href: string) =>
