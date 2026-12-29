@@ -3,6 +3,7 @@
  * framing, over the pricing cards. The root draws it outside the shell (its splash until the customer
  * is known).
  */
+import { APP } from "@/app"
 import { Component, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { TRIAL_DURATION_DAYS, TRIAL_SIGNAL_GB } from "@maple/domain/billing"
@@ -15,7 +16,14 @@ import { Schema } from "effect"
 import { AppRoute } from "../../../route/app-route"
 import { hrefOf } from "../../../route/routers"
 import { ListBillingPlans } from "../../../queries/settings-billing"
-import { AttachOnboardingPlan, OpenCheckout, RefreshCatalogPlans, TrackCheckout } from "../pricing/messages"
+import {
+	AttachOnboardingPlan,
+	type Offer,
+	offerOf,
+	OpenCheckout,
+	RefreshCatalogPlans,
+	TrackCheckout,
+} from "../pricing/messages"
 import { PricingCards } from "../pricing/PricingCards"
 
 export const SelectPlanProps = Schema.Struct({
@@ -31,9 +39,24 @@ export const SelectPlanProps = Schema.Struct({
 })
 export type SelectPlanProps = typeof SelectPlanProps.Type
 
-const PlanHeading = <M>(h: Html.H<M>, isReactivating: boolean) =>
+const HEADING = {
+	Trial: {
+		title: "Start your free trial",
+		lede: `Try Maple free for ${TRIAL_DURATION_DAYS} days, no credit card needed. ${TRIAL_SIGNAL_GB} GB each of logs, traces and metrics included.`,
+	},
+	Checkout: {
+		title: `Get started with ${APP.name}`,
+		lede: "Choose a plan to continue to checkout. Cancel anytime.",
+	},
+	Subscribe: {
+		title: "Pick up where you left off",
+		lede: "Your data is still here. Choose a plan to start ingesting again. Cancel anytime.",
+	},
+} satisfies Record<Offer, { readonly title: string; readonly lede: string }>
+
+const PlanHeading = <M>(h: Html.H<M>, offer: Offer) =>
 	VStack(h, { align: "center", className: "text-center" }).children(
-		!isReactivating &&
+		offer === "Trial" &&
 			Badge(h, {
 				variant: "live-outline",
 				pill: true,
@@ -46,25 +69,17 @@ const PlanHeading = <M>(h: Html.H<M>, isReactivating: boolean) =>
 				"-day free trial",
 			),
 		Heading(h, { level: 1, variant: "display", className: "text-balance" }).children(
-			isReactivating ? "Pick up where you left off" : "Start your free trial",
+			HEADING[offer].title,
 		),
 		h.p
 			.class(
 				"font-display text-muted-foreground mt-4 text-sm md:text-base leading-relaxed max-w-lg mx-auto [text-wrap:balance]",
 			)
-			.children(
-				isReactivating
-					? "Your data is still here. Choose a plan to start ingesting again. Cancel anytime."
-					: `Try Maple free for ${TRIAL_DURATION_DAYS} days, no credit card needed. ${TRIAL_SIGNAL_GB} GB each of logs, traces and metrics included.`,
-			),
+			.children(HEADING[offer].lede),
 	)
 
 /** The backdrop grid and glow, the heading, and `cards` below it. */
-export const SelectPlanView = <M, R = never>(
-	h: Html.H<M>,
-	isReactivating: boolean,
-	cards: View.Content<M, R>,
-) =>
+export const SelectPlanView = <M, R = never>(h: Html.H<M>, offer: Offer, cards: View.Content<M, R>) =>
 	h.main
 		.class(
 			"relative min-h-dvh overflow-hidden bg-background flex flex-col items-center justify-center py-12",
@@ -88,7 +103,7 @@ export const SelectPlanView = <M, R = never>(
 			VStack(h, {
 				as: "section",
 				className: "relative mx-auto w-full max-w-5xl gap-10 px-6 md:px-8 z-10",
-			}).children(PlanHeading(h, isReactivating), h.div.class("mt-4").children(cards)),
+			}).children(PlanHeading(h, offer), h.div.class("mt-4").children(cards)),
 		)
 
 /** This page's URL without the checkout marker. */
@@ -109,12 +124,12 @@ export const SelectPlanPageNoDeps = SelectPlanDef.make({
 	view: (h) =>
 		SelectPlanView(
 			h,
-			h.props.isReactivating,
+			offerOf(h.props.isReactivating),
 			PricingCards(h, {
 				props: {
 					orgId: h.props.orgId,
-					// An org that never held a plan gets the no-card trial here too.
-					offer: h.props.isReactivating ? "Subscribe" : "Trial",
+					// An org that never held a plan gets the app's no-card trial here too.
+					offer: offerOf(h.props.isReactivating),
 					isCheckoutReturn: h.props.isCheckoutReturn,
 					isPlanActive: h.props.isPlanActive,
 					clearCheckoutUrl: clearCheckoutUrlOf(h.props.redirectUrl),

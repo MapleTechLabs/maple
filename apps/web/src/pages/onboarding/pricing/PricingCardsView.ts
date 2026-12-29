@@ -1,4 +1,5 @@
 /** Onboarding's pricing cards: skeletons while the catalog loads, its error row, or the plan grid. */
+import { APP } from "@/app"
 import type { Html } from "effect/ui/html"
 import { TRIAL_DURATION_DAYS, TRIAL_PLAN_ID, TRIAL_SIGNAL_GB } from "@maple/domain/billing"
 import type { CatalogPlan } from "@maple/domain/http"
@@ -7,6 +8,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Card, CardDescription, CardFooter, CardHeader, CardPanel, CardTitle } from "@maple/views/kit/Card"
 import { Badge, SubtleSeparator } from "@maple/views/kit/Display"
+import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
@@ -16,8 +18,8 @@ import { Spinner } from "@maple/views/kit/Spinner"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { eyebrowVariants } from "@maple/views/kit/eyebrow.helpers"
-import { Number as Num, Array as Arr } from "effect"
-import { getPlanDescription, getPlanFeatures } from "../../../kit/billing/plans"
+import { Array as Arr, Number as Num } from "effect"
+import { getPlanDescription, getPlanFeatures, type PlanFeature } from "../../../kit/billing/plans"
 import { ENTERPRISE_CONTACT_URL } from "../model/pricing-cards"
 import {
 	ENTERPRISE_DATA_FEATURES,
@@ -29,6 +31,7 @@ import {
 	getPlanSlug,
 	getScenario,
 	PLATFORM_FEATURE_ICONS,
+	plansOfProduct,
 } from "../model/pricing-plans"
 import { ComplianceLine } from "../../../kit/ComplianceLine"
 import { type Offer, PricingMessage, type PricingModel } from "./messages"
@@ -91,11 +94,11 @@ const DataIncluded = (h: H, rows: ReadonlyArray<FeatureRow>, isDetailed: boolean
 		h.div.class("space-y-2.5").children(Arr.map(rows, (row) => DataRow(h, row, isDetailed))),
 	)
 
-const PlatformFeatures = (h: H, slug: string) =>
+const PlatformFeatures = (h: H, planFeatures: ReadonlyArray<PlanFeature>) =>
 	h.div.children(
 		Eyebrow(h, { className: "mb-3", as: "div" }, ["Platform features"]),
 		h.div.class("space-y-2.5").children(
-			Arr.map(getPlanFeatures(slug), (feature) =>
+			Arr.map(planFeatures, (feature) =>
 				HStack(h, { gap: "2.5", align: "start", className: "text-sm" }).children(
 					Icon(h, PLATFORM_FEATURE_ICONS.get(feature.icon) ?? "CircleCheckIcon", {
 						className: "text-foreground-subtle size-4 shrink-0 mt-0.5",
@@ -125,6 +128,7 @@ const PlanCard = (h: H, plan: CatalogPlan, loadingPlanId: string | null, offer: 
 	const isActive = scenario === "active"
 	const isUpgrade = !isActive && scenario === "upgrade"
 	const isTrialOffer = offer === "Trial" && scenario === "new"
+	const isFeatured = isTrialOffer || (offer === "Checkout" && scenario === "new")
 	const { price, interval } = getPlanPrice(plan)
 	const features = getFeatureRows(plan)
 	const config = getButtonConfig(plan)
@@ -135,7 +139,7 @@ const PlanCard = (h: H, plan: CatalogPlan, loadingPlanId: string | null, offer: 
 		cn(
 			"flex flex-col",
 			isActive && "bg-surface-strong",
-			(isUpgrade || isTrialOffer) && "bg-surface-sunken ring-1 ring-primary-a3",
+			(isUpgrade || isFeatured) && "bg-surface-sunken ring-1 ring-primary-a3",
 		),
 	).children(
 		CardHeader(h).children(
@@ -153,13 +157,13 @@ const PlanCard = (h: H, plan: CatalogPlan, loadingPlanId: string | null, offer: 
 		CardPanel(h, CARD_PANEL_CLASS).children(
 			features.length > 0 && DataIncluded(h, features, true),
 			SubtleSeparator(h, "horizontal"),
-			PlatformFeatures(h, getPlanSlug(plan)),
+			PlatformFeatures(h, APP.plans.features ?? getPlanFeatures(getPlanSlug(plan))),
 		),
 		CardFooter(h, CARD_FOOTER_CLASS).children(
 			Button(
 				h,
 				{
-					variant: isTrialOffer ? "default" : config.variant,
+					variant: isFeatured ? "default" : config.variant,
 					isLoading: loadingPlanId === attachPlanId,
 					isDisabled: config.isDisabled,
 					className: CARD_ACTION_CLASS,
@@ -193,7 +197,7 @@ const EnterpriseCard = (h: H) =>
 		CardPanel(h, CARD_PANEL_CLASS).children(
 			DataIncluded(h, ENTERPRISE_DATA_FEATURES, false),
 			SubtleSeparator(h, "horizontal"),
-			PlatformFeatures(h, "enterprise"),
+			PlatformFeatures(h, getPlanFeatures("enterprise")),
 		),
 		CardFooter(h, CARD_FOOTER_CLASS).children(
 			// A real link: a tab opened from a Command can be blocked, and the page cannot tell.
@@ -209,26 +213,31 @@ const EnterpriseCard = (h: H) =>
 		),
 	)
 
-/** The plans offered, then Enterprise as a peer card. */
+/** One card keeps a card's width instead of the page's. */
+const gridClass = (totalCards: number): string =>
+	cn(
+		"grid grid-cols-1 gap-4",
+		totalCards === 1 && "mx-auto w-full max-w-md",
+		totalCards === 2 && "sm:grid-cols-2",
+		totalCards >= 3 && "sm:grid-cols-2 lg:grid-cols-3",
+	)
+
+/** The plans offered, then Enterprise as a peer card where the app sells it. */
 export const PlanCards = (
 	h: H,
 	plans: ReadonlyArray<CatalogPlan>,
 	loadingPlanId: string | null,
 	offer: Offer,
 ) => {
-	const totalCards = Num.increment(plans.length)
-	return h.div
-		.class(
-			cn(
-				"grid grid-cols-1 gap-4",
-				totalCards === 2 && "sm:grid-cols-2",
-				totalCards >= 3 && "sm:grid-cols-2 lg:grid-cols-3",
-			),
+	const { hasEnterprise } = APP.plans
+	if (plans.length === 0 && !hasEnterprise)
+		return EmptyMessage(h, { bordered: true, prose: true, className: "mx-auto max-w-md" }).children(
+			"No plan is open for sign-up right now. Reload in a few minutes, or contact support if it stays this way.",
 		)
-		.children(
-			Arr.map(plans, (plan) => PlanCard(h, plan, loadingPlanId, offer)),
-			EnterpriseCard(h),
-		)
+	return h.div.class(gridClass(hasEnterprise ? Num.increment(plans.length) : plans.length)).children(
+		Arr.map(plans, (plan) => PlanCard(h, plan, loadingPlanId, offer)),
+		hasEnterprise && EnterpriseCard(h),
+	)
 }
 
 /** Back from Stripe, before Autumn has the plan; the offer is withheld. */
@@ -259,15 +268,17 @@ const CheckoutTimedOut = (h: H) =>
 			".",
 		)
 
-const LoadingGrid = (h: H) =>
-	h.div.class("grid grid-cols-1 gap-4 sm:grid-cols-2").children(LoadingCard(h), LoadingCard(h))
+const LoadingGrid = (h: H) => {
+	const count = APP.plans.hasEnterprise ? 2 : 1
+	return h.div.class(gridClass(count)).children(Arr.makeBy(count, () => LoadingCard(h)))
+}
 
 const PlansGrid = (h: H, plans: ReadonlyArray<CatalogPlan>, model: PricingModel, offer: Offer) =>
 	h.div.class("space-y-6").children(
 		model.checkoutReturn === "TimedOut" && CheckoutTimedOut(h),
 		PlanCards(
 			h,
-			Arr.filter(plans, (plan) => !plan.addOn && !plan.autoEnable),
+			Arr.filter(plansOfProduct(plans, APP.plans.productId), (plan) => !plan.addOn && !plan.autoEnable),
 			model.loadingPlanId,
 			offer,
 		),

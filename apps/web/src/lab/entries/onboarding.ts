@@ -1,6 +1,7 @@
 import { Array as Arr, Record as Rec, Schema } from "effect"
 import { createOrgFixturePage } from "../../pages/onboarding/create-org/fixtures"
 import { type QuickStartFixture, quickStartFixturePage } from "../../pages/onboarding/quick-start/fixtures"
+import { offerOf } from "../../pages/onboarding/pricing/messages"
 import type { QuickStartProps } from "../../pages/onboarding/quick-start/model"
 import {
 	DEFAULT_QUICK_START_STATE,
@@ -27,7 +28,7 @@ const PROPS: QuickStartProps = {
 	needsRegion: false,
 	hasPlan: true,
 	isPlanActive: true,
-	offer: "Trial",
+	offer: offerOf(false),
 	trialEndsAt: Date.UTC(2027, 0, 5, 12),
 	canManageBilling: true,
 	isCheckoutReturn: false,

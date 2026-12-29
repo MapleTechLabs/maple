@@ -9,6 +9,7 @@ import {
 	ENTERPRISE_SSO_FEATURE_ID,
 	OPENROUTER_BYOK_ADDON_ID,
 	OPENROUTER_BYOK_FEATURE_ID,
+	SECURITY_PRODUCT_FEATURE_ID,
 	TRIAL_DURATION_DAYS,
 	TRIAL_PLAN_ID,
 	TRIAL_SIGNAL_GB,
@@ -148,6 +149,14 @@ export const enterpriseSso = feature({
 export const enterpriseScim = feature({
 	id: ENTERPRISE_SCIM_FEATURE_ID,
 	name: "SCIM provisioning",
+	type: "boolean",
+})
+
+// Marks a plan as selling the security product on its own. No plan here carries it: another product's
+// config re-exports this one and adds its plan (docs/infra.md, "Products besides Maple").
+export const securityProduct = feature({
+	id: SECURITY_PRODUCT_FEATURE_ID,
+	name: "Security product",
 	type: "boolean",
 })
 

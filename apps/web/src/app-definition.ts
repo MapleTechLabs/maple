@@ -1,7 +1,21 @@
 import type { OrganizationFeatureFlags } from "@maple/domain/organization-feature-flags"
+import type { ProductId } from "@maple/domain/product"
 import type { Option } from "effect"
+import type { PlanFeature } from "./kit/billing/plans"
 import type { NavAudience, NavFlags, NavGroup } from "./root/shell/nav"
 import type { AppRoute, Redirect } from "./route"
+
+/** What an app sells. Its plan cards and billing settings offer only its own product's plans. */
+export interface DashboardPlans {
+	/** The product whose plans it lists, as the API tags them (`CatalogPlan.product`, absent for Maple's). */
+	readonly productId: ProductId
+	/** A new org starts on the no-card trial. Without it, onboarding opens on the plan cards. */
+	readonly hasTrial: boolean
+	/** Whether the Enterprise card sits beside the plans. */
+	readonly hasEnterprise: boolean
+	/** The plan cards' feature lines, in place of Maple's own per plan. */
+	readonly features?: ReadonlyArray<PlanFeature>
+}
 
 /**
  * What makes the dashboard one app: its name, its sidebar, where it sends routes it does not
@@ -23,4 +37,7 @@ export interface DashboardApp {
 	 * side only: the API still checks each org's own access (its flags, or a plan carrying the feature).
 	 */
 	readonly enabledFeatures: Partial<OrganizationFeatureFlags>
+	/** The sidebar lists the Security pages itself, so they draw no menu of their own. */
+	readonly isSecurityInSidebar: boolean
+	readonly plans: DashboardPlans
 }

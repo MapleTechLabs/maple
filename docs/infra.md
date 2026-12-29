@@ -646,6 +646,10 @@ callbacks started there return to it, and catalog plans in `planIds` carry `prod
 A product only picks links and names: access to the security product stays with
 `SecurityProductAccess` (the rollout flag or a plan with the `security_product` feature).
 
+`atmn push` deletes or archives plans missing from the pushed config. A product's plan lives in its
+own repo, in a config that re-exports `apps/api/autumn.config.ts` and adds the plan. Once such a plan
+is published, push only from that config: a push from this repo would remove it.
+
 A product's app on its own domain signs in as an auth satellite of the production instance: its
 build sets `VITE_CLERK_SATELLITE_DOMAIN` and the primary's absolute sign-in and sign-up URLs, and
 the satellite domain plus its `clerk.<domain>` CNAME are added in the auth provider's dashboard.
