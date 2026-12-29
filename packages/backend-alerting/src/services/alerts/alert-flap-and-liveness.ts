@@ -15,7 +15,7 @@ import {
 	type AlertIncidentRow,
 } from "@maple/db/tables"
 import type { makeDbExecute } from "@maple/backend-platform/db-execute"
-import { Array as Arr, Effect, Number as Num } from "effect"
+import { Array as Arr, Effect, Number as Num, String as Str } from "effect"
 import type { AlertRuleClaimsApi } from "./alert-rule-claims"
 import type { NormalizedRule, StoredAlertRuleRow } from "./AlertRuleModel"
 import {
@@ -112,7 +112,7 @@ export const applyFlapSuppression = Effect.fnUntraced(function* (input: {
 			: yield* dbExecute((db) =>
 					db.run(
 						PG.from(AlertDeliveryEvents)
-							.select("status")
+							.select("status", "providerMessage")
 							.where(($) => [
 								$.orgId.eq(row.orgId),
 								$.incidentId.eq(priorNotified.id),
@@ -120,8 +120,12 @@ export const applyFlapSuppression = Effect.fnUntraced(function* (input: {
 							]),
 					),
 				)
-	// Only `success` was heard: a `skipped` page posted nothing.
-	const isUnheard = !Arr.some(priorPages, (page) => page.status === "success")
+	// Only `success` was heard. Rows from before `skipped` existed say so in the message instead;
+	// that check goes once they are backfilled.
+	const isUnheard = !Arr.some(
+		priorPages,
+		(page) => page.status === "success" && !Str.startsWith("Skipped:")(page.providerMessage ?? ""),
+	)
 	// A chain that pages people leaves no delivery row: its pages are read too.
 	const priorPeoplePaged =
 		priorNotified === null || !isUnheard
