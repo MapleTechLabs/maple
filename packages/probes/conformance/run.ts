@@ -95,7 +95,7 @@ async function start(
 		urls: new Set<string>(),
 		keys: new Set<unknown>(),
 		reports: [] as Report[],
-		malformed: [] as string[],
+		unexpected: [] as string[],
 	}
 	let bodies = ""
 	let answer = options.answer ?? idle(0)
@@ -114,11 +114,15 @@ async function start(
 				if (request.url === "/v2/probe_reports") {
 					const report = parseReport(body)
 					if (report) seen.reports.push(report)
-					else seen.malformed.push(body)
+					else seen.unexpected.push(body)
 				}
 				json({ received_at_ms: Date.now() }, reportStatus)(request, response)
 			})
 			return
+		}
+		if (request.method !== "GET") {
+			seen.unexpected.push(`${request.method} ${request.url}`)
+			return fails(405)(request, response)
 		}
 		seen.polls++
 		seen.urls.add(request.url ?? "")
@@ -202,7 +206,6 @@ const cases = {
 		assert.deepEqual(others, [])
 		const { pathname, searchParams } = new URL(url, "http://maple")
 		assert.equal(pathname, "/v2/probes/config")
-		assert.ok([...run.seen.kinds].every((kind) => kind === "GET" || kind.startsWith("POST ")))
 		assert.deepEqual(Object.fromEntries(searchParams), { service: SERVICE, environment: ENVIRONMENT })
 		assert.deepEqual([...run.seen.keys], [`Bearer ${KEY}`])
 	},
@@ -434,7 +437,7 @@ const against = (options: Parameters<typeof start>[1], test: (run: Run) => Promi
 	} finally {
 		await run.close()
 		// Last, so it also explains a case that timed out waiting for a report.
-		assert.deepEqual(run.seen.malformed, [], "The SDK sent something that is not a report for its scope")
+		assert.deepEqual(run.seen.unexpected, [], "The SDK sent a wrong method or report")
 	}
 }
 
