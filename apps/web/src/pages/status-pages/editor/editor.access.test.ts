@@ -95,6 +95,16 @@ describe("who can view", () => {
 		expect.soft(s.subscriptions).toContain("blocking:false")
 	})
 
+	it("leaving during a save asks only about what was typed since", () => {
+		const s = served()
+			.send(Msg.ChangedSetting({ field: "slug", value: "sent" }))
+			.send(Msg.ClickedSaveSettings())
+			.keepPending(SaveEditorSettings)
+		expect(s.subscriptions).toContain("blocking:false")
+		s.send(Msg.ChangedSetting({ field: "slug", value: "typed-since" }))
+		expect(s.subscriptions).toContain("blocking:true")
+	})
+
 	it("a taken address is the one that was sent, not one typed since", () => {
 		const s = served()
 			.send(Msg.ChangedSetting({ field: "slug", value: "taken" }))

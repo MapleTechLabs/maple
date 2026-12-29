@@ -87,7 +87,7 @@ export const unsavedComponent = (c: Ctx): Option.Option<V2StatusPageComponent> =
 	)
 
 /** Unsaved edits that leaving would lose: not the form a save in flight is sending. */
-const editsAtRisk = (c: Ctx): Option.Option<V2StatusPageComponent> =>
+export const editsAtRisk = (c: Ctx): Option.Option<V2StatusPageComponent> =>
 	Option.filter(
 		unsavedComponent(c),
 		() =>

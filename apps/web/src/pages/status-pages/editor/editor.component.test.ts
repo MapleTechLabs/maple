@@ -7,7 +7,7 @@ import { component, componentId } from "../model/shared/test-pages"
 
 import { groupPickerItems, groupPickerValue, groupsOf } from "../shared/GroupPicker"
 
-import { DeleteEditorComponent } from "./commands-writes"
+import { DeleteEditorComponent, SaveEditorComponent } from "./commands-writes"
 import {
 	argsOf,
 	countOf,
@@ -60,6 +60,16 @@ describe("a component under Settings > Monitors", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
+	})
+
+	it("leaving the page during a save asks only about what was typed since", () => {
+		const s = selected(2)
+			.send(Msg.ChangedComponentField({ field: "name", value: "Payments" }))
+			.send(Msg.ClickedSaveMonitors())
+			.keepPending(SaveEditorComponent)
+		expect(s.subscriptions).toContain("blocking:false")
+		s.send(Msg.ChangedComponentField({ field: "name", value: "Payments API" }))
+		expect(s.subscriptions).toContain("blocking:true")
 	})
 
 	it("Escape closes the panel, and with unsaved edits asks first", () => {

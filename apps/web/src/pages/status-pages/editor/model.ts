@@ -180,6 +180,8 @@ export const EditorModel = Schema.Struct({
 	/** Bumped by each upload, link, removal and discard: a file read that finishes later is dropped. */
 	brandingRead: Schema.Number,
 	isSavingSettings: Schema.Boolean,
+	/** The form the last settings save sent: edits typed since are not in it. */
+	sentSettings: Schema.NullOr(SettingsForm),
 	/** Basic settings' Save: Who can view saves once the fields have. */
 	savesAccessNext: Schema.Boolean,
 	settingsFailure: Schema.NullOr(LoadFailure),
@@ -270,6 +272,7 @@ export const editorInitial = (publicBaseUrl: string): EditorModel => ({
 	brandingLink: "",
 	brandingRead: 0,
 	isSavingSettings: false,
+	sentSettings: null,
 	savesAccessNext: false,
 	settingsFailure: null,
 	takenSlug: null,
