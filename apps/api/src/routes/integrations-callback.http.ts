@@ -4,6 +4,7 @@ import {
 	type OAuthReturnFlow,
 	validateIntegrationReturnPath,
 } from "@maple/domain/http"
+import { escapeHtml } from "@maple/strings"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Env } from "@maple/backend-platform/Env"
 import { callbackDashboardBaseUrl } from "@maple/backend-platform/app-origins"
@@ -23,17 +24,6 @@ const CLOUDFLARE_MESSAGE_TYPE = "maple:integration:cloudflare"
 const PLANETSCALE_MESSAGE_TYPE = "maple:integration:planetscale"
 const SUPABASE_MESSAGE_TYPE = "maple:integration:supabase"
 const GOOGLE_SEARCH_CONSOLE_MESSAGE_TYPE = "maple:integration:google-search-console"
-
-const escapeHtml = (value: string) =>
-	Str.replace(
-		/'/g,
-		"&#39;",
-	)(
-		Str.replace(
-			/"/g,
-			"&quot;",
-		)(Str.replace(/>/g, "&gt;")(Str.replace(/</g, "&lt;")(Str.replace(/&/g, "&amp;")(value)))),
-	)
 
 // JSON.stringify does not escape `<` or `>`, so a payload value of
 // `</script><script>alert(1)</script>` would terminate the inline script

@@ -13,7 +13,7 @@ import {
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
 import { OrgId, UserId, WarehouseUpstreamError } from "@maple/domain/http"
-import { SearchConsoleSiteUrl } from "@maple/primitives"
+import { SearchConsoleSiteId, SearchConsoleSiteUrl } from "@maple/primitives"
 import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import {
 	cleanupTestDbs,
@@ -289,10 +289,24 @@ const harness = (options: FakeGoogleOptions = {}) => {
 			["org_a", SITE],
 		),
 	)
+	/** One scheduled import of the property, as its cluster entity runs it. */
+	const poll = Effect.promise(() =>
+		queryFirstRow<{ id: string }>(
+			testDb,
+			"SELECT id FROM search_console_sites WHERE org_id = $1 AND site_url = $2",
+			["org_a", SITE],
+		),
+	).pipe(
+		Effect.flatMap((row) =>
+			SearchConsoleImportService.use((service) =>
+				service.importSiteById(orgA, Schema.decodeUnknownSync(SearchConsoleSiteId)(row?.id)),
+			),
+		),
+	)
 	const writtenRows = () => Arr.flatMap(writes, (write) => write.rows)
 	/** Google's rows only, without the completion markers. */
 	const dataRows = () => Arr.filter(writtenRows(), (row) => row.SearchType === "web")
-	return { layer, google, writes, writtenRows, dataRows, sql, siteState, nextAttemptOf, backoffOf }
+	return { layer, google, writes, writtenRows, dataRows, sql, siteState, nextAttemptOf, backoffOf, poll }
 }
 
 /** Connect Google at NOW and enable the one property. */
@@ -303,8 +317,6 @@ const connectSite = Effect.gen(function* () {
 	yield* google.completeConnect("code", state, { orgId: orgA, userId: userA })
 	yield* (yield* SearchConsoleService).saveSites(orgA, [Schema.decodeSync(SearchConsoleSiteUrl)(SITE)])
 })
-
-const poll = SearchConsoleImportService.use((service) => service.pollAllSites)
 
 /** Fork `effect`, wait until a hanging Search Analytics request is in flight, then interrupt it. */
 const killWhenHung = <A, E, R>(
@@ -328,15 +340,11 @@ describe("SearchConsoleImportService", () => {
 					yield* h.sql("UPDATE search_console_sites SET lease_until = to_timestamp($1 / 1000.0)", [
 						NOW + 10 * 60_000,
 					])
-					const held = yield* poll
-					assert.deepStrictEqual([held.due, h.google.queries.length], [0, 0])
+					yield* h.poll
+					assert.strictEqual(h.google.queries.length, 0)
 
 					yield* h.sql("UPDATE search_console_sites SET lease_until = NULL")
-					const ticks = yield* Effect.all([poll, poll], { concurrency: "unbounded" })
-					assert.strictEqual(
-						Arr.reduce(ticks, 0, (sum, tick) => sum + tick.imported),
-						1,
-					)
+					yield* Effect.all([h.poll, h.poll], { concurrency: "unbounded" })
 					assert.strictEqual(h.google.queries.length, 14 * 3)
 				}).pipe(Effect.provide(h.layer))
 			}
@@ -348,8 +356,8 @@ describe("SearchConsoleImportService", () => {
 					yield* h.sql("UPDATE oauth_connections SET revoked_at = now() WHERE org_id = $1", [
 						"org_a",
 					])
-					const summary = yield* poll
-					assert.deepStrictEqual([summary.due, h.google.queries.length, h.writes.length], [0, 0, 0])
+					assert.deepStrictEqual(yield* h.poll, { nextAtMs: null })
+					assert.deepStrictEqual([h.google.queries.length, h.writes.length], [0, 0])
 				}).pipe(Effect.provide(h.layer))
 			}
 		}),
@@ -359,15 +367,17 @@ describe("SearchConsoleImportService", () => {
 		const h = harness({ failStatus: 429 })
 		return Effect.gen(function* () {
 			yield* connectSite
-			yield* poll
+			yield* h.poll
 			const state = yield* h.siteState
 			assert.deepStrictEqual(
 				[state?.watermark, state?.error, state?.lease],
 				[null, "Search Console quota exceeded", null],
 			)
 			assert.strictEqual(yield* h.nextAttemptOf(SITE), String(NOW + 25 * 60_000))
+			const before = h.google.queries.length
 			yield* TestClock.adjust("15 minutes")
-			assert.strictEqual((yield* poll).due, 0)
+			assert.deepStrictEqual(yield* h.poll, { nextAtMs: NOW + 25 * 60_000 })
+			assert.strictEqual(h.google.queries.length, before)
 		}).pipe(Effect.provide(h.layer))
 	})
 })
@@ -416,7 +426,9 @@ it.effect("SearchConsoleImportService.importOrg", () =>
 				)
 				// Its lease still holds the property, so a tick cannot import it twice.
 				yield* h.sql("UPDATE search_console_sites SET next_attempt_at = NULL")
-				assert.strictEqual((yield* poll).due, 0)
+				const before = h.google.queries.length
+				yield* h.poll
+				assert.strictEqual(h.google.queries.length, before)
 			}).pipe(Effect.provide(h.layer))
 		}
 		{

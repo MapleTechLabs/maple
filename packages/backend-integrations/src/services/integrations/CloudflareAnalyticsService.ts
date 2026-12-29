@@ -37,7 +37,7 @@ import {
 	IntegrationsNotConnectedError,
 	IntegrationsPersistenceError,
 	IntegrationsRevokedError,
-	OrgId,
+	type OrgId,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { leaseClaimable, leaseStillOurs } from "./lease"
@@ -86,7 +86,6 @@ import {
 import { WORKERS_DATASET } from "./cloudflare-analytics/queries"
 import { anyFeatureOn, disabledDatasets } from "./cloudflare-analytics/features"
 import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
-import { pollFleet } from "./poll-fleet"
 import type { MapleDbError } from "@maple/db/client"
 import { type CloudflareAnalyticsStateRow, ACCOUNT_DATASETS } from "./cloudflare-analytics/datasets"
 import {
@@ -143,7 +142,6 @@ const DATASET_STALE_MS = Num.multiply(30, 60_000)
 
 const GRANT_REVOKED_REASON = "The Cloudflare grant was revoked. Reconnect Cloudflare."
 
-const decodeOrgId = Schema.decodeUnknownSync(OrgId)
 const encodeJsonSync = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 const toPersistenceError = makePersistenceErrorMapper(
@@ -209,22 +207,7 @@ interface PollOrgSummary {
 	readonly failures: ReadonlyArray<DatasetPollFailure>
 }
 
-interface PollAllOrgsSummary {
-	readonly orgs: number
-	readonly rowsIngested: number
-	readonly failures: number
-	readonly skipped: number
-	readonly perOrg: ReadonlyArray<{
-		readonly orgId: OrgId
-		readonly skipped: string | null
-		readonly callsMade: number
-		readonly rowsIngested: number
-		readonly failures: number
-	}>
-}
-
 export interface CloudflareAnalyticsServiceApi {
-	readonly pollAllOrgs: Effect.Effect<PollAllOrgsSummary, IntegrationsPersistenceError>
 	readonly pollOrg: (orgId: OrgId) => Effect.Effect<PollOrgSummary, IntegrationsPersistenceError>
 	readonly getStatus: (
 		orgId: OrgId,
@@ -584,17 +567,19 @@ export class CloudflareAnalyticsService extends Context.Service<
 								yield* Ref.set(deliveryBlockedRef, true)
 								return yield* skip("ingest refused the org")
 							}
-							// Token failures: revocation disables the connection's rows until reconnect;
-							// transient upstream failures record and retry next tick.
+							// Token failures record and retry next tick. A dead grant is stamped by the token
+							// helper, and that stamp alone stops the polling: disabling the datasets too would
+							// outlive it when another isolate's refresh of the same token still lands.
 							if (Result.isFailure(tokenResult)) {
 								const error = tokenResult.failure
-								if (Schema.is(IntegrationsRevokedError)(error)) {
-									yield* oauth.markConnectionRevoked(orgId, accountId)
-								}
-								yield* recordConnectionError(orgId, accountId, error.message, now, {
-									disable: Schema.is(IntegrationsRevokedError)(error),
-								})
 								const revoked = Schema.is(IntegrationsRevokedError)(error)
+								if (revoked) {
+									const grant = yield* oauth.getStatus(orgId)
+									if (!Arr.some(grant.accounts, (account) => account.revoked)) {
+										return yield* skip("another refresh renewed the grant")
+									}
+								}
+								yield* recordConnectionError(orgId, accountId, error.message, now)
 								return yield* skip(`token unavailable: ${error._tag}`, {
 									message: revoked ? GRANT_REVOKED_REASON : error.message,
 									revoked,
@@ -1049,93 +1034,12 @@ export class CloudflareAnalyticsService extends Context.Service<
 			} satisfies PollOrgSummary
 		})
 
-		const pollAllOrgs = Effect.gen(function* () {
-			const connectionRows = yield* dbExecute((db) =>
-				db.run(
-					PG.from(OAuthConnections)
-						.select("orgId", "scope")
-						.distinct()
-						// Revoked grants fail identically every tick until the account reconnects
-						// (which clears revokedAt) — skip them instead of re-erroring forever.
-						.where(($) => [$.provider.eq("cloudflare"), $.revokedAt.isNull()]),
-				),
-			)
-			// Orgs where NO connection carries the analytics scopes can't be polled — the status
-			// endpoint already surfaces that (analyticsCapable: false), so skipping them here avoids
-			// rewriting the same scope error into their state rows every tick. `pollOrg` itself
-			// filters incapable accounts of an otherwise-capable org.
-			const capableOrgIds = new Set(
-				Arr.map(
-					Arr.filter(connectionRows, (row) => hasAnalyticsScopes(row.scope)),
-					(row) => row.orgId,
-				),
-			)
-			const capable = Arr.map([...capableOrgIds], (orgId) => ({ orgId }))
-			// Every org's full summary, including skips: the outage that motivated this had 100%
-			// of ticks skip silently for 31 hours because nothing outside pollOrg ever looked at
-			// `summary.skipped`. A crashed org still appears, so the rollup below can see a crash-storm.
-			const summaries = yield* pollFleet(capable, (row) => pollOrg(decodeOrgId(row.orgId)), {
-				message: "cloudflare-analytics org poll failed",
-				annotations: (row) => ({ orgId: row.orgId }),
-				fallback: (row): PollOrgSummary => ({
-					orgId: decodeOrgId(row.orgId),
-					skipped: "org poll failed, see the warning log for the cause",
-					callsMade: 0,
-					rowsIngested: 0,
-					failures: [],
-				}),
-			})
-			const rowsIngested = Arr.reduce(summaries, 0, (sum, summary) =>
-				Num.sum(sum, summary.rowsIngested),
-			)
-			const failures = Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.failures.length))
-			const skipped = Arr.filter(summaries, (summary) => summary.skipped != null).length
-			const perOrg = Arr.map(summaries, (summary) => ({
-				orgId: summary.orgId,
-				skipped: summary.skipped,
-				callsMade: summary.callsMade,
-				rowsIngested: summary.rowsIngested,
-				failures: summary.failures.length,
-			}))
-			// Per-failure exception events + ERROR logs already fired in the seam; this is the
-			// at-a-glance rollup so a failing tick doesn't read as a healthy "complete".
-			if (failures > 0) {
-				yield* Effect.logWarning("cloudflare-analytics tick completed with dataset failures", {
-					failures,
-					orgs: capable.length,
-				})
-			}
-			// The outage that motivated this: every capable org skipped every tick, so rowsIngested
-			// stayed 0 with no failures either — a tick that "completed" while doing nothing at all.
-			// Surface that shape explicitly instead of relying on someone noticing a flat graph.
-			// Gated on `skipped > 0` so a genuinely idle tick (orgs caught up / zero traffic —
-			// zero rows with zero skips) stays quiet; crashed orgs count as skipped via the
-			// synthetic summary above, and pure dataset failures already warn just before this.
-			if (capable.length > 0 && rowsIngested === 0 && skipped > 0) {
-				yield* Effect.logWarning("cloudflare-analytics tick ingested zero rows", {
-					orgs: capable.length,
-					skipped,
-					reasons: Arr.map(
-						Arr.filter(summaries, (summary) => summary.skipped != null),
-						(summary) => ({ orgId: summary.orgId, reason: summary.skipped }),
-					),
-				})
-			}
-			return {
-				orgs: capable.length,
-				rowsIngested,
-				failures,
-				skipped,
-				perOrg,
-			} satisfies PollAllOrgsSummary
-		}).pipe(Effect.withSpan("CloudflareAnalyticsService.pollAllOrgs"))
-
 		/**
-		 * Recovery hook for reconnect: clears the disabled/error state a revoked-token error left
+		 * Recovery hook for reconnect: clears the disabled/error state a refused account left
 		 * behind and forces zone re-discovery on the next tick (so any zone that vanished while
 		 * disconnected is immediately re-disabled again by the reconcile, rather than reappearing
 		 * as falsely healthy). Reconnecting writes fresh tokens, but rows disabled by
-		 * `recordOrgError(..., { disable: true })` would otherwise stay dead forever — zone rows
+		 * `recordConnectionError(..., { disable: true })` would otherwise stay dead forever: zone rows
 		 * recover via the discovery reconcile once polling resumes, but the account-scoped workers
 		 * anchor row has no other re-enable path.
 		 */
@@ -1170,7 +1074,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 						]),
 				),
 			)
-			// Manual recovery path: also clear the revocation stamp so pollAllOrgs
+			// Manual recovery path: also clear the revocation stamp so the poller
 			// picks the connection up again (reconnect clears it via upsertConnection,
 			// but resetOrgState may be invoked without a fresh OAuth round-trip).
 			// Never filtered by `accountId`: the stamp lives on the org's single grant row,
@@ -1186,7 +1090,6 @@ export class CloudflareAnalyticsService extends Context.Service<
 		})
 
 		return {
-			pollAllOrgs,
 			pollOrg,
 			...statusAndSettings,
 			resetOrgState,

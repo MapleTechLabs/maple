@@ -201,6 +201,13 @@ const sourcePollState = (testDb: TestDb, orgId: string) =>
 		),
 	).pipe(Effect.map((row) => row!))
 
+/** The last inventory read's failure on org_1's connection; null after a good read. */
+const inventoryError = (testDb: TestDb) =>
+	sourcePollState(testDb, "org_1").pipe(Effect.map((row) => row.last_inventory_error))
+
+/** One poll of org_1, as the cluster poller runs it. */
+const pollOrg = PlanetScaleService.use((service) => service.pollOrgById(asOrgId("org_1")))
+
 describe("PlanetScaleService", () => {
 	// A PlanetScale slowdown timed out the inventory listing for 5+ orgs at once and
 	// each failed on the first stall. The listing now gets two extra attempts before
@@ -225,12 +232,11 @@ describe("PlanetScaleService", () => {
 
 		return Effect.gen(function* () {
 			yield* connect("org_1")
-			const service = yield* PlanetScaleService
 			hangDatabaseListings = true
 
 			// `it.effect` runs on TestClock, so the 15s request timeout and the jittered
 			// backoff between attempts only elapse when the clock is advanced.
-			const poll = yield* Effect.forkChild(service.pollAllOrgs)
+			const poll = yield* Effect.forkChild(pollOrg)
 			// Give the fiber a real macrotask to reach (and re-reach) the pending fetch
 			// before each virtual advance — the stubbed request never settles, so only
 			// the timeout can move it along.
@@ -238,9 +244,9 @@ describe("PlanetScaleService", () => {
 				yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 10)))
 				yield* TestClock.adjust("20 seconds")
 			}
-			const summary = yield* Fiber.join(poll)
+			yield* Fiber.join(poll)
 
-			assert.strictEqual(summary.failures, 1)
+			assert.isNotNull(yield* inventoryError(testDb))
 			// 1 initial attempt + REQUEST_TIMEOUT_RETRIES.
 			assert.strictEqual(databaseListAttempts, 3)
 		}).pipe(
@@ -283,14 +289,13 @@ describe("PlanetScaleService", () => {
 			const service = yield* PlanetScaleService
 			stallPageTwo = true
 
-			const poll = yield* Effect.forkChild(service.pollAllOrgs)
+			const poll = yield* Effect.forkChild(pollOrg)
 			for (let tick = 0; tick < 6; tick++) {
 				yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 10)))
 				yield* TestClock.adjust("20 seconds")
 			}
-			const summary = yield* Fiber.join(poll)
+			yield* Fiber.join(poll)
 
-			assert.strictEqual(summary.refreshed, 1)
 			assert.strictEqual(pageCalls.get(1), 1)
 			assert.strictEqual(pageCalls.get(2), 2)
 			const rows = yield* service.listDatabases(asOrgId("org_1"))
@@ -333,7 +338,7 @@ describe("PlanetScaleService", () => {
 		)
 	})
 
-	it.effect("a missing grant fails the org's tick without killing the fleet", () => {
+	it.effect("a missing grant fails the read and says so on the connection", () => {
 		const testDb = createTestDb(trackedDbs)
 		const stub = stubApi({
 			databases: [{ id: "db_1", name: "main-db" }],
@@ -343,25 +348,14 @@ describe("PlanetScaleService", () => {
 		return Effect.gen(function* () {
 			yield* connect("org_1")
 			const oauth = yield* PlanetScaleOAuthService
-			const service = yield* PlanetScaleService
 
 			// The grant vanishes (revoked / cleaned up) while the binding row stays.
 			yield* oauth.disconnect(asOrgId("org_1"))
 
-			const summary = yield* service.pollAllOrgs
-			assert.strictEqual(summary.orgs, 1)
-			assert.strictEqual(summary.failures, 1)
-			assert.strictEqual(summary.refreshed, 0)
+			yield* pollOrg
 
 			// The failure lands on the connection row for the status endpoint.
-			const connection = yield* Effect.promise(() =>
-				queryFirstRow<{ last_inventory_error: string | null }>(
-					testDb,
-					"SELECT last_inventory_error FROM planetscale_connections WHERE org_id = $1",
-					["org_1"],
-				),
-			)
-			assert.isNotNull(connection?.last_inventory_error)
+			assert.include(yield* inventoryError(testDb), "is not connected")
 		}).pipe(
 			Effect.provideService(FetchHttpClient.Fetch, stub),
 			Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
@@ -378,7 +372,7 @@ describe("PlanetScaleService", () => {
 		return Effect.gen(function* () {
 			yield* connect("org_1")
 			const service = yield* PlanetScaleService
-			yield* service.pollAllOrgs
+			yield* pollOrg
 
 			// A previously-seen database that no longer exists upstream.
 			yield* Effect.promise(() =>
@@ -397,8 +391,7 @@ describe("PlanetScaleService", () => {
 				),
 			)
 
-			const summary = yield* service.pollAllOrgs
-			assert.strictEqual(summary.refreshed, 1)
+			yield* pollOrg
 
 			const gone = yield* Effect.promise(() =>
 				queryFirstRow<{ deleted_at: string | null }>(
@@ -446,11 +439,10 @@ describe("PlanetScaleService", () => {
 
 			return Effect.gen(function* () {
 				yield* connect("org_1")
-				const service = yield* PlanetScaleService
 				const connections = yield* PlanetScaleConnectionService
 				holdBranches = true
 
-				const poll = yield* Effect.forkChild(service.pollAllOrgs)
+				const poll = yield* Effect.forkChild(pollOrg)
 				yield* Effect.promise(() => branchesArrived.promise)
 
 				// Disconnect commits while refreshInventory is waiting on its upstream branch listing.
@@ -458,9 +450,7 @@ describe("PlanetScaleService", () => {
 				assert.isTrue(disconnected.disconnected)
 
 				releaseBranches.resolve()
-				const summary = yield* Fiber.join(poll)
-				assert.strictEqual(summary.refreshed, 0)
-				assert.strictEqual(summary.skipped, 1)
+				yield* Fiber.join(poll)
 
 				const count = yield* Effect.promise(() =>
 					queryFirstRow<{ n: number }>(
@@ -619,12 +609,12 @@ describe("PlanetScaleService deploy-request backfill", () => {
 
 			// The backfill runs BEFORE the inventory claim, so the first tick has no
 			// databases to walk — the timeline fills on the following tick.
-			const first = yield* service.pollAllOrgs
-			assert.strictEqual(first.deployEvents, 0)
-			assert.strictEqual(first.refreshed, 1)
+			yield* pollOrg
+			assert.strictEqual((yield* countEvents(testDb))?.n, 0)
+			assert.lengthOf(yield* service.listDatabases(asOrgId("org_1")), 1)
 
-			const second = yield* service.pollAllOrgs
-			assert.strictEqual(second.deployEvents, 4)
+			yield* pollOrg
+			assert.strictEqual((yield* countEvents(testDb))?.n, 4)
 
 			const states = yield* Effect.promise(() =>
 				queryFirstRow<{ states: string }>(
@@ -660,8 +650,7 @@ describe("PlanetScaleService deploy-request backfill", () => {
 
 			// Same upstream on a third tick: the watermark and the dedupe index
 			// between them must add nothing.
-			const third = yield* service.pollAllOrgs
-			assert.strictEqual(third.deployEvents, 0)
+			yield* pollOrg
 			assert.strictEqual((yield* countEvents(testDb))?.n, 4)
 		}).pipe(
 			Effect.provideService(FetchHttpClient.Fetch, stub),
@@ -717,10 +706,9 @@ describe("PlanetScaleService deploy-request backfill", () => {
 		)
 		return Effect.gen(function* () {
 			yield* connect("org_1")
-			const service = yield* PlanetScaleService
-			yield* service.pollAllOrgs
+			yield* pollOrg
 			stealLease = true
-			yield* service.pollAllOrgs
+			yield* pollOrg
 			const state = yield* deployPollState(testDb)
 			// Neither the success nor the watermark lands on the successor's row.
 			assert.isNull(state.last_success_at)
@@ -802,11 +790,9 @@ describe("PlanetScaleService rejected tokens", () => {
 		return Effect.gen(function* () {
 			yield* connect("org_1")
 			rejectOriginal.value = true
-			const service = yield* PlanetScaleService
 
-			const summary = yield* service.pollAllOrgs
-			assert.strictEqual(summary.refreshed, 1)
-			assert.strictEqual(summary.failures, 0)
+			yield* pollOrg
+			assert.isNull(yield* inventoryError(testDb))
 			assert.strictEqual(calls.refreshes, 1)
 
 			const grant = yield* (yield* PlanetScaleOAuthService).grantStatus(asOrgId("org_1"))
@@ -826,8 +812,8 @@ describe("PlanetScaleService rejected tokens", () => {
 			const service = yield* PlanetScaleService
 			const oauth = yield* PlanetScaleOAuthService
 
-			const first = yield* service.pollAllOrgs
-			assert.strictEqual(first.failures, 1)
+			yield* pollOrg
+			assert.isNotNull(yield* inventoryError(testDb))
 			assert.strictEqual(calls.refreshes, 1)
 			const grant = yield* oauth.grantStatus(asOrgId("org_1"))
 			assert.isNotNull(grant.revokedAt)
@@ -837,9 +823,7 @@ describe("PlanetScaleService rejected tokens", () => {
 			// The stamped grant is skipped outright: no token handed out, no API call.
 			const rejectedBefore = calls.rejected
 			const apiBefore = calls.api
-			const second = yield* service.pollAllOrgs
-			assert.strictEqual(second.skipped, 1)
-			assert.strictEqual(second.failures, 0)
+			assert.deepStrictEqual(yield* pollOrg, { active: false })
 			assert.strictEqual(calls.rejected, rejectedBefore)
 			assert.strictEqual(calls.api, apiBefore)
 			const error = yield* Effect.flip(oauth.getValidAccessToken(asOrgId("org_1")))
@@ -908,10 +892,9 @@ describe("PlanetScaleService rejected tokens", () => {
 				original?.access_token_tag,
 			]
 			rejectOriginal.value = true
-			const service = yield* PlanetScaleService
 
-			const summary = yield* service.pollAllOrgs
-			assert.strictEqual(summary.failures, 1)
+			yield* pollOrg
+			assert.isNotNull(yield* inventoryError(testDb))
 			const grant = yield* (yield* PlanetScaleOAuthService).grantStatus(asOrgId("org_1"))
 			assert.isNull(grant.revokedAt)
 		}).pipe(
@@ -952,23 +935,23 @@ describe("PlanetScaleService forbidden grants", () => {
 		return Effect.gen(function* () {
 			yield* connect("org_1")
 			forbidden.value = true
-			const service = yield* PlanetScaleService
 			const oauth = yield* PlanetScaleOAuthService
 
 			// One 403 is reported as a failed read; the grant is left alone.
-			assert.strictEqual((yield* service.pollAllOrgs).failures, 1)
+			yield* pollOrg
+			assert.isNotNull(yield* inventoryError(testDb))
 			assert.isNull((yield* oauth.grantStatus(asOrgId("org_1"))).revokedAt)
 			assert.isNull((yield* sourcePollState(testDb, "org_1")).disconnected_at)
 
 			// The same 403 again: the grant needs a reconnect.
-			assert.strictEqual((yield* service.pollAllOrgs).failures, 1)
+			yield* pollOrg
+			assert.isNotNull(yield* inventoryError(testDb))
 			assert.isNotNull((yield* oauth.grantStatus(asOrgId("org_1"))).revokedAt)
 			assert.isNotNull((yield* sourcePollState(testDb, "org_1")).disconnected_at)
 
 			// The stamped grant is skipped without another call.
 			const callsBefore = calls.forbidden
-			const third = yield* service.pollAllOrgs
-			assert.deepStrictEqual([third.skipped, third.failures], [1, 0])
+			assert.deepStrictEqual(yield* pollOrg, { active: false })
 			assert.strictEqual(calls.forbidden, callsBefore)
 		}).pipe(
 			Effect.provideService(FetchHttpClient.Fetch, stub),
@@ -982,10 +965,9 @@ describe("PlanetScaleService forbidden grants", () => {
 		return Effect.gen(function* () {
 			yield* connect("org_1")
 			forbidden.value = true
-			const service = yield* PlanetScaleService
 			const oauth = yield* PlanetScaleOAuthService
-			yield* service.pollAllOrgs
-			yield* service.pollAllOrgs
+			yield* pollOrg
+			yield* pollOrg
 			assert.isNotNull((yield* oauth.grantStatus(asOrgId("org_1"))).revokedAt)
 
 			// Re-authorize only: a multi-org grant keeps its binding and skips the picker.
@@ -998,7 +980,8 @@ describe("PlanetScaleService forbidden grants", () => {
 			})
 			assert.isNull((yield* oauth.grantStatus(asOrgId("org_1"))).revokedAt)
 
-			assert.strictEqual((yield* service.pollAllOrgs).failures, 1)
+			yield* pollOrg
+			assert.isNotNull(yield* inventoryError(testDb))
 			assert.isNull((yield* oauth.grantStatus(asOrgId("org_1"))).revokedAt)
 		}).pipe(
 			Effect.provideService(FetchHttpClient.Fetch, stub),
@@ -1039,18 +1022,19 @@ describe("PlanetScaleService forbidden grants", () => {
 		return Effect.gen(function* () {
 			yield* connect("org_1")
 			forbidden.value = true
-			const service = yield* PlanetScaleService
 			const oauth = yield* PlanetScaleOAuthService
 
-			const inFlight = yield* Effect.forkChild(service.pollAllOrgs)
+			const inFlight = yield* Effect.forkChild(pollOrg)
 			yield* Effect.promise(() => arrived.promise)
 			yield* TestClock.adjust("1 millis")
 			yield* reauthorize
 			gate.resolve()
-			assert.strictEqual((yield* Fiber.join(inFlight)).failures, 1)
+			yield* Fiber.join(inFlight)
+			assert.isNull(yield* inventoryError(testDb))
 
 			// The new grant's first 403 is only a failed read.
-			assert.strictEqual((yield* service.pollAllOrgs).failures, 1)
+			yield* pollOrg
+			assert.isNotNull(yield* inventoryError(testDb))
 			assert.isNull((yield* oauth.grantStatus(asOrgId("org_1"))).revokedAt)
 		}).pipe(
 			Effect.provideService(FetchHttpClient.Fetch, stub),
@@ -1064,9 +1048,9 @@ describe("PlanetScaleService forbidden grants", () => {
 		return Effect.gen(function* () {
 			yield* connect("org_1")
 			forbidden.value = true
-			const service = yield* PlanetScaleService
 			const oauth = yield* PlanetScaleOAuthService
-			assert.strictEqual((yield* service.pollAllOrgs).failures, 1)
+			yield* pollOrg
+			assert.isNotNull(yield* inventoryError(testDb))
 			const before = yield* oauth.grantStatus(asOrgId("org_1"))
 
 			yield* Effect.promise(async () => {
@@ -1098,10 +1082,10 @@ describe("PlanetScaleService forbidden grants", () => {
 		return Effect.gen(function* () {
 			yield* connect("org_1")
 			forbidden.value = true
-			const service = yield* PlanetScaleService
 
 			for (const _ of [1, 2, 3]) {
-				assert.strictEqual((yield* service.pollAllOrgs).failures, 1)
+				yield* pollOrg
+				assert.isNotNull(yield* inventoryError(testDb))
 			}
 			assert.isNull((yield* (yield* PlanetScaleOAuthService).grantStatus(asOrgId("org_1"))).revokedAt)
 		}).pipe(
@@ -1138,7 +1122,7 @@ describe("PlanetScaleService forbidden grants", () => {
 		return Effect.gen(function* () {
 			yield* connect("org_1")
 			const service = yield* PlanetScaleService
-			yield* service.pollAllOrgs
+			yield* pollOrg
 
 			locked.value = true
 			fixtures.branchesByDatabase["main-db"] = [
@@ -1146,7 +1130,8 @@ describe("PlanetScaleService forbidden grants", () => {
 				{ id: "br_3", name: "feature", production: false },
 			]
 			yield* TestClock.adjust("2 hours")
-			assert.strictEqual((yield* service.pollAllOrgs).failures, 1)
+			yield* pollOrg
+			assert.isNotNull(yield* inventoryError(testDb))
 
 			const rows = yield* service.listDatabases(asOrgId("org_1"))
 			assert.deepStrictEqual(
@@ -1168,16 +1153,18 @@ describe("PlanetScaleService forbidden grants", () => {
 		const { stub, forbidden } = stubForbidden()
 		return Effect.gen(function* () {
 			yield* connect("org_1")
-			const service = yield* PlanetScaleService
 			const oauth = yield* PlanetScaleOAuthService
 
 			forbidden.value = true
-			assert.strictEqual((yield* service.pollAllOrgs).failures, 1)
+			yield* pollOrg
+			assert.isNotNull(yield* inventoryError(testDb))
 			forbidden.value = false
-			assert.strictEqual((yield* service.pollAllOrgs).refreshed, 1)
+			yield* pollOrg
+			assert.isNull(yield* inventoryError(testDb))
 			yield* TestClock.adjust("2 hours")
 			forbidden.value = true
-			assert.strictEqual((yield* service.pollAllOrgs).failures, 1)
+			yield* pollOrg
+			assert.isNotNull(yield* inventoryError(testDb))
 			assert.isNull((yield* oauth.grantStatus(asOrgId("org_1"))).revokedAt)
 		}).pipe(
 			Effect.provideService(FetchHttpClient.Fetch, stub),

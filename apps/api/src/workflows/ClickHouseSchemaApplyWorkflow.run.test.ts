@@ -104,7 +104,7 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 			),
 		)
 
-	/** A settings row loadConfig accepts: no password, plain HTTP to an external host. */
+	/** A settings row the run accepts: no password, plain HTTP to an external host. */
 	const seedSettings = (
 		testDb: TestDb,
 		orgId: string,
@@ -120,14 +120,18 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 			),
 		)
 
-	/** A passworded row on plain HTTP: loadConfig refuses it, but only after opening the password. */
-	const seedPasswordSettings = (testDb: TestDb, orgId: string, key: string) =>
+	/** A passworded row. On plain HTTP the run refuses it, but only after opening the password. */
+	const seedPasswordSettings = (
+		testDb: TestDb,
+		orgId: string,
+		key: string,
+		chUrl = "http://clickhouse.example.test:8123",
+	) =>
 		Effect.gen(function* () {
 			const keyring = yield* parseSecretKeyring(
 				{ primary: key, decryptOnly: Option.none() },
 				(message) => message,
 			)
-			const chUrl = "http://clickhouse.example.test:8123"
 			const sealed = yield* sealSecret(
 				keyring,
 				clickHousePasswordSlot,
@@ -265,6 +269,46 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 				"org_wf_key_gone",
 			)
 			assert.include(failureMessage(unreadable), "password could not be decrypted")
+		}),
+	)
+
+	it.effect("keeps the ClickHouse password out of every step result Cloudflare stores", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(trackedDbs)
+			yield* seedQueuedRun(testDb, "org_wf_secret")
+			yield* seedPasswordSettings(
+				testDb,
+				"org_wf_secret",
+				ENCRYPTION_KEY,
+				"https://clickhouse.example.test",
+			)
+			const stored: Array<unknown> = []
+			const recordingStep: Cloudflare.WorkflowStep["Service"] = {
+				...inlineStep,
+				do: (options) =>
+					Effect.tap(stepEffect(options), (value) => Effect.sync(() => void stored.push(value))),
+			}
+			const passwords: Array<string | null> = []
+			const fetchImpl: typeof fetch = async (_input, init) => {
+				passwords.push(new Headers(init?.headers).get("x-clickhouse-key"))
+				return new Response("stop here", { status: 400 })
+			}
+			yield* runClickHouseSchemaApply({ orgId: "org_wf_secret", runId: "run-1" }).pipe(
+				Effect.provide([
+					testDb.layer,
+					Layer.succeed(Cloudflare.WorkflowStep, recordingStep),
+					workerEnvLayer({ MAPLE_INGEST_KEY_ENCRYPTION_KEY: ENCRYPTION_KEY }),
+					FetchHttpClient.layer,
+					EdgeCacheServiceLive,
+				]),
+				Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
+				Effect.scoped,
+				Effect.exit,
+			)
+			// The cluster was reached with the password, so the run did open it.
+			assert.deepStrictEqual(Arr.dedupe(passwords), ["stored-password"])
+			assert.isAbove(stored.length, 0)
+			assert.notInclude(JSON.stringify(stored), "stored-password")
 		}),
 	)
 

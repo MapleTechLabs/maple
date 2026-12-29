@@ -1,20 +1,16 @@
 import { HttpServerRequest } from "effect/http"
 import { API_KEY_PREFIX } from "@maple/backend-platform/credential-tokens"
 import { CurrentTenant } from "@maple/domain/http"
-import { Effect, Layer, String as Str, Option } from "effect"
+import { Effect, Layer, String as Str } from "effect"
 import { makeResolveTenant } from "@maple/auth"
 import { annotateAuthSpan } from "@maple/backend-core/auth/auth-span"
-import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
 import { recordImpersonation } from "@maple/backend-core/auth/impersonation-audit"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
-import { type AuditedReadSubject, withAuditedRead } from "@maple/backend-core/audit/audit-access"
 import { SessionAuthConfig } from "@maple/backend-platform/SessionAuthConfig"
 import { OrganizationRegionService } from "@maple/backend-core/org/OrganizationRegionService"
+import { sessionAuditActor, tenantAdmission } from "./admit-tenant"
 import { getBearerToken } from "./bearer-token"
-import { watchHandlerAccess } from "./access-span"
-import { recordAccessDenial } from "./audit-denial"
 import { checkEndpointAccess } from "./endpoint-gate"
-import { provideRequestTenant } from "./request-tenant"
 import { OrgMembershipService } from "./OrgMembershipService"
 
 /**
@@ -64,24 +60,15 @@ export const SessionAuthorizationLive = Layer.effect(
 					yield* annotateAuthSpan("session", { orgId: tenant.orgId, userId: tenant.userId })
 					yield* regions.ensureServedHere(tenant.orgId)
 					yield* recordImpersonation(audit, request, tenant, "dashboard")
-					const auditActor = { type: "user", source: "dashboard" } as const
-					const caller: AuditedReadSubject = {
-						orgId: tenant.orgId,
-						actor: { type: "user", userId: tenant.userId },
-						source: auditActor.source,
-						...Option.match(Option.fromUndefinedOr(tenant.impersonation), {
-							onNone: () => undefined,
-							onSome: (impersonation) => ({ impersonation }),
-						}),
-					}
-					const recordDenied = recordAccessDenial(audit, request, caller)
-					yield* checkEndpointAccess(tenant.permissions, options, recordDenied)
-					return yield* httpEffect.pipe(
-						watchHandlerAccess(options, recordDenied),
-						provideRequestTenant(new CurrentTenant.TenantSchema(tenant)),
-						Effect.provideService(CurrentAuditActor, auditActor),
-						// Telemetry and replay reads are recorded (see `AuditedRead`).
-						withAuditedRead(audit, request, options, caller),
+					const { admit } = tenantAdmission(
+						audit,
+						request,
+						options,
+						tenant,
+						sessionAuditActor(request),
+					)
+					return yield* admit(httpEffect, new CurrentTenant.TenantSchema(tenant), (onDenied) =>
+						checkEndpointAccess(tenant.permissions, options, onDenied),
 					)
 				}),
 		})
@@ -110,23 +97,15 @@ export const RegionlessSessionAuthorizationLive = Layer.effect(
 					const tenant = yield* resolveTenant(request.headers)
 					yield* annotateAuthSpan("session", { orgId: tenant.orgId, userId: tenant.userId })
 					yield* recordImpersonation(audit, request, tenant, "dashboard")
-					const auditActor = { type: "user", source: "dashboard" } as const
-					const caller: AuditedReadSubject = {
-						orgId: tenant.orgId,
-						actor: { type: "user", userId: tenant.userId },
-						source: auditActor.source,
-						...Option.match(Option.fromUndefinedOr(tenant.impersonation), {
-							onNone: () => undefined,
-							onSome: (impersonation) => ({ impersonation }),
-						}),
-					}
-					const recordDenied = recordAccessDenial(audit, request, caller)
-					yield* checkEndpointAccess(tenant.permissions, options, recordDenied)
-					return yield* httpEffect.pipe(
-						watchHandlerAccess(options, recordDenied),
-						provideRequestTenant(new CurrentTenant.TenantSchema(tenant)),
-						Effect.provideService(CurrentAuditActor, auditActor),
-						withAuditedRead(audit, request, options, caller),
+					const { admit } = tenantAdmission(
+						audit,
+						request,
+						options,
+						tenant,
+						sessionAuditActor(request),
+					)
+					return yield* admit(httpEffect, new CurrentTenant.TenantSchema(tenant), (onDenied) =>
+						checkEndpointAccess(tenant.permissions, options, onDenied),
 					)
 				}),
 		})

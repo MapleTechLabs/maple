@@ -23,7 +23,7 @@ const runCount = (
 	request: QueryRequest,
 	context: QueryContext,
 ): Run<DataSourceTable> => {
-	const { granularitySeconds, startMs, endMs } = request.window
+	const { granularitySeconds } = request.window
 	const name = valueColumn(query)
 	if (buckets === null) {
 		return Effect.map(Effect.andThen(context.spend(1), count(query.serverFilters)), (total) => ({
@@ -38,8 +38,6 @@ const runCount = (
 		{ field: time, op: "gte", value: startMs },
 		{ field: time, op: "lt", value: endMs },
 	]
-	// A small total is cheaper to read once than to count bucket by bucket.
-	const windowQuery: ValidatedQuery = { ...query, serverFilters: rangeOf(startMs, endMs) }
 	const perBucket: Run<DataSourceTable> = Effect.map(
 		Effect.forEach(Arr.chunksOf(buckets, COUNT_BATCH), (batch) =>
 			Effect.andThen(
@@ -68,7 +66,8 @@ const runCount = (
 	)
 	return Effect.gen(function* () {
 		yield* context.spend(1)
-		const total = yield* count(windowQuery.serverFilters)
+		// A small total is cheaper to read once than to count bucket by bucket.
+		const total = yield* count(query.serverFilters)
 		const pages = Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(total, query.def.pageSize)))
 		if (total <= request.limits.maxScanRows && pages <= scanPages && pages < buckets.length) {
 			yield* Effect.annotateCurrentSpan({
@@ -76,7 +75,7 @@ const runCount = (
 				"maple.data_source.calls": Num.sum(1, pages),
 			})
 			return yield* runScan(
-				windowQuery,
+				query,
 				{ _tag: "scan", estimate: false, knownTotal: total, maxPages: pages, stopAt: null },
 				request,
 				context,

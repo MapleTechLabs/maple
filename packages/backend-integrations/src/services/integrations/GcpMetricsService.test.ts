@@ -28,7 +28,7 @@ import {
 } from "@maple/backend-testing/test-pglite"
 import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
 import { publicSourceId } from "@maple/backend-core/org/integration-sources"
-import { SourceId } from "@maple/primitives"
+import { GcpConnectorId, SourceId } from "@maple/primitives"
 import type { OtlpMetricsPayload } from "./cloudflare-analytics/otlp"
 import { GcpMetricsService, MAX_PAGES_PER_METRIC, MAX_RESOURCE_PAGES, nextWindow } from "./GcpMetricsService"
 
@@ -536,7 +536,11 @@ const inventory = (testDb: TestDb, id: string) =>
 		),
 	).pipe(Effect.map((row) => row?.resources ?? []))
 
-const pollAll = GcpMetricsService.use((gcp) => gcp.pollAll)
+const decodeConnectorId = Schema.decodeUnknownSync(GcpConnectorId)
+const pollConnector = (id: string) =>
+	GcpMetricsService.use((gcp) => gcp.pollConnectorById(decodeConnectorId(id)))
+/** One poll of the connector most tests use, as its cluster entity runs it. */
+const poll = pollConnector(CONNECTOR_A)
 
 const decodeJwtPart = (part: string) => JSON.parse(Buffer.from(part, "base64url").toString("utf8"))
 
@@ -550,8 +554,7 @@ describe("GcpMetricsService", () => {
 			stubFetch(calls, { monitoring: onlyRequestCount }),
 			Effect.gen(function* () {
 				yield* insertConnector(testDb, CONNECTOR_A)
-				const summary = yield* pollAll
-				assert.deepInclude(summary, { polled: 1, deferred: 0, rowsIngested: 2, failures: 0 })
+				yield* poll
 
 				// The assertion is an RS256 JWT from Maple's account, valid for ten minutes.
 				assert.lengthOf(calls.oauth, 1)
@@ -719,7 +722,9 @@ describe("GcpMetricsService", () => {
 			Effect.gen(function* () {
 				// The reader account lives in the host project; its roles are granted on the organization.
 				yield* insertConnector(testDb, CONNECTOR_A, { scope: ["organization", "123456789012"] })
-				assert.deepInclude(yield* pollAll, { polled: 1, rowsIngested: 4, failures: 0 })
+				yield* poll
+				assert.lengthOf(shippedPoints(calls), 4)
+				assert.isNull((yield* pollState(testDb, CONNECTOR_A)).last_metrics_error)
 				assert.deepStrictEqual(
 					Arr.map(calls.impersonate, (call) => call.account),
 					[READER_A],
@@ -765,7 +770,7 @@ describe("GcpMetricsService", () => {
 			stubFetch(calls),
 			Effect.gen(function* () {
 				yield* insertConnector(testDb, CONNECTOR_A)
-				yield* pollAll
+				yield* poll
 				// The tick hands its lease back when it ends.
 				assert.isNull((yield* pollState(testDb, CONNECTOR_A)).metrics_lease_until)
 
@@ -776,16 +781,19 @@ describe("GcpMetricsService", () => {
 					]),
 				)
 				yield* TestClock.setTime(now + minute)
-				assert.deepInclude(yield* pollAll, { polled: 0, calls: 0 })
-				assert.lengthOf(calls.oauth, 1)
+				const read = calls.monitoring.length
+				yield* poll
+				assert.lengthOf(calls.impersonate, 1)
+				assert.lengthOf(calls.monitoring, read)
 
 				// The next cron tick reads exactly the five minutes that followed.
 				yield* TestClock.setTime(now + 5 * minute)
-				assert.deepInclude(yield* pollAll, { polled: 1, failures: 0 })
+				yield* poll
 				const second = calls.monitoring.at(-1)!.params
 				assert.strictEqual(second.get("interval.startTime"), "2026-10-08T12:25:00.000Z")
 				assert.strictEqual(second.get("interval.endTime"), "2026-10-08T12:30:00.000Z")
 				const state = yield* pollState(testDb, CONNECTOR_A)
+				assert.isNull(state.last_metrics_error)
 				assert.strictEqual(state.metrics_watermark_at?.getTime(), horizon + 5 * minute)
 
 				// Metrics that were off for days resume with the last hour, not a replay of the gap.
@@ -795,7 +803,7 @@ describe("GcpMetricsService", () => {
 					]),
 				)
 				yield* TestClock.setTime(now + 10 * minute)
-				yield* pollAll
+				yield* poll
 				assert.strictEqual(
 					calls.monitoring.at(-1)!.params.get("interval.startTime"),
 					"2026-10-08T11:35:00.000Z",
@@ -819,9 +827,10 @@ describe("GcpMetricsService", () => {
 			Effect.gen(function* () {
 				yield* insertConnector(testDb, CONNECTOR_A)
 				yield* insertConnector(testDb, CONNECTOR_B, { orgId: "org_other", projectId: "other-prod" })
-				const summary = yield* pollAll
+				yield* poll
 				// The denied connector does not hold back the other organization's.
-				assert.deepInclude(summary, { polled: 2, failures: 1, rowsIngested: 2 })
+				yield* pollConnector(CONNECTOR_B)
+				assert.lengthOf(shippedPoints(calls), 2)
 				assert.isTrue(Arr.every(calls.monitoring, (call) => call.scope === "projects/other-prod"))
 
 				const denied = yield* pollState(testDb, CONNECTOR_A)
@@ -831,7 +840,7 @@ describe("GcpMetricsService", () => {
 
 				// Retried at tick cadence, and an expected state is not an exception on a span.
 				yield* TestClock.setTime(now + 5 * minute)
-				yield* pollAll
+				yield* poll
 				assert.lengthOf(
 					Arr.filter(calls.impersonate, (call) => call.account === READER_A),
 					2,
@@ -856,14 +865,14 @@ describe("GcpMetricsService", () => {
 				stub,
 				Effect.gen(function* () {
 					yield* insertConnector(testDb, CONNECTOR_A)
-					yield* pollAll
+					yield* poll
 					const ok = yield* sourcePollState(testDb, CONNECTOR_A)
 					assert.strictEqual(ok.last_poll_ok_at?.getTime(), now)
 					assert.isNull(ok.last_poll_error)
 
 					impersonate = () => googleError(403, "PERMISSION_DENIED")
 					yield* TestClock.setTime(now + 5 * minute)
-					yield* pollAll
+					yield* poll
 					const failed = yield* sourcePollState(testDb, CONNECTOR_A)
 					// The source says what the connection says, and a refused sign-in is a disconnect.
 					assert.strictEqual(
@@ -877,7 +886,7 @@ describe("GcpMetricsService", () => {
 
 					impersonate = () => undefined
 					yield* TestClock.setTime(now + 10 * minute)
-					yield* pollAll
+					yield* poll
 					const recovered = yield* sourcePollState(testDb, CONNECTOR_A)
 					assert.strictEqual(recovered.last_poll_ok_at?.getTime(), now + 10 * minute)
 					assert.isNull(recovered.last_poll_error)
@@ -904,7 +913,7 @@ describe("GcpMetricsService", () => {
 			stub,
 			Effect.gen(function* () {
 				yield* insertConnector(testDb, CONNECTOR_A, { scope: ["organization", "123456789012"] })
-				yield* pollAll
+				yield* poll
 				assert.strictEqual(
 					yield* metricsError,
 					"Google rate-limited the Cloud Monitoring API for the host project acme-prod. Maple retries in 5 minutes. If this repeats, raise that API's quota on the project. (Cloud Monitoring returned 429 RESOURCE_EXHAUSTED)",
@@ -915,7 +924,7 @@ describe("GcpMetricsService", () => {
 						? json({ ...requestCountSeries(), nextPageToken: `page-${calls.monitoring.length}` })
 						: undefined
 				yield* TestClock.setTime(now + 5 * minute)
-				yield* pollAll
+				yield* poll
 				assert.strictEqual(
 					yield* metricsError,
 					`1 of ${METRIC_COUNT} metric queries were not read in full: the organization holds more series than one read takes. To collect all of it, connect its folders or projects separately.`,
@@ -938,14 +947,13 @@ describe("GcpMetricsService", () => {
 			stub,
 			Effect.gen(function* () {
 				yield* insertConnector(testDb, CONNECTOR_A)
-				const summary = yield* pollAll
-				assert.deepInclude(summary, { polled: 1, failures: 0, incompleteMetrics: 1 })
+				yield* poll
 				const pages = Arr.filter(calls.monitoring, (call) => call.metricType === REQUEST_COUNT)
 				assert.lengthOf(pages, MAX_PAGES_PER_METRIC)
 				assert.isNull(nth(pages, 0).params.get("pageToken"))
 				assert.isNotNull(pages.at(-1)!.params.get("pageToken"))
 				// What was read is kept, and the window is not read again.
-				assert.strictEqual(summary.rowsIngested, 2 * MAX_PAGES_PER_METRIC)
+				assert.lengthOf(shippedPoints(calls), 2 * MAX_PAGES_PER_METRIC)
 				const state = yield* pollState(testDb, CONNECTOR_A)
 				assert.strictEqual(state.metrics_watermark_at?.getTime(), horizon)
 				assert.strictEqual(
@@ -971,14 +979,16 @@ describe("GcpMetricsService", () => {
 			stub,
 			Effect.gen(function* () {
 				yield* insertConnector(testDb, CONNECTOR_A)
-				assert.deepInclude(yield* pollAll, { polled: 1, failures: 0, rowsIngested: 2 })
+				yield* poll
+				assert.lengthOf(shippedPoints(calls), 2)
 				assert.lengthOf(calls.monitoring, QUERY_COUNT)
 				assert.isNull((yield* pollState(testDb, CONNECTOR_A)).last_metrics_error)
 
 				// A scope with nothing in it is an empty poll that still moves on.
 				everyTypeUnknown = true
 				yield* TestClock.setTime(now + 5 * minute)
-				assert.deepInclude(yield* pollAll, { polled: 1, failures: 0, rowsIngested: 0 })
+				yield* poll
+				assert.lengthOf(shippedPoints(calls), 2)
 				const state = yield* pollState(testDb, CONNECTOR_A)
 				assert.isNull(state.last_metrics_error)
 				assert.strictEqual(state.metrics_watermark_at?.getTime(), horizon + 5 * minute)
@@ -1010,7 +1020,7 @@ describe("GcpMetricsService", () => {
 					stub,
 					Effect.gen(function* () {
 						yield* insertConnector(testDb, CONNECTOR_A)
-						assert.deepInclude(yield* pollAll, { polled: 1, failures: 0 })
+						yield* poll
 						// Something ranked, so every metric was read.
 						assert.lengthOf(calls.monitoring, METRIC_COUNT)
 						const ranking = Option.getOrThrow(
@@ -1064,7 +1074,7 @@ describe("GcpMetricsService", () => {
 					stub,
 					Effect.gen(function* () {
 						yield* insertConnector(testDb, CONNECTOR_A)
-						assert.deepInclude(yield* pollAll, { polled: 1, failures: 1, rowsIngested: 0 })
+						yield* poll
 						assert.lengthOf(calls.monitoring, 1)
 						assert.lengthOf(calls.ingest, 0)
 						const state = yield* pollState(testDb, CONNECTOR_A)
@@ -1099,7 +1109,7 @@ describe("GcpMetricsService", () => {
 			stub,
 			Effect.gen(function* () {
 				yield* insertConnector(testDb, CONNECTOR_A)
-				yield* pollAll
+				yield* poll
 				// Google's no-billing answer has no code for its cause: its sentence is recognised.
 				assert.strictEqual(yield* metricsError, NO_BILLING)
 				assert.strictEqual(
@@ -1109,20 +1119,20 @@ describe("GcpMetricsService", () => {
 
 				monitoring = () => googleError(403, "PERMISSION_DENIED", [errorInfo("BILLING_DISABLED")])
 				yield* TestClock.setTime(now + 5 * minute)
-				yield* pollAll
+				yield* poll
 				assert.strictEqual(yield* metricsError, NO_BILLING)
 
 				// A reason that does not read like one of Google's codes is dropped.
 				monitoring = () =>
 					googleError(403, "PERMISSION_DENIED", [errorInfo("billing: see example.com")])
 				yield* TestClock.setTime(now + 10 * minute)
-				yield* pollAll
+				yield* poll
 				assert.strictEqual(yield* metricsError, READ_DENIED)
 
 				// Signing in as the reader does not go through the host project.
 				impersonate = () => googleError(403, "PERMISSION_DENIED", [errorInfo("SERVICE_DISABLED")])
 				yield* TestClock.setTime(now + 15 * minute)
-				yield* pollAll
+				yield* poll
 				assert.strictEqual(
 					yield* metricsError,
 					Str.replace("DENIED)", "DENIED, SERVICE_DISABLED)")(CANNOT_SIGN_IN),
@@ -1133,7 +1143,7 @@ describe("GcpMetricsService", () => {
 				monitoring = () =>
 					json({ error: { status: "PERMISSION_DENIED", details: "BILLING_DISABLED" } }, 403)
 				yield* TestClock.setTime(now + 20 * minute)
-				yield* pollAll
+				yield* poll
 				assert.strictEqual(yield* metricsError, READ_DENIED)
 
 				const recorded = recorder.text()
@@ -1166,7 +1176,7 @@ describe("GcpMetricsService", () => {
 			stub,
 			Effect.gen(function* () {
 				yield* insertConnector(testDb, CONNECTOR_A)
-				assert.deepInclude(yield* pollAll, { polled: 1, failures: 0 })
+				yield* poll
 				assert.lengthOf(calls.monitoring, 2)
 				const state = yield* pollState(testDb, CONNECTOR_A)
 				assert.strictEqual(
@@ -1198,10 +1208,10 @@ describe("GcpMetricsService", () => {
 			stub,
 			Effect.gen(function* () {
 				yield* insertConnector(testDb, CONNECTOR_A)
-				yield* pollAll
+				yield* poll
 				limited = true
 				yield* TestClock.setTime(now + 5 * minute)
-				yield* pollAll
+				yield* poll
 				const state = yield* pollState(testDb, CONNECTOR_A)
 				assert.strictEqual(state.metrics_hold_until?.getTime(), orgHoldUntil)
 			}),
@@ -1226,7 +1236,8 @@ describe("GcpMetricsService", () => {
 						CONNECTOR_B,
 					]),
 				)
-				assert.deepInclude(yield* pollAll, { polled: 1, failures: 1, rowsIngested: 0 })
+				yield* poll
+				assert.lengthOf(calls.ingest, 1)
 				const state = yield* pollState(testDb, CONNECTOR_A)
 				assert.strictEqual(state.last_metrics_error, paused)
 				assert.isNull(state.metrics_watermark_at)
@@ -1238,7 +1249,10 @@ describe("GcpMetricsService", () => {
 				assert.strictEqual(sibling.metrics_hold_until?.getTime(), now + 30 * minute)
 				assert.strictEqual(sibling.metrics_lease_until?.getTime(), now + minute)
 				yield* TestClock.setTime(now + 25 * minute)
-				assert.deepInclude(yield* pollAll, { polled: 0, calls: 0 })
+				const read = calls.impersonate.length
+				yield* poll
+				yield* pollConnector(CONNECTOR_B)
+				assert.lengthOf(calls.impersonate, read)
 			}),
 		)
 	})
@@ -1270,7 +1284,7 @@ describe("GcpMetricsService", () => {
 				}),
 				Effect.gen(function* () {
 					yield* insertConnector(testDb, CONNECTOR_A)
-					yield* pollAll
+					yield* poll
 					assert.strictEqual(
 						(yield* pollState(testDb, CONNECTOR_A)).metrics_watermark_at?.getTime(),
 						horizon,
@@ -1279,18 +1293,20 @@ describe("GcpMetricsService", () => {
 					// A revoked key is a refusal like a billing stop: the org is held, not read every tick.
 					ingestStatus = 403
 					yield* TestClock.setTime(now + 5 * minute)
-					assert.deepInclude(yield* pollAll, { polled: 1, failures: 1 })
+					yield* poll
 					const held = yield* pollState(testDb, CONNECTOR_A)
 					assert.include(held.last_metrics_error, "refused this organization's key")
 					assert.strictEqual(held.metrics_hold_until?.getTime(), now + 35 * minute)
 					assert.strictEqual(held.metrics_watermark_at?.getTime(), horizon)
 					yield* TestClock.setTime(now + 10 * minute)
-					assert.deepInclude(yield* pollAll, { polled: 0, calls: 0 })
+					const read = calls.impersonate.length
+					yield* poll
+					assert.lengthOf(calls.impersonate, read)
 
 					// Once the hold runs out, the poll starts where the last good one ended.
 					ingestStatus = 200
 					yield* TestClock.setTime(now + 35 * minute)
-					assert.deepInclude(yield* pollAll, { polled: 1, failures: 0 })
+					yield* poll
 					assert.strictEqual(
 						calls.monitoring.at(-1)!.params.get("interval.startTime"),
 						DateTime.formatIso(DateTime.makeUnsafe(horizon)),
@@ -1303,40 +1319,7 @@ describe("GcpMetricsService", () => {
 		},
 	)
 
-	it.effect("takes at most ten connectors of one organization per tick, the rest next time", () => {
-		const testDb = freshDb()
-		const calls = makeCalls()
-		const connectorId = (index: number) => `0${index.toString(16)}8f2b3c-4d5e-4f70-8192-a3b4c5d6e7f8`
-		const other = "ff8f2b3c-4d5e-4f70-8192-a3b4c5d6e7f8"
-		return run(
-			testDb,
-			stubFetch(calls),
-			Effect.gen(function* () {
-				for (let index = 0; index < 12; index++) {
-					yield* insertConnector(testDb, connectorId(index), { projectId: `acme-prod-${index}` })
-				}
-				yield* insertConnector(testDb, other, { orgId: "org_other", projectId: "other-prod" })
-				assert.deepInclude(yield* pollAll, { polled: 11, deferred: 2 })
-				assert.isNotNull((yield* pollState(testDb, other)).metrics_watermark_at)
-
-				// Never polled sorts first: the two that waited are taken before the ones that are due
-				// again. Connectors run concurrently, so the call order is not the candidate order.
-				yield* TestClock.setTime(now + 5 * minute)
-				const before = calls.impersonate.length
-				assert.deepInclude(yield* pollAll, { polled: 11, deferred: 2 })
-				const taken = Arr.map(
-					calls.impersonate.slice(before),
-					(call) => Str.split("@")(call.account)[1],
-				)
-				assert.includeMembers(taken, [
-					"acme-prod-10.iam.gserviceaccount.com",
-					"acme-prod-11.iam.gserviceaccount.com",
-				])
-			}),
-		)
-	})
-
-	it.effect("fails the tick on a key that is not a service account key, without quoting it", () => {
+	it.effect("fails the poll on a key that is not a service account key, without quoting it", () => {
 		const testDb = freshDb()
 		const calls = makeCalls()
 		const notAKey = Buffer.from(JSON.stringify({ private_key: "super-secret-material" })).toString(
@@ -1347,7 +1330,7 @@ describe("GcpMetricsService", () => {
 			stubFetch(calls),
 			Effect.gen(function* () {
 				yield* insertConnector(testDb, CONNECTOR_A)
-				const error = yield* Effect.flip(pollAll)
+				const error = yield* Effect.flip(poll)
 				assert.strictEqual(
 					error.message,
 					"MAPLE_GCP_SERVICE_ACCOUNT_KEY is not a base64-encoded service account key",
@@ -1384,7 +1367,7 @@ describe("GcpMetricsService resource inventory", () => {
 			stub,
 			Effect.gen(function* () {
 				yield* insertConnector(testDb, CONNECTOR_A, { scope: ["folder", "42"] })
-				yield* pollAll
+				yield* poll
 				assert.lengthOf(calls.assets, 2)
 				assert.deepInclude(calls.assets[0], {
 					scope: "folders/42",
@@ -1407,11 +1390,11 @@ describe("GcpMetricsService resource inventory", () => {
 					{ ...runService("checkout"), displayName: "Checkout" },
 				]
 				yield* TestClock.setTime(now + 55 * minute)
-				yield* pollAll
+				yield* poll
 				assert.lengthOf(calls.assets, 2)
 
 				yield* TestClock.setTime(now + 60 * minute)
-				yield* pollAll
+				yield* poll
 				assert.lengthOf(calls.assets, 4)
 				assert.deepStrictEqual(yield* inventory(testDb, CONNECTOR_A), [
 					["acme-prod", "cloudresourcemanager.googleapis.com/Project", "acme-prod"],
@@ -1467,7 +1450,7 @@ describe("GcpMetricsService resource inventory", () => {
 			stub,
 			Effect.gen(function* () {
 				yield* insertConnector(testDb, CONNECTOR_A)
-				yield* pollAll
+				yield* poll
 				assert.lengthOf(calls.instances, 2)
 				assert.deepInclude(calls.instances[0], {
 					scope: "projects/acme-prod",
@@ -1509,7 +1492,8 @@ describe("GcpMetricsService resource inventory", () => {
 			stub,
 			Effect.gen(function* () {
 				yield* insertConnector(testDb, CONNECTOR_A)
-				assert.deepInclude(yield* pollAll, { polled: 1, failures: 0, rowsIngested: 2 })
+				yield* poll
+				assert.lengthOf(shippedPoints(calls), 2)
 				const state = yield* pollState(testDb, CONNECTOR_A)
 				assert.strictEqual(
 					state.last_resources_error,
@@ -1520,7 +1504,7 @@ describe("GcpMetricsService resource inventory", () => {
 				assert.strictEqual(state.metrics_watermark_at?.getTime(), horizon)
 
 				yield* TestClock.setTime(now + 5 * minute)
-				yield* pollAll
+				yield* poll
 				assert.lengthOf(calls.assets, 2)
 			}),
 		)
@@ -1541,10 +1525,10 @@ describe("GcpMetricsService resource inventory", () => {
 			stub,
 			Effect.gen(function* () {
 				yield* insertConnector(testDb, CONNECTOR_A)
-				yield* pollAll
+				yield* poll
 				endless = true
 				yield* TestClock.setTime(now + 60 * minute)
-				yield* pollAll
+				yield* poll
 				assert.lengthOf(calls.assets, 1 + MAX_RESOURCE_PAGES)
 				const state = yield* pollState(testDb, CONNECTOR_A)
 				assert.strictEqual(

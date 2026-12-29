@@ -57,7 +57,7 @@ import { Database, type DatabaseApi } from "@maple/backend-platform/DatabaseLive
 import { ANY_REPO_SYNC_STATUS, VcsRepository } from "@maple/backend-vcs/VcsRepository"
 
 import { VcsWebhookDedupeService } from "@maple/backend-vcs/VcsWebhookDedupeService"
-import { QUEUE_MESSAGE_LIMIT_BYTES } from "@maple/backend-vcs/VcsSyncQueue"
+import { QUEUE_MESSAGE_LIMIT_BYTES, VcsSyncQueue } from "@maple/backend-vcs/VcsSyncQueue"
 import {
 	chunkCommitRows,
 	COMMIT_INSERT_MAX_BYTES,
@@ -75,7 +75,7 @@ import {
 	markInstStatusFor,
 	markRemovedFor,
 	purgeInstallationFor,
-	recordingQueueLayer,
+	recordingQueue,
 	repoFor,
 	reposOfInstallation,
 	scriptedHttp,
@@ -1560,7 +1560,9 @@ describe("VcsRepository", () => {
 			const installation = yield* repo.upsertInstallation({ orgId, ...installationSeed("42", "100") })
 			yield* repo.upsertRepositories(installation, [repoFixture()])
 			const r = yield* repoFor(repo, orgId, "7")
-			assert.strictEqual(yield* repo.upsertCommits(r, [commitFixture]), 1)
+			assert.strictEqual(yield* repo.upsertCommits(r, [commitFixture], { trackedBranch: "main" }), 1)
+			// A write for a branch the repo no longer tracks stores nothing, whatever snapshot it holds.
+			assert.strictEqual(yield* repo.upsertCommits(r, [commitFixture], { trackedBranch: "old" }), 0)
 
 			// Purge the repo, then replay the writes of a worker still holding `r`:
 			// every one must be a no-op, not a resurrection.
@@ -1896,6 +1898,8 @@ describe("VcsSyncService orchestrator", () => {
 		readonly onFetchCommits?: () => Promise<void>
 		/** The same hook for a branch listing. */
 		readonly onFetchBranches?: () => Promise<void>
+		/** The same hook for a batch enqueue. */
+		readonly onSendBatch?: () => Promise<void>
 		readonly commitFetchNext?: {
 			untilMs: number
 			retryAfterSeconds: number
@@ -2001,10 +2005,17 @@ describe("VcsSyncService orchestrator", () => {
 			ids: ["github"],
 			resolve: () => Effect.succeed(fakeProvider),
 		} satisfies VcsProviderRegistryApi)
-		const queue = recordingQueueLayer(
+		const recording = recordingQueue(
 			opts.sent,
 			opts.sentDelays === undefined ? {} : { sentDelays: opts.sentDelays },
 		)
+		const queue = Layer.succeed(VcsSyncQueue, {
+			...recording,
+			sendBatch: (jobs) =>
+				Effect.promise(async () => opts.onSendBatch?.()).pipe(
+					Effect.andThen(recording.sendBatch(jobs)),
+				),
+		})
 		const repoLive = testRepoLayer(testDb)
 		const forwarded = opts.forwardedPullRequests
 		const sink = Layer.succeed(PullRequestEventSink, {
@@ -3340,6 +3351,42 @@ describe("VcsSyncService orchestrator", () => {
 				}
 			}),
 	)
+
+	it.effect("a push whose branch is switched away during its scan enqueue stores no commits", () => {
+		const testDb = freshDb()
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const svc = yield* VcsSyncService
+			const repo = yield* VcsRepository
+			const orgId = asOrgId("org_orch")
+			yield* seedInstallation(repo, orgId)
+			yield* seedRepo(repo)
+			yield* svc.processMessage(
+				Schema.encodeSync(VcsSyncJob)({
+					kind: "push",
+					provider: "github",
+					externalInstallationId: "42",
+					externalRepoId: "7",
+					branch: "main",
+					commits: [commit(SHA_A, 1)],
+				}),
+			)
+			assert.isAbove(sent.length, 0)
+			assert.ok(Option.isNone(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA_A))))
+		}).pipe(
+			Effect.provide(
+				orchestratorLayer(testDb, {
+					sent,
+					scanRequests: [],
+					onSendBatch: () =>
+						executeSql(
+							testDb,
+							`UPDATE vcs_repositories SET tracked_branch = 'release' WHERE external_repo_id = '7'`,
+						),
+				}),
+			),
+		)
+	})
 
 	describe("scheduled dependency scans", () => {
 		const scheduledSync: VcsSyncJob = {

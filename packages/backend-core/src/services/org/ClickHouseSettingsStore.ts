@@ -1,5 +1,9 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { OrgClickHouseSchemaApplyRuns, OrgClickHouseSettings } from "@maple/db/tables"
+import {
+	OrgClickHouseSchemaApplyRuns,
+	OrgClickHouseSettings,
+	type OrgClickHouseSettingsRow,
+} from "@maple/db/tables"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
 import { OrgId } from "@maple/domain/http"
 import { Clock, Context, Duration, Effect, Number as Num, Option, Schema } from "effect"
@@ -34,6 +38,9 @@ export type RunPatch = Partial<{
 	startedAt: number | null
 	finishedAt: number | null
 }>
+
+/** The database a schema version was read from or applied to. */
+export type ClickHouseDestination = Pick<OrgClickHouseSettingsRow, "chUrl" | "chDatabase">
 
 type RunStatus = "queued" | "running" | "succeeded" | "failed"
 
@@ -101,7 +108,14 @@ export class ClickHouseSettingsStore extends Context.Service<ClickHouseSettingsS
 				dbExecute((db) =>
 					db.run(PG.deleteFrom(OrgClickHouseSettings).where(($) => [$.orgId.eq(orgId)])),
 				)
-			const stampSchemaVersion = (db: MapleDb, orgId: OrgId, schemaVersion: string, now: number) =>
+			// The org may have switched destination meanwhile; the new one has not been migrated.
+			const stampSchemaVersion = (
+				db: MapleDb,
+				orgId: OrgId,
+				schemaVersion: string,
+				now: number,
+				destination: ClickHouseDestination,
+			) =>
 				db.run(
 					PG.update(OrgClickHouseSettings)
 						.set({
@@ -111,10 +125,18 @@ export class ClickHouseSettingsStore extends Context.Service<ClickHouseSettingsS
 							lastSyncError: null,
 							updatedAt: now,
 						})
-						.where(($) => [$.orgId.eq(orgId)]),
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.chUrl.eq(destination.chUrl),
+							$.chDatabase.eq(destination.chDatabase),
+						]),
 				)
-			const recordSchemaVersion = (orgId: OrgId, version: string, now: number) =>
-				dbExecute((db) => stampSchemaVersion(db, orgId, version, now))
+			const recordSchemaVersion = (
+				orgId: OrgId,
+				version: string,
+				now: number,
+				destination: ClickHouseDestination,
+			) => dbExecute((db) => stampSchemaVersion(db, orgId, version, now, destination))
 
 			const claim = (orgId: OrgId, runId: string, now: number) => {
 				const queued = {
@@ -248,11 +270,13 @@ export class ClickHouseSettingsStore extends Context.Service<ClickHouseSettingsS
 						),
 					)
 				// A database error can mean a rollback or a lost commit response. In either
-				// case only this run may report the error, and never after it succeeded.
+				// case only this run may report the error, never after it succeeded, and only on the
+				// destination it ran against (none when it failed before loading one).
 				const recordError = (
 					finishedAt: number,
 					message: string,
 					transition: "confirmed" | "unconfirmed",
+					destination: Option.Option<ClickHouseDestination>,
 				) =>
 					writeSettings(
 						transition === "confirmed" ? ["failed"] : ["queued", "running", "failed"],
@@ -264,11 +288,26 @@ export class ClickHouseSettingsStore extends Context.Service<ClickHouseSettingsS
 										lastSyncError: message,
 										updatedAt: finishedAt,
 									})
-									.where(($) => [$.orgId.eq(orgId)]),
+									.where(($) => [
+										$.orgId.eq(orgId),
+										...Option.match(destination, {
+											onNone: () => [],
+											onSome: ({ chUrl, chDatabase }) => [
+												$.chUrl.eq(chUrl),
+												$.chDatabase.eq(chDatabase),
+											],
+										}),
+									]),
 							),
 					)
-				const recordSuccess = (stampedAt: number, version: string) =>
-					writeSettings(["running"], (db) => stampSchemaVersion(db, orgId, version, stampedAt))
+				const recordSuccess = (
+					stampedAt: number,
+					version: string,
+					destination: ClickHouseDestination,
+				) =>
+					writeSettings(["running"], (db) =>
+						stampSchemaVersion(db, orgId, version, stampedAt, destination),
+					)
 				return { orgId, update, settings, recordError, recordSuccess }
 			}
 			return {

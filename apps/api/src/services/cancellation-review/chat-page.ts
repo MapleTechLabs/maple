@@ -11,6 +11,7 @@
 import type { ChatBlock } from "@maple/chat-platform"
 import type { CancellationModelRead } from "@maple/domain/http"
 import type { IntegrationEntry } from "@maple/domain/integration-inventory"
+import { escapeHtml } from "@maple/strings"
 import { Array as Arr, Option, String as Str } from "effect"
 import { buildCancellationChatBlocks } from "./chat-message"
 import {
@@ -40,12 +41,6 @@ import type { CancellationSignal } from "./signals"
 
 /** The frame's height until the page reports its own; Hazel takes 80 to 2000. */
 const INITIAL_HEIGHT = 900
-
-const escapeHtml = (text: string): string =>
-	Str.replaceAll(
-		'"',
-		"&quot;",
-	)(Str.replaceAll(">", "&gt;")(Str.replaceAll("<", "&lt;")(Str.replaceAll("&", "&amp;")(text))))
 
 /** Only http(s) links: anything else is dropped rather than put in an `href`. */
 const link = (label: string, url: string, className: string): string =>

@@ -218,7 +218,7 @@ const connect = (orgId: string) =>
 		yield* (yield* PlanetScaleConnectionService).finalizeOrgSelection(asOrgId(orgId), {
 			organization: "acme",
 		})
-		yield* (yield* PlanetScaleService).pollAllOrgs
+		yield* (yield* PlanetScaleService).pollOrgById(asOrgId(orgId))
 		return yield* (yield* PlanetScaleConnectionService).loadConnection(asOrgId(orgId))
 	})
 
@@ -352,7 +352,7 @@ describe("PlanetScaleWebhookService", () => {
 						"UPDATE oauth_connections SET scope = 'read_databases write_databases' WHERE provider = 'planetscale'",
 					),
 				)
-				yield* (yield* PlanetScaleService).pollAllOrgs
+				yield* (yield* PlanetScaleService).pollOrgById(asOrgId("org_1"))
 				assert.strictEqual(store.get("shop")?.length, 1)
 			}).pipe(Effect.provide(makeLayer(testDb)))
 		},
@@ -487,7 +487,7 @@ describe("PlanetScaleWebhookService", () => {
 			)
 			yield* makeSyncDue(testDb)
 
-			yield* (yield* PlanetScaleService).pollAllOrgs
+			yield* (yield* PlanetScaleService).pollOrgById(asOrgId("org_1"))
 
 			assert.deepStrictEqual(store.get("shop"), [])
 			assert.strictEqual((yield* webhooksStatus)?.registeredDatabases, 0)
@@ -513,7 +513,7 @@ describe("PlanetScaleWebhookService", () => {
 			flipped = true
 			yield* makeSyncDue(testDb)
 
-			yield* (yield* PlanetScaleService).pollAllOrgs
+			yield* (yield* PlanetScaleService).pollOrgById(asOrgId("org_1"))
 
 			assert.deepStrictEqual(store.get("shop"), [])
 		}).pipe(Effect.provide(makeLayer(testDb)))
@@ -550,7 +550,7 @@ describe("PlanetScaleWebhookService", () => {
 						"UPDATE planetscale_poll_state SET lease_until = NULL WHERE dataset = 'webhooks'",
 					),
 				)
-				yield* (yield* PlanetScaleService).pollAllOrgs
+				yield* (yield* PlanetScaleService).pollOrgById(asOrgId("org_1"))
 				assert.strictEqual(store.get("shop")?.length, 1)
 				assert.strictEqual(
 					yield* (yield* PlanetScaleWebhookService).secretFor(asOrgId("org_1"), "shop"),
@@ -582,7 +582,7 @@ describe("PlanetScaleWebhookService", () => {
 
 				refuseDelete.clear()
 				yield* makeSyncDue(testDb)
-				yield* (yield* PlanetScaleService).pollAllOrgs
+				yield* (yield* PlanetScaleService).pollOrgById(asOrgId("org_1"))
 
 				assert.deepStrictEqual(store.get("shop"), [])
 				assert.strictEqual(yield* webhooks.secretFor(asOrgId("org_1"), "shop"), null)

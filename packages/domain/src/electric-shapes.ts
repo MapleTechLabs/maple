@@ -1,6 +1,6 @@
 // BOUNDARY-FILE: This module owns unparsed external values and narrows them before domain use.
 import { Schema, Array as Arr, Record as Rec } from "effect"
-import type { Permission } from "./policy"
+import { API_KEY_READ_PERMISSIONS, type Permission } from "./policy"
 
 /**
  * The server-pinned shape whitelist and the predicates over it.
@@ -39,7 +39,7 @@ const SUBSCRIPTIONS = {
 	// and tenant scoping.
 	api_keys: {
 		table: "api_keys",
-		permission: "telemetry:read",
+		permission: API_KEY_READ_PERMISSIONS,
 		columns: [
 			"id",
 			"org_id",
@@ -126,8 +126,8 @@ export interface SubscriptionDefinition {
 	 * `scope` query param, bound positionally as `$2`.
 	 */
 	readonly scope?: string
-	/** What the caller must hold to stream it, the same permission its HTTP reads need. */
-	readonly permission?: Permission
+	/** What the caller must hold to stream it, as its HTTP reads need: one permission, or any of a list. */
+	readonly permission?: Permission | ReadonlyArray<Permission>
 }
 
 export type SubscriptionName = keyof typeof SUBSCRIPTIONS
@@ -170,9 +170,9 @@ export const isSubscriptionName: (value: unknown) => value is SubscriptionName =
 export const lookupSubscription = (subscription: SubscriptionName): SubscriptionDefinition =>
 	SUBSCRIPTION_DEFS[subscription]
 
-/** The permission a shape needs, or null when every member may stream it. */
-export const subscriptionPermission = (subscription: SubscriptionName): Permission | null =>
-	lookupSubscription(subscription).permission ?? null
+/** The permissions a shape needs one of; empty when every member may stream it. */
+export const subscriptionPermissions = (subscription: SubscriptionName): ReadonlyArray<Permission> =>
+	Arr.ensure(lookupSubscription(subscription).permission ?? [])
 
 /** The column a shape narrows to a single client-supplied value, or null if it is org-wide. */
 export const subscriptionScopeColumn = (subscription: SubscriptionName): string | null =>

@@ -1,6 +1,17 @@
 import { assert, describe, it } from "@effect/vitest"
 
-import { ConfigProvider, Deferred, Effect, Fiber, Layer, Schema, Array as Arr, String as Str } from "effect"
+import {
+	ConfigProvider,
+	Deferred,
+	Effect,
+	Fiber,
+	Layer,
+	Number as Num,
+	Order,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
 import { OrgId, UserId, VercelConnectRequest, VercelSettingsRequest } from "@maple/domain/http"
@@ -225,16 +236,26 @@ const fakeVercel = (fake: Fake) =>
 			},
 			{
 				path: "/v7/deployments",
-				respond: () =>
-					json({
-						deployments: Arr.map(fake.deployments, (d) => ({
+				// Newest first, both bounds exclusive, and the next page is `until` its oldest entry.
+				respond: ({ search }) => {
+					const since = Number(search.get("since") ?? "0")
+					const until = Number(search.get("until") ?? String(Number.MAX_SAFE_INTEGER))
+					const limit = Number(search.get("limit") ?? "20")
+					const matching = Arr.sort(
+						Arr.filter(fake.deployments, (d) => d.created > since && d.created < until),
+						Order.mapInput(Order.flip(Order.Number), (d: Deployment) => d.created),
+					)
+					const page = Arr.take(matching, limit)
+					return json({
+						deployments: Arr.map(page, (d) => ({
 							...d,
 							url: `${d.uid}.vercel.app`,
 							meta: { githubCommitSha: `sha_${d.uid}`, githubCommitRef: "main" },
 							creator: { username: "dev" },
 						})),
-						pagination: { next: null },
-					}),
+						pagination: { next: matching.length > limit ? (page.at(-1)?.created ?? null) : null },
+					})
+				},
 			},
 			{
 				method: "POST",
@@ -894,8 +915,9 @@ describe("VercelIntegrationService", () => {
 						fake.mode = "token_rejected"
 						yield* poll()
 						assert.isTrue((yield* status()).authFailed)
-						const all = yield* VercelIntegrationService.use((vercel) => vercel.pollAllOrgs)
-						assert.strictEqual(all.orgs, 0)
+						const calls = fake.calls.length
+						assert.strictEqual((yield* poll()).skipped, "token rejected")
+						assert.strictEqual(fake.calls.length, calls)
 					}),
 				)
 			}
@@ -943,6 +965,130 @@ describe("VercelIntegrationService", () => {
 				assert.strictEqual((yield* poll()).skipped, "held")
 				yield* TestClock.setTime(now + 31 * minute)
 				assert.isNull((yield* poll()).skipped)
+			}),
+		)
+	})
+
+	it.effect("production deployments outlive fifty newer previews, the current one whatever its age", () => {
+		const testDb = freshDb()
+		const build = (uid: string, minutesAgo: number, target: string | null): Deployment => ({
+			uid,
+			created: now - minutesAgo * minute,
+			readyState: "READY",
+			target,
+			projectId: "prj_web",
+		})
+		// `dpl_1` is what the project serves, though 60 newer production builds exist.
+		const fake = makeFake([
+			...Arr.makeBy(60, (n) => build(`preview_${n}`, n + 1, null)),
+			...Arr.makeBy(60, (n) => build(`production_${n}`, n + 100, "production")),
+			build("dpl_1", 500, "production"),
+		])
+		return run(
+			testDb,
+			fake,
+			Effect.gen(function* () {
+				const connected = yield* connect()
+				assert.strictEqual(connected.projects[0]?.productionDeployment?.id, "dpl_1")
+				const listed = (target?: string) =>
+					VercelIntegrationService.use((vercel) =>
+						vercel.deployments(orgId, "prj_web", 200, target),
+					)
+				assert.strictEqual((yield* listed("production")).length, 51)
+				assert.strictEqual((yield* listed()).length, 101)
+			}),
+		)
+	})
+
+	it.effect("a first sync past the page cap reads every older build over the next ticks", () => {
+		const testDb = freshDb()
+		// 1,600 builds of 40 projects, most in the last hours; `prj_web` has only the very oldest.
+		const fake = makeFake([
+			...Arr.makeBy(1_600, (n): Deployment => ({
+				uid: `busy_${n}`,
+				created: now - Num.round((n + 1) * (1 + n / 400) * minute, 0),
+				readyState: "READY",
+				target: null,
+				projectId: `prj_${n % 40}`,
+			})),
+			{
+				uid: "dpl_1",
+				created: now - 9_000 * minute,
+				readyState: "READY",
+				target: "production",
+				projectId: "prj_web",
+			},
+		])
+		const stored = Effect.promise(() =>
+			queryFirstRow<{ n: number }>(testDb, "SELECT count(*)::int AS n FROM vercel_deployments"),
+		).pipe(Effect.map((row) => row?.n ?? 0))
+		return run(
+			testDb,
+			fake,
+			Effect.gen(function* () {
+				yield* connect()
+				const listings = () => callsTo(fake, "GET", "/v7/deployments").length
+				yield* Effect.forEach(Arr.range(1, 8), (tick) =>
+					TestClock.setTime(now + tick * 5 * minute).pipe(Effect.andThen(poll())),
+				)
+				assert.strictEqual(yield* stored, 1_601)
+				// Caught up: a tick re-covers only the lookback again.
+				const before = listings()
+				yield* poll()
+				assert.strictEqual(listings() - before, 1)
+			}),
+		)
+	})
+
+	it.effect("keeps every deployment created in the same millisecond as a page's edge", () => {
+		const testDb = freshDb()
+		// The oldest slice's first page ends between two deployments of one timestamp.
+		const fake = makeFake(
+			Arr.makeBy(601, (n) => ({
+				uid: `dpl_${n}`,
+				created: now - (n < 500 ? n + 1 : 9_400 + (n === 600 ? 599 : n)) * minute,
+				readyState: "READY",
+				target: null,
+				projectId: n === 600 ? "prj_web" : `prj_${n % 40}`,
+			})),
+		)
+		return run(
+			testDb,
+			fake,
+			Effect.gen(function* () {
+				yield* connect()
+				yield* Effect.forEach(Arr.range(1, 25), (tick) =>
+					TestClock.setTime(now + tick * 5 * minute).pipe(Effect.andThen(poll())),
+				)
+				const stored = yield* Effect.promise(() =>
+					queryFirstRow<{ n: number }>(testDb, "SELECT count(*)::int AS n FROM vercel_deployments"),
+				)
+				assert.strictEqual(stored?.n, 601)
+			}),
+		)
+	})
+
+	it.effect("reads on past a full page of one timestamp", () => {
+		const testDb = freshDb()
+		const fake = makeFake(
+			Arr.makeBy(150, (n) => ({
+				uid: `dpl_${n}`,
+				created: now - (n < 100 ? 10 : n) * minute,
+				readyState: "READY",
+				target: null,
+				projectId: `prj_${n % 40}`,
+			})),
+		)
+		return run(
+			testDb,
+			fake,
+			Effect.gen(function* () {
+				yield* connect({ projectScope: "all", projectIds: [] })
+				yield* poll()
+				const stored = yield* Effect.promise(() =>
+					queryFirstRow<{ n: number }>(testDb, "SELECT count(*)::int AS n FROM vercel_deployments"),
+				)
+				assert.strictEqual(stored?.n, 150)
 			}),
 		)
 	})
@@ -1235,7 +1381,7 @@ describe("VercelIntegrationService", () => {
 					)
 				}
 				{
-					// Drain cleanup fails -> connection row is kept so pollAllOrgs can repair the upstream drains.
+					// Drain cleanup fails -> connection row is kept so the next poll can repair the upstream drains.
 					const testDb = freshDb()
 					const fake = makeFake()
 					fake.respond = (call) =>
@@ -1252,7 +1398,7 @@ describe("VercelIntegrationService", () => {
 							assert.strictEqual(fake.drains.size, 3)
 							assert.isTrue((yield* status()).connected)
 
-							// Once the DB recovers, pollAllOrgs adopts the existing drains cleanly.
+							// Once the DB recovers, the next poll adopts the existing drains cleanly.
 							yield* dropRejectUpdate(testDb)
 							fake.respond = () => undefined
 							yield* poll()

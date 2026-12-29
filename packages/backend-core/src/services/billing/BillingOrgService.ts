@@ -8,7 +8,6 @@ import {
 	BillingAccount,
 	BillingAccountOrg,
 	BillingAccountPersistenceError,
-	BillingCustomer,
 	BillingForbiddenError,
 	type BillingLinkRejection,
 	BillingLinkRejectedError,
@@ -24,22 +23,19 @@ import {
 } from "@maple/db/tables"
 import { DELETION_RESERVATION_TTL_MS, lockBillingLinks } from "@maple/backend-core/billing/billing-link-rows"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database, type DatabaseClient } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import * as Policy from "@maple/domain/policy"
 import { membershipGrants } from "@maple/auth"
 import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
-import {
-	CUSTOMER_CACHE_BUCKET,
-	classifyAutumn,
-	decodeUpstream,
-	ensureOk,
-} from "@maple/backend-core/billing/autumn-client"
-import { AutumnClient, type AutumnPlanCancel } from "@maple/backend-core/billing/autumn-http"
+import { CUSTOMER_CACHE_BUCKET, ensureOk } from "@maple/backend-core/billing/autumn-client"
+import { AutumnClient } from "@maple/backend-core/billing/autumn-http"
 import { trackFeatureUsage } from "@maple/backend-core/billing/autumn-tracker"
 import { ownBillingCustomer } from "@maple/backend-core/billing/billing-customer"
+import { cancelOwnPlans } from "@maple/backend-core/billing/cancel-own-plans"
+import { settleMemberStorage } from "@maple/backend-core/billing/storage-metering"
 import {
 	BillingCustomerResolver,
 	toBillingAccountPersistenceError,
@@ -230,46 +226,6 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 				})
 
 			/**
-			 * The org's own plans stop: a running one at the end of the period it already paid for,
-			 * a scheduled one before it starts. Usage from before the link stays on that final
-			 * invoice; usage after it is the billing org's. One Autumn call, so a failure cancels
-			 * nothing, and plans already cancelled are skipped, so a retry repeats nothing.
-			 */
-			const cancelOwnSubscriptions = Effect.fn("BillingOrgService.cancelOwnSubscriptions")(function* (
-				orgId: OrgId,
-			) {
-				const customer = yield* autumn
-					.getOrCreateCustomer(ownBillingCustomer(orgId), { expand: [] })
-					.pipe(
-						Effect.flatMap(ensureOk),
-						Effect.flatMap((response) => decodeUpstream(BillingCustomer, response)),
-					)
-				const cancels = Arr.flatMap(
-					customer.subscriptions,
-					(sub): ReadonlyArray<AutumnPlanCancel> => {
-						// An auto-enabled free plan is Autumn's default, not something the org bought.
-						if (sub.autoEnable === true || sub.canceledAt != null) return []
-						if (sub.status === "scheduled")
-							return [{ planId: sub.planId, action: "cancel_immediately" }]
-						return sub.status === "active" || sub.status === "trialing"
-							? [{ planId: sub.planId, action: "cancel_end_of_cycle" }]
-							: []
-					},
-				)
-				yield* Effect.annotateCurrentSpan({
-					orgId,
-					"maple.billing.cancelled_plans": Arr.join(
-						Arr.map(cancels, (cancel) => cancel.planId),
-						",",
-					),
-				})
-				if (cancels.length === 0) return
-				yield* autumn
-					.cancelPlans(ownBillingCustomer(orgId), cancels)
-					.pipe(Effect.flatMap(classifyAutumn), Effect.asVoid)
-			})
-
-			/**
 			 * `uptime_monitors` is continuous use: monitors that exist count against whoever pays now.
 			 * Their count moves with the org, keyed by the link so a retry moves them once. Counted under
 			 * the exclusive link lock, so no monitor create (which holds it shared) runs alongside.
@@ -366,7 +322,7 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 								})
 							}
 							const monitors = yield* countMonitors(db, orgId)
-							yield* cancelOwnSubscriptions(orgId).pipe(
+							yield* cancelOwnPlans(autumn, orgId).pipe(
 								Effect.timeoutOrElse({
 									duration: CANCEL_TIMEOUT,
 									orElse: () =>
@@ -423,6 +379,21 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 						message: "Only org admins can change who pays for the organization",
 					})
 				}
+				// Only for a link this caller may end; the transaction below checks again under the lock.
+				const ending = yield* linkOf(memberOrgId)
+				if (Option.isNone(ending) || (orgId !== memberOrgId && orgId !== ending.value.billingOrgId)) {
+					return yield* reject("not_a_member")
+				}
+				yield* settleMemberStorage(memberOrgId).pipe(
+					Effect.provideService(Database, database),
+					Effect.provideService(HttpClient.HttpClient, httpClient),
+					Effect.mapError(
+						(error) =>
+							new BillingAccountPersistenceError({
+								message: `Could not bill the storage used so far; try again: ${error.message}`,
+							}),
+					),
+				)
 				// Read, checked, counted and deleted under the exclusive link lock, so a relink racing
 				// this unlink is never the row removed. The tracks after the commit never fail; an
 				// invocation that dies between the two leaves the monitor count on the payer.

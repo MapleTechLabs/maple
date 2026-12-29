@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest"
+import type { ResourceMeasure } from "@maple/domain/data-sources"
 import { DateTime, Array as Arr, Effect, String as Str } from "effect"
 import { DAY_MS, END_MS, START_MS, SECRET, budget, prepare, request, run } from "./clerk.test-support"
 import { makeFakeClerk, seedClerkUsers } from "./testing"
@@ -74,6 +75,28 @@ it.effect("Clerk count plans", () =>
 			})
 			expect(table.rows).toEqual([{ count: 600 }])
 			expect(fake.calls).toHaveLength(1)
+		}
+		{
+			// a filter on the grouped timestamp narrows the window, for every measure and plan
+			const days = (measure: ResourceMeasure, value: number) =>
+				Effect.map(
+					run(seeded(), {
+						_tag: "resource",
+						resource: "users",
+						measure,
+						groupBy: { time: "created_at" },
+						filters: [{ field: "created_at", op: "gte", value }],
+					}),
+					({ table }) =>
+						Arr.map(table.rows, (row) => [row.bucket, row.count ?? row.count_distinct_id]),
+				)
+			const lastDay = END_MS - DAY_MS
+			const counted = yield* days({ fn: "count" }, 0)
+			expect(counted).toHaveLength(30)
+			expect(yield* days({ fn: "count_distinct", field: "id" }, 0)).toEqual(counted)
+			const narrowed = yield* days({ fn: "count" }, lastDay)
+			expect(Arr.filter(narrowed, ([, users]) => users !== 0)).toEqual(Arr.takeRight(counted, 1))
+			expect(yield* days({ fn: "count_distinct", field: "id" }, lastDay)).toEqual(narrowed)
 		}
 		{
 			// refuses a per-day history of last_active_at and says what is answerable

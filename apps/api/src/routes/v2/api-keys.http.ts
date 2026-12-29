@@ -22,16 +22,9 @@ import { toCamelKeys } from "./wire-keys"
 const beyondCallerScopes = () =>
 	V2InsufficientPermissions.make("A scoped API key cannot manage a key with broader access than its own")
 
-const API_KEY_READ_PERMISSIONS: ReadonlyArray<Policy.Permission> = [
-	"telemetry:read",
-	"api_keys:manage",
-	"api_keys:create_restricted",
-	"api_keys:create_mcp",
-]
-
 /** Viewing the org's API keys requires reading telemetry or holding an API key permission. */
 const requireApiKeyRead = (permissions: Policy.Grants) =>
-	Arr.some(API_KEY_READ_PERMISSIONS, (permission) => Policy.can(permissions, permission))
+	Arr.some(Policy.API_KEY_READ_PERMISSIONS, (permission) => Policy.can(permissions, permission))
 		? Effect.void
 		: Effect.fail(
 				V2InsufficientPermissions.make(

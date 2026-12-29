@@ -222,7 +222,7 @@ const connectAndLoadInventory = (excludeBranches: ReadonlyArray<string> = []) =>
 			organization: "acme",
 			excludeBranches,
 		})
-		yield* (yield* PlanetScaleService).pollAllOrgs
+		yield* (yield* PlanetScaleService).pollOrgById(asOrgId("org_1"))
 	})
 
 type OtlpMetric = OtlpPayload["resourceMetrics"][number]["scopeMetrics"][number]["metrics"][number]
@@ -251,13 +251,15 @@ const ingestedCpu = (payloads: ReadonlyArray<OtlpPayload>) =>
 		),
 	)
 
+const pollOrg = PlanetScaleMetricsService.use((metrics) => metrics.pollOrgById(asOrgId("org_1")))
+
 describe("PlanetScaleMetricsService", () => {
 	it.effect("polls every ready branch through the filters and reports the poll on the status", () => {
 		const testDb = createTestDb(trackedDbs)
 		const api = fakePlanetScale()
 		return Effect.gen(function* () {
 			yield* connectAndLoadInventory(["pr-*"])
-			const summary = yield* (yield* PlanetScaleMetricsService).pollAll
+			yield* pollOrg
 
 			assert.deepStrictEqual(
 				Arr.map(api.metricRequests, (request) => request.branch),
@@ -267,7 +269,6 @@ describe("PlanetScaleMetricsService", () => {
 			assert.include(api.metricRequests[0]?.metrics ?? "", "planetscale_pods_cpu_util_percentages,")
 			// The first window is the ten minutes ending two minutes ago, one point each.
 			assert.lengthOf(ingestedCpu(api.ingested), 11)
-			assert.strictEqual(summary.rowsIngested, 11)
 
 			const status = yield* (yield* PlanetScaleConnectionService).getStatus(asOrgId("org_1"))
 			assert.strictEqual(status.metricsAuth, "api")
@@ -281,7 +282,7 @@ describe("PlanetScaleMetricsService", () => {
 		const api = fakePlanetScale({ olderBranches: 150 })
 		return Effect.gen(function* () {
 			yield* connectAndLoadInventory()
-			yield* (yield* PlanetScaleMetricsService).pollAll
+			yield* pollOrg
 			const polled = Arr.map(api.metricRequests, (request) => request.branch)
 			assert.lengthOf(polled, 150)
 			assert.include(polled, "main")
@@ -300,7 +301,7 @@ describe("PlanetScaleMetricsService", () => {
 					 auth_credentials_iv = 'x', auth_credentials_tag = 'x', enabled = true WHERE org_id = 'org_1'`,
 				),
 			)
-			yield* (yield* PlanetScaleMetricsService).pollAll
+			yield* pollOrg
 
 			assert.lengthOf(api.metricRequests, 0)
 			const status = yield* (yield* PlanetScaleConnectionService).getStatus(asOrgId("org_1"))
@@ -316,7 +317,7 @@ describe("PlanetScaleMetricsService", () => {
 			yield* Effect.promise(() =>
 				executeSql(testDb, `UPDATE scrape_targets SET enabled = true WHERE org_id = 'org_1'`),
 			)
-			yield* (yield* PlanetScaleMetricsService).pollAll
+			yield* pollOrg
 
 			const target = yield* Effect.promise(() =>
 				queryFirstRow<{ enabled: boolean }>(
@@ -333,15 +334,14 @@ describe("PlanetScaleMetricsService", () => {
 		const api = fakePlanetScale({ ingestStatus: 402 })
 		return Effect.gen(function* () {
 			yield* connectAndLoadInventory(["pr-*"])
-			const metrics = yield* PlanetScaleMetricsService
-			yield* metrics.pollAll
+			yield* pollOrg
 			yield* TestClock.adjust("5 minutes")
-			yield* metrics.pollAll
+			yield* pollOrg
 			assert.lengthOf(api.metricRequests, 1)
 
 			// The hold ends after 20 minutes; the window the refusal kept is read again.
 			yield* TestClock.adjust("16 minutes")
-			yield* metrics.pollAll
+			yield* pollOrg
 			assert.lengthOf(api.metricRequests, 2)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})

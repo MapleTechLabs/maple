@@ -3,10 +3,11 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
 import { VercelConnections, VercelProjects, VercelDeployments } from "@maple/db/tables"
 import type { IntegrationsPersistenceError, OrgId } from "@maple/domain/http"
-import { Array as Arr, Effect, Number as Num } from "effect"
+import { Array as Arr, Effect } from "effect"
 import type { makeDbExecute } from "@maple/backend-platform/db-execute"
 import type { VercelDeploymentInfo, VercelProjectListing } from "./api"
 
+/** Kept per project twice over: of every target, and of production alone. */
 const DEPLOYMENTS_KEPT_PER_PROJECT = 50
 
 /** One entry per id; listings that page by time can repeat an item at a page edge. */
@@ -104,7 +105,10 @@ export const makeVercelInventory = (
 		)
 	})
 
-	/** Upserts deployments, then keeps the newest {@link DEPLOYMENTS_KEPT_PER_PROJECT} per project. */
+	/**
+	 * Upserts deployments, then keeps the newest {@link DEPLOYMENTS_KEPT_PER_PROJECT} per project, as
+	 * many production ones, and the current production deployment however old it is.
+	 */
 	const storeDeployments = Effect.fn("VercelIntegrationService.storeDeployments")(function* (
 		orgId: OrgId,
 		teamId: string,
@@ -160,17 +164,31 @@ export const makeVercelInventory = (
 				const touched = [...new Set(Arr.map(deployments, (d) => d.projectId))]
 				const rows = yield* db.run(
 					PG.from(VercelDeployments)
-						.select("id", "projectId")
+						.select("id", "projectId", "deploymentId", "target")
 						.where(($) => [$.orgId.eq(orgId), $.projectId.in_(...touched)])
 						.orderBy(($) => [[$.createdAtVercel, "desc"]]),
 				)
-				const kept = new Map<string, number>()
-				const stale = Arr.map(
-					Arr.filter(rows, (row) => {
-						const count = Num.increment(kept.get(row.projectId) ?? 0)
-						kept.set(row.projectId, count)
-						return count > DEPLOYMENTS_KEPT_PER_PROJECT
+				const projects = yield* db.run(
+					PG.from(VercelProjects)
+						.select("productionDeploymentId")
+						.where(($) => [$.orgId.eq(orgId), $.projectId.in_(...touched)]),
+				)
+				const kept = new Set([
+					...Arr.map(projects, (project) => project.productionDeploymentId),
+					...Arr.flatMap(touched, (projectId) => {
+						const own = Arr.filter(rows, (row) => row.projectId === projectId)
+						const production = Arr.filter(own, (row) => row.target === "production")
+						return Arr.map(
+							[
+								...Arr.take(own, DEPLOYMENTS_KEPT_PER_PROJECT),
+								...Arr.take(production, DEPLOYMENTS_KEPT_PER_PROJECT),
+							],
+							(row) => row.deploymentId,
+						)
 					}),
+				])
+				const stale = Arr.map(
+					Arr.filter(rows, (row) => !kept.has(row.deploymentId)),
 					(row) => row.id,
 				)
 				if (stale.length > 0) {

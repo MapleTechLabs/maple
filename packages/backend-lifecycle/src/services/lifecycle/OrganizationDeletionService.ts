@@ -2,8 +2,10 @@ import type * as Policy from "@maple/domain/policy"
 import * as Clerk from "@distilled.cloud/clerk"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { UPTIME_MONITORS_FEATURE_ID } from "@maple/domain/billing"
-import { trackFeatureUsage } from "@maple/backend-core/billing/autumn-tracker"
+import { trackFeatureUsageOrFail } from "@maple/backend-core/billing/autumn-tracker"
+import { AutumnClient } from "@maple/backend-core/billing/autumn-http"
 import { ownBillingCustomer } from "@maple/backend-core/billing/billing-customer"
+import { cancelOwnPlans } from "@maple/backend-core/billing/cancel-own-plans"
 import { queueOrgPageRemovals } from "@maple/backend-alerting/status-pages/outbox"
 import {
 	DeleteOrganizationResponse,
@@ -70,6 +72,7 @@ export class OrganizationDeletionService extends Context.Service<
 		const regions = yield* OrganizationRegionService
 		const sso = yield* EnterpriseSsoService
 		const offboarding = yield* IntegrationOffboardingService
+		const autumn = yield* AutumnClient
 		const httpClient = yield* HttpClient.HttpClient
 
 		const purgeOrgScopedRows = Effect.fn("OrganizationDeletionService.purgeOrgScopedRows")(function* (
@@ -175,11 +178,20 @@ export class OrganizationDeletionService extends Context.Service<
 					message: "Failed to release organization deletion reservation",
 				}),
 			)
-			// A failure or interruption anywhere in the reserved deletion (SSO removal, vendor
+			// A failure or interruption anywhere in the reserved deletion (plan cancel, SSO removal, vendor
 			// teardown, billing unlink, usage tracking, row purge, Clerk delete, or region cleanup)
 			// releases our timestamp-scoped reservation so an immediate retry is not blocked for the
 			// reservation TTL. If `purgeOrgScopedRows` already deleted the row, this matches 0 rows.
 			return yield* Effect.gen(function* () {
+				// First: nobody could stop the plan of a deleted org, and a refusal here has removed nothing.
+				yield* cancelOwnPlans(autumn, orgId).pipe(
+					Effect.mapError(
+						(error) =>
+							new OrganizationProviderError({
+								message: `Could not cancel the organization's plan: ${error.message}`,
+							}),
+					),
+				)
 				yield* sso.removeForDeletedOrganization(orgId).pipe(
 					Effect.mapError(
 						(error) =>
@@ -195,21 +207,29 @@ export class OrganizationDeletionService extends Context.Service<
 					Arr.filter(teardowns, (teardown) => teardown.outcome !== "ok"),
 					(teardown) => teardown.provider,
 				)
-				// Under the link lock, like every link write and monitor create or delete: the member
-				// check, the monitor count and the link's removal see one state. Once the link is gone,
-				// monitors made before the purge bill to the org itself.
-				const { link, monitorCount } = yield* dbExecute((db) =>
-					db.transaction(unlinkForOrgDeletion(db, orgId)),
+				// One state under the link lock: the member check, the monitor count, its credit and the link's
+				// removal. Monitors made after it bill to the org itself, and a failed purge retried repeats
+				// the same key, which Autumn counts once.
+				yield* dbExecute((db) =>
+					db.transaction(
+						unlinkForOrgDeletion(db, orgId, (payer, monitorCount) =>
+							trackFeatureUsageOrFail({
+								customerId: ownBillingCustomer(payer),
+								featureId: UPTIME_MONITORS_FEATURE_ID,
+								value: -monitorCount,
+								idempotencyKey: `org_delete:${orgId}:uptime_monitors`,
+							}).pipe(
+								Effect.provideService(HttpClient.HttpClient, httpClient),
+								Effect.mapError(
+									(error) =>
+										new OrganizationProviderError({
+											message: `Could not give back the organization's uptime monitor usage: ${error.message}`,
+										}),
+								),
+							),
+						),
+					),
 				)
-				// Before the purge: a failed purge retried finds no link and could not give the count back.
-				if (link !== undefined && monitorCount > 0) {
-					yield* trackFeatureUsage({
-						customerId: ownBillingCustomer(link.billingOrgId),
-						featureId: UPTIME_MONITORS_FEATURE_ID,
-						value: -monitorCount,
-						idempotencyKey: `org_delete:${orgId}:uptime_monitors`,
-					}).pipe(Effect.provideService(HttpClient.HttpClient, httpClient))
-				}
 				yield* purgeOrgScopedRows(orgId)
 				yield* deleteClerkOrganization(orgId)
 				// A cached "served here" would outlive the organization by up to an hour.
@@ -228,6 +248,7 @@ export class OrganizationDeletionService extends Context.Service<
 		Layer.provide(IntegrationOffboardingService.layer),
 		Layer.provide(EnterpriseSsoService.layer),
 		Layer.provide(OrganizationRegionService.layer),
+		Layer.provide(AutumnClient.layer),
 		Layer.provide(FetchHttpClient.layer),
 	)
 }

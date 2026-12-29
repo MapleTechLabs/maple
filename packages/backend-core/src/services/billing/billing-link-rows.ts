@@ -28,22 +28,29 @@ export const lockBillingForOrgDeletion = Effect.fnUntraced(function* (db: MapleD
 	}
 })
 
-/** Recheck after external teardown and return the usage to credit before the purge. */
-export const unlinkForOrgDeletion = Effect.fnUntraced(function* (db: MapleDb, orgId: OrgId) {
+/**
+ * Recheck after external teardown, then `credit` the monitors about to be purged to whoever pays for
+ * them. The link goes only once that succeeded: without it a retry could not tell who paid.
+ */
+export const unlinkForOrgDeletion = Effect.fnUntraced(function* <E, R>(
+	db: MapleDb,
+	orgId: OrgId,
+	credit: (payer: OrgId, monitorCount: number) => Effect.Effect<void, E, R>,
+) {
 	yield* lockBillingForOrgDeletion(db, orgId)
-	// A member's monitors count against its billing org; purging them must give the count back.
+	// Monitors count against whoever pays; purging them must give the count back.
 	const [current] = yield* db.run(
 		PG.from(OrgBillingLinks)
 			.select(($) => ({ billingOrgId: $.billingOrgId }))
 			.where(($) => [$.orgId.eq(orgId)])
 			.limit(1),
 	)
-	if (current === undefined) return { link: current, monitorCount: 0 }
 	const [counted] = yield* db.run(
 		PG.from(UptimeMonitors)
 			.select(() => ({ count: PG.count() }))
 			.where(($) => [$.orgId.eq(orgId)]),
 	)
+	const monitorCount = Number(counted?.count ?? 0)
+	if (monitorCount > 0) yield* credit(current?.billingOrgId ?? orgId, monitorCount)
 	yield* db.run(PG.deleteFrom(OrgBillingLinks).where(($) => [$.orgId.eq(orgId)]))
-	return { link: current, monitorCount: Number(counted?.count ?? 0) }
 })

@@ -40,7 +40,6 @@ import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
 import { summarizeCause } from "@maple/backend-platform/describe-cause"
-import { pollFleet } from "./poll-fleet"
 import { type Lease, skipIfPaused, withLease } from "./poller"
 import { readPlanetScaleApiBaseUrl } from "./planetscale/config"
 import { PlanetScaleOAuthService } from "@maple/backend-integrations/oauth/PlanetScaleOAuthService"
@@ -76,25 +75,14 @@ const BRANCH_CONCURRENCY = 4
 
 const SYSTEM_USER_ID = Schema.decodeSync(UserId)("system-planetscale-metrics")
 
-export interface PlanetScaleMetricsPollSummary {
-	readonly orgs: number
-	readonly polled: number
-	readonly branches: number
-	readonly rowsIngested: number
-	readonly failures: number
-}
-
 export interface PlanetScaleMetricsServiceApi {
-	readonly pollAll: Effect.Effect<PlanetScaleMetricsPollSummary, IntegrationsPersistenceError>
 	/** Single-org metrics poll for the Effect Cluster `IntegrationPollerEntity`. */
 	readonly pollOrgById: (
 		orgId: OrgId,
 	) => Effect.Effect<{ readonly active: boolean }, IntegrationsPersistenceError>
 }
 
-type OrgOutcome =
-	| { readonly _tag: "Skipped"; readonly reason: string }
-	| { readonly _tag: "Polled"; readonly branches: number; readonly rows: number; readonly failed: boolean }
+type OrgOutcome = { readonly _tag: "Skipped"; readonly reason: string } | { readonly _tag: "Polled" }
 
 const toPersistenceError = makePersistenceErrorMapper(
 	IntegrationsPersistenceError,
@@ -502,34 +490,8 @@ export class PlanetScaleMetricsService extends Context.Service<
 				"maple.planetscale.metrics.deferred_branches": deferred,
 				"maple.planetscale.metrics.rows": rows,
 			})
-			return {
-				_tag: "Polled",
-				branches: branches.length,
-				rows,
-				failed: failures.length > 0,
-			} satisfies OrgOutcome
+			return { _tag: "Polled" } satisfies OrgOutcome
 		})
-
-		const pollAll = Effect.gen(function* () {
-			// The lane's inventory and webhook sync already ran; leave room before its deadline.
-			const currentTimeMs = yield* Clock.currentTimeMillis
-			const deadlineMs = Num.sum(currentTimeMs, POLL_BUDGET_MS)
-			const connections = yield* dbExecute((db) => db.run(PG.from(PlanetscaleConnections).select()))
-			// A broken org must not stop the fleet.
-			const outcomes = yield* pollFleet(connections, (connection) => pollOrg(connection, deadlineMs), {
-				message: "PlanetScale metrics poll failed",
-				annotations: (connection) => ({ orgId: connection.orgId }),
-				fallback: (): OrgOutcome => ({ _tag: "Polled", branches: 0, rows: 0, failed: true }),
-			})
-			const polled = Arr.flatMap(outcomes, (outcome) => (outcome._tag === "Polled" ? [outcome] : []))
-			return {
-				orgs: connections.length,
-				polled: polled.length,
-				branches: Arr.reduce(polled, 0, (sum, outcome) => Num.sum(sum, outcome.branches)),
-				rowsIngested: Arr.reduce(polled, 0, (sum, outcome) => Num.sum(sum, outcome.rows)),
-				failures: Arr.filter(polled, (outcome) => outcome.failed).length,
-			}
-		}).pipe(Effect.withSpan("PlanetScaleMetricsService.pollAll"))
 
 		const TERMINAL_METRICS_SKIPS: ReadonlySet<string> = new Set([
 			"metrics_off",
@@ -555,12 +517,12 @@ export class PlanetScaleMetricsService extends Context.Service<
 					"@maple/http/errors/IngestKeyEncryptionError": (error) =>
 						Effect.logWarning("PlanetScale metrics poll ingest key encryption error").pipe(
 							Effect.annotateLogs({ orgId, error: error.message }),
-							Effect.as<OrgOutcome>({ _tag: "Polled", branches: 0, rows: 0, failed: true }),
+							Effect.as<OrgOutcome>({ _tag: "Polled" }),
 						),
 					"@maple/http/errors/IngestKeyPersistenceError": (error) =>
 						Effect.logWarning("PlanetScale metrics poll ingest key persistence error").pipe(
 							Effect.annotateLogs({ orgId, error: error.message }),
-							Effect.as<OrgOutcome>({ _tag: "Polled", branches: 0, rows: 0, failed: true }),
+							Effect.as<OrgOutcome>({ _tag: "Polled" }),
 						),
 				}),
 			)
@@ -570,7 +532,7 @@ export class PlanetScaleMetricsService extends Context.Service<
 			return { active: true }
 		})
 
-		return { pollAll, pollOrgById } satisfies PlanetScaleMetricsServiceApi
+		return { pollOrgById } satisfies PlanetScaleMetricsServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(

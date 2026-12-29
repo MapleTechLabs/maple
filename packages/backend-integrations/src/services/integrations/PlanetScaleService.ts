@@ -58,7 +58,7 @@ import {
 	pollStateResult,
 } from "./planetscale/poll-state"
 import { PlanetScaleWebhookEvents } from "./planetscale/webhook-events"
-import { isolatePollFailure, pollFleet } from "./poll-fleet"
+import { isolatePollFailure } from "./poll-fleet"
 import { timestampMs } from "@maple/backend-platform/time"
 import { type PollOutcome } from "@maple/backend-core/org/integration-sources"
 import { type Lease, makeSourceReporter, withLease } from "./poller"
@@ -125,15 +125,6 @@ const isUpstreamTimeout = (error: { readonly _tag: string; readonly status?: num
 const PAGE_SIZE = 100
 const MAX_PAGES = 10
 
-export interface PlanetScalePollSummary {
-	readonly orgs: number
-	readonly refreshed: number
-	readonly skipped: number
-	readonly failures: number
-	/** Timeline rows the deploy-request backfill added this tick. */
-	readonly deployEvents: number
-}
-
 export interface PlanetScaleQueryInsightsOptions {
 	readonly database: string
 	readonly branch?: string | undefined
@@ -156,7 +147,6 @@ export interface PlanetScaleListEventsOptions {
 }
 
 export interface PlanetScaleServiceApi {
-	readonly pollAllOrgs: Effect.Effect<PlanetScalePollSummary, IntegrationsPersistenceError>
 	/** Single-org inventory & webhook poll for the Effect Cluster `IntegrationPollerEntity`. */
 	readonly pollOrgById: (
 		orgId: OrgId,
@@ -823,6 +813,7 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 				return Arr.reduce(counts, 0, (sum, count) => Num.sum(sum, count))
 			})
 
+			/** Polls one connection. False when its grant is revoked, which only a reconnect ends. */
 			const pollOrg = Effect.fn("PlanetScaleService.pollOrg")(function* (
 				connection: PlanetScaleConnectionRow,
 			) {
@@ -833,7 +824,7 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 				if (grant.revokedAt !== null) {
 					yield* Effect.annotateCurrentSpan({ "maple.planetscale.skip_reason": "grant_revoked" })
 					yield* reportInventoryPoll(connection, DISCONNECTED)
-					return { outcome: "skipped" as const, deployEvents: 0 }
+					return false
 				}
 				// Deliberately outside the inventory lease: inventory refreshes hourly,
 				// and a deploy marker an hour late is a deploy nobody can correlate.
@@ -862,7 +853,7 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 					now,
 					(lease) => inventoryUnderLease(connection, grant, lease),
 				)
-				if (Option.isSome(polled)) return { outcome: polled.value, deployEvents }
+				if (Option.isSome(polled)) return true
 				const reason = yield* unclaimedReason(
 					connection.orgId,
 					INVENTORY_DATASET,
@@ -880,7 +871,7 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 							: { _tag: "Failed", error: connection.lastInventoryError },
 					)
 				}
-				return { outcome: "skipped" as const, deployEvents }
+				return true
 			})
 
 			/** One inventory refresh under the org row's lease, and what it means for the source. */
@@ -894,13 +885,13 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 					Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
 				)
 				if (result.ok) {
-					if (result.count === null) return "skipped" as const
+					if (result.count === null) return
 					yield* recordInventoryResult(lease, connection.id, null)
 					yield* reportInventoryPoll(connection, { _tag: "Ok" })
 					yield* Effect.logInfo("PlanetScale inventory refreshed").pipe(
 						Effect.annotateLogs({ orgId: connection.orgId, databases: result.count }),
 					)
-					return "refreshed" as const
+					return
 				}
 				// A 403 on the org listing means the grant lost access to the org; it does not clear
 				// on its own. Two ticks running stamps the grant revoked, so polling stops and the
@@ -953,7 +944,6 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 						),
 					),
 				)
-				return "failed" as const
 			})
 
 			/**
@@ -968,39 +958,6 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 				// Webhooks must never cost the org its inventory or deploy timeline.
 				isolatePollFailure("PlanetScale webhook sync failed", {}, undefined),
 			)
-
-			const pollAllOrgs = Effect.gen(function* () {
-				const connections = yield* dbExecute((db) =>
-					db.run(PG.from(PlanetscaleConnections).select()),
-				).pipe(
-					Effect.tapError((error) =>
-						Effect.logWarning("PlanetScale poll could not list connections").pipe(
-							Effect.annotateLogs({ error: error.message }),
-						),
-					),
-				)
-
-				// A broken org must not stop the fleet.
-				const results = yield* pollFleet(
-					connections,
-					(connection) => pollOrg(connection).pipe(Effect.tap(() => syncWebhooks(connection))),
-					{
-						message: "PlanetScale org poll failed",
-						annotations: (connection) => ({ orgId: connection.orgId }),
-						fallback: () => ({ outcome: "failed" as const, deployEvents: 0 }),
-					},
-				)
-
-				const countOutcome = (outcome: (typeof results)[number]["outcome"]) =>
-					Arr.filter(results, (result) => result.outcome === outcome).length
-				return {
-					orgs: connections.length,
-					refreshed: countOutcome("refreshed"),
-					skipped: countOutcome("skipped"),
-					failures: countOutcome("failed"),
-					deployEvents: Arr.reduce(results, 0, (sum, result) => Num.sum(sum, result.deployEvents)),
-				}
-			}).pipe(Effect.withSpan("PlanetScaleService.pollAllOrgs"))
 
 			const queryInsights = Effect.fn("PlanetScaleService.queryInsights")(function* (
 				orgId: OrgId,
@@ -1192,18 +1149,12 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 					),
 				)
 				if (connection === undefined) return { active: false }
-				const grant = yield* psOAuth.grantStatus(connection.orgId)
-				if (grant.revokedAt !== null) {
-					yield* reportInventoryPoll(connection, DISCONNECTED)
-					yield* syncWebhooks(connection)
-					return { active: false }
-				}
-				yield* pollOrg(connection).pipe(Effect.tap(() => syncWebhooks(connection)))
-				return { active: true }
+				const active = yield* pollOrg(connection)
+				yield* syncWebhooks(connection)
+				return { active }
 			})
 
 			return {
-				pollAllOrgs,
 				pollOrgById,
 				listDatabases,
 				listEvents,

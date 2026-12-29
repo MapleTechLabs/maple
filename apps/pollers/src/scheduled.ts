@@ -606,7 +606,7 @@ const runLane = (
 								const postMerge = yield* PrReviewPostMergeService
 								const database = yield* Database
 								// Ensure provider cost sources are reconciled before listing active rows.
-								yield* cost.reconcileAndListActiveSources.pipe(
+								yield* cost.reconcileSources.pipe(
 									Effect.withSpan("pollers.cluster_reconcile.cost_sources"),
 									Effect.catchCause((cause) =>
 										Cause.hasInterruptsOnly(cause)

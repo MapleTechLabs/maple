@@ -61,7 +61,17 @@ const activityAt = (id: number, type = "edited_agent_options"): FakeFleetActivit
 const connect = FleetConnectionService.use((service) =>
 	service.connect(ORG, USER, { url: "https://fleet.example.com", token: "fleet-api-token-0123456789" }),
 )
-const pollAll = FleetAuditService.use((service) => service.pollAll)
+/** One tick of the org's only server. */
+const poll = (testDb: TestDb) =>
+	Effect.gen(function* () {
+		const connection = yield* Effect.promise(() =>
+			queryFirstRow<{ readonly id: string }>(
+				testDb,
+				"SELECT id FROM fleet_connections WHERE org_id = 'org_fleet'",
+			),
+		)
+		return yield* FleetAuditService.use((service) => service.pollConnectionById(connection?.id ?? ""))
+	})
 
 interface Row {
 	readonly activity_cursor: number | null
@@ -92,16 +102,17 @@ it.effect("FleetAuditService", () =>
 				Effect.gen(function* () {
 					yield* connect
 					world.status = 401
-					assert.strictEqual((yield* pollAll).failedConnections, 1)
+					assert.isNull((yield* poll(testDb)).nextAtMs)
 					assert.isNotNull((yield* row(testDb))?.auth_failed_at)
 
 					const calls = world.fake.calls.length
-					assert.strictEqual((yield* pollAll).connections, 0)
+					assert.isNull((yield* poll(testDb)).nextAtMs)
 					assert.strictEqual(world.fake.calls.length, calls)
 
 					world.status = null
 					yield* connect
-					assert.strictEqual((yield* pollAll).events, 1)
+					assert.isNotNull((yield* poll(testDb)).nextAtMs)
+					assert.strictEqual(trail.written.length, 1)
 				}),
 			)
 		}
@@ -120,11 +131,46 @@ it.effect("FleetAuditService", () =>
 				Effect.gen(function* () {
 					yield* connect
 					// 1 to 500 first, then 1,200 down to 501 over two newest-first pages: none skipped.
-					assert.strictEqual((yield* pollAll).events, 1_200)
+					yield* poll(testDb)
+					assert.strictEqual(trail.written.length, 1_200)
 					const ids = new Set(Arr.map(trail.written, ({ event }) => event.providerEventId))
 					assert.strictEqual(ids.size, 1_200)
 				}),
 			)
+		}
+		{
+			// a backlog past the page cap drains oldest first over the next ticks, holes in the ids or not
+			yield* Effect.forEach([1, 3], (step) => {
+				const testDb = freshDb()
+				const world = makeFakeFleet({
+					activities: Arr.makeBy(11_300, (index) => activityAt(index * step + 1)),
+					ignoresAfter: true,
+				})
+				const trail: Trail = { written: [], failing: false }
+				const storedIds = () => new Set(Arr.map(trail.written, ({ event }) => event.providerEventId))
+				// Every id up to the cursor is stored after each tick: none is ever passed over.
+				const tick = Effect.gen(function* () {
+					yield* poll(testDb)
+					const cursor = (yield* row(testDb))?.activity_cursor ?? 0
+					const upToCursor = Arr.filter(world.activities, (activity) => activity.id <= cursor)
+					assert.strictEqual(storedIds().size, upToCursor.length)
+					return upToCursor.length
+				})
+				return run(
+					testDb,
+					world,
+					trail,
+					Effect.gen(function* () {
+						yield* connect
+						const first = yield* tick
+						const second = yield* tick
+						const third = yield* tick
+						assert.isAbove(first, 4_500)
+						assert.isAbove(second, first + 4_000)
+						assert.strictEqual(third, 11_300)
+					}),
+				)
+			})
 		}
 		{
 			// starts the feed over when the org switches to another server
@@ -137,7 +183,7 @@ it.effect("FleetAuditService", () =>
 				trail,
 				Effect.gen(function* () {
 					yield* connect
-					yield* pollAll
+					yield* poll(testDb)
 					assert.strictEqual((yield* row(testDb))?.activity_cursor, 1)
 					// The same server again keeps its place.
 					yield* connect

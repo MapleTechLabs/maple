@@ -648,11 +648,6 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 			},
 		)
 
-		const persistRefreshedTokens = (row: OAuthConnectionRow, tokenResponse: OAuthTokenResponse) =>
-			persistRefreshedTokensWithRow(row, tokenResponse).pipe(
-				Effect.map(({ accessToken }) => accessToken),
-			)
-
 		const rowIsValid = (row: OAuthConnectionRow, currentTime: number) =>
 			row.expiresAt === null || Num.subtract(row.expiresAt, currentTime) > OAUTH_REFRESH_LEEWAY_MS
 
@@ -938,10 +933,8 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 			toPersistenceError,
 			dbExecute,
 			sealAccessToken,
-			sealRefreshToken,
 			openAccessToken,
 			openRefreshToken,
-			saveState,
 			beginAuthorization,
 			consumeStateRow,
 			loadConnection,
@@ -950,14 +943,9 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 			sealAndUpsertTokens,
 			deleteConnection,
 			markConnectionRevoked,
-			markRejectedTokenRevoked,
 			revokeStoredTokens,
 			postForm,
 			exchangeAuthorizationCode,
-			refreshAccessToken,
-			refreshRejectedToken,
-			persistRefreshedTokens,
-			rowIsValid,
 			getValidConnectionToken,
 			withRejectedTokenRetry,
 		} as const

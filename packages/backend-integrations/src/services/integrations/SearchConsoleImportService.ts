@@ -80,11 +80,11 @@ class SearchConsoleImportFailedError extends Schema.TaggedError<SearchConsoleImp
 	{ message: Schema.String, orgId: OrgId, siteId: SearchConsoleSiteId, errorTag: Schema.String },
 ) {}
 
-/** A cron tick claims with backoff; the prime claims with the lease alone and never steps it. */
+/** A scheduled tick claims with backoff; the prime claims with the lease alone and never steps it. */
 type ImportMode = "tick" | "prime"
 
 export interface SearchConsoleImportSummary {
-	/** Due properties this tick looked at. */
+	/** Due properties this run looked at. */
 	readonly due: number
 	readonly imported: number
 	/** Claimed by another tick, or nothing to do. */
@@ -100,7 +100,6 @@ export interface SearchConsoleOrgImportSummary extends SearchConsoleImportSummar
 }
 
 export interface SearchConsoleImportServiceApi {
-	readonly pollAllSites: Effect.Effect<SearchConsoleImportSummary, IntegrationsPersistenceError>
 	/**
 	 * One org's due properties now, as a tick would import them, except a property that has never
 	 * imported skips its backoff, and neither a failure nor a cut-off prime steps the backoff.
@@ -152,10 +151,10 @@ export class SearchConsoleImportService extends Context.Service<
 			leaseClaimable($.leaseUntil, now, Num.multiply(2, LEASE_MS))
 
 		/**
-		 * Enabled properties under a live grant with work to do and no backoff, healthy ones first.
-		 * `firstImport` scopes it to one org and lets a never-imported property skip its backoff.
+		 * One org's enabled properties under a live grant with work to do and no backoff, healthy ones
+		 * first. A never-imported property skips its backoff.
 		 */
-		const loadDue = (now: number, firstImport?: { readonly orgId: OrgId }) => {
+		const loadDue = (orgId: OrgId, now: number) => {
 			const today = pacificToday(now)
 			return dbExecute((db) =>
 				db.run(
@@ -172,19 +171,12 @@ export class SearchConsoleImportService extends Context.Service<
 							$.enabled.eq(true),
 							$.c.revokedAt.isNull(),
 							leaseFree($, now),
-							firstImport === undefined
-								? PG.or(
-										$.nextAttemptAt.isNull(),
-										$.nextAttemptAt.lte(Num.sum(now, TICK_SLACK_MS)),
-									)
-								: PG.and(
-										$.orgId.eq(firstImport.orgId),
-										PG.or(
-											$.nextAttemptAt.isNull(),
-											$.nextAttemptAt.lte(Num.sum(now, TICK_SLACK_MS)),
-											$.watermarkDate.isNull(),
-										),
-									),
+							$.orgId.eq(orgId),
+							PG.or(
+								$.nextAttemptAt.isNull(),
+								$.nextAttemptAt.lte(Num.sum(now, TICK_SLACK_MS)),
+								$.watermarkDate.isNull(),
+							),
 							PG.or(
 								$.watermarkDate.isNull(),
 								$.lastSyncedAt.isNull(),
@@ -518,22 +510,21 @@ export class SearchConsoleImportService extends Context.Service<
 			return { status: "imported", rowsWritten, days: completed } satisfies SiteOutcome
 		})
 
-		/** Claim and import each due property; a lost claim is a skip. */
+		/** Prime each due property; a lost claim is a skip. */
 		const importDue = (
 			due: ReadonlyArray<Pick<SearchConsoleSiteRow, "id" | "orgId" | "consecutiveFailures">>,
-			mode: ImportMode,
 		) =>
 			Effect.gen(function* () {
 				yield* Effect.annotateCurrentSpan("maple.search_console.due_sites", due.length)
-				// One property's database failure must not fail the tick.
+				// One property's database failure must not fail the others.
 				const outcomes = yield* pollFleet(
 					due,
 					(candidate) =>
 						Effect.gen(function* () {
 							// Each claim reads its own clock: a late claim in a long tick still gets a full lease.
 							const claimedAt = yield* Clock.currentTimeMillis
-							const site = yield* claim(candidate, claimedAt, mode)
-							return site === null ? SKIPPED : yield* importSite(site, claimedAt, mode)
+							const site = yield* claim(candidate, claimedAt, "prime")
+							return site === null ? SKIPPED : yield* importSite(site, claimedAt, "prime")
 						}),
 					{
 						message: "search console import failed",
@@ -560,12 +551,6 @@ export class SearchConsoleImportService extends Context.Service<
 				return summary
 			})
 
-		const pollAllSites = Effect.gen(function* () {
-			const now = yield* Clock.currentTimeMillis
-			const due = yield* loadDue(now)
-			return yield* importDue(due, "tick")
-		}).pipe(Effect.withSpan("SearchConsoleImportService.pollAllSites"))
-
 		const importOrg = Effect.fn("SearchConsoleImportService.importOrg")(function* (orgId: OrgId) {
 			yield* Effect.annotateCurrentSpan({ orgId })
 			const connection = yield* google.getConnection(orgId)
@@ -575,8 +560,8 @@ export class SearchConsoleImportService extends Context.Service<
 				return { connected, due: 0, imported: 0, skipped: 0, failures: 0, rowsWritten: 0, days: 0 }
 			}
 			const now = yield* Clock.currentTimeMillis
-			const due = yield* loadDue(now, { orgId })
-			const summary = yield* importDue(due, "prime")
+			const due = yield* loadDue(orgId, now)
+			const summary = yield* importDue(due)
 			return { ...summary, connected } satisfies SearchConsoleOrgImportSummary
 		})
 
@@ -673,7 +658,6 @@ export class SearchConsoleImportService extends Context.Service<
 		})
 
 		return {
-			pollAllSites,
 			importOrg,
 			importSiteById,
 		} satisfies SearchConsoleImportServiceApi

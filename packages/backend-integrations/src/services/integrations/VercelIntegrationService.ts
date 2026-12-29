@@ -114,7 +114,6 @@ const POLL_BUDGET = Duration.seconds(150)
 const DEPLOYMENT_LOOKBACK_MS = Num.multiply(60, 60_000)
 const INITIAL_DEPLOYMENTS_MS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60_000)
 const DEPLOYMENT_PAGES_PER_TICK = 5
-const ORG_CONCURRENCY = 3
 /** Connect and sync run one poll inline; what does not finish is left to the cron. */
 const SYNC_NOW_TIMEOUT = Duration.seconds(20)
 
@@ -225,14 +224,6 @@ export interface VercelPollOrgSummary {
 	readonly failures: number
 }
 
-export interface VercelPollAllOrgsSummary {
-	readonly orgs: number
-	readonly deploymentsUpserted: number
-	readonly drainsRepaired: number
-	readonly failures: number
-	readonly skipped: number
-}
-
 export interface VercelIntegrationServiceApi {
 	readonly getStatus: (orgId: OrgId) => Effect.Effect<VercelIntegrationStatus, IntegrationsPersistenceError>
 	/** The teams a token sees, and the projects of `teamId` (or of the only team). Stores nothing. */
@@ -275,7 +266,6 @@ export interface VercelIntegrationServiceApi {
 		target?: string,
 	) => Effect.Effect<ReadonlyArray<VercelDeploymentSummary>, IntegrationsPersistenceError>
 	readonly pollOrg: (orgId: OrgId) => Effect.Effect<VercelPollOrgSummary, IntegrationsPersistenceError>
-	readonly pollAllOrgs: Effect.Effect<VercelPollAllOrgsSummary, IntegrationsPersistenceError>
 }
 
 export class VercelIntegrationService extends Context.Service<
@@ -806,7 +796,7 @@ export class VercelIntegrationService extends Context.Service<
 						)
 						if (!stillOwned) return
 						// Clean up any drains reconcileDrains may have created before dropping the row.
-						// If upstream removal fails, keep the connection row so pollAllOrgs can repair it.
+						// If upstream removal fails, keep the connection row so the next poll can repair it.
 						if (drainsMayExist && !removeAttempted) {
 							removeAttempted = true
 							drainsRemoved = yield* removeDrains(connection, token)
@@ -935,6 +925,65 @@ export class VercelIntegrationService extends Context.Service<
 			return skip(connection.holdUntil !== null && connection.holdUntil > now ? "held" : "lease held")
 		})
 
+		/**
+		 * Stores the newest deployments, then, when the page cap left older ones unread, the oldest unread
+		 * slice that fits it. The watermark only moves up to where everything before it was read, so a
+		 * backlog drains a slice per tick.
+		 */
+		const readDeployments = Effect.fnUntraced(function* (
+			claimed: VercelConnectionRow,
+			token: string,
+			now: number,
+		) {
+			const watermark = claimed.deploymentsWatermarkAt
+			const readUpTo = watermark ?? Num.subtract(now, INITIAL_DEPLOYMENTS_MS)
+			const read = (range: { readonly since: number; readonly until?: number }) =>
+				listDeployments(httpClient, token, claimed.teamId, range, DEPLOYMENT_PAGES_PER_TICK).pipe(
+					Effect.tap((listing) =>
+						storeDeployments(claimed.orgId, claimed.teamId, listing.deployments, now),
+					),
+				)
+			const newest = yield* read({
+				since: watermark === null ? readUpTo : Num.subtract(watermark, DEPLOYMENT_LOOKBACK_MS),
+			})
+			const newestAt = Num.ReducerMax.combineAll([
+				watermark ?? 0,
+				...Arr.map(newest.deployments, (d) => d.createdAt),
+			])
+			const { unreadBefore } = newest
+			if (unreadBefore === null || unreadBefore <= readUpTo) {
+				return { watermark: newestAt, upserted: newest.deployments.length }
+			}
+			/** Reads `[readUpTo, until)`, narrowed until it fits: a cut-short read tells how much time does. */
+			const oldestSlice = (
+				until: number,
+			): Effect.Effect<
+				{ readonly until: number; readonly upserted: number },
+				VercelApiError | IntegrationsPersistenceError
+			> =>
+				Effect.gen(function* () {
+					const slice = yield* read({ since: Num.decrement(readUpTo), until })
+					const width = Num.subtract(until, readUpTo)
+					if (slice.unreadBefore === null || width <= 1) {
+						return { until, upserted: slice.deployments.length }
+					}
+					const fits = Num.clamp(Num.subtract(until, slice.unreadBefore), {
+						minimum: 1,
+						maximum: Math.ceil(Num.divideUnsafe(width, 2)),
+					})
+					return yield* oldestSlice(Num.sum(readUpTo, fits))
+				})
+			const slice = yield* oldestSlice(
+				Num.min(unreadBefore, Num.sum(readUpTo, Num.max(1, Num.subtract(newestAt, unreadBefore)))),
+			)
+			yield* Effect.annotateCurrentSpan("maple.vercel.deployments_read_up_to", slice.until)
+			return {
+				// The slice met the newest pages: nothing is unread.
+				watermark: slice.until === unreadBefore ? newestAt : slice.until,
+				upserted: Num.sum(newest.deployments.length, slice.upserted),
+			}
+		})
+
 		/** One org's pass under its connection's lease. */
 		const pollClaimed = Effect.fnUntraced(function* (
 			orgId: OrgId,
@@ -1007,22 +1056,18 @@ export class VercelIntegrationService extends Context.Service<
 					}
 				}
 
-				const since =
-					claimed.deploymentsWatermarkAt === null
-						? Num.subtract(now, INITIAL_DEPLOYMENTS_MS)
-						: Num.subtract(claimed.deploymentsWatermarkAt, DEPLOYMENT_LOOKBACK_MS)
 				let deploymentsUpserted = 0
-				const listed = yield* Effect.result(
-					listDeployments(httpClient, token, claimed.teamId, since, DEPLOYMENT_PAGES_PER_TICK),
+				const listed = yield* readDeployments(claimed, token, now).pipe(
+					// Only Vercel's own failure is a result here; a database one ends the pass.
+					Effect.map(Result.succeed),
+					Effect.catchTag("@maple/backend/integrations/VercelApiError", (error) =>
+						Effect.succeed(Result.fail(error)),
+					),
 				)
 				if (Result.isSuccess(listed)) {
-					yield* storeDeployments(orgId, claimed.teamId, listed.success, now)
-					deploymentsUpserted = listed.success.length
-					const newest = Num.ReducerMax.combineAll([
-						claimed.deploymentsWatermarkAt ?? 0,
-						...Arr.map(listed.success, (d) => d.createdAt),
-					])
-					if (newest > 0) yield* write({ deploymentsWatermarkAt: newest })
+					const { watermark, upserted } = listed.success
+					deploymentsUpserted = upserted
+					if (watermark > 0) yield* write({ deploymentsWatermarkAt: watermark })
 				} else if (yield* stopFor(listed.failure)) {
 					return { ...skip(listed.failure.kind), failures: 1 }
 				} else {
@@ -1106,46 +1151,6 @@ export class VercelIntegrationService extends Context.Service<
 			)
 		})
 
-		const pollAllOrgs = Effect.gen(function* () {
-			const connections = yield* dbExecute((db) =>
-				db.run(
-					PG.from(VercelConnections)
-						.select("orgId")
-						.where(($) => [$.authFailedAt.isNull()]),
-				),
-			)
-			const summaries = yield* Effect.forEach(
-				connections,
-				(row) =>
-					pollOrg(row.orgId).pipe(
-						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
-							Effect.logWarning("vercel org poll failed", {
-								orgId: row.orgId,
-								error: summarizeCause(cause),
-							}).pipe(
-								Effect.as<VercelPollOrgSummary>({
-									orgId: row.orgId,
-									skipped: "org poll failed",
-									deploymentsUpserted: 0,
-									drainsRepaired: 0,
-									failures: 1,
-								}),
-							),
-						),
-					),
-				{ concurrency: ORG_CONCURRENCY },
-			)
-			return {
-				orgs: connections.length,
-				deploymentsUpserted: Arr.reduce(summaries, 0, (sum, s) =>
-					Num.sum(sum, s.deploymentsUpserted),
-				),
-				drainsRepaired: Arr.reduce(summaries, 0, (sum, s) => Num.sum(sum, s.drainsRepaired)),
-				failures: Arr.reduce(summaries, 0, (sum, s) => Num.sum(sum, s.failures)),
-				skipped: Arr.filter(summaries, (s) => s.skipped !== null).length,
-			} satisfies VercelPollAllOrgsSummary
-		}).pipe(Effect.withSpan("VercelIntegrationService.pollAllOrgs"))
-
 		/** Best effort: a failed or slow poll still leaves the connection for the cron to catch up. */
 		const pollNow = (orgId: OrgId) =>
 			pollOrg(orgId).pipe(
@@ -1174,7 +1179,6 @@ export class VercelIntegrationService extends Context.Service<
 			disconnect,
 			deployments,
 			pollOrg,
-			pollAllOrgs,
 		} satisfies VercelIntegrationServiceApi
 	}),
 }) {

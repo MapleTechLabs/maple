@@ -141,13 +141,11 @@ export const validateResourceQuery = (
 		)
 		if (Option.isSome(dupe))
 			return yield* invalid(`Combine the \`${dupe.value}\` filters into one \`in\``, dupe.value)
-		// The window binds to the time group, else to the default time field when no filter names a timestamp.
-		const named = (name: string) => Arr.some(filters, (f) => f.field.name === name)
+		// The window always bounds a time group, whose own filters only narrow it. Ungrouped, it binds to
+		// the default time field when no filter names a timestamp.
 		const bindTo =
 			timeGroup !== null
-				? named(timeGroup.name)
-					? null
-					: timeGroup.name
+				? timeGroup.name
 				: Arr.some(filters, (f) => f.field.type === "timestamp")
 					? null
 					: def.timeField
