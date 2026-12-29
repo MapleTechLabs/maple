@@ -35,6 +35,7 @@ import {
 	statusFitsKind,
 	STATUS_PAGE_MAX_URL_LENGTH,
 	STATUS_PAGE_MAX_IMAGE_BYTES,
+	STATUS_PAGE_TITLE_MAX_LENGTH,
 	STATUS_PAGE_UPDATE_MAX_LENGTH,
 	isStatusPageImageDataUrl,
 	isResolvedStatus as isClosedStatus,
@@ -46,7 +47,6 @@ export type PageWriteError = PageError | StatusPageValidationError
 export type ComponentError = PageWriteError | StatusPageComponentNotFoundError
 export type IncidentError = PageWriteError | StatusPageIncidentNotFoundError
 
-const MAX_NAME_LENGTH = 120
 const MAX_TEXT_LENGTH = 2000
 const UPDATE_MAX_LENGTH_LABEL = STATUS_PAGE_UPDATE_MAX_LENGTH.toLocaleString("en-US")
 
@@ -83,8 +83,8 @@ export const encodeComponentId = Schema.encodeSync(StatusPageComponentPublicId)
 export const validateName = (raw: string, what: string) => {
 	const name = Str.trim(raw)
 	if (name.length === 0) return Effect.fail(invalid(`${what} is required`))
-	if (name.length > MAX_NAME_LENGTH)
-		return Effect.fail(invalid(`${what} must be at most ${MAX_NAME_LENGTH} characters`))
+	if (name.length > STATUS_PAGE_TITLE_MAX_LENGTH)
+		return Effect.fail(invalid(`${what} must be at most ${STATUS_PAGE_TITLE_MAX_LENGTH} characters`))
 	return Effect.succeed(name)
 }
 
@@ -276,6 +276,7 @@ export const toPageRecord = (row: StatusPageRow): StatusPageRecord => ({
 	theme: row.theme,
 	showPoweredBy: row.showPoweredBy,
 	autoIncidents: row.autoIncidents,
+	autoIncidentTemplate: row.autoIncidentTemplate,
 	breakGlassTokenSuffix: row.breakGlassTokenSuffix,
 	visibility: row.visibility,
 	hasPassword: row.passwordHash !== null,

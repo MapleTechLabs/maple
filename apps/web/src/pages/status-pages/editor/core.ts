@@ -10,7 +10,7 @@ import { type SettingsSection, statusPageHref, statusPageViewHref, publicPageLin
 import { OPEN_PREVIEW_VALUE, OPEN_PUBLIC_VALUE } from "../open-page"
 import type { PreviewSelection } from "../preview-model"
 import { brandingFieldId, OpenPublicPage, RevealEditorField, WaitEditorPreview } from "./commands-local"
-import { leaveComponent, unsavedComponent } from "./components"
+import { leaveComponent, unsavedComponent, withForm } from "./components"
 import { type EditorLocation, isMonitors, showsPanel } from "./location"
 import type { EditorModel } from "./model"
 import { selectIncident } from "./incidents"
@@ -65,18 +65,21 @@ export const readLocation = (c: Ctx, tab: string, section: string): Out => {
 
 // PREVIEW
 
-/** The saved page as the preview endpoint takes it: only the monitors' history comes back used. */
+/**
+ * The page as the preview endpoint takes it, for its history alone: each saved component, and the
+ * edited one again on the monitor picked for it. Bars come back even where they are off.
+ */
 export const previewDraftOf = (c: Ctx): Option.Option<StatusPagePreviewParams> =>
 	Option.map(pageOf(c), (page) => ({
 		name: page.name,
 		slug: page.slug,
-		components: Arr.map(componentsOf(c), (component) => ({
-			name: component.name,
-			group: component.group,
-			monitor_id: component.monitor_id,
-			manual_status: component.manual_status,
-			show_uptime: component.show_uptime,
-		})),
+		components: Arr.map(
+			Arr.flatMap(componentsOf(c), (saved) => {
+				const edited = withForm(c, saved)
+				return edited.monitor_id === saved.monitor_id ? [saved] : [saved, edited]
+			}),
+			({ id, name, monitor_id }) => ({ id, name, monitor_id, show_uptime: true }),
+		),
 	}))
 
 /** New components mean new monitors to show history for: the preview reads it again once edits pause. */

@@ -15,7 +15,11 @@ import {
 	StatusPageVisibility,
 } from "@maple/primitives"
 import {
+	DEFAULT_AUTO_INCIDENT_MESSAGE,
+	DEFAULT_AUTO_INCIDENT_TITLE,
+	DEFAULT_STATUS_PAGE_AUTO_INCIDENT_TEMPLATE,
 	DEFAULT_STATUS_PAGE_THEME,
+	StatusPageAutoIncidentTemplate,
 	StatusPageCustomDomainHostname,
 	StatusPageCustomDomainRecordPurpose,
 	StatusPageThemeAppearance,
@@ -73,6 +77,53 @@ const autoIncidentsField = StatusPageAutoIncidents.annotate({
 	description:
 		"Whether a linked monitor going down opens a page incident: `off`, `draft` (unpublished until you publish it), or `publish`.",
 	examples: ["draft"],
+})
+
+const autoIncidentTemplateFields = {
+	title: StatusPageAutoIncidentTemplate.fields.title.annotate({
+		description: `The incident's title, or \`null\` for \`${DEFAULT_AUTO_INCIDENT_TITLE}\`. \`{component}\` becomes the component's name.`,
+		examples: ["{component} is unavailable"],
+	}),
+	message: StatusPageAutoIncidentTemplate.fields.message.annotate({
+		description: `Its first update, or \`null\` for \`${DEFAULT_AUTO_INCIDENT_MESSAGE}\`. \`{component}\` becomes the component's name.`,
+		examples: ["We are looking into a problem with {component}."],
+	}),
+	impact: StatusPageAutoIncidentTemplate.fields.impact.annotate({
+		description: "Its impact: `none`, `minor`, `major` (the default) or `critical`.",
+		examples: ["major"],
+	}),
+	delay_minutes: StatusPageAutoIncidentTemplate.fields.delay_minutes.annotate({
+		description:
+			"Minutes the monitor must stay down before the incident opens, 0 (the default) to 60. A shorter outage opens none.",
+		examples: [5],
+	}),
+}
+
+const autoIncidentTemplateExample = {
+	title: "{component} is unavailable",
+	message: null,
+	impact: "major",
+	delay_minutes: 5,
+} as const
+
+export const V2StatusPageAutoIncidentTemplate = Schema.Struct(autoIncidentTemplateFields).annotate({
+	identifier: "StatusPageAutoIncidentTemplate",
+	title: "Status page automatic incident template",
+	description: "What the incidents `auto_incidents` opens say, and how long a monitor is down first.",
+	examples: [wireExample(autoIncidentTemplateExample)],
+})
+
+export const V2StatusPageAutoIncidentTemplateParams = Schema.Struct({
+	title: Schema.optionalKey(autoIncidentTemplateFields.title),
+	message: Schema.optionalKey(autoIncidentTemplateFields.message),
+	impact: Schema.optionalKey(autoIncidentTemplateFields.impact),
+	delay_minutes: Schema.optionalKey(autoIncidentTemplateFields.delay_minutes),
+}).annotate({
+	identifier: "StatusPageAutoIncidentTemplateParams",
+	title: "Status page automatic incident template parameters",
+	description:
+		"Template fields to set. Omitted fields keep their current value on update, and take the default on create and in a config. A config without the template keeps the page's.",
+	examples: [wireExample({ delay_minutes: 5 })],
 })
 
 const visibilityField = StatusPageVisibility.annotate({
@@ -172,6 +223,7 @@ const statusPageExample = {
 	theme: themeExample,
 	show_powered_by: true,
 	auto_incidents: "draft",
+	auto_incident_template: autoIncidentTemplateExample,
 	break_glass_token_suffix: null,
 	visibility: "public",
 	has_password: false,
@@ -216,6 +268,7 @@ export const V2StatusPage = Schema.Struct({
 	theme: V2StatusPageTheme,
 	show_powered_by: Schema.Boolean.annotate({ description: "Whether the page credits Maple." }),
 	auto_incidents: autoIncidentsField,
+	auto_incident_template: V2StatusPageAutoIncidentTemplate,
 	break_glass_token_suffix: Schema.NullOr(Schema.String).annotate({
 		description: "Last 6 characters of the break-glass token, or `null` when none is issued.",
 	}),
@@ -262,6 +315,7 @@ export const V2StatusPageUpdateParams = Schema.Struct({
 	theme: Schema.optionalKey(V2StatusPageThemeParams),
 	show_powered_by: Schema.optionalKey(Schema.Boolean),
 	auto_incidents: Schema.optionalKey(autoIncidentsField),
+	auto_incident_template: Schema.optionalKey(V2StatusPageAutoIncidentTemplateParams),
 	visibility: Schema.optionalKey(visibilityField),
 }).annotate({
 	identifier: "StatusPageUpdateParams",
@@ -639,6 +693,7 @@ export const V2StatusPageCreateParams = Schema.Struct({
 	theme: Schema.optionalKey(V2StatusPageThemeParams),
 	show_powered_by: Schema.optionalKey(Schema.Boolean),
 	auto_incidents: Schema.optionalKey(autoIncidentsField),
+	auto_incident_template: Schema.optionalKey(V2StatusPageAutoIncidentTemplateParams),
 	components: Schema.optionalKey(
 		Schema.Array(StatusPageDraftComponent)
 			.check(Schema.isMaxLength(MAX_STATUS_PAGE_COMPONENTS))
@@ -682,6 +737,7 @@ export const StatusPageConfig = Schema.Struct({
 		Schema.Boolean.annotate({ description: "Whether the page credits Maple. Default `true`." }),
 	),
 	auto_incidents: Schema.optionalKey(autoIncidentsField),
+	auto_incident_template: Schema.optionalKey(V2StatusPageAutoIncidentTemplateParams),
 	visibility: Schema.optionalKey(visibilityField),
 	theme: Schema.optionalKey(StatusPageConfigTheme),
 	components: Schema.Array(StatusPageConfigComponent)
@@ -709,10 +765,11 @@ export const StatusPagePreviewParams = Schema.Struct({
 		description: "The page's address as typed; an invalid one previews as `preview`.",
 		examples: ["acme-status"],
 	}),
-	components: Schema.Array(StatusPageDraftComponent)
-		.check(Schema.isMaxLength(MAX_STATUS_PAGE_COMPONENTS))
+	components: Schema.Array(StatusPageConfigComponent)
+		// One more than a page holds: the editor asks for its open component on two monitors.
+		.check(Schema.isMaxLength(Num.increment(MAX_STATUS_PAGE_COMPONENTS)))
 		.annotate({
-			description: `Every component, in display order (at most ${MAX_STATUS_PAGE_COMPONENTS}).`,
+			description: `Every component, in display order (at most ${MAX_STATUS_PAGE_COMPONENTS}). Listed with an \`id\`, its bars are the ones the page would show once saved.`,
 		}),
 }).annotate({
 	identifier: "StatusPagePreviewParams",
@@ -740,6 +797,20 @@ const hexOrNull = (value: string | null | undefined): string | null => {
 	return text === null ? null : Str.toLowerCase(text)
 }
 
+/** The template as stored: blank text `null`, omitted fields as in `base`, keys in one order for the diff. */
+export const normalizeAutoIncidentTemplate = (
+	template: Partial<StatusPageAutoIncidentTemplate> | undefined,
+	base: StatusPageAutoIncidentTemplate = DEFAULT_STATUS_PAGE_AUTO_INCIDENT_TEMPLATE,
+): StatusPageAutoIncidentTemplate => {
+	const merged = { ...base, ...template }
+	return {
+		title: textOrNull(merged.title),
+		message: textOrNull(merged.message),
+		impact: merged.impact,
+		delay_minutes: merged.delay_minutes,
+	}
+}
+
 /**
  * A config as an apply would store it: defaults filled in, text trimmed, blank text `null`,
  * hex colours lower-cased. The apply and every preview of it diff through this.
@@ -759,6 +830,7 @@ export const normalizeStatusPageConfig = (config: StatusPageConfig) => {
 		terms_url: textOrNull(config.terms_url),
 		show_powered_by: config.show_powered_by ?? true,
 		auto_incidents: config.auto_incidents ?? "off",
+		auto_incident_template: normalizeAutoIncidentTemplate(config.auto_incident_template),
 		visibility: config.visibility ?? "public",
 		theme: {
 			...theme,
@@ -839,6 +911,7 @@ const PAGE_CONFIG_FIELDS = [
 	"terms_url",
 	"show_powered_by",
 	"auto_incidents",
+	"auto_incident_template",
 	"visibility",
 	"theme",
 ] as const
@@ -882,7 +955,11 @@ export const diffStatusPageConfig = (
 	next: StatusPageConfig,
 ): StatusPageConfigChanges => {
 	const before = normalizeStatusPageConfig(current)
-	const after = normalizeStatusPageConfig(next)
+	// An apply that leaves the template out keeps the page's.
+	const template = next.auto_incident_template ?? current.auto_incident_template
+	const after = normalizeStatusPageConfig(
+		template === undefined ? next : { ...next, auto_incident_template: template },
+	)
 	const existing = new Map(
 		Arr.flatMap(before.components, (component) =>
 			component.id === undefined ? [] : [[component.id, component] as const],

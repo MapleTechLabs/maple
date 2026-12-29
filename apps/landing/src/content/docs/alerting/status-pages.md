@@ -44,6 +44,8 @@ Open **Settings → Monitors**. **Add monitors** adds components, and clicking o
 - **Override status**: **Automatic**, or a fixed status: **Operational**, **Degraded**, **Partial outage**, **Major outage** or **Maintenance**.
 - **Show uptime bars**: the daily bars and uptime percentage. Uptime bars need a monitor.
 
+Picking another monitor on a published page keeps the past days: they show the previous monitor's uptime, and the new monitor counts from that day. To start the history over, remove the component and add it again.
+
 A component's status is the worst of three inputs:
 
 | Input                                   | Status it sets                                                                                                                 |
@@ -104,9 +106,19 @@ Under **Settings → Basic settings**, **When a linked monitor goes down** sets 
 
 - **Off** (the default): nothing is posted.
 - **Open a draft for me to publish**: a draft incident waits under **Incidents** in the editor.
-- **Open and publish an incident**: the incident shows on the page at once.
+- **Open and publish an incident**: the incident shows on the page as soon as it opens.
 
-The incident is titled "<component> is down", with impact Major, status `investigating` and the update "Automated checks for <component> are failing. We are investigating.". When the monitor's alert incident resolves, Maple resolves the page incident with "Automated checks are passing again. This incident has been resolved.".
+When it is not **Off**, you can also set:
+
+- **Open it**: right away, or after the monitor has been down for a number of minutes, up to 60. A monitor that recovers before then opens nothing.
+- **Impact**: Major by default. Major shows the component as Partial outage, but while its monitor is down it shows Major outage either way.
+- **Incident title**: `{component} is down` by default. `{component}` becomes the component's name.
+- **First update**: `Automated checks for {component} are failing. We are investigating.` by default.
+
+What happens when the monitor recovers depends on whether anyone has posted an update on the incident:
+
+- **Nobody has**: Maple resolves it with "Automated checks are passing again. This incident has been resolved.".
+- **Someone has**: Maple moves it to `monitoring` and leaves resolving it to you.
 
 A component's status follows its monitor whether or not this setting is on.
 

@@ -67,6 +67,7 @@ export interface AlertIncidentLifecycleApi {
 		orgId: OrgId,
 		runId: AlertFlowRunId,
 		note: string,
+		recovered: boolean,
 	) => Effect.Effect<void, AlertPersistenceError>
 	/** Whether a silence covers the rule's group now: a flow gate's `silence` condition. */
 	readonly flowSilenced: (

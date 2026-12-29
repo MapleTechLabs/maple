@@ -37,6 +37,7 @@ const API_COMPONENT: SnapshotInput["components"][number] = {
 	description: null,
 	groupName: null,
 	monitorId: MONITOR,
+	monitorSinceDay: null,
 	manualStatus: null,
 	showUptime: true,
 	monitorStatus: "up",
@@ -65,6 +66,7 @@ const baseInput = (overrides: Partial<SnapshotInput> = {}): SnapshotInput => ({
 		customDomain: null,
 	},
 	components: [API_COMPONENT],
+	componentDaily: [],
 	daily: [],
 	incidents: [],
 	updates: [],
@@ -308,6 +310,7 @@ describe("toStatusPageDraft", () => {
 		assert.strictEqual(draft.page.supportUrl, "https://acme.example/help")
 		assert.deepStrictEqual(draft.components, [
 			{
+				savedId: null,
 				name: "API",
 				description: null,
 				groupName: null,

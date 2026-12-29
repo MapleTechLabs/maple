@@ -32,6 +32,7 @@ import {
 } from "@maple/primitives"
 import { Array as Arr, Clock, Effect, Option } from "effect"
 import type { makeDbExecute } from "@maple/backend-platform/db-execute"
+import { keepComponentHistory } from "./component-history"
 import { ensureMonitorsInOrg } from "./monitors"
 import { bumpPage, queueSlugRemoval } from "./outbox"
 import { selectComponents } from "./status-page-components"
@@ -71,6 +72,7 @@ const contentOf = (
 	terms_url: page.termsUrl,
 	show_powered_by: page.showPoweredBy,
 	auto_incidents: page.autoIncidents,
+	auto_incident_template: page.autoIncidentTemplate,
 	visibility: page.visibility,
 	theme: page.theme,
 	components: Arr.map(components, (component) => ({
@@ -182,9 +184,9 @@ export const makeConfigManagement = ({
 		const monitorIds = [
 			...new Set(Arr.flatMap(components, (c) => (c.monitorId === null ? [] : [c.monitorId]))),
 		]
-		// The document as it will be stored; new components have no id yet. Visibility is
-		// filled in under the lock: omitted, the page keeps its own, so no document opens it by default.
-		const document: Omit<StatusPageConfig, "visibility"> = {
+		// The document as it will be stored; new components have no id yet. Visibility and the
+		// automatic incident template are filled in under the lock: omitted, the page keeps its own.
+		const document: Omit<StatusPageConfig, "visibility" | "auto_incident_template"> = {
 			name,
 			slug,
 			description,
@@ -228,7 +230,15 @@ export const makeConfigManagement = ({
 						})
 					const visibility = config.visibility ?? current.visibility
 					yield* ensureVisibilityAllowed(db, current, visibility)
-					const written: StatusPageConfig = { ...document, visibility }
+					const autoIncidentTemplate =
+						config.auto_incident_template === undefined
+							? current.autoIncidentTemplate
+							: input.auto_incident_template
+					const written: StatusPageConfig = {
+						...document,
+						visibility,
+						auto_incident_template: autoIncidentTemplate,
+					}
 					const byId = new Map(Arr.map(existing, (row) => [row.id, row]))
 					const foreign = Option.getOrUndefined(Arr.findFirst(listedIds, (id) => !byId.has(id)))
 					if (foreign !== undefined)
@@ -258,6 +268,7 @@ export const makeConfigManagement = ({
 								theme,
 								showPoweredBy: input.show_powered_by,
 								autoIncidents: input.auto_incidents,
+								autoIncidentTemplate,
 								visibility,
 								updatedAt: now,
 							})
@@ -308,16 +319,20 @@ export const makeConfigManagement = ({
 								previous.monitorId === fields.monitorId &&
 								previous.manualStatus === fields.manualStatus &&
 								previous.showUptime === fields.showUptime
-							return unchanged
-								? Effect.void
-								: db.run(
-										PG.update(StatusPageComponents)
-											.set({ ...fields, updatedAt: now })
-											.where(($) => [
-												$.orgId.eq(orgId),
-												$.pageId.eq(pageId),
-												$.id.eq(previous.id),
-											]),
+							if (unchanged) return Effect.void
+							const write = db.run(
+								PG.update(StatusPageComponents)
+									.set({ ...fields, updatedAt: now })
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.pageId.eq(pageId),
+										$.id.eq(previous.id),
+									]),
+							)
+							return previous.monitorId === fields.monitorId
+								? write
+								: keepComponentHistory(db, orgId, { componentId: previous.id }, now).pipe(
+										Effect.andThen(write),
 									)
 						},
 						{ discard: true },

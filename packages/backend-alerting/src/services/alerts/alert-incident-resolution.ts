@@ -111,6 +111,8 @@ export const makeAlertIncidentResolution = (options: {
 		outcome: RetiredIncidents[number],
 		timestamp: number,
 		pushBudget: IncidentPushBudget | null,
+		/** The signal came back, though a flow's note says so in its own words. */
+		recovered = outcome.evaluation.resolutionNote === undefined,
 	) => {
 		const ruleId = normalized.id
 		return Effect.gen(function* () {
@@ -147,7 +149,7 @@ export const makeAlertIncidentResolution = (options: {
 						orgId,
 						alertIncidentId: outcome.incident.id,
 						at: timestamp,
-						recovered: outcome.evaluation.resolutionNote === undefined,
+						recovered,
 					}),
 			)
 		}).pipe(
@@ -165,7 +167,11 @@ export const makeAlertIncidentResolution = (options: {
 	const closeIncident = Effect.fn("AlertsService.closeIncident")(function* (
 		orgId: OrgId,
 		incidentId: AlertIncidentId,
-		opts: { readonly actor: AlertIncidentActor | null; readonly note: string },
+		opts: {
+			readonly actor: AlertIncidentActor | null
+			readonly note: string
+			readonly recovered?: boolean
+		},
 	) {
 		const actor = opts.actor
 		yield* Effect.annotateCurrentSpan({
@@ -320,7 +326,14 @@ export const makeAlertIncidentResolution = (options: {
 			}
 		}
 		yield* Metric.update(AlertingMetrics.incidentsResolvedTotal, 1)
-		yield* announceResolved(orgId, allClear.normalized, resolved.outcome, resolvedAt, null)
+		yield* announceResolved(
+			orgId,
+			allClear.normalized,
+			resolved.outcome,
+			resolvedAt,
+			null,
+			opts.recovered ?? false,
+		)
 		return rowToIncidentDocument(resolved.row)
 	})
 

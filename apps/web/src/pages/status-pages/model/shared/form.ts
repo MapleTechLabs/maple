@@ -27,6 +27,7 @@ import {
 	type StatusPageTheme,
 	themeContrastIssue,
 	STATUS_PAGE_MAX_URL_LENGTH,
+	STATUS_PAGE_TITLE_MAX_LENGTH,
 	STATUS_PAGE_UPDATE_MAX_LENGTH,
 	STATUS_PAGE_IMAGE_TYPES,
 	STATUS_PAGE_MAX_IMAGE_BYTES,
@@ -500,6 +501,10 @@ export const SettingsTextField = Schema.Literals([
 	"logoDarkUrl",
 	"faviconUrl",
 	"autoIncidents",
+	"autoIncidentTitle",
+	"autoIncidentMessage",
+	"autoIncidentImpact",
+	"autoIncidentDelay",
 ])
 
 export type SettingsTextField = typeof SettingsTextField.Type
@@ -559,6 +564,11 @@ export const SettingsForm = Schema.Struct({
 	faviconUrl: Schema.String,
 	showPoweredBy: Schema.Boolean,
 	autoIncidents: StatusPageAutoIncidents,
+	/** Blank text is the default wording; the delay is whole minutes, as a select's value. */
+	autoIncidentTitle: Schema.String,
+	autoIncidentMessage: Schema.String,
+	autoIncidentImpact: StatusPageIncidentImpact,
+	autoIncidentDelay: Schema.String,
 	theme: ThemeForm,
 })
 
@@ -586,6 +596,10 @@ export const settingsFormOf = (page: V2StatusPage): SettingsForm => ({
 	faviconUrl: page.favicon_url ?? "",
 	showPoweredBy: page.show_powered_by,
 	autoIncidents: page.auto_incidents,
+	autoIncidentTitle: page.auto_incident_template.title ?? "",
+	autoIncidentMessage: page.auto_incident_template.message ?? "",
+	autoIncidentImpact: page.auto_incident_template.impact,
+	autoIncidentDelay: String(page.auto_incident_template.delay_minutes),
 	theme: themeFormOf(page.theme),
 })
 
@@ -613,6 +627,8 @@ const normalizedSettings = (form: SettingsForm): SettingsForm => ({
 	logoUrl: Str.trim(form.logoUrl),
 	logoDarkUrl: Str.trim(form.logoDarkUrl),
 	faviconUrl: Str.trim(form.faviconUrl),
+	autoIncidentTitle: Str.trim(form.autoIncidentTitle),
+	autoIncidentMessage: Str.trim(form.autoIncidentMessage),
 	theme: themeFormOf(themeOf(form.theme)),
 })
 
@@ -633,6 +649,10 @@ const sameNormalized = (a: SettingsForm, b: SettingsForm): boolean =>
 	a.faviconUrl === b.faviconUrl &&
 	a.showPoweredBy === b.showPoweredBy &&
 	a.autoIncidents === b.autoIncidents &&
+	a.autoIncidentTitle === b.autoIncidentTitle &&
+	a.autoIncidentMessage === b.autoIncidentMessage &&
+	a.autoIncidentImpact === b.autoIncidentImpact &&
+	a.autoIncidentDelay === b.autoIncidentDelay &&
 	sameTheme(a.theme, b.theme)
 
 const sameTheme = (a: ThemeForm, b: ThemeForm): boolean =>
@@ -681,6 +701,13 @@ export const settingsIssues = (form: SettingsForm): Readonly<Record<SettingsText
 	logoDarkUrl: imageIssue(form.logoDarkUrl),
 	faviconUrl: imageIssue(form.faviconUrl),
 	autoIncidents: null,
+	autoIncidentTitle:
+		Str.trim(form.autoIncidentTitle).length > STATUS_PAGE_TITLE_MAX_LENGTH
+			? `Keep it under ${STATUS_PAGE_TITLE_MAX_LENGTH} characters.`
+			: null,
+	autoIncidentMessage: updateBodyLengthIssue(form.autoIncidentMessage),
+	autoIncidentImpact: null,
+	autoIncidentDelay: null,
 })
 
 const colorIssue = (value: string): string | null =>
@@ -735,4 +762,10 @@ export const settingsPayload = (form: SettingsForm): V2StatusPageUpdateParams =>
 	theme: themeOf(form.theme),
 	show_powered_by: form.showPoweredBy,
 	auto_incidents: form.autoIncidents,
+	auto_incident_template: {
+		title: orNull(form.autoIncidentTitle),
+		message: orNull(form.autoIncidentMessage),
+		impact: form.autoIncidentImpact,
+		delay_minutes: Number(form.autoIncidentDelay),
+	},
 })

@@ -199,6 +199,7 @@ const pageWith = (page: V2StatusPage, applied: StatusPageConfig): V2StatusPage =
 		terms_url: config.terms_url,
 		show_powered_by: config.show_powered_by,
 		auto_incidents: config.auto_incidents,
+		auto_incident_template: config.auto_incident_template,
 		theme: config.theme,
 	}
 }

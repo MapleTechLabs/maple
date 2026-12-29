@@ -1,6 +1,10 @@
 // Seeds status pages, monitors and incidents for the status-pages tests.
 import { DateTime, Number as Num, Effect, Ref, Schema, Array as Arr } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
+import {
+	DEFAULT_STATUS_PAGE_AUTO_INCIDENT_TEMPLATE,
+	type StatusPageAutoIncidentTemplate,
+} from "@maple/domain/status-page"
 import { OrgId, StatusPageId } from "@maple/primitives"
 import { DnsLookupError, type DnsTxtResolverApi } from "@maple/backend-platform/DnsTxtResolver"
 import { executeSql, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
@@ -60,6 +64,7 @@ export const seedPage = (
 		readonly id: StatusPageId
 		readonly slug: string
 		readonly autoIncidents?: "off" | "draft" | "publish"
+		readonly autoIncidentTemplate?: StatusPageAutoIncidentTemplate
 		readonly breakGlass?: boolean
 		readonly revision?: number
 		readonly publishedRevision?: number
@@ -75,8 +80,8 @@ export const seedPage = (
 		testDb,
 		`INSERT INTO status_pages (id, org_id, name, slug, auto_incidents, break_glass_token_sha256,
 			revision, published_revision, published_at, created_by, created_at, updated_at, publish_attempted_at, draft,
-			visibility, password_hash)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12, $13, $14, $15)`,
+			visibility, password_hash, auto_incident_template)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12, $13, $14, $15, $16)`,
 		[
 			input.id,
 			input.orgId ?? ORG,
@@ -95,6 +100,7 @@ export const seedPage = (
 			input.draft ?? false,
 			input.visibility ?? "public",
 			input.passwordHash ?? null,
+			encodeJson(input.autoIncidentTemplate ?? DEFAULT_STATUS_PAGE_AUTO_INCIDENT_TEMPLATE),
 		],
 	)
 
@@ -215,6 +221,8 @@ export const seedIncident = (
 		readonly componentIds?: ReadonlyArray<string>
 		readonly alertIncidentId?: string | null
 		readonly autoComplete?: boolean
+		/** Who posted its first update; Maple itself for one an alert opened. */
+		readonly updateSource?: "auto" | "dashboard"
 	},
 ) =>
 	sql(
@@ -258,7 +266,7 @@ export const seedIncident = (
 			sql(
 				testDb,
 				`INSERT INTO status_page_incident_updates (id, org_id, incident_id, status, body, source, created_at)
-				 VALUES ($1, $2, $3, $4, $5, 'dashboard', $6)`,
+				 VALUES ($1, $2, $3, $4, $5, $7, $6)`,
 				[
 					SecureRandom.uuidV4Unsafe(),
 					ORG,
@@ -266,6 +274,10 @@ export const seedIncident = (
 					input.status,
 					`${input.title} update`,
 					iso(input.startedAt),
+					input.updateSource ??
+						(input.alertIncidentId === undefined || input.alertIncidentId === null
+							? "dashboard"
+							: "auto"),
 				],
 			),
 		),

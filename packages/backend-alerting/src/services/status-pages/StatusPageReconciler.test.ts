@@ -295,7 +295,7 @@ it.effect("StatusPageReconciler.repairAutoIncidents", () =>
 				assert.deepStrictEqual(
 					Arr.map(yield* updatesOf(testDb, orphanOfMissing), (u) => [u.source, u.status]),
 					[
-						["dashboard", "investigating"],
+						["auto", "investigating"],
 						["auto", "resolved"],
 					],
 				)

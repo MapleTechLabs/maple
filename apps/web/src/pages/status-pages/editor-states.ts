@@ -406,6 +406,17 @@ export const EDITOR_STATES: ReadonlyArray<readonly [string, EditorCase]> = [
 			],
 		},
 	],
+	[
+		"basic-auto-incidents",
+		{
+			...BASIC,
+			page: PAGE,
+			steps: [
+				{ _tag: "Setting", field: "autoIncidentDelay", value: "5" },
+				{ _tag: "Setting", field: "autoIncidentTitle", value: "{component} is unavailable" },
+			],
+		},
+	],
 	["basic-password", { ...BASIC, page: PASSWORD }],
 	[
 		"basic-set-password",

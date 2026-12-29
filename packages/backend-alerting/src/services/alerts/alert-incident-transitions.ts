@@ -241,6 +241,7 @@ export const executeOpenTransition = Effect.fnUntraced(function* (input: OpenTra
 				ruleId: row.id,
 				alertIncidentId: incidentId,
 				at: timestamp,
+				now: timestamp,
 			}),
 	)
 	if (lifecycle.notificationSuppression === "flapping") {

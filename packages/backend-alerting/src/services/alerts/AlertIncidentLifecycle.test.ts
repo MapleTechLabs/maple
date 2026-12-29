@@ -338,6 +338,36 @@ describe("AlertFlowsService.cancelRun lifecycle integration", () => {
 			return { runId, pageId }
 		})
 
+	it.effect("a recovered uptime flow says so on the page, and leaves a person's incident to them", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const { runId, pageId } = yield* createLiveRunWithStatusPageIncident(testDb)
+			const lifecycle = yield* AlertIncidentLifecycle
+			const run = (sql: string, params: ReadonlyArray<string>) =>
+				Effect.promise(() => testDb.pglite.query<{ status: string; body: string }>(sql, [...params]))
+			yield* run("UPDATE alert_rules SET signal_type = 'uptime' WHERE org_id = $1", [orgId])
+			yield* run(
+				`INSERT INTO status_page_incident_updates (id, org_id, incident_id, status, body, source, created_at)
+				 SELECT gen_random_uuid()::text, org_id, id, 'identified', 'Rolling back.', 'dashboard', created_at
+				 FROM status_page_incidents WHERE page_id = $1`,
+				[pageId],
+			)
+			yield* lifecycle.flowResolveRun(orgId, runId, "Resolved: back within its threshold", true)
+			const { rows } = yield* run(
+				`SELECT i.status, u.body FROM status_page_incidents i
+				 JOIN status_page_incident_updates u ON u.incident_id = i.id
+				 WHERE i.page_id = $1 ORDER BY u.created_at DESC LIMIT 1`,
+				[pageId],
+			)
+			assert.deepStrictEqual(rows, [
+				{
+					status: "monitoring",
+					body: "Automated checks are passing again. We are monitoring the result.",
+				},
+			])
+		}).pipe(Effect.provide(makeNarrowLayer(testDb)))
+	})
+
 	it.effect(
 		"cancelRun keeps the run active and interrupted for crash recovery if cleanup fails, then completes on retry",
 		() => {
@@ -398,14 +428,14 @@ describe("AlertFlowsService.cancelRun lifecycle integration", () => {
 					makeNarrowLayer(testDb, {
 						lifecycleOverride: (real) => ({
 							...real,
-							flowResolveRun: (o, r, note) =>
+							flowResolveRun: (o, r, note, recovered) =>
 								failNextCleanup.value
 									? Effect.fail(
 											new AlertPersistenceError({
 												message: "simulated cleanup outage",
 											}),
 										)
-									: real.flowResolveRun(o, r, note),
+									: real.flowResolveRun(o, r, note, recovered),
 						}),
 					}),
 				),

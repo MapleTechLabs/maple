@@ -115,7 +115,7 @@ const renderHero = (
 								`${escapeHtml(component.name)} (${COMPONENT_STATUS_LABEL[component.status]})`,
 						),
 						", ",
-					)}. We'll post an update here.</p>`
+					)}.</p>`
 			: `<ul>${Arr.join(
 					Arr.map(
 						active,

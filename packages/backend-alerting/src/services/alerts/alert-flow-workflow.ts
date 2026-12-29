@@ -128,10 +128,13 @@ const checkIncidentResolution = (runtime: WorkflowRuntimeContext) =>
 		const engine = yield* WorkflowEngine.WorkflowEngine
 		const alreadyResolved = yield* engine.deferredResult(IncidentResolvedDeferred)
 		const triggerEnded = yield* engine.deferredResult(TriggerEndedDeferred)
+		const endedNote = Option.flatMap(triggerEnded, (exit) =>
+			Exit.isSuccess(exit) ? Option.fromNullishOr(exit.value.note) : Option.none(),
+		)
+		// An episode dropped by a flow edit ends without the deferred: nothing was seen to recover.
+		const recovered = Option.isSome(triggerEnded) && Option.isNone(endedNote)
 		const resolveNote = Option.getOrElse(
-			Option.flatMap(triggerEnded, (exit) =>
-				Exit.isSuccess(exit) ? Option.fromNullishOr(exit.value.note) : Option.none(),
-			),
+			endedNote,
 			() =>
 				`Resolved: ${facts.ruleNames.get(payload.triggerRuleId) ?? "the signal"} is back within its threshold`,
 		)
@@ -151,7 +154,12 @@ const checkIncidentResolution = (runtime: WorkflowRuntimeContext) =>
 				if (!breaching) {
 					yield* Activity.make({
 						name: "incident:auto_resolve",
-						execute: ports.resolveRunIncident(payload.orgId, payload.runId, resolveNote),
+						execute: ports.resolveRunIncident(
+							payload.orgId,
+							payload.runId,
+							resolveNote,
+							recovered,
+						),
 					})
 					autoResolvedInTick = true
 					yield* engine.deferredDone(IncidentResolvedDeferred, {
@@ -184,6 +192,7 @@ const awaitIncidentResolution = (
 					runtime.payload.orgId,
 					runtime.payload.runId,
 					resolveNote,
+					false,
 				),
 			})
 		}
@@ -211,6 +220,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 								payload.orgId,
 								payload.runId,
 								`Resolved: ${signal.value.reason}`,
+								false,
 							),
 						})
 					})
@@ -222,7 +232,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 			const reason = facts?.stopReason ?? "the flow was deleted"
 			yield* Activity.make({
 				name: "stop:resolve_incident",
-				execute: ports.resolveRunIncident(payload.orgId, payload.runId, `Resolved: ${reason}`),
+				execute: ports.resolveRunIncident(payload.orgId, payload.runId, `Resolved: ${reason}`, false),
 			})
 			// Interrupt self so the engine marks the run `cancelled` consistently.
 			const engine = yield* WorkflowEngine.WorkflowEngine

@@ -129,6 +129,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							run.orgId,
 							run.id,
 							"Resolved: the alert flow run failed to advance and was stopped",
+							false,
 						)
 						yield* failRun(run, nowMs)
 						return { claimed: true, acted: false, ended: true, failed: true }

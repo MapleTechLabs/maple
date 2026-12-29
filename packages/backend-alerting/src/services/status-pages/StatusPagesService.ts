@@ -21,6 +21,7 @@ import {
 	MAX_STATUS_PAGE_COMPONENTS,
 	type StatusPageConfig,
 	type StatusPageDraftComponent,
+	normalizeAutoIncidentTemplate,
 } from "@maple/domain/http/v2"
 import {
 	StatusPageComponentId,
@@ -36,6 +37,7 @@ import {
 	STATUS_PAGE_BREAK_GLASS_PREFIX,
 	type StatusPageTheme,
 	sha256Base64Url,
+	type StatusPageAutoIncidentTemplate,
 } from "@maple/domain/status-page"
 import {
 	hashStatusPagePassword,
@@ -107,6 +109,7 @@ export interface CreateStatusPageInput {
 	readonly theme?: StatusPageTheme
 	readonly showPoweredBy?: boolean
 	readonly autoIncidents?: StatusPageAutoIncidents
+	readonly autoIncidentTemplate?: Partial<StatusPageAutoIncidentTemplate>
 	/** Written with the page in its transaction; list order is display order. */
 	readonly components?: ReadonlyArray<StatusPageDraftComponent>
 	/** A draft is not published until `makePublic`. */
@@ -129,6 +132,8 @@ export interface UpdateStatusPageInput {
 	readonly theme?: Partial<StatusPageTheme>
 	readonly showPoweredBy?: boolean
 	readonly autoIncidents?: StatusPageAutoIncidents
+	/** Merged onto the stored template under the lock, as `theme` is. */
+	readonly autoIncidentTemplate?: Partial<StatusPageAutoIncidentTemplate>
 	readonly visibility?: StatusPageVisibility
 }
 
@@ -411,6 +416,9 @@ export class StatusPagesService extends Context.Service<StatusPagesService, Stat
 									theme,
 									showPoweredBy: input.showPoweredBy ?? true,
 									autoIncidents: input.autoIncidents ?? "off",
+									autoIncidentTemplate: normalizeAutoIncidentTemplate(
+										input.autoIncidentTemplate,
+									),
 									breakGlassTokenSha256: null,
 									breakGlassTokenSuffix: null,
 									draft: input.draft ?? false,
@@ -492,7 +500,10 @@ export class StatusPagesService extends Context.Service<StatusPagesService, Stat
 					db.transaction(
 						Effect.gen(function* () {
 							const current = yield* findPage(db, orgId, pageId, {
-								lock: patch.theme !== undefined || patch.visibility !== undefined,
+								lock:
+									patch.theme !== undefined ||
+									patch.autoIncidentTemplate !== undefined ||
+									patch.visibility !== undefined,
 							})
 							if (patch.visibility !== undefined)
 								yield* ensureVisibilityAllowed(db, current, patch.visibility)
@@ -562,6 +573,15 @@ export class StatusPagesService extends Context.Service<StatusPagesService, Stat
 										...Option.match(Option.fromUndefinedOr(patch.autoIncidents), {
 											onNone: () => undefined,
 											onSome: (autoIncidents) => ({ autoIncidents }),
+										}),
+										...Option.match(Option.fromUndefinedOr(patch.autoIncidentTemplate), {
+											onNone: () => undefined,
+											onSome: (template) => ({
+												autoIncidentTemplate: normalizeAutoIncidentTemplate(
+													template,
+													current.autoIncidentTemplate,
+												),
+											}),
 										}),
 										...Option.match(Option.fromUndefinedOr(patch.visibility), {
 											onNone: () => undefined,

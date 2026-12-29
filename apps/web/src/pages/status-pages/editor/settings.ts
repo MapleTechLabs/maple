@@ -1,5 +1,5 @@
 /** The Settings tab: the page's fields behind a save bar, Publish now, the break-glass token, delete. */
-import { StatusPageAutoIncidents } from "@maple/domain"
+import { StatusPageAutoIncidents, StatusPageIncidentImpact } from "@maple/domain"
 import type {
 	V2StatusPage,
 	V2StatusPageBreakGlassToken,
@@ -36,6 +36,8 @@ import { errorToast, navigate, out, type Out, toast } from "./step"
 
 const decodeAutoIncidents = Schema.decodeUnknownOption(StatusPageAutoIncidents)
 
+const decodeImpact = Schema.decodeUnknownOption(StatusPageIncidentImpact)
+
 const withSettings = (c: Ctx, change: (form: SettingsForm) => SettingsForm): Out =>
 	Option.match(settingsOf(c), {
 		onNone: () => out(c.model),
@@ -48,10 +50,16 @@ export const changeSetting = (c: Ctx, field: SettingsTextField, value: string): 
 				onNone: () => out(c.model),
 				onSome: (autoIncidents) => withSettings(c, (form) => ({ ...form, autoIncidents })),
 			})
-		: withSettings(c, (form) => ({
-				...form,
-				[field]: field === "slug" ? Str.toLowerCase(Str.trim(value)) : value,
-			}))
+		: field === "autoIncidentImpact"
+			? Option.match(decodeImpact(value), {
+					onNone: () => out(c.model),
+					onSome: (autoIncidentImpact) =>
+						withSettings(c, (form) => ({ ...form, autoIncidentImpact })),
+				})
+			: withSettings(c, (form) => ({
+					...form,
+					[field]: field === "slug" ? Str.toLowerCase(Str.trim(value)) : value,
+				}))
 
 export const changeTheme = (c: Ctx, change: Partial<ThemeForm>): Out =>
 	withSettings(c, (form) => ({ ...form, theme: { ...form.theme, ...change } }))

@@ -13,7 +13,10 @@ import {
 	StatusPageCustomDomainHostname,
 	DEFAULT_STATUS_PAGE_THEME,
 	decodeStatusPageSnapshotJson,
+	DEFAULT_STATUS_PAGE_AUTO_INCIDENT_TEMPLATE,
+	renderAutoIncident,
 	resolveStatusPageTheme,
+	STATUS_PAGE_TITLE_MAX_LENGTH,
 	type StatusPageTheme,
 	themeContrastIssue,
 	isListedIncident,
@@ -538,5 +541,15 @@ describe("incidentTransitionIssue", () => {
 		// Staying in progress past the end is fine when auto-complete is off.
 		assert.isNull(incidentTransitionIssue("maintenance", "in_progress", "in_progress", ended))
 		assert.isNull(incidentTransitionIssue("maintenance", "in_progress", "completed", ended))
+	})
+})
+
+describe("renderAutoIncident", () => {
+	it("names the component as typed, and never exceeds the title an edit accepts", () => {
+		const template = DEFAULT_STATUS_PAGE_AUTO_INCIDENT_TEMPLATE
+		expect(renderAutoIncident(template, "API $&").title).toBe("API $& is down")
+		expect(renderAutoIncident(template, Str.repeat(120)("a")).title).toHaveLength(
+			STATUS_PAGE_TITLE_MAX_LENGTH,
+		)
 	})
 })

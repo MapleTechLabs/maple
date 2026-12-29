@@ -50,6 +50,7 @@ import {
 } from "./uptime-state"
 import { makeManagedRuleWriter } from "../alerts/managed-rule-write"
 import { lockOrgAlertRules } from "@maple/backend-notifications/alert-persistence"
+import { keepComponentHistory } from "@maple/backend-alerting/status-pages/component-history"
 import { bumpPagesForMonitors } from "@maple/backend-alerting/status-pages/outbox"
 import { uptimeRuleFields } from "@maple/backend-alerting/AlertRuleModel"
 import { deleteRuleRows } from "@maple/backend-alerting/AlertRulesService"
@@ -602,6 +603,7 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 				monitorId: UptimeMonitorId,
 			) {
 				yield* Effect.annotateCurrentSpan({ orgId, "maple.uptime.monitor_id": monitorId })
+				const now = yield* Clock.currentTimeMillis
 				// The backing rule goes with the monitor, through the rule delete's own cascade.
 				const deleted = yield* dbExecute((db) =>
 					db.transaction(
@@ -614,6 +616,7 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 							)
 							// Before the delete: its components lose the monitor (FK set null) and their bars.
 							yield* bumpPagesForMonitors(db, orgId, [monitorId])
+							yield* keepComponentHistory(db, orgId, { monitorId }, now)
 							const removed = yield* db.run(
 								PG.deleteFrom(UptimeMonitors)
 									.where(($) => [$.orgId.eq(orgId), $.id.eq(monitorId)])

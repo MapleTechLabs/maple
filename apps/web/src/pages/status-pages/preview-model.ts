@@ -1,5 +1,5 @@
 /** The live preview's data, framework-free: the snapshot it draws, its example states and the frame's document. */
-import { UptimeMonitorId } from "@maple/domain"
+import { StatusPageComponentId, UptimeMonitorId } from "@maple/domain"
 import type { StatusPagePreviewParams, V2StatusPageIncident } from "@maple/domain/http/v2"
 import {
 	isActiveIncident,
@@ -21,9 +21,13 @@ import { SCROLL_MESSAGE, SCROLL_NAME_PREFIX } from "./preview-frame-element"
 export const PreviewScheme = Schema.Literals(["light", "dark"])
 export type PreviewScheme = typeof PreviewScheme.Type
 
-/** Each monitor's daily bars as the preview endpoint last read them. */
+/** Daily bars as the preview endpoint last read them; a saved component's include its earlier monitors'. */
 export const PreviewHistory = Schema.Array(
-	Schema.Struct({ monitorId: UptimeMonitorId, days: Schema.Array(StatusPageDayBar) }),
+	Schema.Struct({
+		componentId: Schema.NullOr(StatusPageComponentId),
+		monitorId: UptimeMonitorId,
+		days: Schema.Array(StatusPageDayBar),
+	}),
 )
 export type PreviewHistory = typeof PreviewHistory.Type
 
@@ -36,18 +40,24 @@ export const historyFrom = (
 		const days = snapshot.components[index]?.days ?? []
 		return component.monitor_id === null || component.monitor_id === undefined || days.length === 0
 			? []
-			: [{ monitorId: component.monitor_id, days }]
+			: [{ componentId: component.id ?? null, monitorId: component.monitor_id, days }]
 	})
 
-export const daysOf = (history: PreviewHistory, monitorId: UptimeMonitorId | null) =>
-	monitorId === null
-		? undefined
-		: Option.getOrUndefined(
-				Option.map(
-					Arr.findFirst(history, (entry) => entry.monitorId === monitorId),
-					(entry) => entry.days,
-				),
-			)
+/** The bars of a component on a monitor; until a newly picked one is read, the component's last. */
+export const daysOf = (
+	history: PreviewHistory,
+	monitorId: UptimeMonitorId | null,
+	componentId: StatusPageComponentId | null = null,
+) => {
+	if (monitorId === null) return undefined
+	const own = Arr.filter(history, (entry) => entry.componentId === componentId)
+	return Option.getOrUndefined(
+		Arr.findFirst(own, (entry) => entry.monitorId === monitorId).pipe(
+			Option.orElse(() => (componentId === null ? Option.none() : Arr.head(own))),
+			Option.map((entry) => entry.days),
+		),
+	)
+}
 
 /** Auto pages preview in the picked scheme, with the overrides Auto ignores left out. */
 export const previewTheme = (theme: StatusPageTheme, scheme: PreviewScheme): StatusPageTheme =>

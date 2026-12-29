@@ -18,7 +18,9 @@ import {
 	UserId,
 } from "@maple/primitives"
 import {
+	DEFAULT_STATUS_PAGE_AUTO_INCIDENT_TEMPLATE,
 	DEFAULT_STATUS_PAGE_THEME,
+	StatusPageAutoIncidentTemplate,
 	StatusPageCustomDomainDnsRecord,
 	StatusPageTheme,
 } from "@maple/domain/status-page"
@@ -58,6 +60,11 @@ export const StatusPages = PG.table("status_pages", {
 		autoIncidents: PG.column(PG.brand(PG.text, StatusPageAutoIncidents), {
 			name: "auto_incidents",
 			default: "off",
+		}),
+		/** What automatic incidents say, and how long a monitor is down before one opens. */
+		autoIncidentTemplate: PG.column(PG.jsonb(StatusPageAutoIncidentTemplate), {
+			name: "auto_incident_template",
+			default: DEFAULT_STATUS_PAGE_AUTO_INCIDENT_TEMPLATE,
 		}),
 		/** SHA-256 (base64url) of the break-glass token, published so the edge can check it. */
 		breakGlassTokenSha256: PG.column(PG.nullable(PG.text), { name: "break_glass_token_sha256" }),
@@ -110,6 +117,8 @@ export const StatusPageComponents = PG.table("status_page_components", {
 		groupName: PG.column(PG.nullable(PG.text), { name: "group_name" }),
 		position: PG.column(PG.int4, { default: 0 }),
 		monitorId: PG.column(PG.nullable(PG.brand(PG.text, UptimeMonitorId)), { name: "monitor_id" }),
+		/** The UTC day the monitor was changed: its bars count from here, earlier days are kept rows. */
+		monitorSinceDay: PG.column(PG.nullable(PG.text), { name: "monitor_since_day" }),
 		manualStatus: PG.column(PG.nullable(PG.brand(PG.text, StatusPageComponentStatus)), {
 			name: "manual_status",
 		}),
@@ -141,6 +150,50 @@ export const StatusPageComponents = PG.table("status_page_components", {
 })
 
 export type StatusPageComponentRow = PG.SelectRowOf<typeof StatusPageComponents>
+
+/** Past days of a component's bars, copied from its monitor when the monitor was changed or deleted. */
+export const StatusPageComponentDaily = PG.table("status_page_component_daily", {
+	columns: {
+		componentId: PG.column(PG.brand(PG.text, StatusPageComponentId), { name: "component_id" }),
+		/** `YYYY-MM-DD`, UTC. */
+		day: PG.text,
+		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
+		checks: PG.int4,
+		failures: PG.int4,
+		downChecks: PG.column(PG.int4, { name: "down_checks" }),
+	},
+	primaryKey: { columns: ["componentId", "day"], name: "status_page_component_daily_pk" },
+	indexes: [PG.index("status_page_component_daily_org_idx", ["orgId"])],
+	foreignKeys: [
+		PG.foreignKey({
+			columns: ["componentId"],
+			references: StatusPageComponents,
+			foreignColumns: ["id"],
+			onDelete: "cascade",
+		}),
+	],
+	tenantColumn: "orgId",
+})
+
+/** An alert incident opens at most one page incident, even after someone deleted or unlinked it. */
+export const StatusPageAutoIncidentOpenings = PG.table("status_page_auto_incident_openings", {
+	columns: {
+		pageId: PG.column(PG.brand(PG.text, StatusPageId), { name: "page_id" }),
+		alertIncidentId: PG.column(PG.brand(PG.text, AlertIncidentId), { name: "alert_incident_id" }),
+		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
+	},
+	primaryKey: { columns: ["pageId", "alertIncidentId"], name: "status_page_auto_incident_openings_pk" },
+	indexes: [PG.index("status_page_auto_incident_openings_org_idx", ["orgId"])],
+	foreignKeys: [
+		PG.foreignKey({
+			columns: ["pageId"],
+			references: StatusPages,
+			foreignColumns: ["id"],
+			onDelete: "cascade",
+		}),
+	],
+	tenantColumn: "orgId",
+})
 
 /** A customer-facing incident or scheduled maintenance, separate from internal alert incidents. */
 export const StatusPageIncidents = PG.table("status_page_incidents", {

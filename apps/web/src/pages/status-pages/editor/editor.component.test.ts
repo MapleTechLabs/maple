@@ -1,7 +1,8 @@
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { downMonitor } from "../../../kit/uptime/test-monitors"
+import { downMonitor, httpMonitor } from "../../../kit/uptime/test-monitors"
+import { daysOf } from "../preview-model"
 import { component, componentId } from "../model/shared/test-pages"
 
 import { groupPickerItems, groupPickerValue, groupsOf } from "../shared/GroupPicker"
@@ -20,7 +21,7 @@ import {
 	text,
 	toastsOf,
 } from "./editor-test-kit"
-import { TrackEditorMonitorCreated } from "./commands-local"
+import { TrackEditorMonitorCreated, WaitEditorPreview } from "./commands-local"
 import { EditorMessage as Msg } from "./messages"
 
 const MONITORS = { tab: "settings", section: "monitors" } as const
@@ -122,6 +123,52 @@ describe("a component under Settings > Monitors", () => {
 					)
 					s.expect(role("button", { name: "Add a component without a monitor" })).toBeDisabled()
 					s.expect(role("button", { name: "Add component" })).toBeDisabled()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("another monitor keeps the past days' bars, and the panel says so", () => {
+		const [api, web] = [componentId(1), componentId(2)]
+		const history = Arr.map(
+			[
+				[api, downMonitor().id, 10],
+				[web, downMonitor().id, 30],
+			] as const,
+			([component, monitorId, checks]) => ({
+				componentId: component,
+				monitorId,
+				days: [{ day: "2026-10-28", checks, failures: 0, downChecks: 0 }],
+			}),
+		)
+		// Its own bars, and those until the newly picked monitor's are read.
+		expect(daysOf(history, downMonitor().id, web)?.[0]?.checks).toBe(30)
+		expect(daysOf(history, httpMonitor().id, api)?.[0]?.checks).toBe(10)
+		expect(daysOf(history, null, api)).toBeUndefined()
+		const rows = [component(1, { monitor_id: downMonitor().id })]
+		const s = settled(entered({ ...MONITORS, components: rows }))
+			.send(Msg.ClickedComponent({ componentId: componentId(1) }))
+			.send(Msg.ChangedComponentField({ field: "monitorId", value: httpMonitor().id }))
+		// The preview asks for the picked monitor's bars before anything is saved.
+		s.resolve(WaitEditorPreview, Msg.ElapsedPreviewDebounce({ generation: s.model.previewGeneration }))
+		expect(argsOf(s, "statusPageEditor/Preview")).toMatchObject({
+			draft: {
+				components: [
+					{ id: api, monitor_id: downMonitor().id },
+					{ id: api, monitor_id: httpMonitor().id },
+				],
+			},
+		})
+		settled(s)
+		return expect(
+			run(
+				Effect.gen(function* () {
+					const scene = yield* drawn(s.model, { ...MONITORS, components: rows })
+					scene
+						.expect(
+							text("Past days keep the previous monitor's uptime. This one counts from today."),
+						)
+						.toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

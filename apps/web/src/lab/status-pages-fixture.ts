@@ -36,6 +36,7 @@ const page = (n: number, fields: Partial<V2StatusPage>): V2StatusPage => ({
 	theme: DEFAULT_STATUS_PAGE_THEME,
 	show_powered_by: true,
 	auto_incidents: "draft",
+	auto_incident_template: { title: null, message: null, impact: "major", delay_minutes: 0 },
 	visibility: "public",
 	has_password: false,
 	draft: false,

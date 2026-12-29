@@ -361,6 +361,17 @@ describe("renderPage layout", () => {
 		}
 	})
 
+	it("names what is affected without promising an update nobody may write", () => {
+		const html = renderPage(
+			makeSnapshot({ components: [makeComponent(0, { name: "API", status: "major_outage" })] }),
+			live,
+			FIXTURE_NOW,
+		)
+		const hero = between(html, 'id="h-hero"', "</section>")
+		expect(hero).toContain("API (Major outage)")
+		expect(html).not.toContain("post an update")
+	})
+
 	it("renders only the latest window without script, with the arrows hidden until the script shows them", () => {
 		{
 			const snapshot = makeSnapshot({

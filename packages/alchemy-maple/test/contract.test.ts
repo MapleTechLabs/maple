@@ -257,6 +257,7 @@ describe("provider request bodies decode against the real v2 create-param schema
 				support_url: "https://acme.example/support",
 				show_powered_by: false,
 				auto_incidents: "draft",
+				auto_incident_template: { title: "{component} is unavailable", delay_minutes: 5 },
 				visibility: "public",
 				theme: { preset: "midnight", accent: "#a5b4fc" },
 				components: [

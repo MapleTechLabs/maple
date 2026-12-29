@@ -2,22 +2,26 @@
  * The Settings tab: a menu of sections beside the open one. Basic settings and Appearance edit one
  * form with one save bar; each setting shows how it reads on the page.
  */
+import { StatusPageIncidentImpact } from "@maple/domain"
 import type { V2StatusPage } from "@maple/domain/http/v2"
+import { DEFAULT_AUTO_INCIDENT_MESSAGE, DEFAULT_AUTO_INCIDENT_TITLE } from "@maple/domain/status-page"
 import type { View } from "effect/ui"
 import { cn } from "@maple/ui/lib/utils"
 import { failureMessage } from "@maple/views/data/load-failure"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"
+import { Grid } from "@maple/views/kit/Grid"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Option, Order, String as Str } from "effect"
 import { absurd } from "effect/Function"
 import { denialReason } from "../../../kit/session-grants"
+import { IMPACT_LABEL } from "../model/shared/derive"
 import {
 	hasAppearanceIssues,
 	hasPageFieldIssues,
@@ -43,6 +47,7 @@ import {
 import { SelectField, TextareaField, TextField } from "../shared/Fields"
 import { accessIssue, isAccessDirty } from "./access"
 import { PREVIEW_FIELD_TARGETS } from "./core"
+import { impactOptionDot } from "./incident-dialog-parts"
 import { PREVIEWED_SECTIONS } from "./location"
 import { EditorMessage as Msg } from "./messages"
 import {
@@ -87,6 +92,23 @@ const AUTO_INCIDENT_ENTRIES = [
 	{ value: "draft", label: "Open a draft for me to publish" },
 	{ value: "publish", label: "Open and publish an incident" },
 ]
+
+const DELAY_MINUTES = [0, 2, 5, 10, 15, 30, 60]
+
+const delayLabel = (minutes: number): string =>
+	minutes === 0 ? "Right away" : `After ${minutes} ${minutes === 1 ? "minute" : "minutes"} down`
+
+/** The delays offered, with the saved one among them when the API set another. */
+const delayEntries = (value: string) =>
+	Arr.map(Arr.sort(Arr.dedupe([...DELAY_MINUTES, Number(value)]), Order.Number), (minutes) => ({
+		value: String(minutes),
+		label: delayLabel(minutes),
+	}))
+
+const IMPACT_ENTRIES = Arr.map(StatusPageIncidentImpact.literals, (impact) => ({
+	value: impact,
+	label: IMPACT_LABEL[impact],
+}))
 
 /** The section's name, for the breadcrumb. */
 export const sectionLabel = (section: Section): string => SECTION_LABEL[section]
@@ -174,6 +196,59 @@ const PageSection = (h: H, c: Ctx, page: V2StatusPage, form: SettingsForm) => {
 	)
 }
 
+/** Off hides them, unless one holds Save back: its problem must stay in sight. */
+const showsAutoIncidentFields = (form: SettingsForm): boolean => {
+	const issues = settingsIssues(form)
+	return form.autoIncidents !== "off" || (issues.autoIncidentTitle ?? issues.autoIncidentMessage) !== null
+}
+
+/** What an automatic incident opens with, once the page opens any. */
+const AutoIncidentFields = (h: H, c: Ctx, form: SettingsForm) => {
+	const issues = settingsIssues(form)
+	const isDisabled = !canManage(c)
+	return [
+		Grid(h, { sm: 2, gap: "4" }).children(
+			SelectField(h, {
+				id: "status-page-auto-incident-delay",
+				label: "Open it",
+				value: form.autoIncidentDelay,
+				entries: delayEntries(form.autoIncidentDelay),
+				isDisabled,
+				hint: "An outage shorter than this opens none.",
+				onInput: (value) => Msg.ChangedSetting({ field: "autoIncidentDelay", value }),
+			}),
+			SelectField(h, {
+				id: "status-page-auto-incident-impact",
+				label: "Impact",
+				value: form.autoIncidentImpact,
+				entries: IMPACT_ENTRIES,
+				isDisabled,
+				optionIcon: (value) => impactOptionDot(h, value),
+				onInput: (value) => Msg.ChangedSetting({ field: "autoIncidentImpact", value }),
+			}),
+		),
+		TextField(h, {
+			id: "status-page-auto-incident-title",
+			label: "Incident title",
+			value: form.autoIncidentTitle,
+			placeholder: DEFAULT_AUTO_INCIDENT_TITLE,
+			isDisabled,
+			error: issues.autoIncidentTitle,
+			onInput: (value) => Msg.ChangedSetting({ field: "autoIncidentTitle", value }),
+		}),
+		TextareaField(h, {
+			id: "status-page-auto-incident-message",
+			label: "First update",
+			value: form.autoIncidentMessage,
+			placeholder: DEFAULT_AUTO_INCIDENT_MESSAGE,
+			isDisabled,
+			error: issues.autoIncidentMessage,
+			hint: "{component} becomes the component's name. When checks pass again Maple resolves the incident, or moves it to Monitoring if someone posted an update.",
+			onInput: (value) => Msg.ChangedSetting({ field: "autoIncidentMessage", value }),
+		}),
+	]
+}
+
 const BehaviourSection = (h: H, c: Ctx, form: SettingsForm) =>
 	SettingsSection(h, { id: "status-page-settings-behaviour", title: "Behavior", framed: false }, [
 		VStack(h, { gap: "4" }).children(
@@ -183,9 +258,10 @@ const BehaviourSection = (h: H, c: Ctx, form: SettingsForm) =>
 				value: form.autoIncidents,
 				entries: AUTO_INCIDENT_ENTRIES,
 				isDisabled: !canManage(c),
-				hint: "A draft waits for you under Incidents; a published one shows on the page at once.",
+				hint: "A draft waits for you under Incidents; a published one shows on the page.",
 				onInput: (value) => Msg.ChangedSetting({ field: "autoIncidents", value }),
 			}),
+			...(showsAutoIncidentFields(form) ? AutoIncidentFields(h, c, form) : []),
 		),
 	])
 

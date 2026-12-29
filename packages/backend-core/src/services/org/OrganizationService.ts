@@ -76,6 +76,8 @@ const PURGE_ORDER: ReadonlyArray<TableName> = [
 	"StatusPageIncidentComponents",
 	"StatusPageIncidentUpdates",
 	"StatusPageIncidents",
+	"StatusPageAutoIncidentOpenings",
+	"StatusPageComponentDaily",
 	"StatusPageComponents",
 	// Its Cloudflare hostname and route were queued for removal with the pages above.
 	"StatusPageCustomDomains",

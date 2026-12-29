@@ -15,6 +15,10 @@ const saved: SettingsForm = {
 	faviconUrl: "",
 	showPoweredBy: true,
 	autoIncidents: "off",
+	autoIncidentTitle: "",
+	autoIncidentMessage: "",
+	autoIncidentImpact: "major",
+	autoIncidentDelay: "0",
 	theme: themeFormOf({ ...DEFAULT_STATUS_PAGE_THEME, accent: "#aabbcc" }),
 }
 

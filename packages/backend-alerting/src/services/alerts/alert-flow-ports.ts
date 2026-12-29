@@ -129,7 +129,13 @@ export interface AlertFlowPortsApi {
 		limit: number,
 		nowMs: number,
 	) => Effect.Effect<number>
-	readonly resolveRunIncident: (orgId: OrgId, runId: AlertFlowRunId, note: string) => Effect.Effect<void>
+	/** `recovered`: the trigger is back within its threshold, not ended for another reason. */
+	readonly resolveRunIncident: (
+		orgId: OrgId,
+		runId: AlertFlowRunId,
+		note: string,
+		recovered: boolean,
+	) => Effect.Effect<void>
 	/** Records a waiting step projection (best-effort, non-journaled) when a node suspends. */
 	readonly noteWaitingStep: (
 		orgId: OrgId,

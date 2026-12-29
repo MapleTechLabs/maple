@@ -15,7 +15,7 @@ import {
 	UptimeMonitorId,
 	UserId,
 } from "@maple/primitives"
-import { StatusPageTheme } from "../status-page"
+import { StatusPageAutoIncidentTemplate, StatusPageTheme } from "../status-page"
 import { HttpTaggedError } from "./error-policy"
 
 export class StatusPageNotFoundError extends HttpTaggedError<StatusPageNotFoundError>()(
@@ -214,6 +214,7 @@ export const StatusPageRecord = Schema.Struct({
 	theme: StatusPageTheme,
 	showPoweredBy: Schema.Boolean,
 	autoIncidents: StatusPageAutoIncidents,
+	autoIncidentTemplate: StatusPageAutoIncidentTemplate,
 	breakGlassTokenSuffix: Schema.NullOr(Schema.String),
 	visibility: StatusPageVisibility,
 	/** Whether a password is set; the hash itself never leaves the service. */

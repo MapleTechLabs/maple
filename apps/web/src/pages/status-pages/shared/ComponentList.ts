@@ -238,6 +238,8 @@ export type ComponentFieldsOptions<M> = Readonly<{
 	form: ComponentForm
 	monitors: ReadonlyArray<V2UptimeMonitor>
 	isReadOnly: boolean
+	/** Said under "Driven by" while a monitor is picked. */
+	monitorHint?: string | undefined
 	onField: (field: ComponentTextField, value: string) => M
 	onToggleUptime: M
 	/** The Group dropdown, built by the page that owns its state. */
@@ -278,7 +280,7 @@ export const ComponentFields = <M>(
 				label: "Driven by",
 				value: form.monitorId,
 				isDisabled: isReadOnly,
-				hint: hasMonitor ? undefined : "Without a monitor, you set its status yourself.",
+				hint: hasMonitor ? options.monitorHint : "Without a monitor, you set its status yourself.",
 				entries: [
 					{ value: "", label: "No monitor" },
 					...Arr.map(options.monitors, (monitor) => ({ value: monitor.id, label: monitor.name })),

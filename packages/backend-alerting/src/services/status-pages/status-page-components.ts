@@ -13,6 +13,7 @@ import {
 } from "@maple/primitives"
 import { Array as Arr, Clock, Effect, Number as Num, Option } from "effect"
 import type { makeDbExecute } from "@maple/backend-platform/db-execute"
+import { keepComponentHistory } from "./component-history"
 import { bumpPage } from "./outbox"
 import {
 	componentNotFound,
@@ -168,10 +169,14 @@ export const makeComponentManagement = ({ dbExecute, findPage, lockPage }: Compo
 		const rows = yield* dbExecute((db) =>
 			db.transaction(
 				Effect.gen(function* () {
+					const { pageId } = yield* findComponent(db, orgId, componentId)
+					yield* lockPage(db, orgId, pageId)
+					// Read again under the lock: a concurrent edit may have changed the monitor.
 					const current = yield* findComponent(db, orgId, componentId)
-					yield* lockPage(db, orgId, current.pageId)
 					if (monitorId !== undefined && monitorId !== null)
 						yield* ensureMonitorInOrg(db, orgId, monitorId)
+					if (monitorId !== undefined && monitorId !== current.monitorId)
+						yield* keepComponentHistory(db, orgId, { componentId }, now)
 					const updated = yield* db.run(
 						PG.update(StatusPageComponents)
 							.set({

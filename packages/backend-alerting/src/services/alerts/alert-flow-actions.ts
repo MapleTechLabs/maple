@@ -483,8 +483,9 @@ export const makeAlertFlowActions = (options: {
 		orgId: OrgId,
 		incidentId: AlertIncidentId,
 		note: string,
+		recovered: boolean,
 	) {
-		yield* closeIncident(orgId, incidentId, { actor: null, note }).pipe(
+		yield* closeIncident(orgId, incidentId, { actor: null, note, recovered }).pipe(
 			Effect.asVoid,
 			Effect.catchTags({
 				"@maple/http/errors/AlertIncidentResolvedError": () => Effect.void,
@@ -498,7 +499,7 @@ export const makeAlertFlowActions = (options: {
 					orgId,
 					alertIncidentId: incidentId,
 					at: timestamp,
-					recovered: false,
+					recovered,
 				}),
 			),
 		)
@@ -508,6 +509,7 @@ export const makeAlertFlowActions = (options: {
 		orgId: OrgId,
 		runId: AlertFlowRunId,
 		note: string,
+		recovered: boolean,
 	) {
 		// Select all incidents for this run regardless of status so retried cleanup still resolves
 		// linked status-page incidents if the alert incident itself was already marked resolved.
@@ -518,7 +520,7 @@ export const makeAlertFlowActions = (options: {
 					.where(($) => [$.orgId.eq(orgId), $.flowRunId.eq(runId)]),
 			),
 		)
-		yield* Effect.forEach(incidents, (row) => flowResolve(orgId, row.id, note), {
+		yield* Effect.forEach(incidents, (row) => flowResolve(orgId, row.id, note, recovered), {
 			discard: true,
 		})
 	}, Effect.mapError(toFlowPersistenceError))

@@ -2,15 +2,14 @@
  * The Live page tab: the page as visitors get it, full width; a click on a component or incident
  * opens it where it is edited. Also the snapshot every smaller preview of a setting renders from.
  */
-import { StatusPageComponentStatus, UptimeMonitorId } from "@maple/domain"
-import type { V2StatusPage, V2StatusPageComponent } from "@maple/domain/http/v2"
+import type { V2StatusPage } from "@maple/domain/http/v2"
 import type { StatusPageSnapshot } from "@maple/domain/status-page"
 import { previewSnapshot } from "@maple/status-page"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Array as Arr, Option } from "effect"
 import { monitorStatusOf } from "../model/shared/derive"
 import { orNull, type SettingsForm, settingsFormOf, themeOf } from "../model/shared/form"
 import {
@@ -23,6 +22,7 @@ import {
 	toSnapshotIncident,
 } from "../preview-model"
 import { PreviewControls, PreviewExampleNote, PreviewFrame } from "../preview-view"
+import { asEdited } from "./components"
 import { EditorMessage as Msg } from "./messages"
 import {
 	type Ctx,
@@ -35,24 +35,6 @@ import {
 	statusReadsReady,
 } from "./reads"
 import type { H } from "./view"
-
-const decodeMonitorId = Schema.decodeUnknownOption(UptimeMonitorId)
-const decodeStatus = Schema.decodeUnknownOption(StatusPageComponentStatus)
-
-/** The component as its open form has it, so previews follow every keystroke. */
-const asEdited = (c: Ctx, component: V2StatusPageComponent): V2StatusPageComponent => {
-	const form = c.model.componentForm
-	if (c.model.panel?._tag !== "Component" || form.editingId !== component.id) return component
-	return {
-		...component,
-		name: Str.trim(form.name) === "" ? component.name : Str.trim(form.name),
-		description: orNull(form.description),
-		group: orNull(form.group),
-		monitor_id: Option.getOrNull(decodeMonitorId(form.monitorId)),
-		manual_status: Option.getOrNull(decodeStatus(form.manualStatus)),
-		show_uptime: form.showUptime,
-	}
-}
 
 const nowOf = (c: Ctx, page: V2StatusPage): number => c.model.nowMs ?? toEpochMs(page.updated_at)
 
@@ -74,7 +56,7 @@ export const draftSnapshot = (
 	const shown = simulatePreview(state, {
 		components: Arr.map(listedComponentsOf(c), (saved) => {
 			const component = asEdited(c, saved)
-			const days = daysOf(c.model.previewHistory, component.monitor_id)
+			const days = daysOf(c.model.previewHistory, component.monitor_id, component.id)
 			return {
 				id: component.id,
 				name: component.name,

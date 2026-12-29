@@ -3,12 +3,12 @@
 import { Locator } from "effect/ui/testing"
 
 import { TrackColorPicker } from "@maple/views/kit/ColorPicker"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { statusPage } from "../model/shared/test-pages"
 import { RotateEditorToken } from "./commands-writes"
 import { ReadBrandingImage } from "./commands-local"
-import { drawn, entered, pendingNames, role, run, text, toastsOf } from "./editor-test-kit"
+import { argsOf, drawn, entered, pendingNames, role, run, text, toastsOf } from "./editor-test-kit"
 
 import { EditorMessage as Msg } from "./messages"
 
@@ -35,6 +35,54 @@ const pickMode = (s: Drawn, mode: "Dark" | "Light") => {
 }
 
 describe("settings", () => {
+	it("automatic incidents show their wording and delay only once the page opens any", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const off = yield* drawn(
+						entered(BASIC).send(Msg.ChangedSetting({ field: "autoIncidents", value: "off" }))
+							.model,
+						BASIC,
+					)
+					off.expect(role("textbox", { name: "Incident title" })).toBeAbsent()
+					// A problem that holds Save back stays in sight.
+					const tooLong = yield* drawn(
+						entered(BASIC)
+							.send(
+								Msg.ChangedSetting({
+									field: "autoIncidentTitle",
+									value: Str.repeat(121)("a"),
+								}),
+							)
+							.send(Msg.ChangedSetting({ field: "autoIncidents", value: "off" })).model,
+						BASIC,
+					)
+					tooLong.expect(role("textbox", { name: "Incident title" })).toExist()
+					const on = yield* drawn(entered(BASIC).model, BASIC)
+					on.expect(role("textbox", { name: "Incident title" })).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("saves the wording, impact and delay; blank text goes back to the default", () => {
+		const s = entered(BASIC)
+			.send(Msg.ChangedSetting({ field: "autoIncidentTitle", value: " {component} is unavailable " }))
+			.send(Msg.ChangedSetting({ field: "autoIncidentMessage", value: "  " }))
+			.send(Msg.ChangedSetting({ field: "autoIncidentImpact", value: "critical" }))
+			.send(Msg.ChangedSetting({ field: "autoIncidentDelay", value: "5" }))
+			.send(Msg.ClickedSaveSettings())
+		expect(argsOf(s, "statusPageEditor/SaveSettings")).toMatchObject({
+			payload: {
+				auto_incident_template: {
+					title: "{component} is unavailable",
+					message: null,
+					impact: "critical",
+					delay_minutes: 5,
+				},
+			},
+		})
+	})
+
 	it("an unreadable text colour shows its contrast and blocks the save", () =>
 		expect(
 			run(

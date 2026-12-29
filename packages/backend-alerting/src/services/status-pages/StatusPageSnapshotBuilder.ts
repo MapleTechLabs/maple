@@ -7,6 +7,7 @@ import {
 	StatusPageIncidents,
 	StatusPageIncidentUpdates,
 	StatusPages,
+	StatusPageComponentDaily,
 	UptimeMonitorDaily,
 	UptimeMonitors,
 	UptimeMonitorStates,
@@ -99,6 +100,8 @@ export interface SnapshotComponentInput {
 	readonly description: string | null
 	readonly groupName: string | null
 	readonly monitorId: UptimeMonitorId | null
+	/** The day this monitor took over from another; earlier days are `componentDaily`. */
+	readonly monitorSinceDay: string | null
 	readonly manualStatus: StatusPageComponentStatus | null
 	readonly showUptime: boolean
 	/** Null when there is no monitor or it has no state row yet. */
@@ -111,6 +114,11 @@ export interface SnapshotDailyInput {
 	readonly checks: number
 	readonly failures: number
 	readonly downChecks: number
+}
+
+/** A past day kept from a component's earlier monitor. */
+export interface SnapshotComponentDailyInput extends Omit<SnapshotDailyInput, "monitorId"> {
+	readonly componentId: StatusPageComponentId
 }
 
 export interface SnapshotIncidentInput {
@@ -141,6 +149,7 @@ export interface SnapshotInput {
 	readonly page: SnapshotPageInput
 	readonly components: ReadonlyArray<SnapshotComponentInput>
 	readonly daily: ReadonlyArray<SnapshotDailyInput>
+	readonly componentDaily: ReadonlyArray<SnapshotComponentDailyInput>
 	readonly incidents: ReadonlyArray<SnapshotIncidentInput>
 	readonly updates: ReadonlyArray<SnapshotUpdateInput>
 	readonly incidentComponents: ReadonlyArray<{
@@ -172,6 +181,20 @@ export const toSnapshot = (input: SnapshotInput): StatusPageSnapshot => {
 	const days = lastDays(input.nowMs, STATUS_PAGE_HISTORY_DAYS)
 	const firstDay = days[0] ?? ""
 	const daily = Arr.filter(input.daily, (row) => row.day >= firstDay)
+	const rowsOf = (
+		component: SnapshotComponentInput,
+	): ReadonlyArray<Omit<SnapshotDailyInput, "monitorId">> => {
+		const since = component.monitorSinceDay
+		const own = Arr.filter(daily, (row) => row.monitorId === component.monitorId)
+		if (since === null) return own
+		return [
+			...Arr.filter(
+				input.componentDaily,
+				(row) => row.componentId === component.id && row.day >= firstDay && row.day < since,
+			),
+			...Arr.filter(own, (row) => row.day >= since),
+		]
+	}
 	const componentIdsOf = (incidentId: StatusPageIncidentId): ReadonlyArray<string> =>
 		Arr.map(
 			Arr.filter(input.incidentComponents, (link) => link.incidentId === incidentId),
@@ -256,15 +279,12 @@ export const toSnapshot = (input: SnapshotInput): StatusPageSnapshot => {
 				? []
 				: fillDays(
 						days,
-						Arr.map(
-							Arr.filter(daily, (row) => row.monitorId === component.monitorId),
-							(row) => ({
-								day: row.day,
-								checks: row.checks,
-								failures: row.failures,
-								downChecks: row.downChecks,
-							}),
-						),
+						Arr.map(rowsOf(component), (row) => ({
+							day: row.day,
+							checks: row.checks,
+							failures: row.failures,
+							downChecks: row.downChecks,
+						})),
 					),
 	}))
 
@@ -304,7 +324,12 @@ export interface StatusPageDraft {
 		SnapshotPageInput,
 		"id" | "orgKey" | "breakGlassTokenSha256" | "passwordHash" | "revision" | "customDomain"
 	>
-	readonly components: ReadonlyArray<Omit<SnapshotComponentInput, "id" | "monitorStatus">>
+	readonly components: ReadonlyArray<
+		Omit<SnapshotComponentInput, "id" | "monitorStatus" | "monitorSinceDay"> & {
+			/** The saved component this one edits: its kept days show here too. */
+			readonly savedId: StatusPageComponentId | null
+		}
+	>
 }
 
 /** Synthetic ids for a draft: fixed UUIDs, the page's ending in 0 and component `i`'s in `i + 1`. */
@@ -347,6 +372,7 @@ export const toStatusPageDraft = (params: StatusPagePreviewParams): StatusPageDr
 			visibility: config.visibility,
 		},
 		components: Arr.map(config.components, (component) => ({
+			savedId: component.id ?? null,
 			name: component.name,
 			description: component.description,
 			groupName: component.group,
@@ -384,6 +410,46 @@ const readMonitorData = Effect.fnUntraced(function* (
 	)
 	return { daily, statuses: new Map(Arr.map(states, (state) => [state.monitorId, state.status])) }
 })
+
+/** Past days kept from these components' earlier monitors. */
+const readComponentDaily = (
+	db: MapleDb,
+	orgId: OrgId,
+	componentIds: ReadonlyArray<StatusPageComponentId>,
+	firstDay: string,
+) =>
+	componentIds.length === 0
+		? Effect.succeed([])
+		: db.run(
+				PG.from(StatusPageComponentDaily)
+					.select(($) => ({
+						componentId: $.componentId,
+						day: $.day,
+						checks: $.checks,
+						failures: $.failures,
+						downChecks: $.downChecks,
+					}))
+					.where(($) => [
+						$.orgId.eq(orgId),
+						PG.inList($.componentId, componentIds),
+						$.day.gte(firstDay),
+					]),
+			)
+
+/** The saved components a draft edits; on a page never published a monitor change keeps nothing. */
+const readSavedComponents = (db: MapleDb, orgId: OrgId, componentIds: ReadonlyArray<StatusPageComponentId>) =>
+	componentIds.length === 0
+		? Effect.succeed([])
+		: db.run(
+				PG.from(StatusPageComponents, "c")
+					.innerJoin(StatusPages, "p", (c, p) => c.pageId.eq(p.id).and(c.orgId.eq(p.orgId)))
+					.select(($) => ({
+						id: $.id,
+						monitorId: $.monitorId,
+						monitorSinceDay: $.monitorSinceDay,
+					}))
+					.where(($) => [$.orgId.eq(orgId), PG.inList($.id, componentIds), $.p.draft.eq(false)]),
+			)
 
 const uniqueMonitorIds = (components: ReadonlyArray<{ readonly monitorId: UptimeMonitorId | null }>) => [
 	...new Set(Arr.flatMap(components, (c) => (c.monitorId === null ? [] : [c.monitorId]))),
@@ -479,6 +545,7 @@ export class StatusPageSnapshotBuilder extends Context.Service<
 								description: $.description,
 								groupName: $.groupName,
 								monitorId: $.monitorId,
+								monitorSinceDay: $.monitorSinceDay,
 								manualStatus: $.manualStatus,
 								showUptime: $.showUptime,
 								position: $.position,
@@ -492,6 +559,11 @@ export class StatusPageSnapshotBuilder extends Context.Service<
 						uniqueMonitorIds(rows),
 						firstDay,
 					)
+					const replacedIds = Arr.map(
+						Arr.filter(rows, (row) => row.monitorSinceDay !== null),
+						(row) => row.id,
+					)
+					const componentDaily = yield* readComponentDaily(db, orgId, replacedIds, firstDay)
 					const components = Arr.map(rows, (row) => ({
 						...row,
 						monitorStatus: row.monitorId === null ? null : (statuses.get(row.monitorId) ?? null),
@@ -583,6 +655,7 @@ export class StatusPageSnapshotBuilder extends Context.Service<
 						},
 						components,
 						daily,
+						componentDaily,
 						incidents,
 						updates,
 						incidentComponents,
@@ -610,11 +683,47 @@ export class StatusPageSnapshotBuilder extends Context.Service<
 			})
 			const firstDay = lastDays(nowMs, STATUS_PAGE_HISTORY_DAYS)[0] ?? ""
 			const monitorIds = uniqueMonitorIds(draft.components)
-			const { daily, statuses } = yield* dbExecute((db) =>
-				ensureMonitorsInOrg(db, orgId, monitorIds).pipe(
-					Effect.andThen(readMonitorData(db, orgId, monitorIds, firstDay)),
-				),
+			const savedIds = Arr.dedupe(
+				Arr.flatMap(draft.components, ({ savedId }) => (savedId === null ? [] : [savedId])),
 			)
+			const { daily, statuses, saved, kept } = yield* dbExecute((db) =>
+				Effect.gen(function* () {
+					yield* ensureMonitorsInOrg(db, orgId, monitorIds)
+					const saved = yield* readSavedComponents(db, orgId, savedIds)
+					const read = yield* readMonitorData(
+						db,
+						orgId,
+						Arr.dedupe([...monitorIds, ...uniqueMonitorIds(saved)]),
+						firstDay,
+					)
+					return { ...read, saved, kept: yield* readComponentDaily(db, orgId, savedIds, firstDay) }
+				}),
+			)
+			const today = utcDay(nowMs)
+			// What saving would keep (`keepComponentHistory`): another monitor counts from today.
+			const histories = Arr.map(draft.components, (component, index) => {
+				const row = Arr.findFirst(saved, ({ id }) => id === component.savedId)
+				if (Option.isNone(row)) return { sinceDay: null, days: [] }
+				const { id, monitorId, monitorSinceDay } = row.value
+				const isChanged = monitorId !== component.monitorId
+				const earlier = Arr.filter(kept, (day) => day.componentId === id)
+				const own = Arr.filter(
+					daily,
+					(day) =>
+						isChanged &&
+						day.monitorId === monitorId &&
+						day.day < today &&
+						(monitorSinceDay === null || day.day >= monitorSinceDay),
+				)
+				const isFirst = monitorId === null && monitorSinceDay === null
+				return {
+					sinceDay: isChanged && !isFirst ? today : monitorSinceDay,
+					days: Arr.map([...earlier, ...own], (day) => ({
+						...day,
+						componentId: draftComponentId(index),
+					})),
+				}
+			})
 			return toSnapshot({
 				page: {
 					...draft.page,
@@ -628,10 +737,12 @@ export class StatusPageSnapshotBuilder extends Context.Service<
 				components: Arr.map(draft.components, (component, index) => ({
 					...component,
 					id: draftComponentId(index),
+					monitorSinceDay: histories[index]?.sinceDay ?? null,
 					monitorStatus:
 						component.monitorId === null ? null : (statuses.get(component.monitorId) ?? null),
 				})),
 				daily,
+				componentDaily: Arr.flatMap(histories, (history) => history.days),
 				incidents: [],
 				updates: [],
 				incidentComponents: [],
