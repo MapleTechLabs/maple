@@ -1486,6 +1486,7 @@
         "effect": "catalog:effect",
         "typescript": "catalog:tooling",
         "vitest": "catalog:",
+        "workerd": "1.20261217.1",
       },
       "peerDependencies": {
         "effect": "^4.2.1",

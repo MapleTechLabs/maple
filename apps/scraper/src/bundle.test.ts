@@ -11,7 +11,7 @@ import { promisify } from "node:util"
 import { expect, it } from "vitest"
 
 // No PR preview deploys the scraper, so this is the only run of the prd bundle before a deploy.
-it("reports its compiled probe target from the deploy bundle", async () => {
+it("starts from the deploy bundle and connects its probes", async () => {
 	const outdir = mkdtempSync(join(tmpdir(), "maple-scraper-bundle-"))
 	const report = Promise.withResolvers<unknown>()
 	const api = createServer((request, response) => {
@@ -23,9 +23,12 @@ it("reports its compiled probe target from the deploy bundle", async () => {
 		await once(api, "listening")
 		// SAFETY: a server listening on TCP has an AddressInfo.
 		const origin = `http://127.0.0.1:${(api.address() as AddressInfo).port}`
-		const script = fileURLToPath(new URL("./bundle.ts", import.meta.url))
-		await promisify(execFile)("bun", [script, outdir], { timeout: 30_000 })
-		const scraper = spawn("bun", [join(outdir, "scraper.js")], {
+		const entry = fileURLToPath(new URL("./main.ts", import.meta.url))
+		const outfile = join(outdir, "scraper.js")
+		await promisify(execFile)("bun", ["build", entry, "--target=bun", "--outfile", outfile], {
+			timeout: 30_000,
+		})
+		const scraper = spawn("bun", [outfile], {
 			cwd: outdir,
 			stdio: "ignore",
 			env: {
@@ -44,7 +47,9 @@ it("reports its compiled probe target from the deploy bundle", async () => {
 		scraper.once("exit", (code) => report.reject(new Error(`The scraper exited with ${code}`)))
 		try {
 			await expect(report.promise).resolves.toMatchObject({
-				targets: [{ target: "uptime.check", parameters: ["scheduledAtMs"], bound: true }],
+				service: "scraper",
+				environment: "test",
+				revision: 0,
 			})
 		} finally {
 			clearTimeout(timer)

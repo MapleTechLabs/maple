@@ -1,5 +1,12 @@
 {
-	"include": ["src/**/*.ts", "test/**/*.ts", "demo/**/*.ts", "bench/**/*.ts"],
+	"include": [
+		"protocol/*.json",
+		"conformance/**/*.ts",
+		"src/**/*.ts",
+		"test/**/*.ts",
+		"demo/**/*.ts",
+		"bench/**/*.ts"
+	],
 	"compilerOptions": {
 		"noUncheckedIndexedAccess": true,
 		"noImplicitReturns": true,
@@ -14,6 +21,7 @@
 		"verbatimModuleSyntax": true,
 		"noEmit": true,
 		"skipLibCheck": true,
+		"resolveJsonModule": true,
 		"strict": true,
 		"noFallthroughCasesInSwitch": true,
 		"noUncheckedSideEffectImports": true

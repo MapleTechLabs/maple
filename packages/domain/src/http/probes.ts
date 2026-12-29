@@ -1,5 +1,6 @@
 import { Array as Arr, Number as Num, Schema } from "effect"
 import { probeLabelLimit, probeLabelPattern } from "../probe-label"
+import { isSensitiveProbeParameter } from "../probe-sensitive"
 import { HttpTaggedError } from "./error-policy"
 
 const label = Schema.String.check(
@@ -23,6 +24,13 @@ const selection = {
 	}),
 	max_events: positive(100).annotate({ description: "Maximum captures per process, from 1 to 100." }),
 }
+// For requests only. Stored revisions and reports keep the plain schema, so old rows stay readable.
+const requestedParameter = selection.parameter.check(
+	Schema.makeFilter(
+		(name) =>
+			!isSensitiveProbeParameter(name) || "This parameter is named like a credential or personal data",
+	),
+)
 // Investigation approval covers one short sample and its early stop.
 export const investigationLimits = { duration_seconds: 60, max_events: 5 } as const
 /** Classify the same service's root spans, independently of the captured argument. */
@@ -47,7 +55,7 @@ export const ProbeAssessment = Schema.Struct({ eligible: Schema.Boolean, reason:
 export const InvestigationProbe = Schema.Struct({
 	...ProbeScope.fields,
 	target: selection.target,
-	parameter: selection.parameter,
+	parameter: requestedParameter,
 	span_name: operation.annotate({
 		description: "Exact SDK-declared span operation from list_probe_targets.",
 	}),
@@ -75,6 +83,7 @@ export type InvestigationProbe = typeof InvestigationProbe.Type
 export const CreateProbe = Schema.Struct({
 	...ProbeScope.fields,
 	...selection,
+	parameter: requestedParameter,
 	duration_seconds: positive(600).annotate({ description: "Lifetime in seconds, from 1 to 600." }),
 })
 export type CreateProbe = typeof CreateProbe.Type

@@ -1,6 +1,70 @@
 # Maple Probes
 
-Private pilot for Bun 1.4.5 and Node.js 24 ESM services using OpenTelemetry or Effect 4.2.1. The preload binds selected functions at startup. After that, an operator can briefly observe one approved argument on existing recording spans without restarting the service. Start with one staging process and synthetic traffic.
+Record one approved value from a running service for a short time, without a deploy. You mark the places once. Later an operator or an agent starts a short capture, and the value appears on your existing OpenTelemetry spans. This is a private pilot: start with one staging service and synthetic traffic.
+
+```ts
+import { createProbes, probe } from "@maple-dev/probes/probe"
+
+createProbes({
+	apiKey: process.env.MAPLE_PROBE_SDK_KEY,
+	service: "checkout",
+	environment: "staging",
+}).start()
+
+function charge(provider: string, items: number) {
+	probe("checkout.charge", { provider, items })
+	// ...
+}
+```
+
+`probe` is an ordinary function call, so it works in any bundler, framework and runtime with `fetch`: Node.js, Bun and Cloudflare Workers are tested. Until someone starts a capture it costs a lookup.
+
+- **Pass only values that are safe to store in a trace and share with a model.** Passing a value is your approval. `allowValue` in `createProbes` adds a last check on each value.
+- **Use a fixed ID for each place in the code,** never one built from request data. A process holds 128 IDs, 32 names each and 256 names in total. The names come from the first call.
+- **A probe is listed after its code has run once.** Adding one needs a deploy. Starting and stopping a capture does not.
+- **Call it inside a recording span.** Without one, nothing is recorded.
+- An investigation cannot suggest these probes by itself yet. Start them over MCP, as in [Manual captures](#manual-captures-over-mcp).
+- Booleans, finite numbers and strings of up to 128 characters are captured. Objects never are. Names like `accessToken` or `email` are refused, which catches accidents but cannot tell whether a value is sensitive.
+
+Without an API key everything stays off. See [Connect to Maple](#connect-to-maple) for the key. `service` and `environment` must match your spans.
+
+### Cloudflare Workers and other short-lived runtimes
+
+There is no background work between requests, so check while handling one. `refresh` resolves at once when the last check is under 30 seconds old.
+
+```ts
+let probes: ReturnType<typeof createProbes> | undefined
+
+export default {
+	async fetch(request, env, context) {
+		probes ??= createProbes({
+			apiKey: env.MAPLE_PROBE_SDK_KEY,
+			service: "checkout",
+			environment: "production",
+		})
+		context.waitUntil(probes.refresh())
+		return handle(request)
+	},
+}
+```
+
+Every isolate checks for itself. A key has 600 requests per minute, so with more than about 200 busy isolates raise `intervalMs` or set `reportTargets: false`.
+
+### Effect
+
+```ts
+import { probe, probesLayer } from "@maple-dev/probes/probe-effect"
+```
+
+Provide `probesLayer({ apiKey, service, environment })` once at the root. `probe` then uses the current Effect span. Call it from inside the effect.
+
+### Other languages
+
+The API does not depend on JavaScript. [protocol/README.md](./protocol/README.md) describes everything an SDK has to do, and `conformance/run.ts` checks one in any language. Python and Go are planned.
+
+## Without changing the code
+
+The rest of this guide covers hooks that wrap whole functions without a `probe` call, and also record how long they took. They are specific to JavaScript: a preload for unbundled Bun 1.4.5 and Node.js 24 ESM services, and a build plugin for Bun bundles.
 
 ## Install the pilot
 
@@ -27,6 +91,7 @@ bun run --cwd packages/probes demo:bun
 bun run --cwd packages/probes demo
 bun run --cwd packages/probes test
 bun run --cwd packages/probes typecheck
+bun run --cwd packages/probes conformance
 bun run --cwd packages/probes test:packed
 bun run --cwd packages/probes bench
 ```
@@ -145,7 +210,7 @@ export const probes = bundledEffectProbes({
 
 The build fixes which functions and parameters can be captured. It fails if the selection matches nothing or a selected module is not part of the bundle. Changing them needs a new build. Starting and stopping a capture does not. The runtime contains no parser. Bundle `@maple-dev/probes` with the application instead of marking it external, or the hooks and the runtime use two copies. Create one runtime per process. If no target has loaded at startup, it logs a warning.
 
-To run the same code from source, pass the plugin to `Bun.plugin` in a preload. `bun --watch` does not follow files a plugin loads, so only do this when you need probes. Other bundlers and Cloudflare Workers are not supported yet.
+To run the same code from source, pass the plugin to `Bun.plugin` in a preload. `bun --watch` does not follow files a plugin loads, so only do this when you need probes. For other bundlers and Cloudflare Workers, use `probe`.
 
 ## Connect to Maple
 

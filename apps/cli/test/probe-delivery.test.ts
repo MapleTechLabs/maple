@@ -77,6 +77,17 @@ describeWithChdb("probe delivery evidence", () => {
 			expect(read({ ...event, ...change })).toBe("")
 		expect(read(event, Schema.decodeSync(OrgId)("org_other"))).toBe("")
 	}, 30_000)
+	test("accepts an event without a duration, which a single probe() call has", () => {
+		const point = Str.replace("'maple.probe.duration_ms','15',", "")(attrs)
+		expect(point).not.toContain("duration_ms")
+		insert(
+			"'maple.probe'",
+			Str.replace("revision','1'", "revision','9'")(point),
+			"'2027-01-15 08:00:00.123'",
+		)
+		expect(read({ ...event, revision: 9 })).toBe(JSON.stringify({ trace_id: trace, span_id: span }))
+	})
+
 	test("returns one overflow row when cited traces contain repeated targets", () => {
 		const affected = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 		const reference = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

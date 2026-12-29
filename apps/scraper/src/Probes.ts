@@ -1,5 +1,5 @@
-import { bundledEffectProbes } from "@maple-dev/probes/bundled"
-import { Config, Effect, Layer, Option, Predicate, Redacted } from "effect"
+import { probesLayer as connectProbes } from "@maple-dev/probes/probe-effect"
+import { Config, Effect, Layer, Option, Redacted } from "effect"
 
 const probesConfig = Config.all({
 	apiKey: Config.option(Config.Redacted("MAPLE_PROBE_SDK_KEY")),
@@ -8,20 +8,14 @@ const probesConfig = Config.all({
 	environment: Config.String("MAPLE_ENVIRONMENT").pipe(Config.withDefault("development")),
 })
 
-/** Live probes on the scraper (`probes.plugin.ts` lists the targets). Off without a key. */
+/** Connects the scraper's `probe` calls to Maple. Off without a key. */
 export const probesLayer = Layer.unwrap(
-	Effect.gen(function* () {
-		const { apiKey, apiUrl, environment } = yield* probesConfig
-		return Option.match(apiKey, {
-			onNone: () => Layer.empty,
-			onSome: (key) =>
-				bundledEffectProbes({ allowValue: ({ value }) => Predicate.isNumber(value) }).layer({
-					apiUrl,
-					apiKey: Redacted.value(key),
-					service: "scraper",
-					environment,
-					reportTargets: true,
-				}),
-		})
-	}),
+	Effect.map(probesConfig, ({ apiKey, apiUrl, environment }) =>
+		connectProbes({
+			apiUrl,
+			apiKey: Option.getOrUndefined(Option.map(apiKey, Redacted.value)),
+			service: "scraper",
+			environment,
+		}),
+	),
 )

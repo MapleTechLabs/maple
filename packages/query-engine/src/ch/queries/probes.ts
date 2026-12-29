@@ -36,7 +36,6 @@ function matchingEvents(opts: Delivery) {
 		AND EventsAttributes[i]['maple.probe.target'] = ${literal(opts.target)}
 		AND EventsAttributes[i]['maple.probe.revision'] = ${literal(String(opts.revision))}
 		AND mapContains(EventsAttributes[i], ${literal(`maple.probe.arg.${opts.parameter}`)})
-		AND mapContains(EventsAttributes[i], 'maple.probe.duration_ms')
 		AND toUnixTimestamp64Milli(EventsTimestamp[i]) >= ${compile(CH.toFragment(CH.lit(opts.start)))}
 		AND toUnixTimestamp64Milli(EventsTimestamp[i]) < ${compile(CH.toFragment(CH.lit(opts.end)))},
 		arrayEnumerate(EventsName)`

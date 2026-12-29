@@ -82,7 +82,8 @@
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/apps/ingest/src/ai_session/*.rs",
-				"$TURBO_ROOT$/apps/ios/Packages/MapleAPI/Sources/MapleAPI/openapi.json"
+				"$TURBO_ROOT$/apps/ios/Packages/MapleAPI/Sources/MapleAPI/openapi.json",
+				"$TURBO_ROOT$/packages/probes/protocol/sensitive-names.json"
 			]
 		},
 		"@maple/web#test": {

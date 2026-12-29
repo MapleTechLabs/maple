@@ -87,7 +87,7 @@
 		// Only the probes /effect entry point requires its optional Effect peer.
 		// Keep the shared loader and OpenTelemetry runtime usable without Effect.
 		{
-			"files": ["packages/probes/src/{loader,poll,runtime,transform}.ts"],
+			"files": ["packages/probes/src/{loader,poll,probe,runtime,transform}.ts"],
 			"rules": {
 				"maple/no-native-date": "off",
 				"maple/no-native-math": "off",

@@ -346,7 +346,7 @@ export function registerProbeTools(server: McpToolRegistrar) {
 		name: "create_probe",
 		title: "Create Probe",
 		description:
-			"Publish a temporary probe to all opted-in processes for one service and environment. With explicit user approval, record the named, locally allowlisted scalar argument and duration on existing spans. Use list_probe_targets or check the app's preload for safe parameters. Never capture secrets or personal data. Only one probe can be active per service and environment. Use stop_probe to end it early.",
+			"Publish a temporary probe to all opted-in processes for one service and environment. With explicit user approval, record the named scalar value that the app offers for this target on existing spans. Use list_probe_targets to find targets and parameters. Never capture secrets or personal data. Only one probe can be active per service and environment. Use stop_probe to end it early.",
 		parameters: CreateProbe,
 		hints: { readOnly: false, destructive: false, idempotent: false },
 		permission: "probes:manage",
