@@ -20,15 +20,15 @@ export interface RuleAttention {
 }
 
 /**
- * The newest delivery (of a newest-first list) that says whether pages arrive. A skipped reminder
- * does not, since some destinations never take them; a skipped page does.
+ * The newest delivery (of a newest-first list) that says whether pages arrive. A skipped page
+ * does; a skipped reminder or all-clear does not, since a destination can take pages without them.
  */
 export const latestDelivery = (
 	events: ReadonlyArray<AlertDeliveryEventDocument>,
 ): AlertDeliveryEventDocument | null =>
 	Option.getOrNull(
 		Option.orElse(
-			Arr.findFirst(events, (event) => event.status !== "skipped" || event.eventType !== "renotify"),
+			Arr.findFirst(events, (event) => event.status !== "skipped" || event.eventType === "trigger"),
 			() => Arr.head(events),
 		),
 	)

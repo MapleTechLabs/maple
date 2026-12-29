@@ -125,9 +125,11 @@ describe("notification diagnosis", () => {
 		])
 	})
 
-	it("judges a destination by its last send, not by a reminder it does not take", () => {
+	it("judges a destination by its last send, not by a reminder or all-clear it does not take", () => {
 		const page = makeDelivery("success", "trigger", "2026-10-15T14:20:00.000Z", "Opened Linear issue")
 		expect(notificationStage([reminder, page])?.status).toBe("pass")
+		const allClear = makeDelivery("skipped", "resolve", "2026-10-15T14:55:00.000Z", "Skipped: off")
+		expect(notificationStage([allClear, reminder, page])?.status).toBe("pass")
 	})
 
 	it("stops calling a destination delivering once it skips pages", () => {
