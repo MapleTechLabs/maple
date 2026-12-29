@@ -28,7 +28,7 @@ export const uptimePanel = (h: H, model: Detail) => {
 		PanelHeader(h, {
 			title: "Uptime",
 			scope: Typography(h, { size: "2xs", tone: "subtle" }).children("checked from outside"),
-			action: TextLink(h, { size: "xs", href: uptimeTabHref() }).children("Open in Alerts"),
+			action: TextLink(h, { size: "xs", href: uptimeTabHref() }).children("Open Uptime"),
 		}),
 		UptimePanelBody(h).children(
 			VStack(h, { gap: "3", as: "ul" }).children(

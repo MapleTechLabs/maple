@@ -168,7 +168,8 @@ const NavRow = <M>(
 	const isOpen = subItems !== undefined && subItems.length > 0 && isActive
 	// The tint belongs to the sub-item that is the current page, when one is.
 	const hasActiveChild = isOpen && activeSubHrefOf(subItems, currentPath) !== undefined
-	const count = countOf(inputs, item)
+	// Read only while Alerts is open, so elsewhere the last count would be stale.
+	const count = isActive ? countOf(inputs, item) : undefined
 	const preview = isOpen || allSubItems === undefined ? undefined : navPreview(item, allSubItems)
 	return SidebarMenuItem(h, className).children(
 		inputs

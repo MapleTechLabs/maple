@@ -16,7 +16,7 @@ Status page incidents are public posts for customers. They are separate from the
 
 You need the engineer or admin role in the organization.
 
-1. Open **Status pages** in the sidebar (under **Triage**) and click **New status page**.
+1. Open **Status pages** in the sidebar (under **Reliability**) and click **New status page**.
 2. Under **Page**, enter a **Name**, such as `Acme Status`. **Address** follows the name until you type your own slug.
 3. Under **What's on it**, pick the uptime monitors to show. Each picked monitor becomes a component; rename or group it the way visitors should read it. To add more:
     - **Monitor a URL**: paste a URL and click **Monitor it**. Maple creates an uptime check that runs every minute and adds it as a component.

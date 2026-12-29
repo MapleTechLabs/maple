@@ -223,9 +223,11 @@ export const surfacesOf = (shell: ShellState): ReadonlySet<NavSurface> | null =>
 /** The sidebar lists On-call: the org has a schedule, or one of its pages is open. */
 export const showsOnCall = (shell: ShellState, currentPath: string): boolean =>
 	isOnCallOpenAt(currentPath) ||
-	// Unknown shows it, so a failed read never hides an org's schedules.
-	AsyncData.isFailure(shell.onCall) ||
-	Option.exists(AsyncData.getData(shell.onCall), (snapshot) => snapshot.shifts.length > 0)
+	Option.match(AsyncData.getData(shell.onCall), {
+		// A failed read shows it, through its retries too, so it never hides an org's schedules.
+		onNone: () => shell.onCallBackoffMs > 0,
+		onSome: (snapshot) => snapshot.shifts.length > 0,
+	})
 
 /** The active org's pinned namespace. */
 export const pinnedNamespaceOf = (shell: ShellState): Option.Option<string> =>

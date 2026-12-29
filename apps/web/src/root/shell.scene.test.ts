@@ -308,6 +308,22 @@ describe("native shell: alerts and services sections", () => {
 			send(s, ShellMessage.UpdatedAlertsInboxCount({ orgId: ORG, count: 0 }))
 			s.expect(Locator.text("0")).toBeAbsent()
 		}))
+
+	it("an SLO page is the current page of the SLOs row alone, not of Alerts too", () =>
+		expectShell(signedIn(at("/alerts/slos")), (s) => {
+			s.expect(link("SLOs")).toHaveAttribute("aria-current", "page")
+			s.expect(link("Alerts")).toHaveAttribute("aria-current", false)
+			s.expect(link("Inbox")).toBeAbsent()
+		}))
+
+	it("On-call hides for an org without schedules, and stays through a failed read's retry", () =>
+		expectShell(signedIn(at("/alerts/rules"), { onCall: { _tag: "Loading" } }), (s) => {
+			s.expect(link("On-call")).toBeAbsent()
+			send(s, ShellMessage.FailedLoadOnCall({ orgId: ORG, failedAtMs: 1_000 }))
+			s.expect(link("On-call")).toExist()
+			send(s, ShellMessage.ElapsedOnCallTimer({ nowMs: 61_000 }))
+			s.expect(link("On-call")).toExist()
+		}))
 })
 
 describe("native shell: infrastructure section", () => {
