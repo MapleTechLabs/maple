@@ -267,17 +267,19 @@ impl ItemPath {
     }
 
     /// Removes the items `decodes` refuses, so the rest of the export can be taken. It is given
-    /// each item normalized; the ones kept stay as they were sent.
-    pub fn drop_undecodable(&self, value: &mut Value, decodes: impl Fn(&Value) -> bool) -> Dropped {
+    /// each item normalized, to decode without another copy, and what it counts for; the ones kept
+    /// stay as they were sent.
+    pub fn drop_undecodable(&self, value: &mut Value, decodes: impl Fn(Value, usize) -> bool) -> Dropped {
         let mut dropped = Dropped::default();
         for items in self.item_lists(value) {
             items.retain(|item| {
                 let mut read = item.clone();
                 normalize_value(&mut read);
-                let keep = decodes(&read);
+                let weight = self.weight(&read);
+                let keep = decodes(read, weight);
                 if !keep {
                     dropped.removed += 1;
-                    dropped.count += self.weight(&read);
+                    dropped.count += weight;
                 }
                 keep
             });
@@ -618,7 +620,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(LOG_RECORDS.count(&logs), 3);
-        let dropped = LOG_RECORDS.drop_undecodable(&mut logs, |item| item.get("bad").is_none());
+        let dropped = LOG_RECORDS.drop_undecodable(&mut logs, |item, _| item.get("bad").is_none());
         assert_eq!((dropped.removed, dropped.count), (1, 1));
         assert_eq!(LOG_RECORDS.count(&logs), 2);
 
@@ -630,7 +632,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(METRICS.count(&metrics), 4);
-        let dropped = METRICS.drop_undecodable(&mut metrics, |item| item.get("gauge").is_some());
+        let dropped = METRICS.drop_undecodable(&mut metrics, |item, _| item.get("gauge").is_some());
         assert_eq!((dropped.removed, dropped.count), (2, 3));
         assert_eq!(METRICS.count(&metrics), 1);
     }

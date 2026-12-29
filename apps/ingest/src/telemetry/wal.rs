@@ -474,26 +474,32 @@ impl WalLane {
         let cursor_path = dir.join("lane.cursor");
         let mut cursor = read_cursor(&cursor_path);
 
-        let mut live = Vec::new();
+        // Lengths are read once and fallibly: one taken for zero would delete frames still owed.
+        let mut sealed_lens = BTreeMap::new();
         for seq in list_segments(&dir)? {
             let path = segment_path(&dir, seq);
+            let len = std::fs::metadata(&path)
+                .map_err(|error| format!("stat WAL segment {}: {error}", path.display()))?
+                .len();
             // Segments below the cursor are fully exported, and an empty one is
             // the segment a previous boot opened and never wrote to. Both are
             // removed here rather than left to accumulate: a crash between the
             // cursor write and the delete is expected, not exceptional.
-            if seq < cursor.seq || file_len(&path) == 0 {
+            if seq < cursor.seq || len == 0 {
                 drop(std::fs::remove_file(&path));
                 continue;
             }
-            live.push(seq);
+            sealed_lens.insert(seq, len);
         }
+        let oldest = sealed_lens.keys().next().copied();
+        let newest = sealed_lens.keys().next_back().copied();
         // A cursor that names a segment which is no longer on disk (its file was
         // lost, or the cursor file was) resumes at the oldest segment that
         // survived: replaying an exported frame is at-least-once, which the
         // export path already tolerates, while skipping one is silent loss.
-        if live.first() != Some(&cursor.seq) {
+        if oldest != Some(cursor.seq) {
             cursor = SegmentCursor {
-                seq: live.first().copied().unwrap_or(cursor.seq),
+                seq: oldest.unwrap_or(cursor.seq),
                 offset: 0,
             };
         }
@@ -502,12 +508,8 @@ impl WalLane {
         // it keeps "sealed" meaning "will never grow again", which is what lets
         // a sealed segment be shipped or deleted without coordinating with the
         // appender.
-        let next_seq = live.last().map_or(cursor.seq, |last| last + 1);
+        let next_seq = newest.map_or(cursor.seq, |last| last + 1);
         let file = open_segment(&dir, next_seq)?;
-        let sealed_lens: BTreeMap<u64, u64> = live
-            .iter()
-            .map(|seq| (*seq, file_len(&segment_path(&dir, *seq))))
-            .collect();
         let on_disk: u64 = sealed_lens.values().sum();
 
         Ok(Self {
@@ -1999,10 +2001,10 @@ impl ShardedWal {
         let Some(store) = self.store.get() else {
             return Ok(payloads);
         };
-        // A segment gone from disk may still be in the bucket, if this owner shipped it.
+        // A segment gone or damaged on disk may still be whole in the bucket, if this owner shipped it.
         let mut fetched: Option<(u64, Result<Option<Vec<u8>>, String>)> = None;
         for (&(seq, start, end), payload) in coords.iter().zip(&mut payloads) {
-            if !matches!(payload, Err(FrameReloadError::Missing(_))) {
+            if !matches!(payload, Err(FrameReloadError::Missing(_) | FrameReloadError::Corrupt(_))) {
                 continue;
             }
             if fetched.as_ref().is_none_or(|(have, _)| *have != seq) {
@@ -2017,7 +2019,7 @@ impl ShardedWal {
                 }
                 Some(Err(error)) => {
                     *payload = Err(FrameReloadError::Io(format!(
-                        "fetch the uploaded copy of missing WAL segment {seq}: {error}"
+                        "fetch the uploaded copy of unreadable WAL segment {seq}: {error}"
                     )));
                 }
                 Some(Ok(None)) | None => {}

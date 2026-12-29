@@ -632,8 +632,8 @@ where
     let Ok(mut json) = otlp_json::parse(payload) else {
         return Err(refusal);
     };
-    let dropped = path.drop_undecodable(&mut json, |item| {
-        Item::deserialize(item).is_ok_and(|decoded| weigh(&decoded) > 0 || path.weight(item) == 0)
+    let dropped = path.drop_undecodable(&mut json, |item, weight| {
+        Item::deserialize(item).is_ok_and(|decoded| weigh(&decoded) > 0 || weight == 0)
     });
     // Weighed as sent: normalizing adds quotes and defaults nobody should pay for.
     let kept_bytes = json.to_string().len();

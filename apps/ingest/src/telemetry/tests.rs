@@ -9503,8 +9503,28 @@ async fn a_missing_spilled_segment_is_counted_lost_and_does_not_block_its_lane()
 
 #[tokio::test]
 async fn a_missing_spilled_segment_is_read_from_its_uploaded_copy() {
+    reads_the_uploaded_copy_of("spill-reload-uploaded", |path| {
+        std::fs::remove_file(path).unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_corrupt_spilled_segment_is_read_from_its_uploaded_copy() {
+    reads_the_uploaded_copy_of("spill-reload-uploaded-corrupt", |path| {
+        let mut bytes = std::fs::read(path).unwrap();
+        // Inside the payload of the segment's one frame, before its trailing checksum.
+        let at = bytes.windows(5).position(|part| part == b"first").unwrap();
+        bytes[at] ^= 0xff;
+        std::fs::write(path, bytes).unwrap();
+    })
+    .await;
+}
+
+/// Exports two spilled segments after `damage` to the first one's file, once it has shipped.
+async fn reads_the_uploaded_copy_of(name: &str, damage: impl FnOnce(&std::path::Path)) {
     let (tinybird_url, mut imports) = spawn_fake_tinybird().await;
-    let queue_dir = unique_test_dir("spill-reload-uploaded");
+    let queue_dir = unique_test_dir(name);
     std::fs::create_dir_all(&queue_dir).unwrap();
     let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
     cfg.endpoint = tinybird_url;
@@ -9516,7 +9536,7 @@ async fn a_missing_spilled_segment_is_read_from_its_uploaded_copy() {
     let (gone, frames) = two_spilled_segments(&wal).await;
     let lane_key = wal.lanes[0].lane_key.clone();
     wait_for("the segment to ship", || store.is_confirmed_uploaded(&lane_key, gone)).await;
-    std::fs::remove_file(segment_path(&wal.lanes[0].dir, gone)).unwrap();
+    damage(&segment_path(&wal.lanes[0].dir, gone));
 
     let worker = fencing_export_worker(cfg, Arc::clone(&wal));
     let mut progress = BatchProgress::from(vec![false; frames.len()]);

@@ -1890,6 +1890,8 @@ impl<'a> Pass<'a> {
                     let found = sources.iter().map(|key| redactor.hits_under(key)).sum();
                     redactor.mask_missed(targets.attributes, copy, found);
                 }
+                // Links and exemplars hold no copy: the same key there is the sender's own value.
+                let copies = std::mem::take(&mut redactor.copies);
                 targets
                     .links
                     .iter_mut()
@@ -1898,6 +1900,7 @@ impl<'a> Pass<'a> {
                     .exemplars
                     .iter_mut()
                     .for_each(|exemplar| redactor.redact_attributes(&mut exemplar.filtered_attributes));
+                redactor.copies = copies;
                 if let Some(message) = targets.status_message.as_deref_mut() {
                     redactor.scan_string(message);
                 }
@@ -3179,6 +3182,29 @@ mod tests {
                 apply_traces(&rules, &mut request, &mut RuleStats::default()).expect("within budget");
                 assert!(!format!("{request:?}").contains("my prompt"), "{method} {keys:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_rule_on_the_model_asked_for_keeps_the_one_that_answered() {
+        for (key, kept) in [("gen_ai.request.model", true), ("gen_ai.response.model", false)] {
+            let request = stamp_and_redact(
+                json!([{ "scopeSpans": [{ "scope": { "name": "openrouter" }, "spans": [otlp_span(
+                    "chat",
+                    &[
+                        ("gen_ai.operation.name", text("chat")),
+                        ("gen_ai.request.model", text("openrouter/auto")),
+                        ("gen_ai.response.model", text("anthropic/claude-sonnet-4.5")),
+                    ],
+                )] }] }]),
+                json!({
+                    "signals": ["traces"], "conditions": [],
+                    "action": redact(&[key], &["attributes"], "remove"),
+                }),
+            );
+            let attributes = &request.resource_spans[0].scope_spans[0].spans[0].attributes;
+            assert!(attributes.iter().any(|attr| attr.key == "maple_ai.vendor.id"), "{attributes:?}");
+            assert_eq!(attributes.iter().any(|attr| attr.key == "maple_ai.model"), kept, "{key}");
         }
     }
 

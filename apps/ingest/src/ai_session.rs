@@ -234,11 +234,19 @@ pub(crate) fn copies_of_matched<R>(
         _ => &[],
     };
     let present = |key: &str| span_attrs.iter().any(|attr| attr.key == key);
+    let value = |key: &str| span_attrs.iter().find(|attr| attr.key == key)?.value.as_ref();
     let mut copies: Vec<(&'static str, R)> = facts::COPIES
         .iter()
         .chain(restated)
         .filter_map(|(copy, sources)| {
-            let mut sources = sources.iter().copied().flatten().filter(|key| present(key));
+            let sources: Vec<&str> = sources.iter().copied().flatten().copied().collect();
+            // A copy equal to one source came from it: a rule on a source that lost changes nothing here.
+            let copied = value(copy);
+            let is_origin = |key: &&str| copied.is_some() && value(key) == copied;
+            let exact = sources.iter().any(is_origin);
+            let mut sources = sources
+                .iter()
+                .filter(|key| if exact { is_origin(key) } else { present(key) });
             Some((*copy, sources.find_map(|key| matches(key))?))
         })
         .collect();
@@ -275,14 +283,18 @@ pub(crate) fn is_stamped(span_attrs: &[KeyValue]) -> bool {
 /// cut), with the span's keys each can come from. A text scan can miss in one what it finds in
 /// the other.
 pub(crate) fn restated_copies(span_attrs: &[KeyValue]) -> Vec<(&'static str, Vec<&'static str>)> {
-    if !is_stamped(span_attrs) {
-        return Vec::new();
-    }
+    let vendor = span_attrs.iter().find(|attr| attr.key == VENDOR_ID_ATTR);
+    // Cloudflare's copies are not here: their source is rewritten without the text they took, so
+    // what a scan finds in it says nothing about them.
+    let restated = match vendor.map(value_str) {
+        None => return Vec::new(),
+        Some(claude_code::VENDOR_ID) => claude_code::COPIES,
+        Some(_) => &[],
+    };
     let value = |key: &str| span_attrs.iter().find(|attr| attr.key == key)?.value.as_ref();
     facts::COPIES
         .iter()
-        .chain(claude_code::COPIES)
-        .chain(cloudflare_ai_gateway::COPIES)
+        .chain(restated)
         .filter_map(|(copy, sources)| {
             let copied = value(copy)?;
             let sources = sources.iter().copied().flatten().copied();
