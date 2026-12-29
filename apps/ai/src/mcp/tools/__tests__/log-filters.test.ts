@@ -292,4 +292,12 @@ describe("explore_attributes source=services", () => {
 		expect(rollupSql).toHaveLength(0)
 		expect(markdown(result)).toContain("| production | 12 |")
 	})
+
+	it("keeps the window it read in the calls it suggests", async () => {
+		const window = { start_time: "2026-10-01 00:00:00", end_time: "2026-10-01 12:00:00" }
+		const text = markdown(await call("explore_attributes", { source: "services", ...window }))
+		expect(text).toContain(
+			`list_services environment="production" start_time="${window.start_time}" end_time="${window.end_time}"`,
+		)
+	})
 })
