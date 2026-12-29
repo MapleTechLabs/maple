@@ -1,6 +1,7 @@
 // BOUNDARY: The fake HTTP service models JSON documents owned by the Maple API.
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Exit, Layer, Option, Redacted, Schema, Array as Arr, String as Str } from "effect"
+import { noopSession } from "alchemy/Report"
 import { adopt } from "alchemy/AdoptPolicy"
 
 import * as Core from "@alchemy.run/test/Core"
@@ -166,6 +167,7 @@ const makeHarness = (loseResponseFor?: string) => {
 	)
 	const options = { providers, state: State.inMemoryState(), stage: "test", adopt: false, dev: false }
 	return {
+		api,
 		calls,
 		documents,
 		insert,
@@ -194,6 +196,64 @@ const ruleProps: AlertRuleProps = {
 }
 
 describe("Alchemy engine lifecycle", () => {
+	it.effect("reconciles empty paging descriptions without rewriting either resource", () => {
+		const h = makeHarness()
+		return Effect.gen(function* () {
+			const schedules = yield* OnCallSchedule.Provider
+			const chains = yield* EscalationChain.Provider
+			const state = (id: string) => ({
+				id,
+				fqn: id,
+				instanceId: id,
+				session: noopSession,
+				bindings: [],
+				olds: undefined,
+				output: undefined,
+			})
+			const schedule = {
+				...state("schedule"),
+				news: {
+					name: "Primary",
+					description: "",
+					time_zone: "Europe/Stockholm",
+					layers: [
+						{
+							name: "Daily",
+							participants: ["user_ana"],
+							starts_at: "2026-01-05T08:00:00Z",
+							rotation: { kind: "daily", handoff_time: "09:00" },
+						},
+					],
+				} as const,
+			}
+			const chain = {
+				...state("chain"),
+				news: {
+					name: "Page",
+					description: "",
+					steps: [{ wait_minutes: 5, targets: [{ type: "user", user_id: "user_ana" }] }],
+				} as const,
+			}
+			let primary = yield* schedules.reconcile(schedule)
+			let page = yield* chains.reconcile(chain)
+			for (let retry = 0; retry < 2; retry++) {
+				primary = yield* schedules.reconcile({ ...schedule, olds: schedule.news, output: primary })
+				page = yield* chains.reconcile({ ...chain, olds: chain.news, output: page })
+			}
+			expect(primary.configuration.description).toBeNull()
+			expect(page.configuration.description).toBeNull()
+			expect(
+				Arr.map(
+					Arr.filter(h.calls, (call) => call.method !== "GET"),
+					(call) => call.method,
+				),
+			).toEqual(["POST", "POST"])
+		}).pipe(
+			Effect.provide(Layer.merge(OnCallScheduleProvider(), EscalationChainProvider())),
+			Effect.provideService(MapleApi, h.api),
+		)
+	})
+
 	it.live("recovers a committed POST after a lost response without matching by name", () => {
 		const path = "/v2/alerts/escalation_chains"
 		const h = makeHarness(path)

@@ -102,8 +102,7 @@ const pagingProvider = <Props extends { name: string; description?: string | nul
 			name: item.name,
 			configuration: configuration({
 				...item,
-				description:
-					Str.replace(/(?:^|\n)\[alchemy:[a-zA-Z0-9_-]+\]$/, "")(item.description ?? "") || null,
+				description: Str.replace(/(?:^|\n)\[alchemy:[a-zA-Z0-9_-]+\]$/, "")(item.description ?? ""),
 			}),
 		})
 		const url = (output: Output) => `${path}/${output[key]}`
@@ -180,7 +179,7 @@ export const OnCallScheduleProvider = () =>
 			Schema.Struct({ id: Schema.String, ...Schedule.fields }),
 			({ name, description, time_zone, layers }: OnCallScheduleProps) => ({
 				name,
-				description: description ?? null,
+				description: description || null,
 				time_zone,
 				layers: Arr.map(layers, (layer) => ({
 					...layer,
@@ -202,7 +201,7 @@ export const EscalationChainProvider = () =>
 			Schema.Struct({ id: Schema.String, ...Chain.fields }),
 			({ name, description, steps, repeat_count }: EscalationChainProps) => ({
 				name,
-				description: description ?? null,
+				description: description || null,
 				steps,
 				repeat_count: repeat_count ?? 0,
 			}),
