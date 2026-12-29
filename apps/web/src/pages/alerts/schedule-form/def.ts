@@ -3,11 +3,11 @@ import type { OnCallScheduleId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Html } from "effect/ui/html"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Equal, Option, Order, Schema, String as Str } from "effect"
+import { Array as Arr, Option, Order, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { DEFAULT_RANGE_DAYS, RangeDays } from "../model/shared/coverage-preview"
 import { oncallTabHref, scheduleIdFromUrl } from "../model/shared/oncall-schedules"
-import { emptyForm, Form, formFromSchedule } from "../model/shared/schedule-draft"
+import { emptyForm, Form, formFromSchedule, isSameSchedule } from "../model/shared/schedule-draft"
 import { AlertsScheduleNewSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
 import { SupportedTimeZones } from "../../../queries/alerts"
@@ -112,7 +112,10 @@ export const formOf = ({ model, props, queries }: Context): Form | null => {
 
 /** The form differs from the one it opened with. */
 export const isDirty = ($: Context): boolean =>
-	$.model.form !== null && !Equal.equals($.model.form, formOf({ ...$, model: { ...$.model, form: null } }))
+	$.model.form !== null &&
+	!Option.exists(Option.fromNullishOr(formOf({ ...$, model: { ...$.model, form: null } })), (opened) =>
+		isSameSchedule(opened, $.model.form ?? opened),
+	)
 
 /** The browser's zone, the clock and the zone list arrived: a new form can start from them. */
 export const isReady = (model: ScheduleFormModel, queries: Pick<Queries, "zone" | "zones">) =>

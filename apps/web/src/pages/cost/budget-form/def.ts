@@ -148,4 +148,4 @@ export const currentForm = ({ model, props, queries }: Context): Form => {
 /** The form differs from the one it opened with. */
 export const isDirty = ($: Context): boolean =>
 	$.model.form !== null &&
-	!Equal.equals(currentForm($), currentForm({ ...$, model: { ...$.model, form: null } }))
+	!Equal.equals(currentForm($), currentForm({ ...$, model: { form: null, isCurrencyPicked: false } }))

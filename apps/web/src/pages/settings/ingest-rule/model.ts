@@ -14,12 +14,12 @@ import {
 } from "@maple/domain/ingest-rules"
 import * as Policy from "@maple/domain/policy"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { Equal, Option, Schema } from "effect"
+import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { failureOf } from "../../../queries/result"
 import { IngestRuleNewSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
-import { ActionType, Draft, emptyDraft, StepKind, StepText, TextPart } from "./form"
+import { ActionType, Draft, emptyDraft, isSameRule, StepKind, StepText, TextPart } from "./form"
 import { ruleIdFromUrl } from "./hrefs"
 import { ImpactWindow } from "./impact"
 import { PreviewSignal, type Samples } from "./preview"
@@ -151,7 +151,7 @@ export const currentDraft = (ctx: DraftCtx): Draft => {
 /** The draft differs from the one the editor opened with. */
 export const isDirty = (ctx: DraftCtx): boolean =>
 	ctx.model.draft !== null &&
-	!Equal.equals(ctx.model.draft, currentDraft({ ...ctx, model: { ...ctx.model, draft: null } }))
+	!isSameRule(ctx.model.draft, currentDraft({ ...ctx, model: { ...ctx.model, draft: null } }))
 
 /** The editor has what it needs to draw the form: a new rule, or the saved one read. */
 export const isFormReady = (ctx: Pick<DraftCtx, "props" | "queries">): boolean =>

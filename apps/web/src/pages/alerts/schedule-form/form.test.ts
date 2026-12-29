@@ -1,7 +1,7 @@
 import { Array as Arr, Option } from "effect"
 import { expect, it } from "vitest"
 import { checkoutSchedule, ONCALL_NOW } from "../model/shared/oncall-test-fixtures"
-import { formFromSchedule, localInputMs, payloadOf } from "../model/shared/schedule-draft"
+import { formFromSchedule, isSameSchedule, localInputMs, payloadOf } from "../model/shared/schedule-draft"
 
 import { editLayer } from "./edit"
 
@@ -34,4 +34,10 @@ it("schedule form draft", () => {
 		startsAtMs: null,
 	}))
 	expect.soft(startOf(retyped)).toEqual(Option.some("2026-10-26T08:00:00.000Z"))
+})
+
+it("a row added and removed again leaves the same schedule", () => {
+	const form = formFromSchedule(SAVED)
+	expect(isSameSchedule(form, { ...form, nextKey: 99 })).toBe(true)
+	expect(isSameSchedule(form, { ...form, layers: [] })).toBe(false)
 })

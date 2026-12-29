@@ -16,7 +16,7 @@ import {
 	opsForField,
 	signalsForField,
 } from "@maple/domain/ingest-rules"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Equal, Schema, Array as Arr, String as Str, Struct } from "effect"
 import { replaceWith } from "@maple/strings"
 
 // The editor's draft: text inputs stay strings until `specOf` turns the draft into a rule.
@@ -74,6 +74,15 @@ export const Draft = Schema.Struct({
 	signalsBeforeParse: Schema.Array(IngestRuleSignal),
 })
 export type Draft = typeof Draft.Type
+
+const contentOf = (draft: Draft) => ({
+	...Struct.omit(draft, ["nextConditionId", "nextStepId"]),
+	conditions: Arr.map(draft.conditions, Struct.omit(["id"])),
+	steps: Arr.map(draft.steps, Struct.omit(["id"])),
+})
+
+/** Two drafts describe the same rule: row ids aside, nothing differs. */
+export const isSameRule = (a: Draft, b: Draft): boolean => Equal.equals(contentOf(a), contentOf(b))
 
 export const TextPart = Schema.Literals(["name", "keepPercent", "keys", "patterns"])
 export type TextPart = typeof TextPart.Type

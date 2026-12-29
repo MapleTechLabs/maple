@@ -1,7 +1,7 @@
 // The uptime monitor form's state: schedule, assertions, text fields and their defaults.
 
 import { AlertDestinationId } from "@maple/domain/http"
-import { Schema } from "effect"
+import { Array as Arr, Equal, Schema, Struct } from "effect"
 import { UptimeMonitorKind } from "@maple/primitives"
 import { UptimeDnsRecordType, UptimeHttpMethod } from "@maple/domain/uptime"
 import { UPTIME_DEFAULT_TIMEOUT_MS, V2UptimeMultiStepConfig } from "@maple/domain/http/v2"
@@ -87,6 +87,14 @@ export const Form = Schema.Struct({
 })
 
 export type Form = typeof Form.Type
+
+const contentOf = (form: Form) => ({
+	...Struct.omit(form, ["nextAssertionId"]),
+	assertions: Arr.map(form.assertions, Struct.omit(["id"])),
+})
+
+/** Two forms describe the same monitor: assertion ids aside, nothing differs. */
+export const isSameMonitor = (a: Form, b: Form): boolean => Equal.equals(contentOf(a), contentOf(b))
 
 /** The two rows a new HTTP check starts with: a 2xx status and a 2 s response. */
 export const DEFAULT_ASSERTIONS: ReadonlyArray<AssertionDraft> = [

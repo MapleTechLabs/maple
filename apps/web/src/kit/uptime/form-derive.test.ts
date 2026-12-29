@@ -3,7 +3,7 @@ import { Schema, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { formFromMonitor, formIssues, isPrivateHost, wirePayload } from "./form-derive"
 import { heartbeatMonitor, httpMonitor } from "./test-monitors"
-import { emptyForm } from "./form"
+import { emptyForm, isSameMonitor } from "./form"
 
 describe("isPrivateHost", () => {
 	it("refuses private literals and internal names, not public names that start with a digit label", () => {
@@ -65,4 +65,10 @@ describe("formFromMonitor and wirePayload", () => {
 			})
 		})
 	})
+})
+
+it("a check added and removed again leaves the same monitor", () => {
+	const form = emptyForm()
+	expect(isSameMonitor(form, { ...form, nextAssertionId: 99 })).toBe(true)
+	expect(isSameMonitor(form, { ...form, assertions: [] })).toBe(false)
 })
