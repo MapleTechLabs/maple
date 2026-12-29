@@ -172,10 +172,16 @@ export const makeAlertEvaluationProcessor = (options: {
 		}
 
 		const lifecycle = yield* planAlertLifecycle(lifecycleInput)
+		// Stored state does not tell whether a silence's held-back page or a quiet's end went through.
+		const mayOweWork =
+			evaluation.status !== "skipped" &&
+			((openIncident !== null && openIncident.silencedAt !== null) ||
+				prefetch.quietFor(row.orgId, row.id, groupKey).length > 0)
 		// A retry in the same minute that comes to what is already stored has nothing left to do. One
 		// that still opens, resolves or notifies failed at that the first time.
 		const settled =
 			state !== null &&
+			!mayOweWork &&
 			countedInWindow(state, windowEndMs) &&
 			(lifecycle.transition === "none" || lifecycle.transition === "continued") &&
 			lifecycle.eventType === null &&
