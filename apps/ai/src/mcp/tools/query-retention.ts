@@ -274,6 +274,8 @@ export function registerQueryRetentionTool(server: McpToolRegistrar) {
 											{
 												step: params.return_json,
 												label: funnelStepLabel(params.return_json),
+												// Returns are followed past the cohort window.
+												endTime: returnEndTime,
 											},
 										]),
 							],

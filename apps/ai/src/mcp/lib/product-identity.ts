@@ -129,27 +129,42 @@ export const isBlankStep = (step: Extract<FunnelStep, { kind: "event" | "page" }
 /**
  * The note for tools that count named events: read their coverage and say whether `keyBy` can
  * count them. Every event the answer depends on goes in, so the key offered is one all of them
- * carry. A failed read is no note, never a failed tool.
+ * carry. An event with its own `endTime` is read to there. A failed read is no note.
  */
 export const eventIdentityNote = <K extends FunnelKeyBy>(input: {
 	readonly events: ReadonlyArray<{
 		readonly step: Extract<FunnelStep, { kind: "event" | "page" }>
 		readonly label: string
+		readonly endTime?: string
 	}>
 	readonly keyBy: K
 	readonly candidates: ReadonlyArray<K>
 	readonly startTime: string
 	readonly endTime: string
-}) =>
-	withTenantExecutor(
-		productEventsFunnelCoverage({
-			steps: Arr.map(input.events, (event) => event.step),
-			keyBy: input.keyBy,
-			windowSeconds: 86_400,
-			startTime: input.startTime,
-			endTime: input.endTime,
-		}),
+}) => {
+	const endOf = (event: { readonly endTime?: string }) => event.endTime ?? input.endTime
+	// One read covers every event over the same window; else each event is read over its own.
+	const reads = Arr.every(input.events, (event) => endOf(event) === input.endTime)
+		? [{ events: input.events, endTime: input.endTime }]
+		: Arr.map(input.events, (event) => ({ events: [event], endTime: endOf(event) }))
+	return Effect.forEach(
+		reads,
+		({ events, endTime }, index) =>
+			Effect.map(
+				withTenantExecutor(
+					productEventsFunnelCoverage({
+						steps: Arr.map(events, (event) => event.step),
+						keyBy: input.keyBy,
+						windowSeconds: 86_400,
+						startTime: input.startTime,
+						endTime,
+					}),
+				),
+				Arr.map((row) => ({ ...row, step: Num.sum(row.step, index) })),
+			),
+		{ concurrency: 2 },
 	).pipe(
+		Effect.map(Arr.flatten),
 		Effect.map((coverage) =>
 			identityNoteFor(
 				coverage,
@@ -160,3 +175,4 @@ export const eventIdentityNote = <K extends FunnelKeyBy>(input: {
 		),
 		orFallback("event identity coverage", () => undefined),
 	)
+}

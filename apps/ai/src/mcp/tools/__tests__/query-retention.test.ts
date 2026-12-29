@@ -16,9 +16,9 @@ const fixtures: FixtureRule[] = [
 		rows: [],
 	},
 	{ match: (sql) => Str.includes("nobody_does_this")(sql), rows: [] },
-	// People signed up, and the return event is sent for the account alone.
+	// People signed up, and the return event is sent for the account alone, after the cohort window.
 	{
-		match: (sql) => Str.includes("plan_renewed")(sql) && Str.includes("withSession")(sql),
+		match: (sql) => Str.includes("signed_up")(sql) && Str.includes("withSession")(sql),
 		rows: [
 			{
 				step: 1,
@@ -29,8 +29,16 @@ const fixtures: FixtureRule[] = [
 				withGroup: 40,
 				withSession: 40,
 			},
+		],
+	},
+	{
+		match: (sql) =>
+			Str.includes("plan_renewed")(sql) &&
+			Str.includes("withSession")(sql) &&
+			!Str.includes("2026-10-12")(sql),
+		rows: [
 			{
-				step: 2,
+				step: 1,
 				events: 15,
 				withPerson: 0,
 				withUser: 0,
@@ -41,7 +49,7 @@ const fixtures: FixtureRule[] = [
 		],
 	},
 	{
-		match: (sql) => Str.includes("plan_renewed")(sql),
+		match: (sql) => Str.includes("plan_renewed")(sql) && !Str.includes("withSession")(sql),
 		rows: [{ cohort: "2026-10-05", period: 0, count: 40 }],
 	},
 	{
@@ -94,7 +102,7 @@ describe("query_retention", () => {
 			start_json: JSON.stringify({ kind: "event", eventName: "account_only" }),
 			return_json: JSON.stringify({ kind: "event", eventName: "report_exported" }),
 		})
-		const coverage = issued.findLast((sql) => Str.includes("withSession")(sql)) ?? ""
+		const coverage = issued.filter((sql) => Str.includes("withSession")(sql)).join("\n")
 		expect(coverage).toContain("account_only")
 		expect(coverage).toContain("report_exported")
 	})
@@ -108,6 +116,8 @@ describe("query_retention", () => {
 			}),
 		)
 		expect(text).toContain("| 40 |")
+		expect(text).toContain("plan_renewed")
 		expect(text).toContain("missing identity")
+		expect(text).toContain('key_by="group"')
 	})
 })
