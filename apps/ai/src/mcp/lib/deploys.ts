@@ -205,10 +205,9 @@ export const resolveComparisonWindows = (params: {
 				current: { st: params.around_time, et: warehouseDateTime(Num.sum(center, width)) },
 			}
 		}
-		const ce =
-			params.current_end !== undefined && parseWarehouseDateTime(params.current_end) < now
-				? params.current_end
-				: warehouseDateTime(now)
+		const untilNow = (end: WarehouseDateTime) =>
+			parseWarehouseDateTime(end) < now ? end : warehouseDateTime(now)
+		const ce = params.current_end === undefined ? warehouseDateTime(now) : untilNow(params.current_end)
 		const cs =
 			params.current_start ?? warehouseDateTime(Num.subtract(parseWarehouseDateTime(ce), HOUR_MS))
 		if (parseWarehouseDateTime(cs) > parseWarehouseDateTime(ce)) {
@@ -217,7 +216,7 @@ export const resolveComparisonWindows = (params: {
 				parameter: "current_start",
 			})
 		}
-		const pe = params.previous_end ?? cs
+		const pe = params.previous_end === undefined ? cs : untilNow(params.previous_end)
 		const ps =
 			params.previous_start ??
 			warehouseDateTime(
