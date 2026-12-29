@@ -196,7 +196,7 @@ const ruleProps: AlertRuleProps = {
 }
 
 describe("Alchemy engine lifecycle", () => {
-	it.effect("reconciles empty paging descriptions without rewriting either resource", () => {
+	it.effect.each(["", "Ops"])("clears %j paging descriptions without repeat writes", (initial) => {
 		const h = makeHarness()
 		return Effect.gen(function* () {
 			const schedules = yield* OnCallSchedule.Provider
@@ -234,20 +234,34 @@ describe("Alchemy engine lifecycle", () => {
 					steps: [{ wait_minutes: 5, targets: [{ type: "user", user_id: "user_ana" }] }],
 				} as const,
 			}
-			let primary = yield* schedules.reconcile(schedule)
-			let page = yield* chains.reconcile(chain)
-			for (let retry = 0; retry < 2; retry++) {
-				primary = yield* schedules.reconcile({ ...schedule, olds: schedule.news, output: primary })
-				page = yield* chains.reconcile({ ...chain, olds: chain.news, output: page })
+			let primary = yield* schedules.reconcile({
+				...schedule,
+				news: { ...schedule.news, description: initial },
+			})
+			let page = yield* chains.reconcile({ ...chain, news: { ...chain.news, description: initial } })
+			expect(primary.configuration.description).toBe(initial || null)
+			expect(page.configuration.description).toBe(initial || null)
+			const schedulePath = `/v2/alerts/oncall_schedules/${primary.scheduleId}`
+			const chainPath = `/v2/alerts/escalation_chains/${page.chainId}`
+			for (const description of [initial, ""]) {
+				primary = yield* schedules.reconcile({
+					...schedule,
+					olds: { ...schedule.news, description },
+					output: primary,
+				})
+				page = yield* chains.reconcile({
+					...chain,
+					olds: { ...chain.news, description },
+					output: page,
+				})
+				expect(primary.configuration.description).toBeNull()
+				expect(page.configuration.description).toBeNull()
 			}
-			expect(primary.configuration.description).toBeNull()
-			expect(page.configuration.description).toBeNull()
-			expect(
-				Arr.map(
-					Arr.filter(h.calls, (call) => call.method !== "GET"),
-					(call) => call.method,
-				),
-			).toEqual(["POST", "POST"])
+			const patches = Arr.filter(h.calls, (call) => call.method === "PATCH")
+			expect(Arr.filter(h.calls, (call) => call.method === "POST")).toHaveLength(2)
+			expect(Arr.map(patches, (call) => call.path)).toEqual(initial ? [schedulePath, chainPath] : [])
+			expect(h.documents.get(schedulePath)?.description).toBe("[alchemy:schedule]")
+			expect(h.documents.get(chainPath)?.description).toBe("[alchemy:chain]")
 		}).pipe(
 			Effect.provide(Layer.merge(OnCallScheduleProvider(), EscalationChainProvider())),
 			Effect.provideService(MapleApi, h.api),
