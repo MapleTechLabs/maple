@@ -50,10 +50,12 @@ const stateOf = ($: $): GridState => $.model
 
 const retry = ($: $) => {
 	const step = retryLayoutWrite(stateOf($))
-	return $.evolve({ ...step.state, persistenceError: null }).run(
-		...layoutWritesOf($, step),
-		...Arr.map($.model.unsavedEdits, (held) => writeOfEdit(targetOf($), held)),
-	)
+	const failed = Arr.filter($.model.unsavedEdits, (held) => held.isFailed)
+	return $.evolve({
+		...step.state,
+		persistenceError: null,
+		unsavedEdits: Arr.map($.model.unsavedEdits, (held) => ({ ...held, isFailed: false })),
+	}).run(...layoutWritesOf($, step), ...Arr.map(failed, (held) => writeOfEdit(targetOf($), held)))
 }
 
 type Pressed = { readonly widgetId: string; readonly clientX: number; readonly clientY: number }

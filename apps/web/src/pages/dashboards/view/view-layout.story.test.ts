@@ -126,7 +126,10 @@ describe("a dropped layout's write", () => {
 				const s = yield* editing()
 				drop(s).keepPending(UpdateBoardLayouts)
 				s.send(ViewMessage.SavedTags({ tags: ["new"] }))
-				s.resolve(SaveBoardTags, ViewMessage.CompletedWrite({ result: Result.fail("Conflict") }))
+				s.resolve(
+					SaveBoardTags,
+					ViewMessage.CompletedWrite({ result: Result.fail("Conflict"), editGeneration: 0 }),
+				)
 				s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Synced")))
 				assert.strictEqual(s.model.persistenceError, "Conflict")
 				s.send(ViewMessage.CameBackOnline()).expectExact(SaveBoardTags)

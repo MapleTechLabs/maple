@@ -21,6 +21,10 @@ test("text typed right under a list ends it, and an indented line stays in its i
 	expect(await htmlOf("- first", "  and more", "- second")).toMatch(/first\s+and more<\/li>/)
 })
 
+test("a list under a heading starts at any number, and text under it still ends it", async () => {
+	expect(await htmlOf("# Steps", "2. drain", "Done")).toMatch(/drain<\/li><\/ol><p[^>]*>Done/)
+})
+
 test("a list in a code block, or a number that starts a wrapped line, is left as typed", async () => {
 	expect(await htmlOf("```yaml", "- a", "b: 1", "```")).toMatch(
 		/>- a<\/span><\/span><span[^>]*><span[^>]*>b: 1</,

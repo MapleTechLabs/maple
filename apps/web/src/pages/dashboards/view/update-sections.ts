@@ -9,7 +9,8 @@ import {
 import { SectionEdit } from "./lib/section-edit"
 import { AppRoute, hrefOf } from "../../../route"
 import { pickDashboardControlParams } from "../../../route/dashboard-controls"
-import { Navigate, ShowToast } from "../../../app-requests"
+import { Navigate } from "../../../app-requests"
+import type { NativeToast } from "../../../outbox"
 import { documentOf, type ViewDef, writeGateOf } from "./def"
 import { EditBoardSections } from "./writes-more"
 
@@ -40,10 +41,20 @@ const applySectionView = ($: $, update: (search: SectionViewSearch) => SectionVi
 }
 
 /** The write for `edit`, or none while writes are off. */
-const writeOf = ($: $, edit: SectionEdit) =>
+const writeOf = ($: $, edit: SectionEdit, savedToast?: NativeToast) =>
 	writeGateOf($.props, $.model, $.queries).isWriteBlocked
 		? []
-		: [EditBoardSections.make({ orgId: $.props.context.orgId, dashboardId: $.props.dashboardId, edit })]
+		: [
+				EditBoardSections.make({
+					orgId: $.props.context.orgId,
+					dashboardId: $.props.dashboardId,
+					edit,
+					...Option.match(Option.fromUndefinedOr(savedToast), {
+						onNone: () => undefined,
+						onSome: (savedToast) => ({ savedToast }),
+					}),
+				}),
+			]
 
 const sectionsOf = ($: $) => documentOf($.model, $.queries)?.sections ?? []
 
@@ -171,35 +182,38 @@ export const sectionUpdate = {
 		if (sectionId === null) return closed
 		const document = documentOf($.model, $.queries)
 		const held = Arr.filter(document?.widgets ?? [], (widget) => widget.sectionId === sectionId)
-		const writes = writeOf($, SectionEdit.DeleteSection({ sectionId, action, widgetIds: idsOf(held) }))
 		const removed = action === "delete" ? held : []
 		const sections = document?.sections ?? []
 		const section = Option.map(
 			Arr.findFirstWithIndex(sections, (group) => group.id === sectionId),
 			([group, index]) => ({ section: { group, index } }),
 		)
-		const toast =
-			removed.length === 0 || writes.length === 0
-				? []
-				: [
-						ShowToast.make({
-							type: "default",
-							title: `Group and ${removed.length === 1 ? "its widget" : `${removed.length} widgets`} deleted`,
-							description: "",
-							timeoutMs: 6000,
-							rootAction: {
-								label: "Undo",
-								action: {
-									_tag: "RestoreDashboardWidgets",
-									orgId: $.props.context.orgId,
-									dashboardId: $.props.dashboardId,
-									widgets: removed,
-									...Option.getOrUndefined(section),
-								},
+		const savedToast: NativeToast | undefined =
+			removed.length === 0
+				? undefined
+				: {
+						type: "default",
+						title: `Group and ${removed.length === 1 ? "its widget" : `${removed.length} widgets`} deleted`,
+						description: "",
+						timeoutMs: 6000,
+						rootAction: {
+							label: "Undo",
+							action: {
+								_tag: "RestoreDashboardWidgets",
+								orgId: $.props.context.orgId,
+								dashboardId: $.props.dashboardId,
+								widgets: removed,
+								...Option.getOrUndefined(section),
 							},
-						}),
-					]
-		return closed.run(...writes, ...toast)
+						},
+					}
+		return closed.run(
+			...writeOf(
+				$,
+				SectionEdit.DeleteSection({ sectionId, action, widgetIds: idsOf(held) }),
+				savedToast,
+			),
+		)
 	},
 	ConfirmedDeleteTab: ($: $, { action }: { readonly action: "move" | "delete" }) => {
 		const pending = $.model.pendingTabDelete

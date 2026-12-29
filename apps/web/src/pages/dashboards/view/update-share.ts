@@ -80,7 +80,17 @@ export const shareUpdate = {
 	/** The list answered: a pick it now agrees with is no longer pending. */
 	ChangedShares: ($: $) => {
 		const server: Access = boardShareOf(sharesOf($))?.mode ?? "off"
-		return $.model.pendingAccess === server ? $.evolve({ pendingAccess: null }) : $.model
+		const patch: Partial<ViewModel> = $.model.pendingAccess === server ? { pendingAccess: null } : {}
+		const queued = $.model.queuedChart
+		if (queued === null || $.model.isShareBusy || !AsyncResult.isSuccess($.queries.shares))
+			return $.evolve(patch)
+		// The list after a write failed to read, and answers now: the chart link still waits for it.
+		const isWanted = $.model.isEmbedOpen && $.model.embedWidgetId === queued && needsChartLink($, queued)
+		return isWanted
+			? $.evolve({ ...patch, queuedChart: null, isShareBusy: true }).run(
+					writeShare($, { _tag: "MintChart", widgetId: queued }),
+				)
+			: $.evolve({ ...patch, queuedChart: null })
 	},
 	PickedShareAccess: ($: $, { value }: { readonly value: string }) =>
 		!isAccess(value)
@@ -110,6 +120,8 @@ export const shareUpdate = {
 		const queued = $.model.queuedChart
 		if (error !== null)
 			return $.evolve({ isShareBusy: false, shareError: error, pendingAccess: null, queuedChart: null })
+		if (queued !== null && !AsyncResult.isSuccess($.queries.shares))
+			return $.evolve({ isShareBusy: false })
 		return queued === null || !needsChartLink($, queued)
 			? $.evolve({ isShareBusy: false, queuedChart: null })
 			: $.evolve({ queuedChart: null }).run(writeShare($, { _tag: "MintChart", widgetId: queued }))

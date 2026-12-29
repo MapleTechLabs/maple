@@ -11,7 +11,12 @@ export const UnsavedEdit = Schema.TaggedUnion({
 export type UnsavedEdit = typeof UnsavedEdit.Type
 
 /** `generation` says which write lands, so an earlier one never drops a newer edit. */
-export const HeldEdit = Schema.Struct({ generation: Schema.Number, edit: UnsavedEdit })
+export const HeldEdit = Schema.Struct({
+	generation: Schema.Number,
+	edit: UnsavedEdit,
+	/** Its write failed: Try again sends only these, never one still being saved. */
+	isFailed: Schema.Boolean,
+})
 export type HeldEdit = typeof HeldEdit.Type
 
 export const writeOfEdit = (

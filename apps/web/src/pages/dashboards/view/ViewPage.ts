@@ -335,7 +335,8 @@ const view: Impl["view"] = (h, model) => {
 								PersistenceBanner(
 									h,
 									model.persistenceError,
-									model.unsavedEdits.length > 0 || model.layoutWrite?._tag === "Failed",
+									Arr.some(model.unsavedEdits, (held) => held.isFailed) ||
+										model.layoutWrite?._tag === "Failed",
 									ViewMessage.ClickedRetryPersistence(),
 								),
 							// Only once live sync is late: on entry the snapshot is just the first answer.

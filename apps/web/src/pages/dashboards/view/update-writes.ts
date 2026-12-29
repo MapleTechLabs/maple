@@ -10,6 +10,7 @@ import { AppRoute, hrefOf } from "../../../route"
 import { pickDashboardControlParams, timeRangeParams } from "../../../route/dashboard-controls"
 import type { DashboardSearch } from "../../../route/search"
 import { Navigate, ShowToast } from "../../../app-requests"
+import type { NativeToast } from "../../../outbox"
 import { documentOf, shownDocumentOf, type ViewDef, type ViewModel, writeGateOf } from "./def"
 import { isSameTimeRange, viewerTimeRangeOf } from "./plan"
 import * as Chart from "@maple/views/charts/chart"
@@ -56,7 +57,7 @@ const saveEdit = (
 	edit: UnsavedEdit,
 	closed: Partial<Pick<ViewModel, "titleDraft" | "isTagEditorOpen" | "isVariablesOpen">>,
 ) => {
-	const held: HeldEdit = { generation: $.model.nextEditGeneration, edit }
+	const held: HeldEdit = { generation: $.model.nextEditGeneration, edit, isFailed: false }
 	return $.evolve({
 		...closed,
 		unsavedEdits: [...Arr.filter($.model.unsavedEdits, (other) => other.edit._tag !== edit._tag), held],
@@ -321,24 +322,35 @@ export const writeUpdate = {
 		{
 			result,
 			editGeneration,
+			savedToast,
 		}: {
 			readonly result: Result.Result<"Synced" | "Behind", string>
 			readonly editGeneration?: number
+			readonly savedToast?: NativeToast
 		},
 	) =>
 		Result.match(result, {
 			onFailure: (error) =>
-				$.evolve({ persistenceError: error, isPickerOpen: false, pickerTarget: null }),
+				$.evolve({
+					persistenceError: error,
+					isPickerOpen: false,
+					pickerTarget: null,
+					unsavedEdits: Arr.map($.model.unsavedEdits, (held) =>
+						held.generation === editGeneration ? { ...held, isFailed: true } : held,
+					),
+				}),
 			onSuccess: (sync) => {
+				const saved = savedToast === undefined ? [] : [ShowToast.make(savedToast)]
 				const unsavedEdits = Arr.filter(
 					$.model.unsavedEdits,
 					(held) => held.generation !== editGeneration,
 				)
 				if (sync === "Behind")
-					return $.evolve({ unsavedEdits }).run(ShowToast.make(behindToastContent))
-				return $.model.layoutWrite?._tag === "Failed" || unsavedEdits.length > 0
-					? $.evolve({ unsavedEdits })
-					: $.evolve({ persistenceError: null, unsavedEdits })
+					return $.evolve({ unsavedEdits }).run(ShowToast.make(behindToastContent), ...saved)
+				const keepsBanner = $.model.layoutWrite?._tag === "Failed" || unsavedEdits.length > 0
+				return $.evolve(
+					keepsBanner ? { unsavedEdits } : { persistenceError: null, unsavedEdits },
+				).run(...saved)
 			},
 		}),
 	CompletedExport: ($: $, { error }: { readonly error: string | null }) =>

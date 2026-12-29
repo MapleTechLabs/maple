@@ -176,6 +176,55 @@ describe("a query edit beside an edit of what is built from the query", () => {
 		)
 	})
 
+	test("takes a query edit over their rename, whose save normalized the query", () => {
+		const opened: Widget = storedOf(EDITOR_BOARD, "throughput")
+		const query = lowered(opened, filtered)
+		const renamed = lowered(opened, () => ({ title: "Renamed" }))
+		expect(mergedOver(opened, query, renamed)).toEqual(
+			Result.succeed({ ...query, display: { ...query.display, title: "Renamed" } }),
+		)
+	})
+
+	test("never named: keeps the name they typed beside my query, and renames after the query they cleared", () => {
+		const bySpan = (state: EditorState) => ({
+			queries: Arr.map(state.queries, (query) => ({ ...query, groupBy: ["span.name"] })),
+		})
+		const named = openedAs("stat")
+		const { title: _title, ...untitled } = named.display
+		const opened = { ...named, display: untitled }
+		const theirs = lowered(opened, () => ({ title: "Theirs" }))
+		expect(
+			Result.getOrThrow(mergedOver(opened, lowered(opened, bySpan), theirs, true)).display.title,
+		).toBe("Theirs")
+		const cleared = lowered(named, () => ({ title: "" }))
+		expect(Result.getOrThrow(mergedOver(named, lowered(named, bySpan), cleared)).display.title).toBe(
+			"Count of traces by span.name",
+		)
+	})
+
+	test("keeps the chart type they picked whole", () => {
+		const typed = (visualization: Widget["visualization"], chartId: string): Widget => {
+			const stored = storedOf(EDITOR_BOARD, "throughput")
+			return { ...stored, visualization, display: { ...stored.display, chartId } }
+		}
+		const untouched = typed("pie", "query-builder-pie")
+		const merged = mergedWidget(
+			{
+				opened: typed("chart", "query-builder-pie"),
+				untouched,
+				edited: { ...untouched, display: { ...untouched.display, title: "Mine" } },
+				isTitleDerived: false,
+			},
+			typed("chart", "query-builder-line"),
+		)
+		const { visualization, display } = Result.getOrThrow(merged)
+		expect([visualization, display.chartId, display.title]).toEqual([
+			"chart",
+			"query-builder-line",
+			"Mine",
+		])
+	})
+
 	test("takes a list's filter over their rename, whose save only made a new query id", () => {
 		const savedAs =
 			(id: string, patch: (state: EditorState) => Partial<EditorState>) => (state: EditorState) => ({

@@ -61,7 +61,8 @@ const labelOf = (path: string) => Option.getOrElse(Rec.get(LABELS, path), () => 
 const picked = (path: string, versions: Versions<unknown>): Result.Result<unknown, string> => {
 	const { opened, untouched, edited, current } = versions
 	if (NESTED.includes(path)) return merged(`${path}.`, eachOf(versions, jsonOrEmpty))
-	if (Equal.equals(current, opened)) return Result.succeed(edited)
+	// A teammate's save elsewhere on the widget normalizes this value, as `untouched` does.
+	if (Equal.equals(current, opened) || Equal.equals(current, untouched)) return Result.succeed(edited)
 	return Equal.equals(untouched, edited) || Equal.equals(current, edited)
 		? Result.succeed(current)
 		: Result.fail(labelOf(path))
@@ -83,7 +84,16 @@ const merged = (prefix: string, versions: Versions<Json>): Result.Result<Json, s
 		(entries) => Rec.fromEntries(Arr.filter(entries, ([, value]) => value !== undefined)),
 	)
 
-const typeOf = (widget: Widget) => [widget.visualization, widget.display.chartId]
+const typeOf = (widget: Json): Json => ({
+	visualization: widget.visualization,
+	chartId: jsonOrEmpty(widget.display).chartId,
+})
+
+const withType = (json: Json, { visualization, chartId }: Json): Json => ({
+	...json,
+	visualization,
+	display: Rec.filter({ ...jsonOrEmpty(json.display), chartId }, (value) => value !== undefined),
+})
 
 /** The query and what the editor builds from it. A list's columns are picked by hand, not built. */
 const queryOf = (widget: Json) => {
@@ -96,7 +106,9 @@ const queryOf = (widget: Json) => {
 const withOneQuery = (json: Json, versions: Versions<Json>): Result.Result<Json, string> => {
 	const queries = eachOf(versions, queryOf)
 	const isMine =
-		Equal.equals(queries.current, queries.opened) || Equal.equals(queries.current, queries.edited)
+		Equal.equals(queries.current, queries.opened) ||
+		Equal.equals(queries.current, queries.untouched) ||
+		Equal.equals(queries.current, queries.edited)
 	if (!isMine && !Equal.equals(queries.untouched, queries.edited)) return Result.fail(labelOf("dataSource"))
 	const { dataSource, derived } = isMine ? queries.edited : queries.current
 	return Result.succeed({
@@ -133,10 +145,32 @@ const queryTitleOf = (widget: Widget) =>
 		deriveDefaultWidgetTitle(loadQueryDrafts(set).queries),
 	)
 
-/** A title the edit derived from its query names the merged query instead, or goes when that names none. */
-const retitled = ({ opened, edited, isTitleDerived }: WidgetEdits, merged: Widget): Widget => {
+/** Never named and left so: the default title follows the query, and a name they typed meanwhile stays. */
+const withTheirTitle = (
+	{ opened, untouched, edited, isTitleDerived }: WidgetEdits,
+	current: Widget,
+): Widget => {
+	const { title } = current.display
+	return isTitleDerived &&
+		opened.display.title === undefined &&
+		title !== undefined &&
+		title !== untouched.display.title
+		? { ...edited, display: { ...edited.display, title } }
+		: edited
+}
+
+/** A title either side derived from its query names the merged query instead, or goes when that names none. */
+const retitled = (
+	{ opened, edited, isTitleDerived }: WidgetEdits,
+	current: Widget,
+	merged: Widget,
+): Widget => {
 	const { title, ...display } = merged.display
-	if (!isTitleDerived || title === opened.display.title || title !== edited.display.title) return merged
+	const isMine = isTitleDerived && title === edited.display.title
+	const isTheirs =
+		title === current.display.title &&
+		Option.exists(queryTitleOf(current), (derived) => derived === title)
+	if (title === opened.display.title || !(isMine || isTheirs)) return merged
 	return Option.match(queryTitleOf(merged), {
 		onNone: () => ({ ...merged, display }),
 		onSome: (title) => ({ ...merged, display: { ...display, title } }),
@@ -145,15 +179,20 @@ const retitled = ({ opened, edited, isTitleDerived }: WidgetEdits, merged: Widge
 
 /** `current` with only the edited fields changed, or the name of the field both sides changed. */
 export const mergedWidget = (edits: WidgetEdits, current: Widget): Result.Result<Widget, string> => {
-	const { opened, untouched, edited } = edits
-	const versions: Versions<Widget> = { opened, untouched, edited, current }
+	const { opened, untouched } = edits
+	const versions: Versions<Widget> = {
+		opened,
+		untouched,
+		edited: withTheirTitle(edits, current),
+		current,
+	}
 	const stored = eachOf(versions, jsonOf)
 	const jsons = eachOf(stored, (json) => withListQueryId(json, listQueryIdOf(stored.edited)))
 	// The type is two fields: half of each side's pick is a type nobody chose.
-	return picked("visualization", eachOf(versions, typeOf)).pipe(
-		Result.flatMap(() => merged("", jsons)),
+	return picked("visualization", eachOf(jsons, typeOf)).pipe(
+		Result.flatMap((type) => Result.map(merged("", jsons), (json) => withType(json, jsonOrEmpty(type)))),
 		Result.flatMap((json) => withOneQuery(json, jsons)),
 		Result.flatMap((json) => Result.fromOption(decodeWidget(json), () => "settings")),
-		Result.map((widget) => retitled(edits, widget)),
+		Result.map((widget) => retitled(edits, current, widget)),
 	)
 }

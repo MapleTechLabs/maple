@@ -13,6 +13,7 @@ import { streamdownViews } from "../../../kit/MessageResponse"
 const FENCE_RE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}(?=[^`]*$)|~{3,})/
 const BULLET_RE = /^\s*[-*+]\s+\S/
 const NUMBERED_RE = /^\s*(\d+)[.)]\s+\S/
+const HEADING_RE = /^ {0,3}#{1,6}(?:\s|$)/
 
 type NoteLines = Readonly<{ open: "none" | "text" | "list"; fence: string | null }>
 
@@ -34,7 +35,9 @@ const noteLine = (state: NoteLines, line: string): readonly [NoteLines, string] 
 	if (Str.trim(line) === "") return [{ open: "none", fence: null }, line]
 	if (isListItem(line, state)) return [{ open: "list", fence: null }, line]
 	if (state.open === "list" && /^\s/.test(line)) return [state, line]
-	return [{ open: "text", fence: null }, state.open === "list" ? `\n${line}` : line]
+	// A heading ends on its own line, so no text is open under it.
+	const open = HEADING_RE.test(line) ? "none" : "text"
+	return [{ open, fence: null }, state.open === "list" ? `\n${line}` : line]
 }
 
 /** Text typed right under a list ends it, as notes always read; CommonMark folds it into the last item. */

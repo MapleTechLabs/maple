@@ -166,6 +166,25 @@ describe("dashboard view: embedding a chart", () => {
 		))
 })
 
+it("a chart link waiting on a list that failed to read is made once the list answers", () =>
+	expectSteps(
+		Effect.gen(function* () {
+			const s = yield* withShares([BOARD_ORG])
+			openEmbed(s, "total-errors").expectExact(ReadShareOrigin)
+			s.resolve(ReadShareOrigin, ViewMessage.ReadShareOrigin({ origin: "https://app.maple.dev" }))
+			s.send(ViewMessage.ClickedMakePublic()).expectExact(WriteBoardShare)
+			s.resolve(WriteBoardShare, ViewMessage.CompletedShareWrite({ error: null }))
+			s.loadFailed("shares", toLoadFailure("offline"))
+			assert.deepStrictEqual(writesOf(s), [])
+			assert.isFalse(s.model.isShareBusy)
+			s.send(ViewMessage.ClickedRetryShares()).resolve(RefreshDashboardShares, Component.noop)
+			s.loaded("shares", [BOARD_PUBLIC])
+			assert.deepStrictEqual(writesOf(s), [{ _tag: "MintChart", widgetId: "total-errors" }])
+			s.resolve(WriteBoardShare, ViewMessage.CompletedShareWrite({ error: null }))
+			s.loaded("shares", [BOARD_PUBLIC])
+		}),
+	))
+
 it("embedding from a board whose link expired offers to share it again, without the expiry", () =>
 	expectSteps(
 		Effect.gen(function* () {

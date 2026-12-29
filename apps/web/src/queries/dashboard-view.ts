@@ -159,7 +159,10 @@ export class ReadDashboardShares extends Query.Service<ReadDashboardShares>()("m
 				({ dashboardId }) =>
 					Effect.gen(function* () {
 						const id = yield* decodeDashboardId(dashboardId)
-						const shares = yield* client.dashboards.listShares({ params: { id } })
+						// The client's own limit ends at the headers; a share write waits for the whole list.
+						const shares = yield* client.dashboards
+							.listShares({ params: { id } })
+							.pipe(Effect.timeout("60 seconds"))
 						// A session always reads the token; a share without one cannot be linked to.
 						return Arr.flatMap(shares, (share) =>
 							share.token === undefined
