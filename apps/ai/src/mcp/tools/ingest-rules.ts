@@ -58,6 +58,8 @@ import { doc } from "../lib/tool-doc"
 const SIGNALS = IngestRuleSignal.literals
 const PREVIEW_WINDOW = P.timeWindow({ defaultHours: 1, maxHours: 24 })
 const PREVIEW_SALT = "preview"
+/** The most records one preview samples. */
+const PREVIEW_MAX = 500
 
 /** The tool parameter a validator problem is about, so the model knows which argument to fix. */
 export const parameterOfProblem = (problem: string): string => {
@@ -402,7 +404,7 @@ export function registerIngestRuleTools(server: McpToolRegistrar) {
 			),
 			service: P.service("Only sample this service"),
 			...PREVIEW_WINDOW.fields,
-			limit: P.limit({ default: 200, max: 500, noun: "sample records" }),
+			limit: P.limit({ default: 200, max: PREVIEW_MAX, noun: "sample records" }),
 		}),
 		aliases: { ...P.SERVICE_ALIASES, action: "rule_action" },
 		untrustedOutput: true,
@@ -480,7 +482,11 @@ export function registerIngestRuleTools(server: McpToolRegistrar) {
 						? undefined
 						: `${output.timeRange.start} to ${output.timeRange.end}${
 								output.sampled === output.limit
-									? `, the newest ${output.sampled} only (raise limit for more)`
+									? `, the newest ${output.sampled} only (${
+											output.sampled < PREVIEW_MAX
+												? "raise limit for more"
+												: "the most one preview reads"
+										})`
 									: ""
 							}`,
 				],
