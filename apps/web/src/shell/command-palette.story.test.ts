@@ -126,6 +126,15 @@ describe("CommandPalette: inspect trace for last API request", () => {
 				s.loadFailed("services", toLoadFailure(new Error("The warehouse timed out")))
 				s.loaded("resources", NO_RESOURCES)
 				s.expect(Locator.text("Couldn't load services")).toExist()
+				const rereading = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					initialQuery: "qqqq",
+				})
+				rereading
+					.expectMount(MeasureCommandList())
+					.loaded("services", CUSTOMER_SERVICES)
+					.loaded("resources", NO_RESOURCES, { waiting: true })
+				rereading.expect(Locator.text("Searching…")).toExist()
 				const partly = yield* HtmlScene.make(CommandPaletteNoDeps, {
 					...BASE_PROPS,
 					initialQuery: "qqqq",

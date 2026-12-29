@@ -248,8 +248,12 @@ type Queries = Parameters<Parameters<typeof PaletteDef.view>[0]>[0]["queries"]
 const serviceNamesOf = (services: Queries["services"]): ReadonlyArray<string> =>
 	AsyncResult.isSuccess(services) ? Arr.map(services.value.data, (item) => item.name) : []
 
+/** Not read yet, or being read again: what is held may lack a newer name. */
+const isReading = <A, E>(read: AsyncResult.AsyncResult<A, E>): boolean =>
+	AsyncResult.isInitial(read) || read.waiting
+
 const readsOf = ({ services, resources }: Queries, query: string): Reads => ({
-	isLoading: AsyncResult.isInitial(services) || (isNameQuery(query) && AsyncResult.isInitial(resources)),
+	isLoading: isReading(services) || (isNameQuery(query) && isReading(resources)),
 	unread: [
 		...(AsyncResult.isFailure(services) ? ["services"] : []),
 		...(AsyncResult.isSuccess(resources) ? resources.value.unread : []),
