@@ -24,7 +24,12 @@ interface Report {
 	readonly environment: string
 	readonly instance: string
 	readonly revision: number
-	readonly targets: ReadonlyArray<{ target: string; parameters: string[]; bound: boolean }>
+	readonly targets: ReadonlyArray<{
+		target: string
+		parameters: string[]
+		bound: boolean
+		span_name?: string
+	}>
 }
 const isReport = (value: unknown): value is Report =>
 	typeof value === "object" &&
@@ -78,9 +83,14 @@ const active = (revision: number, fields = {}, scope = {}) =>
 	)
 
 /** One fake Maple and one run of the SDK's program. */
-async function start(command: readonly string[], options: { host?: string; key?: string } = {}) {
+async function start(
+	command: readonly string[],
+	options: { host?: string; key?: string; answer?: Answer } = {},
+) {
 	const seen = {
 		requests: 0,
+		/** Method and media type of each kind of request. */
+		kinds: new Set<string>(),
 		polls: 0,
 		urls: new Set<string>(),
 		keys: new Set<unknown>(),
@@ -88,10 +98,12 @@ async function start(command: readonly string[], options: { host?: string; key?:
 		malformed: [] as string[],
 	}
 	let bodies = ""
-	let answer: Answer = idle(0)
+	let answer = options.answer ?? idle(0)
 	let reportStatus = 200
 	const server = createServer((request, response) => {
 		seen.requests++
+		const { "content-type": type = "" } = request.headers
+		seen.kinds.add(request.method === "POST" ? `POST ${type.split(";")[0]}` : `${request.method}`)
 		seen.keys.add(request.headers.authorization)
 		if (request.method === "POST") {
 			let body = ""
@@ -190,6 +202,7 @@ const cases = {
 		assert.deepEqual(others, [])
 		const { pathname, searchParams } = new URL(url, "http://maple")
 		assert.equal(pathname, "/v2/probes/config")
+		assert.ok([...run.seen.kinds].every((kind) => kind === "GET" || kind.startsWith("POST ")))
 		assert.deepEqual(Object.fromEntries(searchParams), { service: SERVICE, environment: ENVIRONMENT })
 		assert.deepEqual([...run.seen.keys], [`Bearer ${KEY}`])
 	},
@@ -280,11 +293,28 @@ const cases = {
 			"no expiry": active(9, { expires_at_ms: undefined }),
 			"too many events": active(9, { max_events: 101 }),
 			"zero events": active(9, { max_events: 0 }),
+			"half an event": active(9, { max_events: 1.5 }),
+			"a revision above 2^53 - 1": active(2 ** 53),
 		} satisfies Record<string, Answer>
 		for (const [name, answer] of Object.entries(unusable)) {
 			await run.serve(answer)
 			assert.equal((await run.call())[0]?.attributes["maple.probe.revision"], 5, name)
 		}
+	},
+	async "gives up on an answer that never comes"(run: Run) {
+		await run.activate(active(1))
+		// Sees a second request only if the first one was abandoned.
+		await run.serve(() => undefined)
+		assert.equal((await run.call()).length, 1)
+	},
+	async "ends the capture for a target or parameter it does not have"(run: Run) {
+		await run.activate(active(1))
+		await run.serve(active(2, { parameter: "unknown" }))
+		assert.equal((await run.call()).length, 0)
+		await run.serve(active(3))
+		assert.equal((await run.call()).length, 1)
+		await run.serve(active(4, { target: "checkout.unknown" }))
+		assert.equal((await run.call()).length, 0)
 	},
 	async "refuses a configuration above 16 KB, also a compressed one"(run: Run) {
 		await run.activate(active(1))
@@ -348,9 +378,13 @@ const cases = {
 		await run.until(() => run.seen.reports.some((report) => report.targets.length > 0), "a report")
 		const report = run.seen.reports.at(-1)
 		assert.match(report?.instance ?? "", /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)
+		assert.deepEqual([...run.seen.kinds].toSorted(), ["GET", "POST application/json"])
+		assert.deepEqual([...run.seen.keys], [`Bearer ${KEY}`])
 		const [target] = report?.targets ?? []
+		const { span_name: spanName = SPAN, ...rest } = target ?? {}
+		assert.equal(spanName, SPAN)
 		assert.deepEqual(
-			{ ...target, parameters: target?.parameters.toSorted() },
+			{ ...rest, parameters: target?.parameters.toSorted() },
 			{ target: TARGET, parameters: ["items", "provider"], bound: true },
 		)
 		assert.ok(!run.sent().includes("hidden-value"))
@@ -414,6 +448,15 @@ const all: Array<[string, () => Promise<void>]> = Object.entries(cases).map(([na
 	against({}, test),
 ])
 all.push(["stays off without a key", against({ key: "" }, silent)])
+all.push([
+	"reports nothing before the first valid configuration",
+	against({ answer: fails(503) }, async (run) => {
+		await run.call()
+		await run.settle()
+		await run.settle()
+		assert.deepEqual(run.seen.reports, [])
+	}),
+])
 // 0.0.0.0 reaches this server on any machine, and is not one of the hosts that may use plain HTTP.
 all.push(["never sends the key over plain HTTP to another host", against({ host: "0.0.0.0" }, silent)])
 
