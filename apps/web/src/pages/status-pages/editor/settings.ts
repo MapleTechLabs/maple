@@ -156,18 +156,12 @@ export const saveSettings = (c: Ctx): Out => {
 			)
 }
 
-/** Settings edits that leaving would lose: not the form a save in flight is sending. */
+/** Settings edits that leaving would lose: during a save, what differs from the form it is sending. */
 export const isSettingsAtRisk = (c: Ctx): boolean => {
 	const { isSavingSettings, sentSettings, settingsEdits } = c.model
-	return (
-		isSettingsDirty(c) &&
-		!(
-			isSavingSettings &&
-			sentSettings !== null &&
-			settingsEdits !== null &&
-			isSameSettings(sentSettings, settingsEdits)
-		)
-	)
+	return isSavingSettings && sentSettings !== null
+		? settingsEdits !== null && !isSameSettings(sentSettings, settingsEdits)
+		: isSettingsDirty(c)
 }
 
 /** The saved page shows over the read; edits made while it was in flight stay. */

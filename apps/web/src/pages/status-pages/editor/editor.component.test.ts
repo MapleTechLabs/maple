@@ -71,6 +71,9 @@ describe("a component under Settings > Monitors", () => {
 		expect(s.subscriptions).toContain("blocking:false")
 		s.send(Msg.ChangedComponentField({ field: "name", value: "Payments API" }))
 		expect(s.subscriptions).toContain("blocking:true")
+		// Back to the saved name, while the save is sending another.
+		s.send(Msg.ChangedComponentField({ field: "name", value: "Component 2" }))
+		expect(s.subscriptions).toContain("blocking:true")
 	})
 
 	it("leaving the page asks about a component picked or a URL typed in the Add sheet", () => {

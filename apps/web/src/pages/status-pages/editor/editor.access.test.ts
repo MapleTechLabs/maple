@@ -115,6 +115,9 @@ describe("who can view", () => {
 		expect(s.subscriptions).toContain("blocking:false")
 		s.send(Msg.ChangedSetting({ field: "slug", value: "typed-since" }))
 		expect(s.subscriptions).toContain("blocking:true")
+		// Back to the saved address, while the save is sending another.
+		s.send(Msg.ChangedSetting({ field: "slug", value: statusPage().slug }))
+		expect(s.subscriptions).toContain("blocking:true")
 	})
 
 	it("a taken address is the one that was sent, not one typed since", () => {

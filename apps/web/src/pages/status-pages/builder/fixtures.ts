@@ -71,6 +71,7 @@ export const builderSeedOf = (c: BuilderCase): Partial<BuilderModel> => {
 		...BUILDER_SEED_BASE,
 		isSeeded: monitors !== null,
 		rows,
+		seededRows: rows,
 		name,
 		slug: typedSlug === "" ? slugFromName(name) : typedSlug,
 		isSlugEdited: typedSlug !== "",

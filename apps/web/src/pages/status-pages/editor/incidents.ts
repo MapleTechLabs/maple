@@ -106,13 +106,19 @@ const isSending = (c: Ctx, dialog: IncidentDialog): boolean => {
 	}
 }
 
+/** What the Post incident dialog opens without, so any of it was typed. */
+const TYPED_FIELDS = ["title", "body", "startedAt", "scheduledStart", "scheduledEnd"] as const
+
 /** The dialog is open with something typed that no request is sending. */
 const hasUnsentIn = (c: Ctx, dialog: IncidentDialog): boolean => {
 	const { incidentEdit, incidentForm, openedUpdate, updateForm } = c.model
 	if (isSending(c, dialog)) return false
 	switch (dialog) {
 		case "compose":
-			return c.model.isComposeOpen && Str.trim(`${incidentForm.title}${incidentForm.body}`) !== ""
+			return (
+				c.model.isComposeOpen &&
+				Arr.some(TYPED_FIELDS, (field) => Str.trim(incidentForm[field]) !== "")
+			)
 		case "update":
 			return (
 				c.model.isUpdateOpen &&

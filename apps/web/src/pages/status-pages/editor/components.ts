@@ -86,14 +86,16 @@ export const unsavedComponent = (c: Ctx): Option.Option<V2StatusPageComponent> =
 			!isSame(c.model.componentForm, componentFormOf(row)),
 	)
 
-/** Unsaved edits that leaving would lose: not the form a save in flight is sending. */
-export const editsAtRisk = (c: Ctx): Option.Option<V2StatusPageComponent> =>
-	Option.filter(
-		unsavedComponent(c),
-		() =>
-			c.model.componentSave?._tag !== "Saving" ||
-			!isSame(c.model.componentSave.form, c.model.componentForm),
-	)
+/** Unsaved edits that leaving would lose: during a save, what differs from the form it is sending. */
+export const editsAtRisk = (c: Ctx): Option.Option<V2StatusPageComponent> => {
+	const { componentForm, componentSave } = c.model
+	return componentSave?._tag === "Saving" && componentSave.componentId === componentForm.editingId
+		? Arr.findFirst(
+				componentsOf(c),
+				(row) => row.id === componentForm.editingId && !isSame(componentSave.form, componentForm),
+			)
+		: unsavedComponent(c)
+}
 
 /** Opens the component in its row; its unsaved edits, left there by a tab switch, open with it. */
 const openComponent = (c: Ctx, componentId: StatusPageComponentId, isRevealed: boolean): Out =>
