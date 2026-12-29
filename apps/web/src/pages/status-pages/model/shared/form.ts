@@ -27,7 +27,7 @@ import {
 	type StatusPageTheme,
 	themeContrastIssue,
 	STATUS_PAGE_MAX_URL_LENGTH,
-	STATUS_PAGE_AUTO_INCIDENT_TITLE_MAX,
+	STATUS_PAGE_TITLE_MAX_LENGTH,
 	STATUS_PAGE_UPDATE_MAX_LENGTH,
 	STATUS_PAGE_IMAGE_TYPES,
 	STATUS_PAGE_MAX_IMAGE_BYTES,
@@ -702,8 +702,8 @@ export const settingsIssues = (form: SettingsForm): Readonly<Record<SettingsText
 	faviconUrl: imageIssue(form.faviconUrl),
 	autoIncidents: null,
 	autoIncidentTitle:
-		Str.trim(form.autoIncidentTitle).length > STATUS_PAGE_AUTO_INCIDENT_TITLE_MAX
-			? `Keep it under ${STATUS_PAGE_AUTO_INCIDENT_TITLE_MAX} characters.`
+		Str.trim(form.autoIncidentTitle).length > STATUS_PAGE_TITLE_MAX_LENGTH
+			? `Keep it under ${STATUS_PAGE_TITLE_MAX_LENGTH} characters.`
 			: null,
 	autoIncidentMessage: updateBodyLengthIssue(form.autoIncidentMessage),
 	autoIncidentImpact: null,

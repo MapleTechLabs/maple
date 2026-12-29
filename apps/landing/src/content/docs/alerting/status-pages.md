@@ -106,7 +106,7 @@ Under **Settings → Basic settings**, **When a linked monitor goes down** sets 
 
 - **Off** (the default): nothing is posted.
 - **Open a draft for me to publish**: a draft incident waits under **Incidents** in the editor.
-- **Open and publish an incident**: the incident shows on the page at once.
+- **Open and publish an incident**: the incident shows on the page as soon as it opens.
 
 When it is not **Off**, you can also set:
 

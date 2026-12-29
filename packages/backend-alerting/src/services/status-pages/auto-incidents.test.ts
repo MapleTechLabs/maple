@@ -1,5 +1,6 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
+import { TestClock } from "effect/testing"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { AlertIncidentId } from "@maple/domain/http"
 import { AlertRuleId, StatusPageComponentId, StatusPageIncidentId } from "@maple/primitives"
@@ -179,6 +180,8 @@ describe("an incident a person posted to", () => {
 				alertIncidentId,
 			})
 			const pages = yield* StatusPagesService
+			// Posted after the alert tick that settles it began.
+			yield* TestClock.setTime(NOW + 5_000)
 			yield* pages.postUpdate(ORG, id, {
 				status: "identified",
 				body: "A bad deploy. Rolling back.",
@@ -201,7 +204,10 @@ describe("an incident a person posted to", () => {
 			const incident = yield* settledAfterPerson(true)
 			assert.strictEqual(incident.status, "monitoring")
 			assert.strictEqual(incident.resolvedAt, null)
-			assert.strictEqual(incident.updates.length, 3)
+			assert.deepStrictEqual(
+				Arr.map(incident.updates, (update) => update.status),
+				["monitoring", "identified", "investigating"],
+			)
 		}),
 	)
 
@@ -283,6 +289,59 @@ describe("the automatic incident template", () => {
 				body: "Looking into API $&.",
 				started: String(NOW),
 			})
+		}).pipe(Effect.provide(testDb.layer))
+	})
+
+	it.effect("brings back no deleted incident, and opens at once when the delay is lowered", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const [first, second] = [newPageId(), newPageId()]
+			const monitorId = SecureRandom.uuidV4Unsafe()
+			const ruleId = SecureRandom.uuidV4Unsafe()
+			const delayed = (delay_minutes: number) => ({
+				title: null,
+				message: null,
+				impact: "major" as const,
+				delay_minutes,
+			})
+			yield* seedPage(testDb, { id: first, slug: "acme-first", autoIncidents: "publish" })
+			yield* seedPage(testDb, {
+				id: second,
+				slug: "acme-second",
+				autoIncidents: "publish",
+				autoIncidentTemplate: delayed(60),
+			})
+			yield* seedMonitor(testDb, { id: monitorId, status: "down", alertRuleId: ruleId })
+			yield* Effect.forEach([first, second], (pageId) =>
+				seedComponent(testDb, {
+					id: SecureRandom.uuidV4Unsafe(),
+					pageId,
+					name: "API",
+					position: 0,
+					monitorId,
+				}),
+			)
+			yield* seedAlertIncident(testDb, {
+				id: SecureRandom.uuidV4Unsafe(),
+				status: "open",
+				ruleId,
+				firstTriggeredAt: NOW,
+			})
+			const database = yield* Database
+			const sweep = (minutes: number) =>
+				database.execute((db) => repairMissingAutoIncidents(db, NOW + minutes * MINUTE_MS))
+			const run = (sql: string, params: ReadonlyArray<string>) =>
+				Effect.promise(() => testDb.pglite.query(sql, [...params]))
+			assert.strictEqual(yield* sweep(1), 1)
+			yield* run("DELETE FROM status_page_incidents WHERE page_id = $1", [first])
+			assert.strictEqual(yield* sweep(2), 0)
+			yield* run(
+				"UPDATE status_pages SET auto_incident_template = jsonb_set(auto_incident_template, '{delay_minutes}', '0') WHERE id = $1",
+				[second],
+			)
+			assert.strictEqual(yield* sweep(30), 1)
+			assert.lengthOf(yield* pageIncidents(testDb, second), 1)
+			assert.lengthOf(yield* pageIncidents(testDb, first), 0)
 		}).pipe(Effect.provide(testDb.layer))
 	})
 

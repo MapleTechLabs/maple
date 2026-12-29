@@ -25,7 +25,6 @@ import {
 	ListStatusPageIncidents,
 	RetrieveStatusPage,
 	RetrieveStatusPageConfig,
-	ViewStatusPage,
 	RetrieveStatusPageCustomDomain,
 } from "../../../queries/status-pages"
 import { STATUS_PAGE_BASE_URL } from "../api"
@@ -140,7 +139,6 @@ const fixtureData = (reads: EditorReads) =>
 		ListMonitors.toLayer(() => effectOf(reads.monitors)),
 		RetrieveStatusPageCustomDomain.toLayer(() => effectOf(reads.customDomain)),
 		RetrieveStatusPageConfig.toLayer(() => effectOf(reads.config)),
-		ViewStatusPage.toLayer(() => Effect.never),
 		ReadSessionGrants.toLayer(() => Effect.succeed(reads.grants)),
 		FetchEditorPreview.toLayer(() => Effect.never),
 		RetryEditorReads.toLayer(() => Effect.void),
@@ -187,7 +185,6 @@ export const editorQueriesOf = (reads: EditorReads): EditorQueries => ({
 	monitors: resultOf(reads.monitors),
 	customDomain: resultOf(reads.customDomain),
 	config: resultOf(reads.config),
-	view: AsyncResult.initial(),
 	grants: AsyncResult.success(reads.grants),
 })
 

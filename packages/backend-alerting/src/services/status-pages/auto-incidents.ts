@@ -3,6 +3,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
 import {
 	AlertIncidents,
+	StatusPageAutoIncidentOpenings,
 	StatusPageComponents,
 	StatusPageIncidentComponents,
 	StatusPageIncidents,
@@ -26,6 +27,7 @@ import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import {
 	DEFAULT_STATUS_PAGE_AUTO_INCIDENT_TEMPLATE,
 	renderAutoIncident,
+	STATUS_PAGE_AUTO_INCIDENT_DELAY_MAX_MINUTES,
 	type StatusPageAutoIncidentTemplate,
 } from "@maple/domain/status-page"
 import { bumpPage } from "./outbox"
@@ -106,16 +108,30 @@ export const openForAlertIncident = (db: MapleDb, input: OpenForAlertIncidentInp
 			(page) => Num.sum(input.at, Num.multiply(page.template.delay_minutes, MINUTE_MS)) <= input.now,
 		)
 		if (pages.length === 0) return 0
-		// Two ticks opening the same alert incident would both miss `existing`; this serializes them.
-		yield* db.execute(
-			Orm.sql`select pg_advisory_xact_lock(hashtext(${input.alertIncidentId}), hashtext('status_page_auto_incident'))`,
+		// The claim serializes two ticks opening the same alert incident, and outlives the page's incident.
+		const claimed = yield* db.run(
+			PG.insertInto(StatusPageAutoIncidentOpenings)
+				.values(
+					Arr.map(pages, (page) => ({
+						pageId: page.pageId,
+						alertIncidentId: input.alertIncidentId,
+						orgId: input.orgId,
+					})),
+				)
+				.onConflictDoNothing()
+				.returning(($) => ({ pageId: $.pageId })),
 		)
 		const existing = yield* db.run(
 			PG.from(StatusPageIncidents)
 				.select(($) => ({ pageId: $.pageId }))
 				.where(($) => [$.orgId.eq(input.orgId), $.alertIncidentId.eq(input.alertIncidentId)]),
 		)
-		const toOpen = Arr.filter(pages, (page) => !Arr.some(existing, (row) => row.pageId === page.pageId))
+		const isOf = (page: PageComponents) => (row: { readonly pageId: StatusPageId }) =>
+			row.pageId === page.pageId
+		const toOpen = Arr.filter(
+			pages,
+			(page) => Arr.some(claimed, isOf(page)) && !Arr.some(existing, isOf(page)),
+		)
 		yield* Effect.forEach(
 			toOpen,
 			(page) =>
@@ -338,7 +354,7 @@ const settleIncidents = (
 		if (open.length === 0) return 0
 		const posted = yield* db.run(
 			PG.from(StatusPageIncidentUpdates)
-				.select("incidentId")
+				.select(($) => ({ incidentId: $.incidentId, createdAt: $.createdAt }))
 				.where(($) => [
 					$.orgId.eq(orgId),
 					PG.inList(
@@ -352,8 +368,13 @@ const settleIncidents = (
 			Arr.some(posted, (update) => update.incidentId === incident.id)
 		const handled = Arr.filter(open, hasPerson)
 		const untouched = Arr.filter(open, (incident) => !hasPerson(incident))
+		// `at` is when the tick began: Maple's update still follows one a person posted since.
+		const handledAt = Arr.reduce(posted, at, (latest, update) =>
+			Num.max(latest, Num.increment(update.createdAt)),
+		)
 		const set = (
 			ids: ReadonlyArray<StatusPageIncidentId>,
+			updatedAt: number,
 			values: {
 				readonly status?: "resolved" | "monitoring"
 				readonly resolvedAt?: number
@@ -364,23 +385,23 @@ const settleIncidents = (
 				? Effect.void
 				: db.run(
 						PG.update(StatusPageIncidents)
-							.set({ ...values, updatedAt: at })
+							.set({ ...values, updatedAt })
 							.where(($) => [$.orgId.eq(orgId), PG.inList($.id, ids)]),
 					)
 		const idsOf = (incidents: typeof open) => Arr.map(incidents, (incident) => incident.id)
-		yield* set(idsOf(untouched), { status: "resolved", resolvedAt: at })
+		yield* set(idsOf(untouched), at, { status: "resolved", resolvedAt: at })
 		yield* announce(db, orgId, untouched, at, {
 			status: "resolved",
 			body: recovered
 				? "Automated checks are passing again. This incident has been resolved."
 				: "This incident has been resolved.",
 		})
-		yield* set(idsOf(handled), {
+		yield* set(idsOf(handled), handledAt, {
 			alertIncidentId: null,
 			...(recovered ? { status: "monitoring" as const } : undefined),
 		})
 		if (recovered)
-			yield* announce(db, orgId, handled, at, {
+			yield* announce(db, orgId, handled, handledAt, {
 				status: "monitoring",
 				body: "Automated checks are passing again. We are monitoring the result.",
 			})
@@ -405,6 +426,8 @@ export const resolveForAlertIncident = (db: MapleDb, input: ResolveForAlertIncid
 		return yield* settleIncidents(db, input.orgId, open, input.at, input.recovered)
 	})
 
+const LiveAlertRow = Schema.Struct({ id: AlertIncidentId })
+
 const MissingAutoIncidentRow = Schema.Struct({
 	id: AlertIncidentId,
 	org_id: OrgId,
@@ -412,13 +435,15 @@ const MissingAutoIncidentRow = Schema.Struct({
 	first_triggered_ms: Schema.Number,
 })
 
-/** How long after an alert opens, plus the page's delay, the repair still opens its page incidents. */
-export const AUTO_INCIDENT_OPEN_RETRY_MS = Num.multiply(15, 60_000)
+/** How long after an alert opens the repair still opens its page incidents: the longest delay and a margin. */
+const AUTO_INCIDENT_OPEN_WINDOW_MS = Num.multiply(
+	Num.sum(STATUS_PAGE_AUTO_INCIDENT_DELAY_MAX_MINUTES, 15),
+	MINUTE_MS,
+)
 
 /**
  * Opens page incidents whose delay has passed or that the open hook missed, for critical alerts only:
- * an expiring certificate is not an outage. Only within 15 minutes of falling due, so one someone
- * deleted while its alert stays open is not brought back for good.
+ * an expiring certificate is not an outage. One a page already opened and someone deleted stays gone.
  */
 export const repairMissingAutoIncidents = (db: MapleDb, at: number) =>
 	Effect.gen(function* () {
@@ -437,12 +462,14 @@ export const repairMissingAutoIncidents = (db: MapleDb, at: number) =>
 				JOIN status_page_components c ON c.page_id = p.id AND c.org_id = p.org_id
 				JOIN uptime_monitors m ON m.id = c.monitor_id AND m.org_id = p.org_id
 				JOIN alert_incidents a ON a.org_id = m.org_id AND a.rule_id = m.alert_rule_id
+				LEFT JOIN status_page_auto_incident_openings o ON o.page_id = p.id AND o.alert_incident_id = a.id
 				LEFT JOIN status_page_incidents i ON i.alert_incident_id = a.id AND i.page_id = p.id
 				WHERE a.status <> 'resolved'
 					AND a.flow_id IS NULL
 					AND a.severity = 'critical'
 					AND a.first_triggered_at + p.delay <= ${msToSqlTimestamp(at)}::timestamptz
-					AND a.first_triggered_at + p.delay >= ${msToSqlTimestamp(Num.subtract(at, AUTO_INCIDENT_OPEN_RETRY_MS))}::timestamptz
+					AND a.first_triggered_at >= ${msToSqlTimestamp(Num.subtract(at, AUTO_INCIDENT_OPEN_WINDOW_MS))}::timestamptz
+					AND o.page_id IS NULL
 					AND i.id IS NULL
 				ORDER BY first_triggered_ms
 				LIMIT ${AUTO_INCIDENT_REPAIR_BATCH}`,
@@ -450,12 +477,21 @@ export const repairMissingAutoIncidents = (db: MapleDb, at: number) =>
 		)
 		const counts = yield* Effect.forEach(rows, (row) =>
 			db.transaction(
-				openForAlertIncident(db, {
-					orgId: row.org_id,
-					ruleId: row.rule_id,
-					alertIncidentId: row.id,
-					at: row.first_triggered_ms,
-					now: at,
+				Effect.gen(function* () {
+					// Locked until the page incidents commit, so a recovery landing meanwhile settles them.
+					const live = yield* db.query(
+						Orm.sql`SELECT id FROM alert_incidents
+							WHERE org_id = ${row.org_id} AND id = ${row.id} AND status <> 'resolved' FOR SHARE`,
+						LiveAlertRow,
+					)
+					if (live.length === 0) return 0
+					return yield* openForAlertIncident(db, {
+						orgId: row.org_id,
+						ruleId: row.rule_id,
+						alertIncidentId: row.id,
+						at: row.first_triggered_ms,
+						now: at,
+					})
 				}),
 			),
 		)
@@ -467,7 +503,7 @@ export const AUTO_INCIDENT_REPAIR_BATCH = 50
 
 /**
  * Open auto incidents whose alert incident is resolved or gone: the resolve hook runs after
- * the alert commit and may have failed. Resolves each in its own transaction; returns how many.
+ * the alert commit and may have failed. Settles each in its own transaction; returns how many.
  */
 export const repairOrphanedAutoIncidents = (db: MapleDb, at: number) =>
 	Effect.gen(function* () {

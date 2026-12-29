@@ -395,8 +395,8 @@ export const makeFlowAdvance = (
 						),
 					).pipe(Effect.map((rows) => rows.length)),
 				),
-			resolveRunIncident: (orgId, runId, note) =>
-				dieOnPortFailure(alerts.flowResolveRun(orgId, runId, note)),
+			resolveRunIncident: (orgId, runId, note, recovered) =>
+				dieOnPortFailure(alerts.flowResolveRun(orgId, runId, note, recovered)),
 			noteWaitingStep: (orgId, runId, step) =>
 				dbExecute((db) =>
 					db.run(

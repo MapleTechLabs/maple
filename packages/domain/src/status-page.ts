@@ -384,13 +384,13 @@ export const DEFAULT_STATUS_PAGE_THEME: StatusPageTheme = {
 	font: "sans",
 }
 
-/** The longest title and delay an automatic incident takes. */
-export const STATUS_PAGE_AUTO_INCIDENT_TITLE_MAX = 200
+/** The longest page, component or incident title. */
+export const STATUS_PAGE_TITLE_MAX_LENGTH = 120
 export const STATUS_PAGE_AUTO_INCIDENT_DELAY_MAX_MINUTES = 60
 
 /** What a page's automatic incidents say; null text is the default, `{component}` the component's name. */
 export const StatusPageAutoIncidentTemplate = Schema.Struct({
-	title: Schema.NullOr(Schema.String.check(Schema.isMaxLength(STATUS_PAGE_AUTO_INCIDENT_TITLE_MAX))),
+	title: Schema.NullOr(Schema.String.check(Schema.isMaxLength(STATUS_PAGE_TITLE_MAX_LENGTH))),
 	message: Schema.NullOr(Schema.String.check(Schema.isMaxLength(STATUS_PAGE_UPDATE_MAX_LENGTH))),
 	impact: StatusPageIncidentImpact,
 	/** How long the monitor must stay down before the incident opens. */
@@ -413,13 +413,19 @@ export const DEFAULT_AUTO_INCIDENT_TITLE = "{component} is down"
 export const DEFAULT_AUTO_INCIDENT_MESSAGE =
 	"Automated checks for {component} are failing. We are investigating."
 
-/** The title and first update an automatic incident on `component` opens with. */
+/** The title and first update an automatic incident on `component` opens with, cut to what an edit accepts. */
 export const renderAutoIncident = (template: StatusPageAutoIncidentTemplate, component: string) => {
 	// Split and join, not replaceAll: a `$&` in the name must stay text.
 	const fill = (text: string) => Arr.join(Str.split("{component}")(text), component)
 	return {
-		title: fill(template.title ?? DEFAULT_AUTO_INCIDENT_TITLE),
-		message: fill(template.message ?? DEFAULT_AUTO_INCIDENT_MESSAGE),
+		title: Str.slice(
+			0,
+			STATUS_PAGE_TITLE_MAX_LENGTH,
+		)(fill(template.title ?? DEFAULT_AUTO_INCIDENT_TITLE)),
+		message: Str.slice(
+			0,
+			STATUS_PAGE_UPDATE_MAX_LENGTH,
+		)(fill(template.message ?? DEFAULT_AUTO_INCIDENT_MESSAGE)),
 	}
 }
 

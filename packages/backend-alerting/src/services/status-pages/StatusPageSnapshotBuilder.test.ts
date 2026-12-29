@@ -310,6 +310,7 @@ describe("toStatusPageDraft", () => {
 		assert.strictEqual(draft.page.supportUrl, "https://acme.example/help")
 		assert.deepStrictEqual(draft.components, [
 			{
+				savedId: null,
 				name: "API",
 				description: null,
 				groupName: null,

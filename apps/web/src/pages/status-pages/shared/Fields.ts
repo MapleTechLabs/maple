@@ -137,7 +137,7 @@ export const TextareaField = <M>(
 			isDisabled: options.isDisabled,
 			controlClassName: options.controlClassName,
 		})
-			.attrs({ placeholder: options.placeholder })
+			.attrs({ placeholder: options.placeholder, ...invalidAttrs(options.id, options.error) })
 			.value(options.value)
 			.on("input", ({ value }) => options.onInput(value)),
 	)

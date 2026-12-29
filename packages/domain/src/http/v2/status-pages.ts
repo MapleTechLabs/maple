@@ -765,10 +765,10 @@ export const StatusPagePreviewParams = Schema.Struct({
 		description: "The page's address as typed; an invalid one previews as `preview`.",
 		examples: ["acme-status"],
 	}),
-	components: Schema.Array(StatusPageDraftComponent)
+	components: Schema.Array(StatusPageConfigComponent)
 		.check(Schema.isMaxLength(MAX_STATUS_PAGE_COMPONENTS))
 		.annotate({
-			description: `Every component, in display order (at most ${MAX_STATUS_PAGE_COMPONENTS}).`,
+			description: `Every component, in display order (at most ${MAX_STATUS_PAGE_COMPONENTS}). Listed with an \`id\`, its bars are the ones the page would show once saved.`,
 		}),
 }).annotate({
 	identifier: "StatusPagePreviewParams",

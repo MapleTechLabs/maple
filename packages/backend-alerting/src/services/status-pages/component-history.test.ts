@@ -6,7 +6,7 @@ import { StatusPageComponentId, UptimeMonitorId, UserId } from "@maple/primitive
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { keepComponentHistory } from "./component-history"
-import { StatusPageSnapshotBuilder } from "./StatusPageSnapshotBuilder"
+import { StatusPageSnapshotBuilder, toStatusPageDraft } from "./StatusPageSnapshotBuilder"
 import { StatusPagesService } from "./StatusPagesService"
 import {
 	DAY_MS,
@@ -95,6 +95,44 @@ describe("a component whose monitor changes", () => {
 				yield* TestClock.setTime(NOW + 2 * DAY_MS)
 				yield* pages.updateComponent(ORG, componentId, { monitorId: a })
 				assert.deepStrictEqual(yield* checks(NOW + 2 * DAY_MS), [10, 10, 20, 20, 10])
+			}),
+		),
+	)
+
+	it.effect("previews the bars saving would give", () =>
+		withComponent(false, ({ componentId, a, b, checks }) =>
+			Effect.gen(function* () {
+				const pages = yield* StatusPagesService
+				const builder = yield* StatusPageSnapshotBuilder
+				const previewed = (monitorId: UptimeMonitorId, nowMs = NOW) =>
+					builder
+						.buildDraft(
+							ORG,
+							toStatusPageDraft({
+								name: "Acme",
+								slug: "acme-swap",
+								components: [{ id: componentId, name: "API", monitor_id: monitorId }],
+							}),
+							nowMs,
+						)
+						.pipe(
+							Effect.map((snapshot) =>
+								Arr.map(
+									Arr.takeRight(snapshot.components[0]?.days ?? [], 5),
+									(bar) => bar.checks,
+								),
+							),
+						)
+				assert.deepStrictEqual(yield* previewed(a), [10, 10, 10, 10, 10])
+				assert.deepStrictEqual(yield* previewed(b), [10, 10, 10, 10, 20])
+				yield* pages.updateComponent(ORG, componentId, { monitorId: b })
+				assert.deepStrictEqual(yield* previewed(b), yield* checks())
+				// Two days on, back to A.
+				const later = NOW + 2 * DAY_MS
+				yield* TestClock.setTime(later)
+				const backToA = yield* previewed(a, later)
+				yield* pages.updateComponent(ORG, componentId, { monitorId: a })
+				assert.deepStrictEqual(backToA, yield* checks(later))
 			}),
 		),
 	)

@@ -714,7 +714,12 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 
 				// Step 2: resolve the run's incident + status pages while the run is still durably
 				// selectable on crash (also runs for already-cancelled retries to finish status pages).
-				yield* lifecycle.flowResolveRun(orgId, runId, "Resolved: the alert flow run was cancelled")
+				yield* lifecycle.flowResolveRun(
+					orgId,
+					runId,
+					"Resolved: the alert flow run was cancelled",
+					false,
+				)
 
 				// Step 3: mark the run terminally cancelled now that incident cleanup has succeeded.
 				return yield* dbExecute((db) => {

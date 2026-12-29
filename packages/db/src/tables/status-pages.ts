@@ -175,6 +175,26 @@ export const StatusPageComponentDaily = PG.table("status_page_component_daily", 
 	tenantColumn: "orgId",
 })
 
+/** An alert incident opens at most one page incident, even after someone deleted or unlinked it. */
+export const StatusPageAutoIncidentOpenings = PG.table("status_page_auto_incident_openings", {
+	columns: {
+		pageId: PG.column(PG.brand(PG.text, StatusPageId), { name: "page_id" }),
+		alertIncidentId: PG.column(PG.brand(PG.text, AlertIncidentId), { name: "alert_incident_id" }),
+		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
+	},
+	primaryKey: { columns: ["pageId", "alertIncidentId"], name: "status_page_auto_incident_openings_pk" },
+	indexes: [PG.index("status_page_auto_incident_openings_org_idx", ["orgId"])],
+	foreignKeys: [
+		PG.foreignKey({
+			columns: ["pageId"],
+			references: StatusPages,
+			foreignColumns: ["id"],
+			onDelete: "cascade",
+		}),
+	],
+	tenantColumn: "orgId",
+})
+
 /** A customer-facing incident or scheduled maintenance, separate from internal alert incidents. */
 export const StatusPageIncidents = PG.table("status_page_incidents", {
 	columns: {

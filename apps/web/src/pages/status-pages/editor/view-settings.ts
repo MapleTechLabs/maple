@@ -196,6 +196,12 @@ const PageSection = (h: H, c: Ctx, page: V2StatusPage, form: SettingsForm) => {
 	)
 }
 
+/** Off hides them, unless one holds Save back: its problem must stay in sight. */
+const showsAutoIncidentFields = (form: SettingsForm): boolean => {
+	const issues = settingsIssues(form)
+	return form.autoIncidents !== "off" || (issues.autoIncidentTitle ?? issues.autoIncidentMessage) !== null
+}
+
 /** What an automatic incident opens with, once the page opens any. */
 const AutoIncidentFields = (h: H, c: Ctx, form: SettingsForm) => {
 	const issues = settingsIssues(form)
@@ -255,7 +261,7 @@ const BehaviourSection = (h: H, c: Ctx, form: SettingsForm) =>
 				hint: "A draft waits for you under Incidents; a published one shows on the page.",
 				onInput: (value) => Msg.ChangedSetting({ field: "autoIncidents", value }),
 			}),
-			...(form.autoIncidents === "off" ? [] : AutoIncidentFields(h, c, form)),
+			...(showsAutoIncidentFields(form) ? AutoIncidentFields(h, c, form) : []),
 		),
 	])
 

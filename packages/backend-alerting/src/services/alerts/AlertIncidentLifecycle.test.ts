@@ -398,14 +398,14 @@ describe("AlertFlowsService.cancelRun lifecycle integration", () => {
 					makeNarrowLayer(testDb, {
 						lifecycleOverride: (real) => ({
 							...real,
-							flowResolveRun: (o, r, note) =>
+							flowResolveRun: (o, r, note, recovered) =>
 								failNextCleanup.value
 									? Effect.fail(
 											new AlertPersistenceError({
 												message: "simulated cleanup outage",
 											}),
 										)
-									: real.flowResolveRun(o, r, note),
+									: real.flowResolveRun(o, r, note, recovered),
 						}),
 					}),
 				),

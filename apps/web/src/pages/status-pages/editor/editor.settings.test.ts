@@ -3,7 +3,7 @@
 import { Locator } from "effect/ui/testing"
 
 import { TrackColorPicker } from "@maple/views/kit/ColorPicker"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { statusPage } from "../model/shared/test-pages"
 import { RotateEditorToken } from "./commands-writes"
@@ -45,6 +45,19 @@ describe("settings", () => {
 						BASIC,
 					)
 					off.expect(role("textbox", { name: "Incident title" })).toBeAbsent()
+					// A problem that holds Save back stays in sight.
+					const tooLong = yield* drawn(
+						entered(BASIC)
+							.send(
+								Msg.ChangedSetting({
+									field: "autoIncidentTitle",
+									value: Str.repeat(121)("a"),
+								}),
+							)
+							.send(Msg.ChangedSetting({ field: "autoIncidents", value: "off" })).model,
+						BASIC,
+					)
+					tooLong.expect(role("textbox", { name: "Incident title" })).toExist()
 					const on = yield* drawn(entered(BASIC).model, BASIC)
 					on.expect(role("textbox", { name: "Incident title" })).toExist()
 				}),

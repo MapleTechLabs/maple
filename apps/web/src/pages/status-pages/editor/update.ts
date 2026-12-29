@@ -99,7 +99,11 @@ const readHandlers = {
 } satisfies Partial<EditorHandlers>
 
 const componentHandlers = {
-	ChangedComponentField: ($, { field, value }) => stepWith($, (c) => C.changeComponent(c, field, value)),
+	ChangedComponentField: ($, { field, value }) =>
+		stepWith($, (c) => {
+			const changed = C.changeComponent(c, field, value)
+			return field === "monitorId" ? schedulePreview({ ...c, model: changed.model }) : changed
+		}),
 	ToggledComponentUptime: ($) => stepWith($, C.toggleComponentUptime),
 	SearchedGroup: ($, { query }) => $.evolve({ groupQuery: query }),
 	PickedGroup: ($, { group }) => stepWith($, (c) => C.pickGroup(c, group)),

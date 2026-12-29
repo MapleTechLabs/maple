@@ -199,11 +199,7 @@ const pageWith = (page: V2StatusPage, applied: StatusPageConfig): V2StatusPage =
 		terms_url: config.terms_url,
 		show_powered_by: config.show_powered_by,
 		auto_incidents: config.auto_incidents,
-		// An apply that leaves the template out keeps the page's.
-		auto_incident_template:
-			applied.auto_incident_template === undefined
-				? page.auto_incident_template
-				: config.auto_incident_template,
+		auto_incident_template: config.auto_incident_template,
 		theme: config.theme,
 	}
 }
