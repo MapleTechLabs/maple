@@ -1,5 +1,5 @@
 import { probesLayer as connectProbes } from "@maple-dev/probes/probe-effect"
-import { Config, Effect, Layer, Option, Redacted } from "effect"
+import { Config, Effect, Layer, Option, Predicate, Redacted } from "effect"
 
 const probesConfig = Config.all({
 	apiKey: Config.option(Config.Redacted("MAPLE_PROBE_SDK_KEY")),
@@ -20,6 +20,8 @@ export const probesLayer = Layer.unwrap(
 			apiKey: Option.getOrUndefined(Option.map(apiKey, Redacted.value)),
 			service: "scraper",
 			environment,
+			// Monitors belong to customers: never let text such as a URL into a trace.
+			allowValue: ({ value }) => Predicate.isNumber(value),
 		}),
 	),
 )
