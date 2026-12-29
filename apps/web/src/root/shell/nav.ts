@@ -386,6 +386,16 @@ const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 		items: [servicesItem, infrastructureItem, costItem],
 	},
 	{
+		id: "analyze",
+		label: "Analyze",
+		items: [
+			exploreItem,
+			{ title: "Web analytics", href: "/analytics", icon: "ChartBarHorizontalIcon" },
+			{ title: "Users", href: "/users", icon: "UsersIcon" },
+			{ title: "Dashboards", href: "/dashboards", icon: "GridSquareCirclePlusIcon" },
+		],
+	},
+	{
 		id: "triage",
 		label: "Triage",
 		items: [
@@ -395,16 +405,6 @@ const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 			...(flags.security
 				? [{ title: "Security", href: "/security", icon: "ShieldCheckIcon", badge: "Beta" } as const]
 				: []),
-		],
-	},
-	{
-		id: "analyze",
-		label: "Analyze",
-		items: [
-			exploreItem,
-			{ title: "Web analytics", href: "/analytics", icon: "ChartBarHorizontalIcon" },
-			{ title: "Users", href: "/users", icon: "UsersIcon" },
-			{ title: "Dashboards", href: "/dashboards", icon: "GridSquareCirclePlusIcon" },
 		],
 	},
 	{
