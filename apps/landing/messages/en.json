@@ -1717,7 +1717,6 @@
 	"ios_shot_incident_alt": "An incident on the iPhone app: what the rule saw and what changed on the service",
 	"ios_shot_trace_alt": "A trace on the iPhone app, drawn as a waterfall",
 	"footer_ios_app": "iPhone app",
-	"hero_demo": "Follow a failed request",
 	"agent_setup_help": "Paste into your coding agent to instrument your services. Without an ingest key it sends a test only. Add your key and verify a real request.",
 	"agent_setup_link": "Get a key and verify setup →",
 	"feat_plan_uptime_rate": "$0.50 per additional monitor per month on Startup.",
