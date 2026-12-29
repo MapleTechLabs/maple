@@ -109,6 +109,7 @@ const BUILDER_SEED_BASE: BuilderModel = {
 	isSlugEdited: false,
 	isNameTouched: false,
 	rows: [],
+	seededRows: [],
 	nextKey: 1,
 	openKey: null,
 	groupQuery: "",

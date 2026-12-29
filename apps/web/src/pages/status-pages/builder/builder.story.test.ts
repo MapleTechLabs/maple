@@ -131,3 +131,18 @@ it("status page builder: leaving asks once the page has a name", () => {
 	expect.soft(s.subscriptions).toContain("blocking:false")
 	expect.soft(named(s).subscriptions).toContain("blocking:true")
 })
+
+it("status page builder: leaving asks about component and look edits before there is a name", () => {
+	const key = monitorKey(httpMonitor().id)
+	const opened = entered([httpMonitor()]).send(Msg.ClickedRow({ key }))
+	expect.soft(opened.subscriptions).toContain("blocking:false")
+	expect
+		.soft(opened.send(Msg.ChangedRowField({ field: "name", value: "Checkout" })).subscriptions)
+		.toContain("blocking:true")
+	expect
+		.soft(entered([httpMonitor()]).send(Msg.PickedAppearance({ appearance: "dark" })).subscriptions)
+		.toContain("blocking:true")
+	expect
+		.soft(entered([httpMonitor()]).send(Msg.PickedPreviewScheme({ scheme: "dark" })).subscriptions)
+		.toContain("blocking:false")
+})

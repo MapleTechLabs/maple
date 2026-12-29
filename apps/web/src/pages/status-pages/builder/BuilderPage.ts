@@ -15,7 +15,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { failureMessage } from "@maple/views/data/load-failure"
-import { Number as Num, Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Equal, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { denialReason } from "../../../kit/session-grants"
 import { groupIndexOf, groupOrder, moved, movedGroup } from "../model/shared/component-order"
@@ -144,9 +144,14 @@ const formInputs = (model: BuilderModel, props: BuilderProps, queries: Queries):
 	grants: grantsOf(props, queries.grants),
 })
 
-/** Something typed that a new visit would have to type again. */
+/** Something edited that a new visit would have to do again. */
 const isStarted = (model: BuilderModel): boolean =>
-	Str.trim(model.name) !== "" || model.customDomain !== "" || model.isSlugEdited
+	Str.trim(model.name) !== "" ||
+	model.customDomain !== "" ||
+	model.isSlugEdited ||
+	model.preset !== BUILDER_INITIAL.preset ||
+	model.appearance !== BUILDER_INITIAL.appearance ||
+	!Equal.equals(model.rows, model.seededRows)
 
 /** An edit: the preview is asked for again once the edits pause. */
 const bumped = (model: BuilderModel): BuilderModel => ({
@@ -226,7 +231,8 @@ const builderImpl = {
 		// The first monitors read fills the list; later reads (a retry, a create) leave the user's rows.
 		ChangedMonitors: ($) => {
 			if ($.model.isSeeded || !AsyncResult.isSuccess($.queries.monitors)) return $.model
-			const next = bumped({ ...$.model, isSeeded: true, rows: seedRows($.queries.monitors.value) })
+			const rows = seedRows($.queries.monitors.value)
+			const next = bumped({ ...$.model, isSeeded: true, rows, seededRows: rows })
 			return $.set(next).run(waitFor(next))
 		},
 		ClickedRetry: ($) => $.run(RetryBuilderMonitors.make({})),

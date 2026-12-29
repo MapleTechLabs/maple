@@ -53,6 +53,8 @@ export const BuilderModel = Schema.Struct({
 	isNameTouched: Schema.Boolean,
 	/** The page's components, in the order they were added or moved. */
 	rows: Schema.Array(DraftRow),
+	/** The rows the page filled in itself; any difference from them is the user's edit. */
+	seededRows: Schema.Array(DraftRow),
 	nextKey: Schema.Number,
 	/** The row opened in place, its fields under it. */
 	openKey: Schema.NullOr(Schema.String),
@@ -91,6 +93,7 @@ export const BUILDER_INITIAL: BuilderModel = {
 	isSlugEdited: false,
 	isNameTouched: false,
 	rows: [],
+	seededRows: [],
 	nextKey: 1,
 	openKey: null,
 	groupQuery: "",
