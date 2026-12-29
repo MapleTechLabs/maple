@@ -485,7 +485,7 @@ export const makeAlertFlowActions = (options: {
 		note: string,
 		recovered: boolean,
 	) {
-		yield* closeIncident(orgId, incidentId, { actor: null, note }).pipe(
+		yield* closeIncident(orgId, incidentId, { actor: null, note, recovered }).pipe(
 			Effect.asVoid,
 			Effect.catchTags({
 				"@maple/http/errors/AlertIncidentResolvedError": () => Effect.void,

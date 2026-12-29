@@ -59,9 +59,13 @@ const decodeMonitorId = Schema.decodeUnknownOption(UptimeMonitorId)
 const decodeStatus = Schema.decodeUnknownOption(StatusPageComponentStatus)
 
 /** The component as its open form has it, so previews follow every keystroke. */
-export const asEdited = (c: Ctx, component: V2StatusPageComponent): V2StatusPageComponent => {
+export const asEdited = (c: Ctx, component: V2StatusPageComponent): V2StatusPageComponent =>
+	c.model.panel?._tag === "Component" ? withForm(c, component) : component
+
+/** The component with its form's edits, also those a tab switch left behind a closed panel. */
+export const withForm = (c: Ctx, component: V2StatusPageComponent): V2StatusPageComponent => {
 	const form = c.model.componentForm
-	if (c.model.panel?._tag !== "Component" || form.editingId !== component.id) return component
+	if (form.editingId !== component.id) return component
 	return {
 		...component,
 		name: Str.trim(form.name) === "" ? component.name : Str.trim(form.name),

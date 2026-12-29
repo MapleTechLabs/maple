@@ -131,6 +131,8 @@ const checkIncidentResolution = (runtime: WorkflowRuntimeContext) =>
 		const endedNote = Option.flatMap(triggerEnded, (exit) =>
 			Exit.isSuccess(exit) ? Option.fromNullishOr(exit.value.note) : Option.none(),
 		)
+		// An episode dropped by a flow edit ends without the deferred: nothing was seen to recover.
+		const recovered = Option.isSome(triggerEnded) && Option.isNone(endedNote)
 		const resolveNote = Option.getOrElse(
 			endedNote,
 			() =>
@@ -156,7 +158,7 @@ const checkIncidentResolution = (runtime: WorkflowRuntimeContext) =>
 							payload.orgId,
 							payload.runId,
 							resolveNote,
-							Option.isNone(endedNote),
+							recovered,
 						),
 					})
 					autoResolvedInTick = true

@@ -311,34 +311,6 @@ const attachFlowComponent = (
 		return "attached" as const
 	})
 
-/** Posts the automatic update on each incident and republishes its page. */
-const announce = (
-	db: MapleDb,
-	orgId: OrgId,
-	incidents: ReadonlyArray<{ readonly id: StatusPageIncidentId; readonly pageId: StatusPageId }>,
-	at: number,
-	update: { readonly status: "resolved" | "monitoring"; readonly body: string },
-) =>
-	Effect.forEach(
-		incidents,
-		(incident) =>
-			db
-				.run(
-					PG.insertInto(StatusPageIncidentUpdates).values({
-						id: StatusPageIncidentUpdateId.make(randomUUID()),
-						orgId,
-						incidentId: incident.id,
-						...update,
-						source: "auto",
-						createdBy: null,
-						overlayEntryId: null,
-						createdAt: at,
-					}),
-				)
-				.pipe(Effect.andThen(bumpPage(db, orgId, incident.pageId))),
-		{ discard: true },
-	)
-
 /**
  * Ends the automatic side of these locked, open incidents. One only Maple posted to is resolved; one a
  * person posted to is theirs to close: it is unlinked, and moves to Monitoring when checks recovered.
@@ -352,60 +324,74 @@ const settleIncidents = (
 ) =>
 	Effect.gen(function* () {
 		if (open.length === 0) return 0
-		const posted = yield* db.run(
+		const updates = yield* db.run(
 			PG.from(StatusPageIncidentUpdates)
-				.select(($) => ({ incidentId: $.incidentId, createdAt: $.createdAt }))
+				.select(($) => ({ incidentId: $.incidentId, source: $.source, createdAt: $.createdAt }))
 				.where(($) => [
 					$.orgId.eq(orgId),
 					PG.inList(
 						$.incidentId,
 						Arr.map(open, (incident) => incident.id),
 					),
-					$.source.neq("auto"),
 				]),
 		)
-		const hasPerson = (incident: { readonly id: StatusPageIncidentId }) =>
-			Arr.some(posted, (update) => update.incidentId === incident.id)
-		const handled = Arr.filter(open, hasPerson)
-		const untouched = Arr.filter(open, (incident) => !hasPerson(incident))
-		// `at` is when the tick began: Maple's update still follows one a person posted since.
-		const handledAt = Arr.reduce(posted, at, (latest, update) =>
-			Num.max(latest, Num.increment(update.createdAt)),
-		)
-		const set = (
-			ids: ReadonlyArray<StatusPageIncidentId>,
-			updatedAt: number,
-			values: {
-				readonly status?: "resolved" | "monitoring"
-				readonly resolvedAt?: number
-				readonly alertIncidentId?: null
+		yield* Effect.forEach(
+			open,
+			(incident) => {
+				const posted = Arr.filter(updates, (update) => update.incidentId === incident.id)
+				// `at` is when the tick began: this still follows an update posted since.
+				const settledAt = Arr.reduce(posted, at, (latest, update) =>
+					Num.max(latest, Num.increment(update.createdAt)),
+				)
+				return settleIncident(db, orgId, incident, {
+					at: settledAt,
+					recovered,
+					isHandled: Arr.some(posted, (update) => update.source !== "auto"),
+				})
 			},
-		) =>
-			ids.length === 0
-				? Effect.void
-				: db.run(
-						PG.update(StatusPageIncidents)
-							.set({ ...values, updatedAt })
-							.where(($) => [$.orgId.eq(orgId), PG.inList($.id, ids)]),
-					)
-		const idsOf = (incidents: typeof open) => Arr.map(incidents, (incident) => incident.id)
-		yield* set(idsOf(untouched), at, { status: "resolved", resolvedAt: at })
-		yield* announce(db, orgId, untouched, at, {
-			status: "resolved",
-			body: recovered
-				? "Automated checks are passing again. This incident has been resolved."
-				: "This incident has been resolved.",
-		})
-		yield* set(idsOf(handled), handledAt, {
-			alertIncidentId: null,
-			...(recovered ? { status: "monitoring" as const } : undefined),
-		})
-		if (recovered)
-			yield* announce(db, orgId, handled, handledAt, {
-				status: "monitoring",
-				body: "Automated checks are passing again. We are monitoring the result.",
-			})
+			{ discard: true },
+		)
 		return open.length
+	})
+
+const settleIncident = (
+	db: MapleDb,
+	orgId: OrgId,
+	incident: { readonly id: StatusPageIncidentId; readonly pageId: StatusPageId },
+	{
+		at,
+		recovered,
+		isHandled,
+	}: { readonly at: number; readonly recovered: boolean; readonly isHandled: boolean },
+) =>
+	Effect.gen(function* () {
+		const status = isHandled ? ("monitoring" as const) : ("resolved" as const)
+		const isAnnounced = recovered || !isHandled
+		yield* db.run(
+			PG.update(StatusPageIncidents)
+				.set({
+					...(isAnnounced ? { status } : undefined),
+					...(isHandled ? { alertIncidentId: null } : { resolvedAt: at }),
+					updatedAt: at,
+				})
+				.where(($) => [$.orgId.eq(orgId), $.id.eq(incident.id)]),
+		)
+		if (!isAnnounced) return
+		const outcome = isHandled ? "We are monitoring the result." : "This incident has been resolved."
+		yield* db.run(
+			PG.insertInto(StatusPageIncidentUpdates).values({
+				id: StatusPageIncidentUpdateId.make(randomUUID()),
+				orgId,
+				incidentId: incident.id,
+				status,
+				body: recovered ? `Automated checks are passing again. ${outcome}` : outcome,
+				source: "auto",
+				createdBy: null,
+				overlayEntryId: null,
+				createdAt: at,
+			}),
+		)
+		yield* bumpPage(db, orgId, incident.pageId)
 	})
 
 /** Settles the open status page incidents this alert incident opened; run inside a transaction. */

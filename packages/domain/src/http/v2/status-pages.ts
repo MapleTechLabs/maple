@@ -766,7 +766,8 @@ export const StatusPagePreviewParams = Schema.Struct({
 		examples: ["acme-status"],
 	}),
 	components: Schema.Array(StatusPageConfigComponent)
-		.check(Schema.isMaxLength(MAX_STATUS_PAGE_COMPONENTS))
+		// One more than a page holds: the editor asks for its open component on two monitors.
+		.check(Schema.isMaxLength(Num.increment(MAX_STATUS_PAGE_COMPONENTS)))
 		.annotate({
 			description: `Every component, in display order (at most ${MAX_STATUS_PAGE_COMPONENTS}). Listed with an \`id\`, its bars are the ones the page would show once saved.`,
 		}),

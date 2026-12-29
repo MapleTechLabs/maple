@@ -3,6 +3,7 @@
  * Its breach episodes (planned by the rule's own hysteresis) start flow runs instead, and the
  * runner (`AlertFlowRunner`) takes it from there. Writes only rows, so the tick stays independent of it.
  */
+import { RULE_CHANGED_RESOLVE_DETAIL } from "@maple/backend-notifications/delivery/resolution-notes"
 import { signalNodesForRule, startTokens, type FlowRunContext } from "@maple/alerting-core/flows"
 import type { AlertFlowGraph, AlertFlowMode } from "@maple/domain/alert-flows"
 import type { AlertFlowId, AlertFlowRunId, AlertRuleId, AlertSeverity, OrgId } from "@maple/domain/http"
@@ -355,7 +356,7 @@ export const closeSignalEpisodes = (
 					orgId,
 					runIds: Arr.map(woken, (row) => row.id),
 					deferred: TriggerEndedDeferred,
-					exit: Exit.succeed({ endedAtMs: nowMs }),
+					exit: Exit.succeed({ endedAtMs: nowMs, note: RULE_CHANGED_RESOLVE_DETAIL }),
 					nowMs,
 				})
 			})
