@@ -62,6 +62,7 @@ import {
 	forgetCertificate,
 	keepCertificate,
 	probedReplacedTarget,
+	probeRevision,
 	selectCheckStates,
 	selectMonitors,
 	toCheckDetail,
@@ -143,7 +144,7 @@ export interface UptimeProbeTargetRow {
 	readonly serviceName: string | null
 	readonly intervalSeconds: number
 	readonly config: UptimeProbeConfig
-	/** When the settings last changed; reports echo it (see `probedReplacedTarget`). */
+	/** Names the settings to probe; reports echo it (see `probedReplacedTarget`). */
 	readonly revision: number
 }
 
@@ -654,7 +655,7 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 								headersCiphertext: $.headersCiphertext,
 								headersIv: $.headersIv,
 								headersTag: $.headersTag,
-								updatedAt: $.updatedAt,
+								revision: probeRevision($),
 							}))
 							.where(($) => [
 								$.enabled.eq(true),
@@ -691,7 +692,7 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 											serviceName: row.serviceName,
 											intervalSeconds: row.intervalSeconds,
 											config,
-											revision: row.updatedAt,
+											revision: row.revision,
 										},
 									],
 						),
@@ -753,7 +754,7 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 								group,
 								(report) =>
 									report.checkedAt > after &&
-									!probedReplacedTarget(report, row.configUpdatedAt),
+									!probedReplacedTarget(report, row.targetRevision),
 							),
 							Order.mapInput(Order.Number, (report: UptimeCheckReport) => report.checkedAt),
 						)

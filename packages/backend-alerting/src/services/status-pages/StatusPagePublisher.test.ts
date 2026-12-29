@@ -97,7 +97,7 @@ describe("StatusPagePublisher.publish", () => {
 		),
 	)
 
-	it.effect("clears the hash when its lease was taken over, so the next publish rewrites", () =>
+	it.effect("marks a newer publish's lease stale, so the page is rewritten after it", () =>
 		Effect.gen(function* () {
 			{
 				const pageId = newPageId()
@@ -117,7 +117,9 @@ describe("StatusPagePublisher.publish", () => {
 							race.armed = true
 							yield* publisher.publish(pageId)
 							const row = yield* readPage(testDb, pageId)
-							assert.isNull(row?.published_hash)
+							// Still held, so no third publish starts beside the newer one.
+							assert.strictEqual(row?.published_hash, "publishing:9999999999999:other:stale")
+							assert.isTrue((yield* publisher.publish(pageId)).queued)
 							// Behind its revision, so the next sweep publishes it again.
 							assert.strictEqual(row?.published_revision, "3")
 						}),
@@ -259,6 +261,52 @@ describe("StatusPagePublisher concurrent publishes", () => {
 		)
 	})
 
+	it.effect("rewrites the page after a newer publish that an older one wrote over", () => {
+		const older = makeHook()
+		const newer = makeHook()
+		return withPublisher(
+			({ testDb, store, publisher }) =>
+				Effect.gen(function* () {
+					const pageId = newPageId()
+					yield* seedPage(testDb, {
+						id: pageId,
+						slug: "acme-overlap",
+						visibility: "public",
+						passwordHash: PASSWORD_HASH,
+					})
+					const started = yield* Deferred.make<void>()
+					const release = yield* Deferred.make<void>()
+					const running = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>()
+					newer.hook.next = Deferred.succeed(started, undefined).pipe(
+						Effect.andThen(Deferred.await(release)),
+					)
+					older.hook.next = Effect.gen(function* () {
+						yield* change(testDb, pageId, "password")
+						yield* expireLease(testDb, pageId)
+						yield* Deferred.succeed(running, yield* Effect.forkDetach(publisher.publish(pageId)))
+						yield* Deferred.await(started)
+					}).pipe(Effect.orDie)
+					yield* publisher.publish(pageId)
+					assert.isTrue((yield* publisher.publish(pageId)).queued)
+					yield* Deferred.succeed(release, undefined)
+					yield* Fiber.join(yield* Deferred.await(running))
+					assert.isNull((yield* readPage(testDb, pageId))?.published_hash)
+					const swept = yield* publisher.sweep(NOW + 60_000)
+					assert.deepStrictEqual([swept.written, swept.queued], [1, 0])
+					assert.strictEqual(yield* edgePassword(store, pageId), PASSWORD_HASH)
+				}),
+			(api) => ({
+				...api,
+				// The older write is held first, then the newer one's.
+				putSnapshot: (id, json) =>
+					Effect.andThen(
+						Effect.suspend(() => (older.hook.next === Effect.void ? newer.run : older.run)),
+						api.putSnapshot(id, json),
+					),
+			}),
+		)
+	})
+
 	it.effect.each([{ takenOver: false }, { takenOver: true }])(
 		"publishes a page reopened during its unpublish (lease taken over: $takenOver)",
 		({ takenOver }) => {
@@ -320,8 +368,11 @@ describe("StatusPagePublisher concurrent publishes", () => {
 					assert.isTrue(Exit.isFailure(yield* Fiber.join(hung)))
 
 					// The cut-off write may still land, so nobody else writes before the lease is over.
-					assert.isTrue((yield* publisher.publish(pageId)).queued)
+					// A worker whose clock runs ahead waits too: the database's clock decides.
 					yield* TestClock.adjust(PUBLISH_LEASE_MS)
+					const early = yield* publisher.sweep(NOW + PUBLISH_LEASE_MS)
+					assert.deepStrictEqual([early.queued, early.unchanged], [1, 0])
+					yield* expireLease(testDb, pageId)
 					assert.strictEqual((yield* publisher.sweep(NOW + PUBLISH_LEASE_MS + 60_000)).written, 1)
 					assert.isTrue((yield* store.contents).kv.has(StatusPageKeys.snapshot(pageId)))
 				}),

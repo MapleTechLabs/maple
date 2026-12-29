@@ -322,6 +322,19 @@ describe("UptimeMonitorsService", () => {
 		}).pipe(Effect.provide(makeLayer(freshDb()))),
 	)
 
+	it.effect("counts a check in flight while the monitor is renamed", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(10_000)
+			const service = yield* UptimeMonitorsService
+			const monitor = yield* createHttp("API", { failuresToDown: 1 })
+			const inFlight = yield* current(monitor.id, 11_000, false)
+			yield* TestClock.setTime(12_000)
+			yield* service.update(ORG, monitor.id, { name: "Public API", updatedBy: USER })
+			assert.strictEqual(yield* service.recordChecks([inFlight]), 1)
+			assert.strictEqual((yield* service.get(ORG, monitor.id)).state.status, "down")
+		}).pipe(Effect.provide(makeLayer(freshDb()))),
+	)
+
 	it.effect("goes down after failures_to_down failures in a row and recovers on a success", () =>
 		Effect.gen(function* () {
 			{

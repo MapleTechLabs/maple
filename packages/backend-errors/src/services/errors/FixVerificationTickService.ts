@@ -107,10 +107,9 @@ export const verdictFromInvestigationStatus = (
 
 export interface FixVerificationTickServiceApi {
 	/**
-	 * Single-verification step for the Effect Cluster `FixVerificationWorkflow`.
-	 * Never fails: a database problem is logged and the row looked at again a minute later.
-	 * Returns the next epoch ms to wake (when still waiting, deferred, running an investigation, or
-	 * re-armed for another attempt) or `null` once the verification is terminal.
+	 * One step of `FixVerificationWorkflow`: the next epoch ms to wake, or `null` once the
+	 * verification is terminal. Never fails: a database problem is logged and the row looked at again
+	 * a minute later.
 	 */
 	readonly verifyOne: (
 		orgId: OrgId,
@@ -386,10 +385,9 @@ const make: Effect.Effect<
 				}
 			}
 
-			// If admission never claimed the row (e.g. `daily_cap`), keep the `waiting` CAS so a
-			// concurrent refutation wins; if admission committed `running` + `investigationId` and
-			// `startTurn` then failed, target that claimed row (and if this write fails,
-			// the next wake still recovers it from the failed investigation).
+			// A row admission never claimed (e.g. `daily_cap`) keeps the `waiting` CAS, so a concurrent
+			// refutation wins. One it claimed before `startTurn` failed is targeted as claimed; if this
+			// write fails, the next wake recovers it from the failed investigation.
 			const fallbackRow: ErrorIssueVerificationRow =
 				enqueued.investigationId === undefined
 					? row

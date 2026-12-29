@@ -200,9 +200,17 @@ export const endEscalationRunsAbove = (
 				.pipe(Effect.asVoid)
 
 /**
+ * Whether a run of `runSeverity` was started by a tier above the incident's (two tiers exist). Only
+ * for a rule's own incident: a flow's Page node sets its severity apart from the incident's.
+ */
+export const isTierAbove = (
+	runSeverity: string | null,
+	incident: { readonly severity: string; readonly flowId: string | null },
+): boolean => runSeverity === "critical" && incident.severity === "warning" && incident.flowId === null
+
+/**
  * The runs a de-escalation stopped, those a tier above the incident's started. Their status cannot
  * tell: a chain past its last step is already exhausted. `sharesChain`: a lower tier ran it too.
- * Only for a rule's own incident: a flow's Page node sets its severity apart from the incident's.
  */
 export const selectRunsAbove = (
 	db: MapleDb,
@@ -214,11 +222,7 @@ export const selectRunsAbove = (
 	}>,
 ) =>
 	Effect.gen(function* () {
-		// Two tiers: only a warning incident has a tier above it.
-		const warnings = Arr.filter(
-			incidents,
-			(incident) => incident.severity === "warning" && incident.flowId === null,
-		)
+		const warnings = Arr.filter(incidents, (incident) => isTierAbove("critical", incident))
 		if (!Arr.isReadonlyArrayNonEmpty(warnings)) return []
 		const runs = yield* db.run(
 			PG.from(AlertEscalationRuns)

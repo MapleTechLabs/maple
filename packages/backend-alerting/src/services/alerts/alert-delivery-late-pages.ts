@@ -437,9 +437,8 @@ export const makeLatePageOps = (options: {
 	})
 
 	/**
-	 * The pages among `rows` that must no longer go out, with why: a trigger or reminder whose
-	 * incident resolved (or is gone), and an escalation step whose incident was acknowledged or
-	 * dropped below the tier that started its chain.
+	 * The pages among `rows` that must no longer go out, with why: the incident resolved or is gone,
+	 * or an escalation step's was acknowledged or dropped below the tier that started its chain.
 	 * Read now, not from the claim batch, which can be a drain old.
 	 */
 	const stalePages = Effect.fn("AlertsService.stalePages")(function* (

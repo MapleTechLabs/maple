@@ -32,6 +32,7 @@ import {
 	isPublishLeaseHeld,
 	PUBLISH_LEASE_MS,
 	PUBLISH_LEASE_PREFIX,
+	PUBLISH_LEASE_STALE_SUFFIX,
 	PUBLISH_TIMEOUT_MS,
 } from "./publish-lease"
 import { StatusPageSnapshotBuilder } from "./StatusPageSnapshotBuilder"
@@ -58,6 +59,8 @@ export interface StatusPageSweepResult {
 	readonly due: number
 	readonly written: number
 	readonly unchanged: number
+	/** Left for the next sweep: another publish owned the page. */
+	readonly queued: number
 	readonly failed: number
 	/** Edge cleanups done (their rows deleted) and ones left for the next sweep. */
 	readonly cleaned: number
@@ -95,6 +98,8 @@ export const sha256Hex = (text: string) =>
 	Effect.promise(() => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).pipe(
 		Effect.map(toHex),
 	)
+
+const DB_NOW_MS = PG.sql(PG.float8)`floor(extract(epoch from clock_timestamp()) * 1000)::float8`
 
 const toDbError = makePersistenceErrorMapper(StatusPagePublishDbError, "Status page publish write failed")
 
@@ -134,15 +139,25 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 			const dbExecute = makeDbExecute(database, "StatusPagePublisher", toDbError)
 
 			/**
-			 * Leaves the page due with no hash, whoever holds its lease: the next publish rewrites the
-			 * edge even for the same content. Answers false when the page is gone.
+			 * Leaves the page due with no hash, so the next publish rewrites the edge. A newer publish still
+			 * running keeps its lease, marked stale: it requeues in turn. False when the page is gone.
 			 */
-			const requeue = (pageId: StatusPageId, nowMs: number, lastPublishError: string | null) =>
+			const requeue = (
+				pageId: StatusPageId,
+				lease: string,
+				nowMs: number,
+				lastPublishError: string | null,
+			) =>
 				dbExecute((db) =>
 					db.run(
 						PG.update(StatusPages)
 							.set(($) => ({
-								publishedHash: null,
+								publishedHash: PG.sql(PG.nullable(PG.text))`case
+									when starts_with(${$.publishedHash}, ${lease}) then null
+									when starts_with(${$.publishedHash}, ${PUBLISH_LEASE_PREFIX}) then
+										case when split_part(${$.publishedHash}, ':', 2)::float8 > ${DB_NOW_MS}
+											then ${$.publishedHash} || ${PUBLISH_LEASE_STALE_SUFFIX}::text end
+								end`,
 								publishedRevision: PG.least($.publishedRevision, $.revision.add(-1)),
 								publishAttemptedAt: nowMs,
 								lastPublishError,
@@ -163,6 +178,8 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 								draft: $.draft,
 								visibility: $.visibility,
 								slug: $.slug,
+								// Leases are dated and judged by this one clock, whatever each worker's says.
+								dbNowMs: DB_NOW_MS,
 							}))
 							.where(($) => [$.id.eq(pageId)])
 							.limit(1),
@@ -213,7 +230,7 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 					const address = yield* statusPageAddress(current.orgId, current.slug)
 					yield* unpublish(pageId, address)
 					// No hash: made public again, the page is written even if nothing else changed.
-					if (!(yield* finish(null))) yield* requeue(pageId, nowMs, null)
+					if (!(yield* finish(null))) yield* requeue(pageId, lease, nowMs, null)
 					return { pageId, revision: current.revision, written: false }
 				}
 				const snapshot = yield* builder.build(pageId, nowMs)
@@ -248,7 +265,7 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 					)
 					if (slugTo !== pageId || hostTo !== pageId) yield* store.putRoutes(pageId, routes)
 				}
-				if (!(yield* finish(hash)) && !(yield* requeue(pageId, nowMs, null))) {
+				if (!(yield* finish(hash)) && !(yield* requeue(pageId, lease, nowMs, null))) {
 					// Deleted mid-publish, maybe after its cleanup drained: take back what we wrote.
 					if (written)
 						yield* cleanEdgeSnapshot({
@@ -268,19 +285,19 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 					yield* Effect.annotateCurrentSpan({ "maple.status_page.id": pageId })
 					const page = yield* readPage(pageId)
 					if (Option.isNone(page)) return yield* pageGone(pageId)
-					const { draft, publishedHash, revision } = page.value
+					const { dbNowMs, draft, publishedHash, revision } = page.value
 					if (draft) {
 						yield* Effect.annotateCurrentSpan({ "maple.status_page.draft": true })
 						return { pageId, revision, written: false }
 					}
 					const nowMs = yield* Clock.currentTimeMillis
 					const lease = encodePublishLease(
-						Num.sum(nowMs, PUBLISH_LEASE_MS),
+						Num.sum(dbNowMs, PUBLISH_LEASE_MS),
 						SecureRandom.uuidV4Unsafe(),
 					)
 					// One publish at a time touches a page's edge copy: an older one finishing last would put
 					// back what a newer one hid. The lease replaces the hash it read, so one caller wins it.
-					const taken = isPublishLeaseHeld(publishedHash, nowMs)
+					const taken = isPublishLeaseHeld(publishedHash, dbNowMs)
 						? []
 						: yield* dbExecute((db) =>
 								db.run(
@@ -306,6 +323,7 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 								? Effect.void
 								: requeue(
 										pageId,
+										lease,
 										nowMs,
 										Option.getOrNull(
 											Option.map(
@@ -723,7 +741,11 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 					({ id }) =>
 						publish(id).pipe(
 							Effect.map((result) =>
-								result.written ? ("written" as const) : ("unchanged" as const),
+								result.queued === true
+									? ("queued" as const)
+									: result.written
+										? ("written" as const)
+										: ("unchanged" as const),
 							),
 							Effect.catch((error) =>
 								Effect.logWarning("Status page publish failed").pipe(
@@ -742,6 +764,7 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 					due: due.length,
 					written: Arr.filter(outcomes, (o) => o === "written").length,
 					unchanged: Arr.filter(outcomes, (o) => o === "unchanged").length,
+					queued: Arr.filter(outcomes, (o) => o === "queued").length,
 					failed: Arr.filter(outcomes, (o) => o === "failed").length,
 					...cleanups,
 				}
@@ -756,6 +779,7 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 				yield* Effect.annotateCurrentSpan({
 					"maple.status_page.due_count": result.due,
 					"maple.status_page.written_count": result.written,
+					"maple.status_page.queued_count": result.queued,
 					"maple.status_page.failed_count": result.failed,
 					"maple.status_page.cleaned_count": result.cleaned,
 				})
