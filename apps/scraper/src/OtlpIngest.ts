@@ -19,13 +19,9 @@ import { executeAttempt, isTransientStatus, TRANSIENT_RETRY } from "./retry"
 
 export interface OtlpIngestApi {
 	/**
-	 * Send an OTLP/JSON metrics export through the Maple ingest gateway with the
-	 * target org's public ingest key, so it is billed and warehouse-routed like
-	 * customer traffic. Exports over `SCRAPER_OTLP_MAX_DATA_POINTS` points or
-	 * `SCRAPER_OTLP_MAX_BODY_BYTES` go out in gzipped chunks; delivery stops at the
-	 * first rejected chunk, earlier ones stay delivered. Points the gateway leaves out of
-	 * a chunk it accepted fail the send once every chunk is out, and are never resent.
-	 * A 402 (billing limit) fails as `delivery_blocked`.
+	 * Sends metrics through the ingest gateway on the org's own key, in chunks, stopping at the first
+	 * one refused; a 402 (billing limit) fails as `delivery_blocked`. Points left out of an accepted
+	 * chunk fail the send once every chunk is out, and are never resent.
 	 */
 	readonly send: (ingestKey: string, request: OtlpExportRequest) => Effect.Effect<void, ScrapeError>
 }
