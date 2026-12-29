@@ -97,23 +97,23 @@ const pagingProvider = <Props extends { name: string }, Key extends string>(
 				configuration: configuration(item),
 			}))
 		const url = (output: Output) => `${path}/${output[key]}`
+		const read = Effect.fn(function* ({ output }: { output: Output | undefined }) {
+			if (!output) return undefined
+			return yield* api.get(url(output)).pipe(
+				Effect.flatMap(attributes),
+				Effect.catchTag(missing, () => Effect.undefined),
+			)
+		})
 		return {
-			stables: [key],
+			read,
+			// A deleted resource can acquire a new ID during an update. Leave
+			// dependent inputs unresolved until Alchemy has the actual ID.
 			reconcile: Effect.fn(function* ({ news, output }: { news: Props; output: Output | undefined }) {
 				const body = configuration(news)
-				if (!output) return yield* api.post(path, body).pipe(Effect.flatMap(attributes))
-				// A missing tracked ID must fail this update: dependents may already
-				// have resolved it as stable. Alchemy sync handles recreation.
-				const current = yield* api.get(url(output)).pipe(Effect.flatMap(attributes))
+				const current = yield* read({ output })
+				if (!current) return yield* api.post(path, body).pipe(Effect.flatMap(attributes))
 				if (deepEqual(body, current.configuration)) return current
-				return yield* api.patch(url(output), body).pipe(Effect.flatMap(attributes))
-			}),
-			read: Effect.fn(function* ({ output }: { output: Output | undefined }) {
-				if (!output) return undefined
-				return yield* api.get(url(output)).pipe(
-					Effect.flatMap(attributes),
-					Effect.catchTag(missing, () => Effect.undefined),
-				)
+				return yield* api.patch(url(current), body).pipe(Effect.flatMap(attributes))
 			}),
 			delete: Effect.fn(function* ({ output }: { output: Output }) {
 				yield* api.delete(url(output)).pipe(Effect.catchTag(missing, () => Effect.void))

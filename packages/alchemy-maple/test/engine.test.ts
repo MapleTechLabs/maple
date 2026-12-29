@@ -34,15 +34,18 @@ const makeHarness = () => {
 			0,
 			Option.getOrElse(Str.lastIndexOf("/")(path), () => -1),
 		)(path)
+	const missingTag = (path: string) => {
+		if (Str.startsWith("/v2/api_keys/")(path)) return MapleErrorTags.apiKeyNotFound
+		if (Str.startsWith("/v2/dashboards/")(path)) return MapleErrorTags.dashboardNotFound
+		if (Str.startsWith("/v2/alerts/rules/")(path)) return MapleErrorTags.alertRuleNotFound
+		if (Str.startsWith("/v2/alerts/oncall_schedules/")(path)) return MapleErrorTags.onCallScheduleNotFound
+		if (Str.startsWith("/v2/alerts/escalation_chains/")(path))
+			return MapleErrorTags.escalationChainNotFound
+		return MapleErrorTags.alertDestinationNotFound
+	}
 	const missing = (path: string) =>
 		makeMapleApiResponseError(404, {
-			_tag: Str.startsWith("/v2/api_keys/")(path)
-				? MapleErrorTags.apiKeyNotFound
-				: Str.startsWith("/v2/dashboards/")(path)
-					? MapleErrorTags.dashboardNotFound
-					: Str.startsWith("/v2/alerts/rules/")(path)
-						? MapleErrorTags.alertRuleNotFound
-						: MapleErrorTags.alertDestinationNotFound,
+			_tag: missingTag(path),
 			type: "not_found_error",
 			code: "resource_missing",
 			title: "Not found",
@@ -186,50 +189,51 @@ describe("Alchemy engine lifecycle", () => {
 		() => {
 			const h = makeHarness()
 			const stack = h.stack("paging")
-			const program = Effect.gen(function* () {
-				const schedule = yield* OnCallSchedule("primary", {
-					name: "Primary",
-					time_zone: "Europe/Stockholm",
-					layers: [
-						{
-							name: "Weeknights",
-							participants: ["user_ana", "user_ben"],
-							starts_at: "2026-01-05T17:00:00+01:00",
-							rotation: { kind: "custom", length_hours: 12 },
-							restrictions: [
-								{ weekdays: ["mon", "tue"], start_time: "17:00", end_time: "05:00" },
-							],
-						},
-					],
+			const program = (name: string) =>
+				Effect.gen(function* () {
+					const schedule = yield* OnCallSchedule("primary", {
+						name,
+						time_zone: "Europe/Stockholm",
+						layers: [
+							{
+								name: "Weeknights",
+								participants: ["user_ana", "user_ben"],
+								starts_at: "2026-01-05T17:00:00+01:00",
+								rotation: { kind: "custom", length_hours: 12 },
+								restrictions: [
+									{ weekdays: ["mon", "tue"], start_time: "17:00", end_time: "05:00" },
+								],
+							},
+						],
+					})
+					const chain = yield* EscalationChain("page", {
+						name: "Page primary",
+						steps: [
+							{
+								targets: [{ type: "schedule", schedule_id: schedule.scheduleId }],
+								wait_minutes: 5,
+							},
+						],
+					})
+					const rule = yield* AlertRule("errors", {
+						name: "Errors",
+						signal_type: "error_rate",
+						comparator: "gt",
+						window_minutes: 5,
+						thresholds: [
+							{
+								severity: "critical",
+								value: 0.05,
+								destination_ids: [],
+								escalation_chain_id: chain.chainId,
+							},
+						],
+					})
+					return { schedule: schedule.scheduleId, chain: chain.chainId, rule: rule.ruleId }
 				})
-				const chain = yield* EscalationChain("page", {
-					name: "Page primary",
-					steps: [
-						{
-							targets: [{ type: "schedule", schedule_id: schedule.scheduleId }],
-							wait_minutes: 5,
-						},
-					],
-				})
-				const rule = yield* AlertRule("errors", {
-					name: "Errors",
-					signal_type: "error_rate",
-					comparator: "gt",
-					window_minutes: 5,
-					thresholds: [
-						{
-							severity: "critical",
-							value: 0.05,
-							destination_ids: [],
-							escalation_chain_id: chain.chainId,
-						},
-					],
-				})
-				return { schedule: schedule.scheduleId, chain: chain.chainId, rule: rule.ruleId }
-			})
 			return h.run(
 				Effect.gen(function* () {
-					const ids = yield* stack.deploy(program)
+					const ids = yield* stack.deploy(program("Primary"))
 					const schedule = `/v2/alerts/oncall_schedules/${ids.schedule}`
 					const chain = `/v2/alerts/escalation_chains/${ids.chain}`
 					const rule = `/v2/alerts/rules/${ids.rule}`
@@ -240,7 +244,7 @@ describe("Alchemy engine lifecycle", () => {
 						{ escalation_chain_id: ids.chain },
 					])
 					h.calls.length = 0
-					yield* stack.deploy(program)
+					yield* stack.deploy(program("Primary"))
 					const original = h.documents.get(schedule)!
 					h.documents.set(schedule, {
 						...original,
@@ -255,11 +259,35 @@ describe("Alchemy engine lifecycle", () => {
 					expect(Arr.filter(h.calls, (call) => call.method === "PATCH")).toMatchObject([
 						{ path: schedule },
 					])
+					// An operator detaches the rule and removes both paging resources.
+					h.documents.set(rule, {
+						...h.documents.get(rule)!,
+						thresholds: [
+							{
+								severity: "critical",
+								value: 0.05,
+								destination_ids: ["dest_ops"],
+								escalation_chain_id: null,
+							},
+						],
+					})
+					h.documents.delete(chain)
+					h.documents.delete(schedule)
+					const next = yield* stack.deploy(program("Renamed"))
+					const newChain = `/v2/alerts/escalation_chains/${next.chain}`
+					const newSchedule = `/v2/alerts/oncall_schedules/${next.schedule}`
+					expect(h.documents.get(newSchedule)?.name).toBe("Renamed")
+					expect(h.documents.get(newChain)?.steps).toMatchObject([
+						{ targets: [{ schedule_id: next.schedule }] },
+					])
+					expect(h.documents.get(rule)?.thresholds).toMatchObject([
+						{ escalation_chain_id: next.chain },
+					])
 					yield* stack.destroy()
 					expect(Arr.filter(h.calls, (call) => call.method === "DELETE")).toMatchObject([
 						{ path: rule },
-						{ path: chain },
-						{ path: schedule },
+						{ path: newChain },
+						{ path: newSchedule },
 					])
 				}),
 			)
