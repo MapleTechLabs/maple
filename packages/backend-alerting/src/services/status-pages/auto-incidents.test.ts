@@ -345,6 +345,61 @@ describe("the automatic incident template", () => {
 		}).pipe(Effect.provide(testDb.layer))
 	})
 
+	it.effect("opens nothing for a monitor back up whose alert has not closed yet", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const pageId = newPageId()
+			const monitorId = SecureRandom.uuidV4Unsafe()
+			const ruleId = SecureRandom.uuidV4Unsafe()
+			yield* seedPage(testDb, { id: pageId, slug: "acme-up", autoIncidents: "publish" })
+			yield* seedMonitor(testDb, { id: monitorId, status: "up", alertRuleId: ruleId })
+			yield* seedComponent(testDb, {
+				id: SecureRandom.uuidV4Unsafe(),
+				pageId,
+				name: "API",
+				position: 0,
+				monitorId,
+			})
+			yield* seedAlertIncident(testDb, {
+				id: SecureRandom.uuidV4Unsafe(),
+				status: "open",
+				ruleId,
+				firstTriggeredAt: NOW,
+			})
+			const database = yield* Database
+			assert.strictEqual(
+				yield* database.execute((db) => repairMissingAutoIncidents(db, NOW + MINUTE_MS)),
+				0,
+			)
+		}).pipe(Effect.provide(testDb.layer))
+	})
+
+	it.effect("leaves an alert that just resolved to its own hook before settling it", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const pageId = newPageId()
+			const alertIncidentId = Schema.decodeSync(AlertIncidentId)(SecureRandom.uuidV4Unsafe())
+			yield* seedPage(testDb, { id: pageId, slug: "acme-grace" })
+			yield* seedAlertIncident(testDb, {
+				id: alertIncidentId,
+				status: "resolved",
+				firstTriggeredAt: NOW,
+			})
+			yield* seedIncident(testDb, {
+				id: StatusPageIncidentId.make(SecureRandom.uuidV4Unsafe()),
+				pageId,
+				title: "API is down",
+				status: "investigating",
+				startedAt: NOW,
+				alertIncidentId,
+			})
+			const database = yield* Database
+			const repair = (at: number) => database.execute((db) => repairOrphanedAutoIncidents(db, at))
+			assert.strictEqual(yield* repair(NOW + MINUTE_MS), 0)
+			assert.strictEqual(yield* repair(NOW + 2 * MINUTE_MS), 1)
+		}).pipe(Effect.provide(testDb.layer))
+	})
+
 	it.effect("opens nothing for an outage shorter than the delay", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {

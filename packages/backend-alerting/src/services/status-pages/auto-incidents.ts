@@ -429,7 +429,7 @@ const AUTO_INCIDENT_OPEN_WINDOW_MS = Num.multiply(
 
 /**
  * Opens page incidents whose delay has passed or that the open hook missed, for critical alerts only:
- * an expiring certificate is not an outage. One a page already opened and someone deleted stays gone.
+ * an expiring certificate is not an outage, nor is an alert whose monitor is back up. One a page already opened and someone deleted stays gone.
  */
 export const repairMissingAutoIncidents = (db: MapleDb, at: number) =>
 	Effect.gen(function* () {
@@ -447,6 +447,7 @@ export const repairMissingAutoIncidents = (db: MapleDb, at: number) =>
 				FROM pages p
 				JOIN status_page_components c ON c.page_id = p.id AND c.org_id = p.org_id
 				JOIN uptime_monitors m ON m.id = c.monitor_id AND m.org_id = p.org_id
+				JOIN uptime_monitor_states s ON s.monitor_id = m.id AND s.status = 'down'
 				JOIN alert_incidents a ON a.org_id = m.org_id AND a.rule_id = m.alert_rule_id
 				LEFT JOIN status_page_auto_incident_openings o ON o.page_id = p.id AND o.alert_incident_id = a.id
 				LEFT JOIN status_page_incidents i ON i.alert_incident_id = a.id AND i.page_id = p.id
@@ -466,8 +467,14 @@ export const repairMissingAutoIncidents = (db: MapleDb, at: number) =>
 				Effect.gen(function* () {
 					// Locked until the page incidents commit, so a recovery landing meanwhile settles them.
 					const live = yield* db.query(
-						Orm.sql`SELECT id FROM alert_incidents
-							WHERE org_id = ${row.org_id} AND id = ${row.id} AND status <> 'resolved' FOR SHARE`,
+						Orm.sql`SELECT a.id FROM alert_incidents a
+							WHERE a.org_id = ${row.org_id} AND a.id = ${row.id} AND a.status <> 'resolved'
+								AND EXISTS (
+									SELECT 1 FROM uptime_monitors m
+									JOIN uptime_monitor_states s ON s.monitor_id = m.id AND s.status = 'down'
+									WHERE m.org_id = a.org_id AND m.alert_rule_id = a.rule_id
+								)
+							FOR SHARE OF a`,
 						LiveAlertRow,
 					)
 					if (live.length === 0) return 0
@@ -487,6 +494,9 @@ export const repairMissingAutoIncidents = (db: MapleDb, at: number) =>
 /** Auto incidents one repair pass resolves at most. */
 export const AUTO_INCIDENT_REPAIR_BATCH = 50
 
+/** How long the resolve hook has the alert to itself: only it knows whether checks recovered. */
+const AUTO_INCIDENT_SETTLE_GRACE_MS = Num.multiply(2, MINUTE_MS)
+
 /**
  * Open auto incidents whose alert incident is resolved or gone: the resolve hook runs after
  * the alert commit and may have failed. Settles each in its own transaction; returns how many.
@@ -500,7 +510,13 @@ export const repairOrphanedAutoIncidents = (db: MapleDb, at: number) =>
 				.where(($) => [
 					$.alertIncidentId.isNotNull(),
 					$.status.neq("resolved"),
-					PG.or($.a.id.isNull(), $.a.status.eq("resolved")),
+					PG.or(
+						$.a.id.isNull(),
+						PG.and(
+							$.a.status.eq("resolved"),
+							$.a.updatedAt.lte(Num.subtract(at, AUTO_INCIDENT_SETTLE_GRACE_MS)),
+						),
+					),
 				])
 				.orderBy(["id", "asc"])
 				.limit(AUTO_INCIDENT_REPAIR_BATCH),

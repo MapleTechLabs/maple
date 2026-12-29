@@ -34,3 +34,8 @@ ALTER TABLE "status_page_auto_incident_openings" ADD CONSTRAINT "status_page_aut
 --> statement-breakpoint
 -- metadata
 ALTER TABLE "status_page_component_daily" ADD CONSTRAINT "status_page_component_daily_Bn2uEg2kdY7g_fk" FOREIGN KEY ("component_id") REFERENCES "status_page_components" ("id") ON DELETE CASCADE;
+--> statement-breakpoint
+-- An automatic incident opened before this migration must not come back once someone deletes it.
+INSERT INTO "status_page_auto_incident_openings" ("page_id", "alert_incident_id", "org_id")
+SELECT "page_id", "alert_incident_id", "org_id" FROM "status_page_incidents" WHERE "alert_incident_id" IS NOT NULL
+ON CONFLICT DO NOTHING;
