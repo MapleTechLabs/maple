@@ -1,6 +1,6 @@
 import type { VercelConnectionRow } from "@maple/db/tables"
 import type { IntegrationsPersistenceError } from "@maple/domain/http"
-import { Array as Arr, Effect, Number as Num } from "effect"
+import { Array as Arr, Effect, HashSet, Number as Num } from "effect"
 import type { HttpClient } from "effect/http"
 import { listDeployments, type VercelApiError } from "./api"
 import type { makeVercelInventory } from "./inventory"
@@ -41,6 +41,7 @@ export const makeDeploymentReader = (
 		/** Reads `[readUpTo, until)`, narrowed until it fits: a cut-short read tells how much time does. */
 		const oldestSlice = (
 			until: number,
+			seen: HashSet.HashSet<string>,
 		): Effect.Effect<
 			{ readonly until: number; readonly upserted: number },
 			VercelApiError | IntegrationsPersistenceError
@@ -48,17 +49,22 @@ export const makeDeploymentReader = (
 			Effect.gen(function* () {
 				const slice = yield* read({ since: Num.decrement(readUpTo), until })
 				const width = Num.subtract(until, readUpTo)
+				const stored = HashSet.union(
+					seen,
+					HashSet.fromIterable(Arr.map(slice.deployments, (d) => d.id)),
+				)
 				if (slice.unreadBefore === null || width <= 1) {
-					return { until, upserted: slice.deployments.length }
+					return { until, upserted: HashSet.size(stored) }
 				}
 				const fits = Num.clamp(Num.subtract(until, slice.unreadBefore), {
 					minimum: 1,
 					maximum: Math.ceil(Num.divideUnsafe(width, 2)),
 				})
-				return yield* oldestSlice(Num.sum(readUpTo, fits))
+				return yield* oldestSlice(Num.sum(readUpTo, fits), stored)
 			})
 		const slice = yield* oldestSlice(
 			Num.min(unreadBefore, Num.sum(readUpTo, Num.max(1, Num.subtract(newestAt, unreadBefore)))),
+			HashSet.empty(),
 		)
 		yield* Effect.annotateCurrentSpan("maple.vercel.deployments_read_up_to", slice.until)
 		return {

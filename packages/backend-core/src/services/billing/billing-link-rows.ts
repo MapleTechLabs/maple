@@ -1,7 +1,7 @@
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
-import { OrgBillingLinks, UptimeMonitors } from "@maple/db/tables"
+import { OrgBillingLinks } from "@maple/db/tables"
 import { OrganizationForbiddenError, type OrgId } from "@maple/domain/http"
 import { Effect, Number as Num } from "effect"
 
@@ -29,28 +29,21 @@ export const lockBillingForOrgDeletion = Effect.fnUntraced(function* (db: MapleD
 })
 
 /**
- * Recheck after external teardown, then `credit` the monitors about to be purged to whoever pays for
- * them. The link goes only once that succeeded: without it a retry could not tell who paid.
+ * Rechecks for members, then has `releaseMonitors` delete the org's monitors and credit whoever pays
+ * for them. Both go with the link in one transaction: a retry finds nothing left to credit.
  */
 export const unlinkForOrgDeletion = Effect.fnUntraced(function* <E, R>(
 	db: MapleDb,
 	orgId: OrgId,
-	credit: (payer: OrgId, monitorCount: number) => Effect.Effect<void, E, R>,
+	releaseMonitors: (payer: OrgId) => Effect.Effect<void, E, R>,
 ) {
 	yield* lockBillingForOrgDeletion(db, orgId)
-	// Monitors count against whoever pays; purging them must give the count back.
 	const [current] = yield* db.run(
 		PG.from(OrgBillingLinks)
 			.select(($) => ({ billingOrgId: $.billingOrgId }))
 			.where(($) => [$.orgId.eq(orgId)])
 			.limit(1),
 	)
-	const [counted] = yield* db.run(
-		PG.from(UptimeMonitors)
-			.select(() => ({ count: PG.count() }))
-			.where(($) => [$.orgId.eq(orgId)]),
-	)
-	const monitorCount = Number(counted?.count ?? 0)
-	if (monitorCount > 0) yield* credit(current?.billingOrgId ?? orgId, monitorCount)
+	yield* releaseMonitors(current?.billingOrgId ?? orgId)
 	yield* db.run(PG.deleteFrom(OrgBillingLinks).where(($) => [$.orgId.eq(orgId)]))
 })

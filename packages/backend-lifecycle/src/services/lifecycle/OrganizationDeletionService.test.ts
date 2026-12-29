@@ -412,6 +412,7 @@ describe("OrganizationDeletionService.delete", () => {
 	it.effect("gives the monitor count back to the org that paid, however often the credit fails", () => {
 		const testDb = createTestDb(trackedDbs)
 		const credits: Array<{ customer: string; value: number }> = []
+		const keys: Array<string | null> = []
 		const disconnected: Array<OffboardedProvider> = []
 		const offboarding = offboardingOver({
 			teardown: (provider) => Effect.sync(() => void disconnected.push(provider)),
@@ -435,19 +436,28 @@ describe("OrganizationDeletionService.delete", () => {
 			// The org is still there, so what it is connected to is too.
 			assert.deepStrictEqual(disconnected, [])
 
+			// The purge fails after the credit went through: the retry has no payer left to read.
 			autumn.status = 200
+			const scoped = ORG_DELETE_REGISTRY.approvedOrgScoped
+			const last = at(scoped, scoped.length - 1).ddl.table.name
+			yield* sql(`alter table "${last}" rename to "${last}_away"`)
+			assert.instanceOf(yield* Effect.flip(remove), OrganizationPersistenceError)
+			yield* sql(`alter table "${last}_away" rename to "${last}"`)
 			yield* remove
-			assert.sameMembers(disconnected, [...OFFBOARDED_PROVIDERS])
+			assert.sameMembers(Arr.dedupe(disconnected), [...OFFBOARDED_PROVIDERS])
+			// Once refused, once taken: the retried deletion credits nobody again.
 			assert.deepStrictEqual(credits, [
 				{ customer: ORG_B, value: -1 },
 				{ customer: ORG_B, value: -1 },
 			])
+			assert.lengthOf(Arr.dedupe(keys), 1)
 			assert.strictEqual(yield* countOrgRows(testDb, "org_billing_links", "org_id", ORG_A), 0)
 		}).pipe(
 			Effect.provide(makeLayer(testDb, undefined, offboarding)),
 			Effect.provideService(FetchHttpClient.Fetch, async (_input, init) => {
 				const body = JSON.parse(await new Response(init?.body).text())
 				credits.push({ customer: body.customer_id, value: body.value })
+				keys.push(body.idempotency_key ?? new Headers(init?.headers).get("idempotency-key"))
 				return new Response("{}", { status: autumn.status })
 			}),
 			Effect.provide(

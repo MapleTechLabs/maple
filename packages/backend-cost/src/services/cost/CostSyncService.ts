@@ -1,7 +1,6 @@
 // Cost sync: a reconcile brings `cost_sources` in step with the provider connections that supply cost.
-// Each source's poll then claims it and runs a few plan steps: HEAD (the trailing days), SETTLE (the open
-// months) or BACKFILL (a month toward the floor). A step pulls its window through the provider's
-// adapter and writes it whole under one `IngestedAt`; a failure backs the source off.
+// A source's poll claims it and runs a few steps: HEAD (trailing days), SETTLE (open months) or BACKFILL (a
+// month toward the floor). Each writes its window whole under one `IngestedAt`; a failure backs off.
 import type { CostProvider } from "@maple/domain/cost"
 import { IntegrationsPersistenceError, OrgId } from "@maple/domain/http"
 import type { CostDailyRow } from "@maple/domain/tinybird"

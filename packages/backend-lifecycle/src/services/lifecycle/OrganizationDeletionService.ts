@@ -8,6 +8,7 @@ import { settleMemberStorage } from "@maple/backend-core/billing/storage-meterin
 import { ownBillingCustomer } from "@maple/backend-core/billing/billing-customer"
 import { cancelOwnPlans } from "@maple/backend-core/billing/cancel-own-plans"
 import { queueOrgPageRemovals } from "@maple/backend-alerting/status-pages/outbox"
+import { removeOrgMonitors } from "@maple/backend-alerting/uptime/uptime-monitor-removal"
 import {
 	DeleteOrganizationResponse,
 	OrganizationForbiddenError,
@@ -179,10 +180,9 @@ export class OrganizationDeletionService extends Context.Service<
 					message: "Failed to release organization deletion reservation",
 				}),
 			)
-			// A failure or interruption anywhere in the reserved deletion (plan cancel, SSO removal, vendor
-			// teardown, billing unlink, usage tracking, row purge, Clerk delete, or region cleanup)
-			// releases our timestamp-scoped reservation so an immediate retry is not blocked for the
-			// reservation TTL. If `purgeOrgScopedRows` already deleted the row, this matches 0 rows.
+			// A failure or interruption anywhere in the reserved deletion releases our timestamp-scoped
+			// reservation, so a retry need not wait for its TTL. If `purgeOrgScopedRows` already deleted
+			// the row, this matches 0 rows.
 			return yield* Effect.gen(function* () {
 				// The purge drops the storage not billed yet, which the org that pays for this one still owes.
 				const [link] = yield* dbExecute((db) =>
@@ -221,26 +221,32 @@ export class OrganizationDeletionService extends Context.Service<
 							}),
 					),
 				)
-				// One state under the link lock: the member check, the monitor count, its credit and the link's
-				// removal. Monitors made after it bill to the org itself, and a failed purge retried repeats
-				// the same key, which Autumn counts once.
+				// One state under the link lock: the member check, the monitors' and the link's removal, and
+				// the credit. Its key names the batch: a commit that failed is credited once when retried,
+				// and monitors made after it are a batch of their own.
 				yield* dbExecute((db) =>
 					db.transaction(
-						unlinkForOrgDeletion(db, orgId, (payer, monitorCount) =>
-							trackFeatureUsageOrFail({
-								customerId: ownBillingCustomer(payer),
-								featureId: UPTIME_MONITORS_FEATURE_ID,
-								value: -monitorCount,
-								idempotencyKey: `org_delete:${orgId}:uptime_monitors`,
-							}).pipe(
-								Effect.provideService(HttpClient.HttpClient, httpClient),
-								Effect.mapError(
-									(error) =>
-										new OrganizationProviderError({
-											message: `Could not give back the organization's uptime monitor usage: ${error.message}`,
-										}),
-								),
-							),
+						unlinkForOrgDeletion(
+							db,
+							orgId,
+							Effect.fnUntraced(function* (payer) {
+								const monitors = yield* removeOrgMonitors(db, orgId)
+								if (!Arr.isReadonlyArrayNonEmpty(monitors)) return
+								yield* trackFeatureUsageOrFail({
+									customerId: ownBillingCustomer(payer),
+									featureId: UPTIME_MONITORS_FEATURE_ID,
+									value: -monitors.length,
+									idempotencyKey: `org_delete:${orgId}:uptime_monitors:${Arr.lastNonEmpty(monitors)}`,
+								}).pipe(
+									Effect.provideService(HttpClient.HttpClient, httpClient),
+									Effect.mapError(
+										(error) =>
+											new OrganizationProviderError({
+												message: `Could not give back the organization's uptime monitor usage: ${error.message}`,
+											}),
+									),
+								)
+							}),
 						),
 					),
 				)

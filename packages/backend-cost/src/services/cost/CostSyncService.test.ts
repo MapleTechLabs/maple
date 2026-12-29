@@ -976,6 +976,8 @@ describe("CostSyncService sources", () => {
 			yield* h.poll
 			assert.deepStrictEqual(yield* h.sourceRefs, [["org_a", CONNECTION_A, "111111111111"]])
 			assert.deepStrictEqual(Arr.dedupe(Arr.map(h.pulls, (pull) => pull.connectionRef)), [CONNECTION_A])
+			// Each window once: a source pulled twice in a tick would repeat one.
+			assert.lengthOf(Arr.dedupe(Arr.map(h.windows(), String)), h.pulls.length)
 			// A second tick finds the source it made, and makes no other.
 			yield* h.poll
 			assert.lengthOf(yield* h.sourceRefs, 1)

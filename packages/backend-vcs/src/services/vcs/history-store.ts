@@ -163,11 +163,9 @@ export const chunkCommitRows = <
 }
 
 export const makeHistoryStore = ({ dbExecute, dbRead }: VcsPersistence) => {
-	// Persist commits for an already-resolved repository. Commits belong to the
-	// repo only (no commit↔branch link — a repo tracks one branch at a time).
-	// Idempotent: upsert on (repository_id, sha). The commit row denormalizes
-	// org/provider for the dashboard's (org_id, sha) lookup.
-	// With `expected`, nothing is written once the repo tracks another branch.
+	// Upserts a repository's commits on (repository_id, sha); they belong to the repo, not to a branch.
+	// The row repeats org and provider for the dashboard's (org_id, sha) lookup. With `expected`,
+	// nothing is written once the repo tracks another branch.
 	const upsertCommits = Effect.fn("VcsRepository.upsertCommits")(function* (
 		repository: VcsRepo,
 		commits: ReadonlyArray<CommitUpsertInput>,
@@ -210,9 +208,8 @@ export const makeHistoryStore = ({ dbExecute, dbRead }: VcsPersistence) => {
 		const values = Array.from(new Map(Arr.map(decoded, (v) => [v.sha, v] as const)).values())
 
 		// Upsert the immutable commit rows, refreshing mutable metadata on conflict.
-		// Gated on the share-locked repo row (see upsertRepositories): a worker that
-		// waited on GitHub across a purge must not reinsert a deleted repo's private
-		// commits. Returns 0 when the repo is gone or no longer tracks the expected branch.
+		// Gated on the share-locked repo row (see upsertRepositories): a worker that waited on GitHub
+		// across a purge must not reinsert a deleted repo's commits. 0 when it is gone or moved on.
 		return yield* dbExecute((db) =>
 			db.transaction(
 				Effect.gen(function* () {
