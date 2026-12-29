@@ -3869,6 +3869,27 @@ describe("PrReviewService admission", () => {
 			// The starting notice landed after the newer head's, so the check is ended again.
 			const own = Arr.filter(checks, (check) => Str.startsWith("1111111")(check))
 			assert.strictEqual(own.at(-1), "1111111:skipped")
+
+			// It never ran, so its slot is free and going back to this head earns its first review.
+			const reviewsStarted = Effect.map(
+				database.execute((client) =>
+					client.run(PG.from(VcsRepositoryPrActivity).select("reviewsStarted")),
+				),
+				(rows) => Arr.map(rows, (row) => row.reviewsStarted),
+			)
+			assert.deepStrictEqual(yield* reviewsStarted, [0])
+			const superseded = yield* database.execute((client) =>
+				client.run(
+					PG.from(PrReviews)
+						.select("startedAt")
+						.where(($) => [$.status.eq("skipped")]),
+				),
+			)
+			assert.deepStrictEqual(superseded, [{ startedAt: null }])
+			const reopened = yield* reviews.onPullRequestEvent(orgId, job({ action: "reopened" }))
+			assert.strictEqual(reopened.outcome, "started")
+			assert.lengthOf(begun, 1)
+			assert.deepStrictEqual(yield* reviewsStarted, [1])
 		}).pipe(Effect.provide(layerFor(freshDb(), { begun, checks, queued: [], duringResolve })))
 	})
 

@@ -343,6 +343,37 @@ const claimKickoff = Effect.fnUntraced(function* (
 		Option.map(Option.fromUndefinedOr(claimed), (claimed) => ({ ...claimed, claimedAt })),
 	)
 })
+
+/**
+ * Gives back the slot of a claim whose turn never ran, and leaves the review as never started. One
+ * asked for again meanwhile keeps its own start; one already given back stays as it is.
+ */
+const returnClaimedSlot = Effect.fnUntraced(function* (
+	db: MapleDb,
+	orgId: OrgId,
+	reviewId: PrReviewId,
+	repositoryId: VcsRepositoryId,
+	claim: { readonly commentAttempt: number; readonly claimedAt: number },
+) {
+	const [row] = yield* db.run(
+		PG.from(PrReviews)
+			.select("status", "startedAt", "commentAttempt")
+			.where(($) => [$.orgId.eq(orgId), $.id.eq(reviewId)])
+			.forUpdate(),
+	)
+	if (row === undefined) return
+	if (row.commentAttempt === claim.commentAttempt) {
+		const unused = row.status === "running" || row.status === "skipped"
+		if (!unused || row.startedAt !== claim.claimedAt) return
+		yield* db.run(
+			PG.update(PrReviews)
+				.set({ startedAt: null })
+				.where(($) => [$.orgId.eq(orgId), $.id.eq(reviewId)]),
+		)
+	}
+	yield* uncountReviewStarted(db, repositoryId, utcDayStart(claim.claimedAt))
+})
+
 const encodePullRequestEventJobJson = Schema.encodeSync(Schema.fromJsonString(PullRequestEventJob))
 
 export const makeReviewAdmission = (options: {
@@ -664,7 +695,7 @@ export const makeReviewAdmission = (options: {
 			)
 			// No turn ran, so the day gets its slot back; failing to say so only costs that slot.
 			const returnSlot = dbExecute((db) =>
-				uncountReviewStarted(db, repo.id, utcDayStart(started.claimedAt)),
+				db.transaction(returnClaimedSlot(db, orgId, reviewId, repo.id, started)),
 			).pipe(
 				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.logWarning("[PrReview] could not return an unused daily review").pipe(
