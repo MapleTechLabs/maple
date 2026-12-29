@@ -86,6 +86,15 @@ describe("who can view", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("leaving asks while a setting is unsaved", () => {
+		const s = entered(BASIC)
+		expect.soft(s.subscriptions).toContain("blocking:false")
+		s.send(Msg.PickedVisibility({ visibility: "password" }))
+		expect.soft(s.subscriptions).toContain("blocking:true")
+		s.send(Msg.PickedVisibility({ visibility: "public" }))
+		expect.soft(s.subscriptions).toContain("blocking:false")
+	})
+
 	it("a taken address is the one that was sent, not one typed since", () => {
 		const s = served()
 			.send(Msg.ChangedSetting({ field: "slug", value: "taken" }))

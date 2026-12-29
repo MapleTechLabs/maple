@@ -17,7 +17,10 @@ describe("custom role editor", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* story(ON_CALL.id)
+					expect(s.subscriptions).toContain("blocking:false")
 					s.send(tick("uptime_monitors:manage"))
+					// Leaving the page now asks first.
+					expect(s.subscriptions).toContain("blocking:true")
 					const v = yield* given(ON_CALL.id, { model: s.model })
 					v.expect(text("1 unsaved change")).toExist()
 					v.expect(text("Applies to 3 members on their next request.")).toExist()

@@ -8,7 +8,7 @@ import { isDialogOpen } from "@maple/ui/lib/keyboard"
 import { Effect, Option, Queue, Schema, Stream } from "effect"
 import { componentDrags } from "../model/shared/component-drag"
 import { appRequestsLayer } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import { confirmUnsavedEdits, reportBreadcrumbs } from "../../../chrome"
 import { pollTicks } from "../../../data/poll"
 import { ListMonitors } from "../../../queries/alerts-core"
 import { ReadSessionGrants } from "../../../queries/session-grants"
@@ -51,14 +51,22 @@ import {
 	SetEditorCustomDomain,
 	SetEditorPassword,
 } from "./commands-writes"
+import { isAccessDirty } from "./access"
+import { unsavedComponent, unsavedOrder } from "./components"
 import { EditorDef, type EditorImpl } from "./def"
 import { hasClickablePreview, isMonitors } from "./location"
 import { EditorMessage as Msg } from "./messages"
 import { type EditorModel, editorInitial } from "./model"
-import { canManage, type Ctx, customDomainOf, locationOf } from "./reads"
+import { canManage, type Ctx, customDomainOf, isSettingsDirty, locationOf } from "./reads"
 import { editorInit, editorUpdate } from "./update"
 import { breadcrumbsOf, EditorView } from "./view"
 import { STATUS_PAGE_BASE_URL } from "../api"
+
+/** An edit under Settings that a Save bar still offers to save, and no save is sending. */
+const hasUnsavedSettings = (c: Ctx): boolean =>
+	(!c.model.isSavingSettings && (isSettingsDirty(c) || isAccessDirty(c))) ||
+	(c.model.componentSave?._tag !== "Saving" && Option.isSome(unsavedComponent(c))) ||
+	(!c.model.isSavingOrder && Option.isSome(unsavedOrder(c)))
 
 /** What Escape's owner is read from on the focused element. */
 export type Focused = Readonly<{
@@ -121,6 +129,10 @@ export const editorImpl: EditorImpl = {
 		const location = locationOf(c)
 		return [
 			reportBreadcrumbs(breadcrumbsOf(c)),
+			confirmUnsavedEdits(
+				hasUnsavedSettings(c),
+				"This status page has changes you have not saved. Leave without saving them?",
+			),
 			// The tab and section, at mount and on each search change.
 			Subscription.make("editor-location", `${location.tab}|${location.section}`, () =>
 				Stream.make(Msg.ReadLocation({ tab: location.tab, section: location.section })),
