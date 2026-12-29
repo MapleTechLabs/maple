@@ -58,6 +58,8 @@ export type PaletteEntry = Readonly<{
 	shortcut?: string
 	/** False keeps the row out of browse mode: a settings page, an alert rule, a provider that is not new. */
 	isAdvertised?: boolean
+	/** Left out for an analyst and a role limited to namespaces, whose app has no such page. */
+	isOperatorOnly?: boolean
 	/** The flagged nav row it opens (such as Status pages): listed only while the org's flag shows that row. */
 	flaggedBy?: string
 }>
@@ -144,6 +146,7 @@ export const entriesFor = (
 	audience === "operator"
 		? entries
 		: Arr.flatMap(entries, (entry): ReadonlyArray<PaletteEntry> => {
+				if (entry.isOperatorOnly === true) return []
 				if (entry.group === "Actions") return [entry]
 				if (entry.group === "Dashboards") return audience === "analyst" ? [entry] : []
 				if (entry.group !== "Navigation" || entry.target._tag !== "Href") return []
@@ -359,6 +362,32 @@ const SELF_TRACE_SERVICES: ReadonlySet<string> = new Set([WEB_SERVICE_NAME, "map
 const canInspectSelfTraces = (serviceNames: ReadonlyArray<string>): boolean =>
 	Arr.some(serviceNames, (name) => SELF_TRACE_SERVICES.has(name))
 
+const createEntry = (title: string, url: string, keywords: string): PaletteEntry => ({
+	id: `action:new:${url}`,
+	title,
+	group: "Actions",
+	keywords: `create add ${keywords}`,
+	glyph: icon("PlusIcon"),
+	target: href(url),
+	isAdvertised: false,
+	isOperatorOnly: true,
+})
+
+/** The create forms with a page of their own. A role that may not save is told so by the page. */
+const createEntries: ReadonlyArray<PaletteEntry> = [
+	createEntry("New alert rule", hrefOf(AppRoute.AlertsCreate({ search: {} })), "threshold"),
+	createEntry(
+		"New uptime monitor",
+		hrefOf(AppRoute.AlertsUptimeNew({ search: {} })),
+		"check cron heartbeat ping",
+	),
+	createEntry("New SLO", hrefOf(AppRoute.AlertsSloNew({ search: {} })), "objective error budget"),
+	{
+		...createEntry("New status page", hrefOf(AppRoute.StatusPageNew({ search: {} })), "public"),
+		flaggedBy: "/status-pages",
+	},
+]
+
 const actionEntries = (
 	theme: Theme,
 	serviceNames: ReadonlyArray<string>,
@@ -445,6 +474,7 @@ export const paletteEntries = (inputs: EntryInputs): ReadonlyArray<PaletteEntry>
 	...dashboardEntries(inputs),
 	...resourceEntries(inputs.resources ?? []),
 	...integrationEntries(),
+	...createEntries,
 	...actionEntries(inputs.theme, inputs.serviceNames, inputs.lastApiTrace),
 ]
 

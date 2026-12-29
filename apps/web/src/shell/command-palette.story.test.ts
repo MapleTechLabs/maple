@@ -176,6 +176,30 @@ describe("CommandPalette: inspect trace for last API request", () => {
 			}),
 		))
 
+	it("opens a create form, for an operator only", () =>
+		expectPalette(
+			Effect.gen(function* () {
+				const option = HtmlLocator.role("option", { name: "New alert rule" })
+				const operator = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					initialQuery: "new alert",
+				})
+				operator
+					.expectMount(MeasureCommandList())
+					.loaded("services", DOGFOOD_SERVICES)
+					.loaded("resources", [])
+				operator.expect(option).toExist()
+				operator.expect(HtmlLocator.role("option", { name: "New status page" })).toBeAbsent()
+				const analyst = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					audience: "analyst",
+					initialQuery: "new alert",
+				})
+				analyst.expectMount(MeasureCommandList()).loaded("services", DOGFOOD_SERVICES)
+				analyst.expect(option).toBeAbsent()
+			}),
+		))
+
 	it("opens the Investigations page, which the sidebar has no row for", () =>
 		expectPalette(
 			Effect.gen(function* () {
