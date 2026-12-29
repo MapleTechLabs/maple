@@ -9,7 +9,7 @@ import { StatusPageIncidentImpact, StatusPageIncidentStatus } from "@maple/domai
 import type { V2StatusPageIncident } from "@maple/domain/http/v2"
 import { worstStatus } from "@maple/domain/status-page"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Array as Arr, Equal, Option, Schema, String as Str } from "effect"
 import { closingStatus, componentStatus, isOpenIncident } from "../model/shared/derive"
 import {
 	emptyIncidentForm,
@@ -93,6 +93,49 @@ export const openComposer = (c: Ctx, kind: StatusPageIncidentKind): Out => {
 		}),
 	)
 }
+
+const isSendingIncident = (c: Ctx): boolean =>
+	c.model.isCreatingIncident || c.model.isSavingIncident || c.model.updateForm._tag === "Posting"
+
+/** The open dialog holds words that were not sent: a title, a message or an edited detail. */
+export const hasUnsentText = (c: Ctx): boolean => {
+	const { incidentEdit, incidentForm, updateForm } = c.model
+	if (isSendingIncident(c)) return false
+	if (c.model.isComposeOpen) return Str.trim(`${incidentForm.title}${incidentForm.body}`) !== ""
+	if (c.model.isUpdateOpen && updateForm._tag !== "Closed") {
+		const { body, incidentId } = updateForm.form
+		// Resolve opens with a message of its own, which is nothing to lose.
+		return (
+			Str.trim(body) !== "" &&
+			!Option.exists(findIncident(c, incidentId), (row) => updateFormFor(row, true).body === body)
+		)
+	}
+	return (
+		c.model.isEditIncidentOpen &&
+		incidentEdit !== null &&
+		!Option.exists(findIncident(c, incidentEdit.incidentId), (row) =>
+			Equal.equals(incidentEditFormOf(row, timeZoneOf(c)), incidentEdit),
+		)
+	)
+}
+
+/** Escape, the X, Cancel or a click outside: held while a request is out, asked about with words in it. */
+export const closeIncidentDialog = (c: Ctx): Out =>
+	isSendingIncident(c)
+		? out(c.model)
+		: hasUnsentText(c)
+			? out({ ...c.model, isDiscardIncidentOpen: true })
+			: discardIncidentText(c)
+
+/** Closes the open dialog with what was written in it. */
+export const discardIncidentText = (c: Ctx): Out =>
+	out({
+		...c.model,
+		isComposeOpen: false,
+		isUpdateOpen: false,
+		isEditIncidentOpen: false,
+		isDiscardIncidentOpen: false,
+	})
 
 /** Switching Incident and Maintenance keeps what was typed; only kind-specific defaults reset. */
 export const changeIncidentKind = (c: Ctx, kind: StatusPageIncidentKind): Out => {

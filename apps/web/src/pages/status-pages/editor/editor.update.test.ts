@@ -21,6 +21,17 @@ const updating = (isResolving: boolean, fixture: Fixture = withIncident()) =>
 const resolving = () => updating(true, withIncident({ impact: "major" })).send(Msg.SubmittedUpdateWrite())
 
 describe("posting an update", () => {
+	it("closing asks about a typed message, not about the one Resolve starts with", () => {
+		const prefilled = updating(true).send(Msg.RequestedCloseUpdate())
+		expect(prefilled.model.isUpdateOpen).toBe(false)
+		const typed = updating(false)
+			.send(Msg.ChangedUpdateField({ field: "body", value: "A fix is rolling out." }))
+			.send(Msg.RequestedCloseUpdate())
+		expect(typed.model).toMatchObject({ isUpdateOpen: true, isDiscardIncidentOpen: true })
+		typed.send(Msg.ClickedConfirmDiscardIncident())
+		expect(typed.model).toMatchObject({ isUpdateOpen: false, isDiscardIncidentOpen: false })
+	})
+
 	it("resolving reviews the components going back to operational, then posts the closing message", () => {
 		const s = resolving()
 		const model = s.model

@@ -160,6 +160,8 @@ export const EditorModel = Schema.Struct({
 	incidentEdit: Schema.NullOr(IncidentEditForm),
 	isSavingIncident: Schema.Boolean,
 	incidentEditFailure: Schema.NullOr(LoadFailure),
+	/** Closing a dialog that holds unsent words asks first. */
+	isDiscardIncidentOpen: Schema.Boolean,
 	confirmDeleteIncidentId: Schema.NullOr(StatusPageIncidentId),
 	isDeleteIncidentOpen: Schema.Boolean,
 	isDeletingIncident: Schema.Boolean,
@@ -250,6 +252,7 @@ export const editorInitial = (publicBaseUrl: string): EditorModel => ({
 	incidentEdit: null,
 	isSavingIncident: false,
 	incidentEditFailure: null,
+	isDiscardIncidentOpen: false,
 	confirmDeleteIncidentId: null,
 	isDeleteIncidentOpen: false,
 	isDeletingIncident: false,

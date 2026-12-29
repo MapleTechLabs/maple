@@ -106,6 +106,9 @@ export const EditorMessage = UiSchema.TaggedEnum({
 	// Incidents
 	ClickedNewIncident: { kind: StatusPageIncidentKind },
 	RequestedCloseCompose: {},
+	/** Closing Post incident, Post update or Edit details with something written. */
+	ClickedConfirmDiscardIncident: {},
+	RequestedCloseDiscardIncident: {},
 	ChangedIncidentKind: { kind: StatusPageIncidentKind },
 	ChangedIncidentField: { field: IncidentTextField, value: Schema.String },
 	ToggledIncidentComponent: { componentId: StatusPageComponentId },

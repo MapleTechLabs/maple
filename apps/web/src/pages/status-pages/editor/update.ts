@@ -144,7 +144,9 @@ const componentHandlers = {
 
 const incidentHandlers = {
 	ClickedNewIncident: ($, { kind }) => stepWith($, (c) => I.openComposer(c, kind)),
-	RequestedCloseCompose: ($) => ($.model.isCreatingIncident ? $.model : $.evolve({ isComposeOpen: false })),
+	RequestedCloseCompose: ($) => stepWith($, I.closeIncidentDialog),
+	ClickedConfirmDiscardIncident: ($) => stepWith($, I.discardIncidentText),
+	RequestedCloseDiscardIncident: ($) => $.evolve({ isDiscardIncidentOpen: false }),
 	ChangedIncidentKind: ($, { kind }) => stepWith($, (c) => I.changeIncidentKind(c, kind)),
 	ChangedIncidentField: ($, { field, value }) => stepWith($, (c) => I.changeIncident(c, field, value)),
 	ToggledIncidentComponent: ($, { componentId }) =>
@@ -158,8 +160,7 @@ const incidentHandlers = {
 	FailedCreateIncident: ($, { failure }) => stepWith($, (c) => I.createIncidentFailed(c, failure)),
 	ClickedPostUpdate: ($, { incidentId, isResolving }) =>
 		stepWith($, (c) => I.openUpdate(c, incidentId, isResolving)),
-	RequestedCloseUpdate: ($) =>
-		$.model.updateForm._tag === "Posting" ? $.model : $.evolve({ isUpdateOpen: false }),
+	RequestedCloseUpdate: ($) => stepWith($, I.closeIncidentDialog),
 	ChangedUpdateField: ($, { field, value }) => stepWith($, (c) => I.changeUpdate(c, field, value)),
 	SubmittedUpdateWrite: ($) => stepWith($, I.reviewUpdate),
 	ClickedUpdateBack: ($) => stepWith($, I.backToUpdateWrite),
@@ -171,8 +172,7 @@ const incidentHandlers = {
 	FailedPublishIncident: ($, { incidentId, failure }) =>
 		stepWith($, (c) => I.publishIncidentFailed(c, incidentId, failure)),
 	ClickedEditIncident: ($, { incidentId }) => stepWith($, (c) => I.openIncidentEdit(c, incidentId)),
-	RequestedCloseEditIncident: ($) =>
-		$.model.isSavingIncident ? $.model : $.evolve({ isEditIncidentOpen: false }),
+	RequestedCloseEditIncident: ($) => stepWith($, I.closeIncidentDialog),
 	ChangedIncidentEditField: ($, { field, value }) =>
 		stepWith($, (c) => I.changeIncidentEdit(c, field, value)),
 	ToggledIncidentEditComponent: ($, { componentId }) =>

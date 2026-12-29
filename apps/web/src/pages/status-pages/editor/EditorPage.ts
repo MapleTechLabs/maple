@@ -54,6 +54,7 @@ import {
 import { isAccessDirty } from "./access"
 import { unsavedComponent, unsavedOrder } from "./components"
 import { EditorDef, type EditorImpl } from "./def"
+import { hasUnsentText } from "./incidents"
 import { hasClickablePreview, isMonitors } from "./location"
 import { EditorMessage as Msg } from "./messages"
 import { type EditorModel, editorInitial } from "./model"
@@ -130,7 +131,7 @@ export const editorImpl: EditorImpl = {
 		return [
 			reportBreadcrumbs(breadcrumbsOf(c)),
 			confirmUnsavedEdits(
-				hasUnsavedSettings(c),
+				hasUnsavedSettings(c) || hasUnsentText(c),
 				"This status page has changes you have not saved. Leave without saving them?",
 			),
 			// The tab and section, at mount and on each search change.
