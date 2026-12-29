@@ -216,6 +216,12 @@ export const operationsSparklineBucketSeconds = (startTime: string, endTime: str
 	)
 }
 
+/** Whole minutes, or whole hours from an hour up: only hours read the rollup that outlives the minutes. */
+export const rollupBucketSeconds = (requested: number): number => {
+	const grain = requested < 3600 ? 60 : 3600
+	return Num.multiply(Num.ReducerMax.combine(1, Num.round(Num.divideUnsafe(requested, grain), 0)), grain)
+}
+
 const lastSpanEndMs = (
 	rows: ReadonlyArray<{ readonly startTime: DateTime.Utc; readonly durationMs: number }>,
 ): number =>
@@ -278,18 +284,11 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 			if (!queries.sparklines) return Arr.map(summaryRows, (row) => toRow(row, []))
 
 			const spanNames = Arr.map(summaryRows, (row) => row.spanName)
-			// The rollup is minute-grain, so every sparkline interval must be a whole-minute multiple.
 			const requestedBucketSeconds = "bucketSeconds" in payload ? payload.bucketSeconds : undefined
-			const bucketSeconds =
-				requestedBucketSeconds === undefined
-					? operationsSparklineBucketSeconds(payload.startTime, payload.endTime)
-					: Num.multiply(
-							Num.ReducerMax.combine(
-								1,
-								Num.round(Num.divideUnsafe(requestedBucketSeconds, 60), 0),
-							),
-							60,
-						)
+			const bucketSeconds = rollupBucketSeconds(
+				requestedBucketSeconds ??
+					operationsSparklineBucketSeconds(payload.startTime, payload.endTime),
+			)
 			const timeseriesRows = yield* mapExecError(
 				withServiceOperationsFallback(
 					(t, pl) => runQuery(Queries.serviceOperationsTimeseries, t, pl),

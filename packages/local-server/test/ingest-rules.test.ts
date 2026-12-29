@@ -129,11 +129,14 @@ it("redacts scope and link attributes under the attributes scope, as the gateway
 				},
 			],
 		}
-		applyLocalIngestRules("traces", traces, compiled(scope))
-		applyLocalIngestRules("logs", logs, compiled(scope))
-		applyLocalIngestRules("metrics", metrics, compiled(scope))
+		const counts = [
+			applyLocalIngestRules("traces", traces, compiled(scope)).redactedValues,
+			applyLocalIngestRules("logs", logs, compiled(scope)).redactedValues,
+			applyLocalIngestRules("metrics", metrics, compiled(scope)).redactedValues,
+		]
 		const [first, second] = traces.resourceSpans[0]?.scopeSpans ?? []
 		return {
+			counts,
 			scopes: [
 				first?.scope.attributes,
 				logs.resourceLogs[0]?.scopeLogs[0]?.scope.attributes,
@@ -145,11 +148,13 @@ it("redacts scope and link attributes under the attributes scope, as the gateway
 		}
 	}
 	expect(run("attributes")).toEqual({
+		counts: [2, 1, 1],
 		scopes: [masked, masked, masked],
 		link: masked,
 		untouched: [email(), email()],
 	})
 	expect(run("resource")).toEqual({
+		counts: [0, 0, 0],
 		scopes: [email(), email(), email()],
 		link: email(),
 		untouched: [email(), email()],

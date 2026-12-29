@@ -366,6 +366,17 @@ describe("installNetworkCapture on a reused XMLHttpRequest", () => {
 		expect(recorded(second)).toEqual([[textUrl("allowed"), "allowed"]])
 	})
 
+	it("still records a request in flight when the browser refuses to reopen it", async () => {
+		const events: SessionEvent[] = []
+		capture(events)
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		const finished = request(xhr)
+		expect(() => xhr.open("BAD METHOD", textUrl("private"))).toThrow()
+		await finished
+		expect(recorded(events)).toEqual([[textUrl("allowed"), "allowed"]])
+	})
+
 	it("drops a request reopened before it finished", async () => {
 		const events: SessionEvent[] = []
 		capture(events)

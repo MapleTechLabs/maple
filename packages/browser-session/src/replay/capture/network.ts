@@ -265,9 +265,20 @@ function wrapXhrOpen(
 	return function (this: XMLHttpRequest, method: string, url: string | URL, ...rest: unknown[]) {
 		const call = (): void => original.apply(this, [method, url, ...rest] as never)
 		const meta = xhrMeta(this)
-		meta.reopen?.()
+		const before = meta.opened
+		const restore = meta.reopen?.()
 		const live = hooks()
-		if (!live) return call()
+		const open = (): void => {
+			try {
+				call()
+			} catch (error) {
+				// Refused arguments leave the request before them as it was, so its capture stays too.
+				meta.opened = before
+				restore?.()
+				throw error
+			}
+		}
+		if (!live) return open()
 		const opened: OpenedXhr = {
 			method: String(method).toUpperCase(),
 			// `String`, as the native method coerces: `null` or an object with its own `toString` are valid.
@@ -277,7 +288,7 @@ function wrapXhrOpen(
 		}
 		meta.opened = opened
 		// Some XHR instrumentations start their span in `open`, not `send`.
-		const started = withStartedTraceId(call)
+		const started = withStartedTraceId(open)
 		opened.traceId = started.traceId
 		return started.result
 	}
@@ -316,8 +327,19 @@ function wrapXhrSend(original: XMLHttpRequest["send"]): XMLHttpRequest["send"] {
 		}
 		// Reopened for another request: one already done is recorded while its response is still here,
 		// one still running was dropped by the browser.
-		meta.reopen = () => (this.readyState === XHR_DONE ? onLoadEnd() : detach())
-		this.addEventListener("loadend", onLoadEnd)
+		const attach = (): void => {
+			meta.reopen = reopen
+			this.addEventListener("loadend", onLoadEnd)
+		}
+		const reopen = (): (() => void) | undefined => {
+			if (this.readyState === XHR_DONE) {
+				onLoadEnd()
+				return undefined
+			}
+			detach()
+			return attach
+		}
+		attach()
 		try {
 			const call = withStartedTraceId(() => original.apply(this, args as never))
 			traceId = call.traceId ?? traceId
@@ -394,7 +416,7 @@ interface OpenedXhr {
 
 interface XhrMeta {
 	/** Settles the request in flight on this xhr; unset once it has settled. */
-	reopen?: (() => void) | undefined
+	reopen?: (() => (() => void) | undefined) | undefined
 	opened?: OpenedXhr | undefined
 }
 

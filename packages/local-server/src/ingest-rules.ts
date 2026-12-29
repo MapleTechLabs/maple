@@ -213,9 +213,16 @@ export const applyLocalIngestRules = (
 			matched: new Set(outcome.matched),
 		}
 	}
-	if (signal === "traces" && isTraceRequest(request)) applyToTraces(request, run, compiled)
-	if (signal === "logs" && isLogsRequest(request)) applyToLogs(request, run, compiled)
-	if (signal === "metrics" && isMetricsRequest(request)) applyToMetrics(request, run, compiled)
+	const redactRiding: RedactRiding = (attributes, matched) => {
+		if (attributes === undefined || matched.size === 0) return attributes
+		const redacted = redactWithMatched(compiled, Arr.fromIterable(matched), toMap(attributes))
+		redactedValues = Num.sum(redactedValues, redacted.redactedValues)
+		return fromMap(redacted.attributes, attributes)
+	}
+	if (signal === "traces" && isTraceRequest(request)) applyToTraces(request, run, redactRiding, compiled)
+	if (signal === "logs" && isLogsRequest(request)) applyToLogs(request, run, redactRiding, compiled)
+	if (signal === "metrics" && isMetricsRequest(request))
+		applyToMetrics(request, run, redactRiding, compiled)
 	return { dropped, redactedValues }
 }
 
@@ -224,6 +231,8 @@ interface RuleOutput {
 	readonly matched: Matched
 }
 type Run = (record: RuleRecord) => RuleOutput | null
+/** Applies the `attributes`-scoped redact rules in `matched` to attributes riding on those records. */
+type RedactRiding = (attributes: KeyValue[] | undefined, matched: Matched) => KeyValue[] | undefined
 
 const addAll = (target: Set<number>, matched: Matched) => {
 	for (const index of matched) target.add(index)
@@ -257,16 +266,17 @@ const writeResource = (
 	if (outcome._tag === "kept") resource.attributes = fromMap(outcome.record.resource, resource.attributes)
 }
 
-/** The `attributes`-scoped redact rules in `matched`, on attributes riding on those records. */
-const redactAttributes = (target: Attributed | undefined, matched: Matched, compiled: CompiledRules) => {
-	if (target?.attributes === undefined || matched.size === 0) return
-	target.attributes = fromMap(
-		redactWithMatched(compiled, Arr.fromIterable(matched), toMap(target.attributes)),
-		target.attributes,
-	)
+const redactAttributes = (target: Attributed | undefined, matched: Matched, redactRiding: RedactRiding) => {
+	const redacted = redactRiding(target?.attributes, matched)
+	if (target !== undefined && redacted !== undefined) target.attributes = redacted
 }
 
-const applyToTraces = (request: TraceRequest, run: Run, compiled: CompiledRules) => {
+const applyToTraces = (
+	request: TraceRequest,
+	run: Run,
+	redactRiding: RedactRiding,
+	compiled: CompiledRules,
+) => {
 	request.resourceSpans = Arr.filter(request.resourceSpans ?? [], (resourceSpans) => {
 		const resource = toMap(resourceSpans.resource?.attributes)
 		const resourceMatched = new Set<number>()
@@ -292,7 +302,7 @@ const applyToTraces = (request: TraceRequest, run: Run, compiled: CompiledRules)
 				const { record } = output
 				addAll(scopeMatched, output.matched)
 				span.attributes = fromMap(record.attributes, span.attributes)
-				Arr.forEach(span.links ?? [], (link) => redactAttributes(link, output.matched, compiled))
+				Arr.forEach(span.links ?? [], (link) => redactAttributes(link, output.matched, redactRiding))
 				if (span.status !== undefined && record.statusMessage !== span.status.message) {
 					if (record.statusMessage === undefined) delete span.status.message
 					else span.status.message = record.statusMessage
@@ -304,7 +314,7 @@ const applyToTraces = (request: TraceRequest, run: Run, compiled: CompiledRules)
 				})
 				return true
 			})
-			redactAttributes(scopeSpans.scope, scopeMatched, compiled)
+			redactAttributes(scopeSpans.scope, scopeMatched, redactRiding)
 			addAll(resourceMatched, scopeMatched)
 			return scopeSpans.spans.length > 0
 		})
@@ -339,7 +349,7 @@ const writeLog = (
 	log.attributes = fromMap(lifted ? rest : attributes, log.attributes)
 }
 
-const applyToLogs = (request: LogsRequest, run: Run, compiled: CompiledRules) => {
+const applyToLogs = (request: LogsRequest, run: Run, redactRiding: RedactRiding, compiled: CompiledRules) => {
 	request.resourceLogs = Arr.filter(request.resourceLogs ?? [], (resourceLogs) => {
 		const resource = toMap(resourceLogs.resource?.attributes)
 		const resourceMatched = new Set<number>()
@@ -375,7 +385,7 @@ const applyToLogs = (request: LogsRequest, run: Run, compiled: CompiledRules) =>
 				if (record.timeUnixNano !== undefined) log.timeUnixNano = String(record.timeUnixNano)
 				return true
 			})
-			redactAttributes(scopeLogs.scope, scopeMatched, compiled)
+			redactAttributes(scopeLogs.scope, scopeMatched, redactRiding)
 			addAll(resourceMatched, scopeMatched)
 			return scopeLogs.logRecords.length > 0
 		})
@@ -389,7 +399,12 @@ interface DataPoint {
 	exemplars?: Exemplar[]
 }
 
-const applyToMetrics = (request: MetricsRequest, run: Run, compiled: CompiledRules) => {
+const applyToMetrics = (
+	request: MetricsRequest,
+	run: Run,
+	redactRiding: RedactRiding,
+	compiled: CompiledRules,
+) => {
 	request.resourceMetrics = Arr.filter(request.resourceMetrics ?? [], (resourceMetrics) => {
 		const resource = toMap(resourceMetrics.resource?.attributes)
 		const resourceMatched = new Set<number>()
@@ -404,14 +419,8 @@ const applyToMetrics = (request: MetricsRequest, run: Run, compiled: CompiledRul
 				addAll(scopeMatched, output.matched)
 				point.attributes = fromMap(output.record.attributes, point.attributes)
 				Arr.forEach(point.exemplars ?? [], (exemplar) => {
-					exemplar.filteredAttributes = fromMap(
-						redactWithMatched(
-							compiled,
-							Arr.fromIterable(output.matched),
-							toMap(exemplar.filteredAttributes),
-						),
-						exemplar.filteredAttributes,
-					)
+					const redacted = redactRiding(exemplar.filteredAttributes, output.matched)
+					if (redacted !== undefined) exemplar.filteredAttributes = redacted
 				})
 				return true
 			})
@@ -441,7 +450,7 @@ const applyToMetrics = (request: MetricsRequest, run: Run, compiled: CompiledRul
 				// Summaries are not stored locally, so they pass through untouched.
 				return remaining > 0 || metric.summary !== undefined
 			})
-			redactAttributes(scopeMetrics.scope, scopeMatched, compiled)
+			redactAttributes(scopeMetrics.scope, scopeMatched, redactRiding)
 			addAll(resourceMatched, scopeMatched)
 			return scopeMetrics.metrics.length > 0
 		})
