@@ -16,7 +16,7 @@ import { Locator, Story } from "effect/ui/testing"
 import { assert, describe, it } from "vitest"
 import { ReconnectOrgCollections } from "../../../app-requests"
 import { rowToDocument } from "../../../data/collections/dashboards"
-import { DashboardBoardSnapshot } from "../../../queries/dashboard-view"
+import { DashboardBoardSnapshot, ReadDashboardVersions } from "../../../queries/dashboard-view"
 import { BLANK, BOARD, EDITOR, IMPORTED, VIEW_NOW } from "../view-states"
 import { boardOf, writeGateOf } from "./def"
 import { viewFixtureProps } from "./fixtures"
@@ -224,6 +224,28 @@ it("a return to the board reads it over HTTP again, never the last visit's answe
 					yield* DashboardBoardSnapshot.get({ dashboardId: "dash_platform", attempt: 0 })
 				}),
 				Layer.merge(fetcher, Layer.fresh(Query.layer())),
+			)
+			assert.strictEqual(yield* Ref.get(reads), 2)
+		}),
+	))
+
+it("reopening the history reads it again, never the last visit's list", () =>
+	Effect.runPromise(
+		Effect.gen(function* () {
+			const reads = yield* Ref.make(0)
+			const versions = { rows: [], hasMore: false, listedAtMs: VIEW_NOW }
+			const visit = ReadDashboardVersions.get({ dashboardId: "dash_platform" })
+			yield* visit.pipe(
+				Effect.andThen(Effect.sleep("20 millis")),
+				Effect.andThen(visit),
+				Effect.provide(
+					Layer.merge(
+						ReadDashboardVersions.toLayer(() =>
+							Effect.as(Ref.update(reads, Num.increment), versions),
+						),
+						Layer.fresh(Query.layer()),
+					),
+				),
 			)
 			assert.strictEqual(yield* Ref.get(reads), 2)
 		}),

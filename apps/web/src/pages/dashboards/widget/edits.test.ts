@@ -1,10 +1,13 @@
 import { createFormulaDraft, createQueryDraft } from "@maple/query-client/query-builder"
-import { Array as Arr } from "effect"
+import { Array as Arr, Result } from "effect"
 import { describe, expect, test } from "vitest"
 import { EDITOR_BOARD } from "../widget-states"
 import type { EditorState } from "./editor-state"
 import { addFormula, addQuery, cloneQuery, removeFormula, removeQuery } from "./edits"
-import { toInitialState } from "./lowering"
+import { editedWidget } from "./data"
+import { toInitialState, type Widget } from "./lowering"
+import { mergedWidget } from "./merge-edits"
+import { initRawSql } from "./raw-sql"
 import { storedOf } from "./widget.testing"
 
 const base = toInitialState(storedOf(EDITOR_BOARD, "throughput"))
@@ -57,6 +60,126 @@ describe("a query's letter", () => {
 
 	test("leaves nothing to save once a copy is removed again", () => {
 		expect(removeQuery(cloneQuery(three, "q0", "copy"), "copy")).toEqual(three)
+	})
+})
+
+describe("edits over a widget someone else changed meanwhile", () => {
+	const opened = storedOf(EDITOR_BOARD, "throughput")
+	const shown = (display: Partial<Widget["display"]>): Widget => ({
+		...opened,
+		display: { ...opened.display, ...display },
+	})
+	const mergedOver = (edited: Widget, current: Widget) =>
+		mergedWidget({ opened, untouched: opened, edited }, current)
+
+	test("keep their changes to every other field, nested ones too", () => {
+		const legend = (visibility: "visible" | "hidden", showPoints: boolean) => ({
+			chartPresentation: { legend: visibility, showPoints },
+		})
+		const current = {
+			...shown({ description: "Theirs", ...legend("visible", true) }),
+			layout: { ...opened.layout, y: 9 },
+		}
+		expect(mergedOver(shown({ title: "Mine", ...legend("hidden", false) }), current)).toEqual(
+			Result.succeed({
+				...current,
+				display: { ...current.display, title: "Mine", ...legend("hidden", true) },
+			}),
+		)
+	})
+
+	test("are refused where both changed the same field, unless to the same value", () => {
+		expect(mergedOver(shown({ title: "Mine" }), shown({ title: "Theirs" }))).toEqual(Result.fail("title"))
+		expect(mergedOver(shown({ title: "Same" }), shown({ title: "Same" }))).toEqual(
+			Result.succeed(shown({ title: "Same" })),
+		)
+	})
+})
+
+describe("a query edit beside an edit of what is built from the query", () => {
+	const lowered = (widget: Widget, patch: (state: EditorState) => Partial<EditorState> = () => ({})) => {
+		const state = toInitialState(widget)
+		return editedWidget(widget, { ...state, ...patch(state) }, null)
+	}
+	const openedAs = (
+		visualization: Widget["visualization"],
+		patch?: (state: EditorState) => Partial<EditorState>,
+	) => {
+		const stored: Widget = {
+			...storedOf(EDITOR_BOARD, "throughput"),
+			visualization,
+			display: { title: "Requests" },
+		}
+		return lowered(stored, patch)
+	}
+	const filtered = (state: EditorState) => ({
+		queries: Arr.map(state.queries, (query) => ({ ...query, whereClause: 'service.name = "db"' })),
+	})
+	const grouped = (state: EditorState) => ({
+		queries: Arr.map(state.queries, (query) => ({ ...query, groupBy: ["service.name"] })),
+	})
+	const mergedOver = (opened: Widget, edited: Widget, current: Widget) =>
+		mergedWidget({ opened, untouched: lowered(opened), edited }, current)
+
+	test("is refused for a sparkline, which would draw the other query", () => {
+		const stat = openedAs("stat")
+		const filter = lowered(stat, filtered)
+		const trend = lowered(stat, () => ({ sparklineEnabled: true }))
+		expect(trend.display.sparkline?.enabled).toBe(true)
+		expect(mergedOver(stat, trend, filter)).toEqual(Result.fail("query"))
+		expect(mergedOver(stat, filter, trend)).toEqual(Result.fail("query"))
+	})
+
+	test("keeps the query and its own sparkline or columns when the other edit is elsewhere", () => {
+		const renamed = () => ({ title: "Renamed" })
+		const stat = openedAs("stat", () => ({ sparklineEnabled: true }))
+		const table = openedAs("table", grouped)
+		Arr.forEach([stat, table], (opened) => {
+			const query = lowered(opened, (state) => ({
+				queries: Arr.map(filtered(state).queries, (draft) =>
+					draft.groupBy.length === 0 ? draft : { ...draft, groupBy: ["span.name"] },
+				),
+			}))
+			const title = lowered(opened, renamed)
+			const both = Result.succeed({ ...query, display: { ...query.display, title: "Renamed" } })
+			expect(mergedOver(opened, title, query)).toEqual(both)
+			expect(mergedOver(opened, query, title)).toEqual(both)
+		})
+	})
+
+	test("never puts the old query's columns on a table whose query they changed", () => {
+		const { columns: _columns, ...bare } = openedAs("table", grouped).display
+		const opened = { ...openedAs("table", grouped), display: bare }
+		const { columns: _theirs, ...theirDisplay } = lowered(opened, filtered).display
+		const current = { ...lowered(opened, filtered), display: theirDisplay }
+		const result = mergedOver(
+			opened,
+			lowered(opened, () => ({ title: "Renamed" })),
+			current,
+		)
+		expect(Result.getOrThrow(result).display).not.toHaveProperty("columns")
+	})
+
+	test("names a cleared title after the query as merged", () => {
+		const opened = openedAs("stat")
+		const cleared = lowered(opened, () => ({ title: "" }))
+		const current = lowered(opened, (state) => ({
+			queries: Arr.map(state.queries, (query) => ({ ...query, groupBy: ["span.name"] })),
+		}))
+		expect(cleared.display.title).toBe("Count of traces by service.name")
+		expect(Result.getOrThrow(mergedOver(opened, cleared, current)).display.title).toBe(
+			"Count of traces by span.name",
+		)
+	})
+
+	test("leaves a cleared title empty once the source is SQL, which names none", () => {
+		const opened = openedAs("stat")
+		const cleared = lowered(opened, () => ({ title: "" }))
+		const source = { kind: "rawSql" as const, draft: initRawSql(opened).draft }
+		const current = editedWidget(opened, toInitialState(opened), source)
+		const { dataSource, display } = Result.getOrThrow(mergedOver(opened, cleared, current))
+		expect(dataSource.kind).toBe("raw_sql")
+		expect(display.title).toBeUndefined()
 	})
 })
 

@@ -1,6 +1,7 @@
-/** Share steps: writes never stack, one runs at a time, and each success reads the list again. */
-import { Number as Num, Array as Arr, Option } from "effect"
+/** Share steps: one write at a time, and the next waits for the list read after it. */
+import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { Command } from "effect/ui"
 import {
 	type Access,
 	boardShareOf,
@@ -10,6 +11,7 @@ import {
 	type ShareRow,
 	type ShareWrite,
 } from "./lib/share"
+import { RefreshDashboardShares } from "../../../queries/dashboard-view"
 import type { ViewDef, ViewModel } from "./def"
 import { ReadShareOrigin, WriteBoardShare } from "./share-writes"
 
@@ -20,14 +22,28 @@ type $ = Parameters<Update["ReadClock"]>[0]
 const sharesOf = ($: $): ReadonlyArray<ShareRow> =>
 	AsyncResult.isSuccess($.queries.shares) ? $.queries.shares.value : []
 
+/** Busy lasts until the list is read again: a write derived from the old one could make the board public. */
+const writeShare = ($: $, shareWrite: ShareWrite) =>
+	WriteBoardShare.make({ dashboardId: $.props.dashboardId, write: shareWrite }).pipe(
+		Command.afterRefetch("Infinity"),
+	)
+
 const write = ($: $, shareWrite: ShareWrite, patch: Partial<ViewModel> = {}) =>
 	$.model.isShareBusy
 		? $.model
-		: $.evolve({ ...patch, isShareBusy: true, shareError: null }).run(
-				WriteBoardShare.make({ dashboardId: $.props.dashboardId, write: shareWrite }),
-			)
+		: $.evolve({ ...patch, isShareBusy: true, shareError: null }).run(writeShare($, shareWrite))
 
 const isAccess = (value: string): value is Access => value === "off" || value === "org" || value === "public"
+
+/** A chart of a public board that has no link of its own yet. */
+const needsChartLink = ($: $, widgetId: string): boolean => {
+	const board = boardShareOf(sharesOf($))
+	return (
+		board?.mode === "public" &&
+		!isShareExpired(board, $.model.nowMs) &&
+		chartShareOf(sharesOf($), widgetId) === undefined
+	)
+}
 
 /** "Share…": the dialog over the board's share list. */
 export const openShare = ($: $) =>
@@ -47,18 +63,13 @@ export const openEmbed = ($: $, widgetId: string) => {
 		embedNowMs: $.model.nowMs ?? 0,
 		shareError: null,
 	}
-	const mint =
-		AsyncResult.isSuccess(shares) &&
-		boardShareOf(shares.value)?.mode === "public" &&
-		!isShareExpired(boardShareOf(shares.value), $.model.nowMs) &&
-		chartShareOf(shares.value, widgetId) === undefined
-	return mint && !$.model.isShareBusy
+	// A write is still settling: the list read after it decides.
+	if ($.model.isShareBusy)
+		return $.evolve({ ...patch, queuedChart: widgetId }).run(ReadShareOrigin.make({}))
+	return needsChartLink($, widgetId)
 		? $.evolve({ ...patch, isShareBusy: true }).run(
 				ReadShareOrigin.make({}),
-				WriteBoardShare.make({
-					dashboardId: $.props.dashboardId,
-					write: { _tag: "MintChart", widgetId },
-				}),
+				writeShare($, { _tag: "MintChart", widgetId }),
 			)
 		: $.evolve(patch).run(ReadShareOrigin.make({}))
 }
@@ -85,7 +96,7 @@ export const shareUpdate = {
 			? $.model
 			: write($, { _tag: "SetBoardExpiry", mode: board.mode, days: preset.days })
 	},
-	ClickedRetryShares: ($: $) => $.evolve({ sharesGeneration: Num.increment($.model.sharesGeneration) }),
+	ClickedRetryShares: ($: $) => $.run(RefreshDashboardShares.make({})),
 	ClickedReplaceShare: ($: $) => $.evolve({ isReplaceOpen: true }),
 	ClosedReplaceShare: ($: $) => $.evolve({ isReplaceOpen: false }),
 	/** Replace: the chart's link when the embed dialog is open, else the board's. */
@@ -99,15 +110,9 @@ export const shareUpdate = {
 		const queued = $.model.queuedChart
 		if (error !== null)
 			return $.evolve({ isShareBusy: false, shareError: error, pendingAccess: null, queuedChart: null })
-		const reread = { sharesGeneration: Num.increment($.model.sharesGeneration) }
-		return queued === null
-			? $.evolve({ ...reread, isShareBusy: false })
-			: $.evolve({ ...reread, queuedChart: null }).run(
-					WriteBoardShare.make({
-						dashboardId: $.props.dashboardId,
-						write: { _tag: "MintChart", widgetId: queued },
-					}),
-				)
+		return queued === null || !needsChartLink($, queued)
+			? $.evolve({ isShareBusy: false, queuedChart: null })
+			: $.evolve({ queuedChart: null }).run(writeShare($, { _tag: "MintChart", widgetId: queued }))
 	},
 	ClosedEmbedDialog: ($: $) => $.evolve({ isEmbedOpen: false }),
 	PickedEmbedTab: ($: $, { value }: { readonly value: string }) =>

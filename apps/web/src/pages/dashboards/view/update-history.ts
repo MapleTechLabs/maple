@@ -1,6 +1,6 @@
 /** Version history steps: the panel reads the list per opening; a preview reads its snapshot. */
-import * as Num from "effect/Number"
 import { ShowToast } from "../../../app-requests"
+import { RefreshDashboardVersions } from "../../../queries/dashboard-view"
 import { previewedOf, type ViewDef, writeGateOf } from "./def"
 import { RestoreBoardVersion } from "./share-writes"
 
@@ -10,15 +10,15 @@ type $ = Parameters<Update["ReadClock"]>[0]
 
 const closedPreview = { previewedVersionId: null, previewSectionView: {} } as const
 
-/** The panel opens and reads the version list under a new generation. */
-export const openHistory = ($: $) =>
-	$.model.isHistoryOpen
-		? $.model
-		: $.evolve({ isHistoryOpen: true, versionsGeneration: Num.increment($.model.versionsGeneration) })
+/** The panel opens on a new read of the version list; a preview has kept the last one. */
+export const openHistory = ($: $) => {
+	if ($.model.isHistoryOpen) return $.model
+	const opened = $.evolve({ isHistoryOpen: true })
+	return $.model.previewedVersionId === null ? opened : opened.run(RefreshDashboardVersions.make({}))
+}
 
 export const historyUpdate = {
-	ClickedRetryVersions: ($: $) =>
-		$.evolve({ versionsGeneration: Num.increment($.model.versionsGeneration) }),
+	ClickedRetryVersions: ($: $) => $.run(RefreshDashboardVersions.make({})),
 	ClickedCloseHistory: ($: $) => $.evolve({ ...closedPreview, isHistoryOpen: false }),
 	ClosedHistorySheet: ($: $) => $.evolve({ isHistoryOpen: false }),
 	ClickedVersion: ($: $, { versionId }: { readonly versionId: string }) => {
@@ -60,7 +60,6 @@ export const historyUpdate = {
 					...closedPreview,
 					isRestoring: false,
 					isRestoreOpen: false,
-					versionsGeneration: Num.increment($.model.versionsGeneration),
 				}).run(
 					ShowToast.make({
 						type: "success",

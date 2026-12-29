@@ -11,10 +11,11 @@ import {
 import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
+import { styleText } from "@maple/views/kit/style-text"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { highlightCode, isHighlighterReady } from "@maple/views/lib/highlight"
-import { Array as Arr, Option, String as Str } from "effect"
+import { highlightRuns, isHighlighterReady } from "@maple/views/lib/highlight"
+import { Array as Arr } from "effect"
 import { IDENTIFY_USERS_PROMPT } from "../../kit/onboard-skill"
 import { AgentPromptButton } from "../../kit/AgentPromptButton"
 import { StatRail, StatRailItemSkeleton } from "../../kit/StatRail"
@@ -37,32 +38,9 @@ const IDENTIFY_EXAMPLE = Arr.join(
 	"\n",
 )
 
-const ENTITIES: ReadonlyArray<readonly [RegExp, string]> = [
-	[/&lt;/g, "<"],
-	[/&gt;/g, ">"],
-	[/&quot;/g, '"'],
-	[/&#39;/g, "'"],
-	[/&amp;/g, "&"],
-]
-
-const unescape = (text: string): string =>
-	Arr.reduce(ENTITIES, text, (out, [entity, char]) => Str.replace(entity, char)(out))
-
-const RUN = /<span style="([^"]*)">([^<]*)<\/span>|([^<]+)/g
-
-/** `highlightCode`'s token spans as runs: their style and text, bare text between them unstyled. */
-const highlightedRuns = (
-	code: string,
-	lang: string,
-): ReadonlyArray<Readonly<{ style: string | null; text: string }>> =>
-	Arr.map(Arr.fromIterable(Str.matchAll(RUN)(highlightCode(code, lang))), (match) => ({
-		style: Option.getOrNull(Option.fromNullishOr(match[1])),
-		text: unescape(match[2] ?? match[3] ?? ""),
-	}))
-
 /**
  * The two lines that make a user: `identify()` in the browser, `user.id` on a backend span. The
- * spans are `highlightCode`'s own; plain text until the highlighter loads (the page reads
+ * spans are `highlightRuns`' own; plain text until the highlighter loads (the page reads
  * `LoadHighlighter`, so it draws again in colour), never its pending marker, which the highlighter
  * would rewrite in place under Effect UI.
  */
@@ -74,10 +52,10 @@ const IdentifyExample = <M>(h: Html.H<M>) =>
 		.children(
 			h.code.children(
 				isHighlighterReady()
-					? Arr.map(highlightedRuns(IDENTIFY_EXAMPLE, "ts"), (run) =>
-							run.style === null
-								? run.text
-								: h.span.attr("style", run.style).children(run.text),
+					? Arr.map(highlightRuns(IDENTIFY_EXAMPLE, "ts"), ({ content, color }) =>
+							color === undefined
+								? content
+								: h.span.attr("style", styleText({ color })).children(content),
 						)
 					: IDENTIFY_EXAMPLE,
 			),

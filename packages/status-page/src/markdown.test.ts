@@ -1,6 +1,6 @@
 import { Array as Arr, Number as Num, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { renderUpdateBody } from "./markdown"
+import { parseUpdateBody, renderUpdateBody } from "./markdown"
 
 it("renderUpdateBody", () => {
 	// escapes raw HTML and leaves a link to an unsafe address as text
@@ -39,4 +39,20 @@ describe("renderUpdateBody cost", () => {
 		])
 		expect(elapsed).toBeLessThan(2_000)
 	})
+})
+
+it("parseUpdateBody keeps a paragraph's lines apart and its links safe", () => {
+	expect(parseUpdateBody("**Fixed** in\n[v2](https://example.com/v2)\n\n- [x](ftp://a.b)")).toEqual([
+		{
+			kind: "p",
+			lines: [
+				[
+					{ _tag: "Strong", children: [{ _tag: "Text", text: "Fixed" }] },
+					{ _tag: "Text", text: " in" },
+				],
+				[{ _tag: "Link", href: "https://example.com/v2", label: "v2" }],
+			],
+		},
+		{ kind: "ul", lines: [[{ _tag: "Text", text: "[x](ftp://a.b)" }]] },
+	])
 })

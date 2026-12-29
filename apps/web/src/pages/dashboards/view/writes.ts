@@ -23,12 +23,17 @@ import { ViewMessage } from "./messages"
 
 type Mutation = (document: DashboardDocument, nowIso: IsoDateTimeString) => DocumentFields
 
-/** The write's outcome as the message the page settles it with. */
-const written = (orgId: string, dashboardId: string, mutation: Mutation) =>
+/** The write's outcome as the message the page settles it with; `edit` tags a held edit's. */
+const written = (
+	orgId: string,
+	dashboardId: string,
+	mutation: Mutation,
+	edit?: { readonly editGeneration: number },
+) =>
 	mutateDashboard(orgId, dashboardId, mutation).pipe(
 		Effect.mapError((error) => errorMessageOf(error)),
 		Effect.result,
-		Effect.map((result) => ViewMessage.CompletedWrite({ result })),
+		Effect.map((result) => ViewMessage.CompletedWrite({ result, ...edit })),
 	)
 
 /** The org's collections, captured when the layer is built. */
@@ -40,6 +45,7 @@ const withCollections = <A>(
 	)
 
 const Target = { orgId: Schema.String, dashboardId: Schema.String }
+const EditTarget = { ...Target, editGeneration: Schema.Number }
 
 /** A write whose whole effect is one mutation of the document. */
 const mutationLayer =
@@ -49,6 +55,23 @@ const mutationLayer =
 	(provide: <B, E>(effect: Effect.Effect<B, E, OrgCollections>) => Effect.Effect<B, E>) =>
 	(args: Args) =>
 		provide(written(args.orgId, args.dashboardId, mutation(args)))
+
+/** `mutationLayer` for an edit the page holds until its write lands. */
+const editLayer =
+	<
+		Args extends {
+			readonly orgId: string
+			readonly dashboardId: string
+			readonly editGeneration: number
+		},
+	>(
+		mutation: (args: Args) => Mutation,
+	) =>
+	(provide: <B, E>(effect: Effect.Effect<B, E, OrgCollections>) => Effect.Effect<B, E>) =>
+	(args: Args) =>
+		provide(
+			written(args.orgId, args.dashboardId, mutation(args), { editGeneration: args.editGeneration }),
+		)
 
 /** The picked range becomes the board's saved range (edit mode only). */
 export class SaveBoardTimeRange extends Command.Service<SaveBoardTimeRange>()(
@@ -85,23 +108,23 @@ export class SaveBoardRefreshInterval extends Command.Service<SaveBoardRefreshIn
 }
 
 export class RenameBoard extends Command.Service<RenameBoard>()("dashboard-view/Rename", {
-	args: { ...Target, name: Schema.String },
+	args: { ...EditTarget, name: Schema.String },
 	success: ViewMessage,
 }) {
 	static readonly layer = this.toLayer(
 		withCollections(
-			mutationLayer(({ name }) => (document, nowIso) => ({ ...document, name, updatedAt: nowIso })),
+			editLayer(({ name }) => (document, nowIso) => ({ ...document, name, updatedAt: nowIso })),
 		),
 	)
 }
 
 export class SaveBoardTags extends Command.Service<SaveBoardTags>()("dashboard-view/SaveTags", {
-	args: { ...Target, tags: Schema.Array(Schema.String) },
+	args: { ...EditTarget, tags: Schema.Array(Schema.String) },
 	success: ViewMessage,
 }) {
 	static readonly layer = this.toLayer(
 		withCollections(
-			mutationLayer(({ tags }) => (document, nowIso) => ({ ...document, tags, updatedAt: nowIso })),
+			editLayer(({ tags }) => (document, nowIso) => ({ ...document, tags, updatedAt: nowIso })),
 		),
 	)
 }
@@ -109,13 +132,13 @@ export class SaveBoardTags extends Command.Service<SaveBoardTags>()("dashboard-v
 export class SaveBoardVariables extends Command.Service<SaveBoardVariables>()(
 	"dashboard-view/SaveVariables",
 	{
-		args: { ...Target, variables: Schema.Array(DashboardVariableSchema) },
+		args: { ...EditTarget, variables: Schema.Array(DashboardVariableSchema) },
 		success: ViewMessage,
 	},
 ) {
 	static readonly layer = this.toLayer(
 		withCollections(
-			mutationLayer(({ variables }) => (document, nowIso) => ({
+			editLayer(({ variables }) => (document, nowIso) => ({
 				...document,
 				variables,
 				updatedAt: nowIso,

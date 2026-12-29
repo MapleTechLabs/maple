@@ -119,6 +119,15 @@ const facetChip = (
 		: chip
 }
 
+/** The rail's checkbox shows `hasError: true`; a clause can also ask for the traces without an error. */
+const NO_ERROR_CHIP: TraceFilterChip = {
+	id: "hasError",
+	label: "Has error",
+	values: ["false"],
+	negated: false,
+	remove: (search) => ({ ...search, hasError: undefined }),
+}
+
 /** Applied facet and attribute filters, sidebar order, exclusions first. */
 export const traceFilterChips = (search: Search): ReadonlyArray<TraceFilterChip> => {
 	const facetChips = (isNegated: boolean) =>
@@ -133,6 +142,7 @@ export const traceFilterChips = (search: Search): ReadonlyArray<TraceFilterChip>
 	return [
 		...facetChips(true),
 		...facetChips(false),
+		...(search.hasError === false ? [NO_ERROR_CHIP] : []),
 		...Arr.filter(attributes, (chip) => chip.negated),
 		...Arr.filter(attributes, (chip) => !chip.negated),
 	]

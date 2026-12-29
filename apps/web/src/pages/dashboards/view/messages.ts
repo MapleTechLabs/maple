@@ -46,7 +46,11 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	ToggledImportReport: {},
 	ClickedDismissImportReport: {},
 	/** A write's outcome: the failure is the message the persistence banner shows. */
-	CompletedWrite: { result: Schema.Result(WriteSync, Schema.String) },
+	CompletedWrite: {
+		result: Schema.Result(WriteSync, Schema.String),
+		/** Which held edit (name, tags, variables) this write was. */
+		editGeneration: Schema.optionalKey(Schema.Number),
+	},
 	/** A drop's write: `generation` says which, so a result for an older drop is ignored. */
 	ClickedManageVariables: {},
 	ChangedVariableDraft: { name: Schema.String, value: Schema.String },

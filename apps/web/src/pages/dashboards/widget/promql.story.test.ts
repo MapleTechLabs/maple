@@ -1,6 +1,6 @@
 // The editor over a PromQL line chart: the tab it opens on, the preview it asks for, the parser's
 // message under the query, the autocomplete, and what Apply writes.
-import { DashboardDocument, DashboardWidgetSchema } from "@maple/domain/http"
+import { DashboardDocument } from "@maple/domain/http"
 import { Component } from "effect/ui"
 import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Result, Schema, type Scope } from "effect"
@@ -17,6 +17,7 @@ import {
 	SaveDashboardWidget,
 	WidgetEditorMessage as Msg,
 } from "./messages"
+import { WidgetEdits } from "./merge-edits"
 import { drawnScene, openedStory, storedOf } from "./widget.testing"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -133,7 +134,7 @@ const gateOf = (model: WidgetEditorModel, board = BOARD, widgetId = "rate") =>
 		null,
 	).gate
 
-const decodeSave = Schema.decodeUnknownOption(Schema.Struct({ widget: DashboardWidgetSchema }))
+const decodeSave = Schema.decodeUnknownOption(Schema.Struct({ edits: WidgetEdits }))
 
 /** Apply's write, settled as saved. */
 const appliedWidget = (s: Opened) => {
@@ -142,7 +143,8 @@ const appliedWidget = (s: Opened) => {
 		s.pending,
 		({ command }) => command.name === "widgetEditor/SaveDashboardWidget",
 	)
-	const widget = Option.getOrNull(Option.flatMap(save, ({ command }) => decodeSave(command.args)))?.widget
+	const widget = Option.getOrNull(Option.flatMap(save, ({ command }) => decodeSave(command.args)))?.edits
+		.edited
 	s.resolve(SaveDashboardWidget, Msg.CompletedSave({ error: null })).resolve(Navigate, Component.noop)
 	return widget
 }

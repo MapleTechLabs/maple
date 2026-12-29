@@ -1,5 +1,10 @@
 /** The widget editor's props, Model, queries and what the view and update read from them. */
-import { DashboardId, DashboardVariableSchema, TimeRangeSchema } from "@maple/domain/http"
+import {
+	DashboardId,
+	DashboardVariableSchema,
+	DashboardWidgetSchema,
+	TimeRangeSchema,
+} from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Html } from "effect/ui/html"
 import { Array as Arr, Option, Schema } from "effect"
@@ -7,8 +12,8 @@ import { AsyncResult } from "effect/reactivity"
 import { WIDGET_CHART_TOKENS } from "../kit/chart-tokens"
 import { EditorState } from "./editor-state"
 import type { Widget } from "./lowering"
-import { PromqlState } from "./promql"
-import { RawSqlState } from "./raw-sql"
+import { PromqlDraft, PromqlState } from "./promql"
+import { RawSqlDraft, RawSqlState } from "./raw-sql"
 import { DashboardWidgetSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
@@ -44,7 +49,19 @@ export type SourceMode = typeof SourceMode.Type
 export const UnitOrigin = Schema.Literals(["opened", "inferred", "picked"])
 export type UnitOrigin = typeof UnitOrigin.Type
 
+/** The drafts as Apply sent them: what `isDirty` compares against once they are saved. */
+export const Submitted = Schema.Struct({
+	widget: DashboardWidgetSchema,
+	state: EditorState,
+	sourceMode: SourceMode,
+	rawSql: Schema.NullOr(RawSqlDraft),
+	promql: Schema.NullOr(PromqlDraft),
+})
+export type Submitted = typeof Submitted.Type
+
 export const WidgetEditorModel = Schema.Struct({
+	/** The stored widget the edits are made on; `null` until the board answers. */
+	opened: Schema.NullOr(DashboardWidgetSchema),
 	/** The editing state, seeded once from the stored widget; `null` until the board answers. */
 	state: Schema.NullOr(EditorState),
 	/** What `isDirty` compares against. */
@@ -80,6 +97,8 @@ export const WidgetEditorModel = Schema.Struct({
 	/** The preview's failure when the server refused the PromQL itself, shown under the query. */
 	previewParseError: Schema.NullOr(Schema.String),
 	isSaving: Schema.Boolean,
+	/** The edits the save in flight carries; later ones are still unsaved when it lands. */
+	submitted: Schema.NullOr(Submitted),
 	/** The unsaved-changes confirmation, and where the held navigation was going. */
 	isLeaveOpen: Schema.Boolean,
 	pendingLeaveUrl: Schema.NullOr(Schema.String),
@@ -87,6 +106,7 @@ export const WidgetEditorModel = Schema.Struct({
 export type WidgetEditorModel = typeof WidgetEditorModel.Type
 
 export const ENTRY_MODEL: WidgetEditorModel = {
+	opened: null,
 	state: null,
 	initial: null,
 	staged: null,
@@ -107,6 +127,7 @@ export const ENTRY_MODEL: WidgetEditorModel = {
 	breakdownAttribute: { isActive: false, key: "" },
 	previewParseError: null,
 	isSaving: false,
+	submitted: null,
 	isLeaveOpen: false,
 	pendingLeaveUrl: null,
 }
@@ -211,12 +232,14 @@ export const boardOf = (queries: Queries) =>
 export const widgetOf = (props: WidgetEditorProps, queries: Queries): Widget | null =>
 	Option.getOrNull(Arr.findFirst(boardOf(queries)?.widgets ?? [], (widget) => widget.id === props.widgetId))
 
-/** Loading until the board answers and the editor is seeded; Missing when the board or widget is gone. */
+/** Loading until the editor is seeded; Missing without a board or widget. An open widget someone deletes stays open. */
 export const statusOf = (props: WidgetEditorProps, model: WidgetEditorModel, queries: Queries): Status =>
 	!AsyncResult.isSuccess(queries.board)
 		? "Loading"
-		: widgetOf(props, queries) === null
+		: boardOf(queries) === null
 			? "Missing"
-			: model.state === null
-				? "Loading"
-				: "Ready"
+			: model.state !== null
+				? "Ready"
+				: widgetOf(props, queries) === null
+					? "Missing"
+					: "Loading"

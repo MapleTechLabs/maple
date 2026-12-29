@@ -106,6 +106,8 @@ const sectionAction = ($: $, sectionId: string, value: string) => {
 	}
 }
 
+const idsOf = (widgets: ReadonlyArray<{ readonly id: string }>) => Arr.map(widgets, (widget) => widget.id)
+
 type Target = { readonly sectionId: string; readonly tabId: string }
 
 export const sectionUpdate = {
@@ -167,12 +169,10 @@ export const sectionUpdate = {
 		const sectionId = $.model.pendingSectionDelete
 		const closed = $.evolve({ isSectionDialogOpen: false })
 		if (sectionId === null) return closed
-		const writes = writeOf($, SectionEdit.DeleteSection({ sectionId, action }))
 		const document = documentOf($.model, $.queries)
-		const removed =
-			action === "delete"
-				? Arr.filter(document?.widgets ?? [], (widget) => widget.sectionId === sectionId)
-				: []
+		const held = Arr.filter(document?.widgets ?? [], (widget) => widget.sectionId === sectionId)
+		const writes = writeOf($, SectionEdit.DeleteSection({ sectionId, action, widgetIds: idsOf(held) }))
+		const removed = action === "delete" ? held : []
 		const sections = document?.sections ?? []
 		const section = Option.map(
 			Arr.findFirstWithIndex(sections, (group) => group.id === sectionId),
@@ -204,13 +204,14 @@ export const sectionUpdate = {
 	ConfirmedDeleteTab: ($: $, { action }: { readonly action: "move" | "delete" }) => {
 		const pending = $.model.pendingTabDelete
 		const closed = $.evolve({ isTabDialogOpen: false })
-		return pending === null
-			? closed
-			: closed.run(
-					...writeOf(
-						$,
-						SectionEdit.DeleteTab({ sectionId: pending.sectionId, tabId: pending.tabId, action }),
-					),
-				)
+		if (pending === null) return closed
+		const { sectionId, tabId } = pending
+		const held = Arr.filter(
+			documentOf($.model, $.queries)?.widgets ?? [],
+			(widget) => widget.sectionId === sectionId && widget.tabId === tabId,
+		)
+		return closed.run(
+			...writeOf($, SectionEdit.DeleteTab({ sectionId, tabId, action, widgetIds: idsOf(held) })),
+		)
 	},
 }

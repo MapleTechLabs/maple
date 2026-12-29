@@ -20,7 +20,7 @@ export class DashboardUnreadableError extends Schema.TaggedError<DashboardUnread
 	{ message: Schema.String, rawId: Schema.String },
 ) {}
 
-/** The save was refused twice because someone else's change landed first. */
+/** The save was refused because someone else's change landed first. */
 export class DashboardConflictError extends Schema.TaggedError<DashboardConflictError>()(
 	"@maple/web/dashboards/DashboardConflictError",
 	{ message: Schema.String, rawId: Schema.String },
@@ -146,6 +146,8 @@ const isVersionConflict = (error: unknown, depth = 0): boolean => {
 /** How long a conflicted save waits for the newer version to sync before giving up. */
 const CONFLICT_SYNC_WAIT = "3 seconds"
 
+const isConflict = Schema.is(DashboardConflictError)
+
 const conflictError = (id: string) =>
 	new DashboardConflictError({
 		message:
@@ -166,17 +168,20 @@ const awaitVersionChange = (collection: DashboardsWriter, id: string, from: numb
 		return Effect.sync(() => subscription.unsubscribe())
 	})
 
+/** An edit of the current document; it answers a `DashboardConflictError` to refuse one it no longer fits. */
+export type DocumentUpdater = (
+	document: DashboardDocument,
+	nowIso: IsoDateTimeString,
+) => DocumentFields | DashboardConflictError
+
 /** One optimistic write of `updater` over the document as the collection holds it now. */
-const writeOnce = (
-	collection: DashboardsWriter,
-	id: string,
-	updater: (document: DashboardDocument, nowIso: IsoDateTimeString) => DocumentFields,
-) =>
+const writeOnce = (collection: DashboardsWriter, id: string, updater: DocumentUpdater) =>
 	Effect.gen(function* () {
 		const current = yield* readFrom(collection, id)
 		const now = yield* DateTime.now
 		const nowIso = IsoDateTimeString.make(DateTime.formatIso(now))
 		const updated = updater(current, nowIso)
+		if (isConflict(updated)) return yield* updated
 		if (updated === current) return "Synced" satisfies WriteSync
 		const plain = yield* encodeJson(updated).pipe(
 			Effect.flatMap(decodeJson),
@@ -197,11 +202,7 @@ const writeOnce = (
  * reaches the PATCH encode). A 409 waits for the other save to sync, then re-applies `updater` once;
  * a second conflict, or no sync in time, is a `DashboardConflictError`.
  */
-export const mutateDocumentIn = (
-	collection: DashboardsWriter,
-	id: string,
-	updater: (document: DashboardDocument, nowIso: IsoDateTimeString) => DocumentFields,
-) =>
+export const mutateDocumentIn = (collection: DashboardsWriter, id: string, updater: DocumentUpdater) =>
 	Effect.flatMap(laneOf(id), (lane) =>
 		lane.withPermit(Effect.suspend(() => writeWithRetry(collection, id, updater))),
 	)
@@ -219,11 +220,7 @@ const laneOf = (id: string) =>
 		return lane
 	})
 
-const writeWithRetry = (
-	collection: DashboardsWriter,
-	id: string,
-	updater: (document: DashboardDocument, nowIso: IsoDateTimeString) => DocumentFields,
-) => {
+const writeWithRetry = (collection: DashboardsWriter, id: string, updater: DocumentUpdater) => {
 	const baseVersion = collection.get(id)?.version
 	const conflicted = (error: unknown) =>
 		Schema.is(DashboardWriteError)(error) && isVersionConflict(error.cause)
@@ -242,11 +239,8 @@ const writeWithRetry = (
 }
 
 /** `mutateDocumentIn` over the org's dashboards collection. */
-export const mutateDashboard = (
-	orgId: string,
-	id: string,
-	updater: (document: DashboardDocument, nowIso: IsoDateTimeString) => DocumentFields,
-) => Effect.flatMap(dashboardsOf(orgId), (collection) => mutateDocumentIn(collection, id, updater))
+export const mutateDashboard = (orgId: string, id: string, updater: DocumentUpdater) =>
+	Effect.flatMap(dashboardsOf(orgId), (collection) => mutateDocumentIn(collection, id, updater))
 
 /** The collection's optimistic delete. */
 export const deleteDashboard = (orgId: string, id: string) =>

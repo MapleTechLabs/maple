@@ -5,7 +5,7 @@ export { escapeXml } from "./escape"
 export { INCIDENT_STATUS_LABEL, pageTitle } from "./format"
 export { renderAtomFeed, renderRssFeed } from "./feed"
 export { renderStatusJson, STATUS_INDICATOR } from "./json"
-export { renderUpdateBody } from "./markdown"
+export { parseUpdateBody, renderUpdateBody, type UpdateBlock, type UpdateInline } from "./markdown"
 export { MANAGE_FIELDS, type ManageMessage, NEW_INCIDENT, NO_CHANGE, renderManagePage } from "./manage"
 export {
 	OG_CARD_HEIGHT,

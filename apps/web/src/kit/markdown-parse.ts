@@ -183,14 +183,35 @@ const toBlock = (node: Mdast.RootContent): Option.Option<Block> => {
 	}
 }
 
+/** A top-level block outside the vocabulary, as the lines it was typed on. */
+const typedBlock = (source: string, node: Mdast.RootContent): Block =>
+	Paragraph({
+		content: Arr.intersperse(
+			Arr.map(
+				Str.split("\n")(Str.slice(node.position?.start.offset, node.position?.end.offset)(source)),
+				(value): Inline => Text({ value }),
+			),
+			HardBreak(),
+		),
+	})
+
+export type ParseMarkdownOptions = Readonly<{ directives?: boolean; keepsUnknownAsTyped?: boolean }>
+
 /**
- * The document `source` holds, or `Option.none()` when it holds a node outside the vocabulary.
- * Set `directives: false` when parsing prose surfaces that do not support remark directives.
+ * The document `source` holds, or `Option.none()` when it holds a node outside the vocabulary;
+ * `keepsUnknownAsTyped` draws just that block as typed. `directives: false` is for prose surfaces.
  */
 export const parseMarkdown = (
 	source: string,
-	options?: Readonly<{ directives?: boolean }>,
+	options?: ParseMarkdownOptions,
 ): Option.Option<MarkdownDocument> => {
 	const active = options?.directives === false ? proseProcessor : processor
-	return Option.map(all(active.parse(source).children, toBlock), (blocks) => ({ blocks }))
+	const nodes = active.parse(source).children
+	return options?.keepsUnknownAsTyped === true
+		? Option.some({
+				blocks: Arr.map(nodes, (node) =>
+					Option.getOrElse(toBlock(node), () => typedBlock(source, node)),
+				),
+			})
+		: Option.map(all(nodes, toBlock), (blocks) => ({ blocks }))
 }

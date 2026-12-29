@@ -26,6 +26,7 @@ import {
 	validationErrorOf,
 	type Widget,
 } from "./lowering"
+import type { WidgetEdits } from "./merge-edits"
 import { initPromql, isRunnablePromql, type PromqlDraft, promqlDataSourceOf } from "./promql"
 import { initRawSql, isRunnableSql, type RawSqlDraft, rawSqlDataSourceOf } from "./raw-sql"
 import { pickDashboardControlParams } from "../../../route/dashboard-controls"
@@ -54,6 +55,7 @@ export const seededFrom = (model: Model, document: DashboardDocument, widget: Wi
 	const mode = openedSourceOf(widget)
 	return {
 		...model,
+		opened: widget,
 		state: seeded,
 		initial: seeded,
 		staged: seeded,
@@ -85,7 +87,26 @@ export const isDirty = (model: Model): boolean =>
 	(model.sourceMode === "rawSql" && jsonKeyOf(model.rawSql?.draft) !== jsonKeyOf(model.rawSql?.initial)) ||
 	(model.sourceMode === "promql" && jsonKeyOf(model.promql?.draft) !== jsonKeyOf(model.promql?.initial))
 
-export const isBlockingNavigation = (model: Model): boolean => !model.isSaving && isDirty(model)
+/** What was saved is no longer an unsaved change; edits made since are. */
+export const withSubmittedSaved = (model: Model): Model => {
+	const submitted = model.submitted
+	if (submitted === null) return model
+	const { widget, state, sourceMode, rawSql, promql } = submitted
+	return {
+		...model,
+		opened: widget,
+		initial: state,
+		initialSourceMode: sourceMode,
+		rawSql:
+			model.rawSql === null || rawSql === null ? model.rawSql : { ...model.rawSql, initial: rawSql },
+		promql:
+			model.promql === null || promql === null ? model.promql : { ...model.promql, initial: promql },
+	}
+}
+
+/** Unsaved edits hold a navigation; while a save is out, only the ones it does not carry. */
+export const isBlockingNavigation = (model: Model): boolean =>
+	isDirty(model.isSaving ? withSubmittedSaved(model) : model)
 
 /** Apply's gate: a valid query set, or SQL (or PromQL) that will run. */
 export const canApply = (model: Model): boolean => {
@@ -123,8 +144,8 @@ const sourceDataSourceOf = (widget: Widget, source: EditedSource, state: EditorS
 		? rawSqlDataSourceOf(widget, source.draft, state)
 		: promqlDataSourceOf(widget, source.draft, state)
 
-/** The picked tab's draft (or its staged copy), or null on the query builder. */
-export const editedSourceOf = (model: Model, copy: "draft" | "staged"): EditedSource | null => {
+/** The picked tab's draft (or its staged or opened copy), or null on the query builder. */
+export const editedSourceOf = (model: Model, copy: "draft" | "staged" | "initial"): EditedSource | null => {
 	if (isPromqlSource(model) && model.promql !== null) return { kind: "promql", draft: model.promql[copy] }
 	if (isSqlSource(model) && model.rawSql !== null) return { kind: "rawSql", draft: model.rawSql[copy] }
 	return null
@@ -148,6 +169,37 @@ export const editedWidget = (
 	// No override: the key goes, so the widget follows the dashboard again.
 	const { timeRange: _dropped, ...followsDashboard } = edited
 	return followsDashboard
+}
+
+/** An engine list saves its lowered query under a fresh id. */
+const withListQueryId = (state: EditorState, id: string | null): EditorState =>
+	id === null
+		? state
+		: {
+				...state,
+				queries: Arr.map(state.queries, (query, index) => (index === 0 ? { ...query, id } : query)),
+			}
+
+/** Apply's write: the edited widget beside the one opened, or `null` before the editor is seeded. */
+export const widgetEditsOf = (model: Model, listQueryId: string | null): WidgetEdits | null => {
+	const { opened, state, initial, metricUnits } = model
+	if (opened === null || state === null || initial === null) return null
+	const asOpened = { ...model, state: initial, sourceMode: model.initialSourceMode }
+	return {
+		opened,
+		untouched: editedWidget(
+			opened,
+			withListQueryId(initial, listQueryId),
+			editedSourceOf(asOpened, "initial"),
+			metricUnits,
+		),
+		edited: editedWidget(
+			opened,
+			withListQueryId(state, listQueryId),
+			editedSourceOf(model, "draft"),
+			metricUnits,
+		),
+	}
 }
 
 /** The fields that shape the preview's request: they wait for Run preview. Every other field is live. */

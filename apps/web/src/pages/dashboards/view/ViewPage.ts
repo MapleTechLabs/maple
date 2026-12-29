@@ -21,12 +21,14 @@ import {
 	ReadDashboardShares,
 	ReadDashboardVersions,
 	ReadDashboardVersionSnapshot,
+	ReadVariableOptions,
+	RefreshDashboardShares,
+	RefreshDashboardVersions,
 } from "../../../queries/dashboard-view"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
 import { ReadTileDeploys, ReadTileExemplars } from "../../../queries/dashboard-overlays"
 import { GetCommitDetail } from "../../../kit/CommitCard"
-import { ReadVariableOptions } from "../../../queries/dashboard-view"
 import {
 	boardOf,
 	previewedOf,
@@ -333,7 +335,7 @@ const view: Impl["view"] = (h, model) => {
 								PersistenceBanner(
 									h,
 									model.persistenceError,
-									model.unsavedEdit !== null || model.layoutWrite?._tag === "Failed",
+									model.unsavedEdits.length > 0 || model.layoutWrite?._tag === "Failed",
 									ViewMessage.ClickedRetryPersistence(),
 								),
 							// Only once live sync is late: on entry the snapshot is just the first answer.
@@ -617,6 +619,8 @@ export const viewPageLayers = [
 	RestoreBoardVersion.layer,
 	ReadDashboardVersions.layer,
 	ReadDashboardVersionSnapshot.layer,
+	RefreshDashboardShares.layer,
+	RefreshDashboardVersions.layer,
 ] as const
 
 export const ViewPage = ViewPageNoDeps.pipe(Component.provide([...viewPageLayers, ...appRequestsLayer]))

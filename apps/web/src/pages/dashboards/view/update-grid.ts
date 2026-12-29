@@ -1,5 +1,5 @@
 /** Grid steps: pointer and keyboard moves, and the layout write a drop sends. */
-import { Result } from "effect"
+import { Array as Arr, Result } from "effect"
 import { behindToastContent } from "../model/kit/store"
 import { ShowToast } from "../../../app-requests"
 import { documentOf, type ViewDef, writeGateOf } from "./def"
@@ -50,10 +50,9 @@ const stateOf = ($: $): GridState => $.model
 
 const retry = ($: $) => {
 	const step = retryLayoutWrite(stateOf($))
-	const edit = $.model.unsavedEdit
 	return $.evolve({ ...step.state, persistenceError: null }).run(
 		...layoutWritesOf($, step),
-		...(edit === null ? [] : [writeOfEdit(targetOf($), edit)]),
+		...Arr.map($.model.unsavedEdits, (held) => writeOfEdit(targetOf($), held)),
 	)
 }
 
@@ -110,7 +109,12 @@ export const gridUpdate = {
 			onSuccess: (sync) =>
 				sync === "Behind"
 					? $.evolve(settled).run(ShowToast.make(behindToastContent))
-					: $.evolve({ ...settled, persistenceError: null }),
+					: // A held edit that failed keeps its banner, and its Try again.
+						$.evolve(
+							$.model.unsavedEdits.length > 0
+								? settled
+								: { ...settled, persistenceError: null },
+						),
 		})
 	},
 	/** The persistence banner's Try again: editing comes back, and a failed drop or edit is sent again. */

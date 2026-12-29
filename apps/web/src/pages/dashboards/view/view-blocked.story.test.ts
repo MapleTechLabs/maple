@@ -7,7 +7,7 @@ import { Locator, Story } from "effect/ui/testing"
 import { Effect, Result, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { ReconnectOrgCollections } from "../../../app-requests"
-import { SaveBoardTags, SaveBoardVariables } from "./writes"
+import { RenameBoard, SaveBoardTags, SaveBoardVariables } from "./writes"
 import { EDITOR, VIEW_NOW } from "../view-states"
 import type { ViewModel } from "./def"
 import { viewFixtureProps } from "./fixtures"
@@ -44,6 +44,10 @@ const VERSION = {
 const VERSIONS = { rows: [VERSION], hasMore: false, listedAtMs: VIEW_NOW }
 
 const failedWrite = ViewMessage.CompletedWrite({ result: Result.fail("Conflict") })
+
+/** The held edit `editGeneration` landed. */
+const landed = (editGeneration: number) =>
+	ViewMessage.CompletedWrite({ result: Result.succeed("Synced"), editGeneration })
 
 /** The board in edit mode, its clock and grants read; the live board left for the case to answer. */
 const opened = (
@@ -133,14 +137,16 @@ describe("an edit whose write failed", () => {
 				s.resolve(SaveBoardVariables, failedWrite)
 				assert.strictEqual(s.model.persistenceError, "Conflict")
 				s.send(ViewMessage.ClickedRetryPersistence()).expectExact(
-					SaveBoardVariables.make({ orgId: "org_story", dashboardId: "dash_platform", variables }),
+					SaveBoardVariables.make({
+						orgId: "org_story",
+						dashboardId: "dash_platform",
+						editGeneration: 0,
+						variables,
+					}),
 				)
 				s.resolve(SaveBoardVariables, failedWrite)
 				s.send(ViewMessage.CameBackOnline()).expectExact(SaveBoardVariables)
-				s.resolve(
-					SaveBoardVariables,
-					ViewMessage.CompletedWrite({ result: Result.succeed("Synced") }),
-				)
+				s.resolve(SaveBoardVariables, landed(0))
 				s.send(ViewMessage.ClickedRetryPersistence()).expectNone()
 			}),
 		))
@@ -164,9 +170,35 @@ describe("an edit whose write failed", () => {
 				s.send(ViewMessage.SavedTags({ tags: ["old"] })).resolve(SaveBoardTags, failedWrite)
 				s.send(ViewMessage.SavedTags({ tags: ["new"] })).resolve(SaveBoardTags, failedWrite)
 				s.send(ViewMessage.ClickedRetryPersistence()).expectExact(
-					SaveBoardTags.make({ orgId: "org_story", dashboardId: "dash_platform", tags: ["new"] }),
+					SaveBoardTags.make({
+						orgId: "org_story",
+						dashboardId: "dash_platform",
+						editGeneration: 1,
+						tags: ["new"],
+					}),
 				)
-				s.resolve(SaveBoardTags, ViewMessage.CompletedWrite({ result: Result.succeed("Synced") }))
+				s.resolve(SaveBoardTags, landed(1))
+			}),
+		))
+
+	it("an earlier write that lands keeps a newer edit for Try again", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* opened()
+				s.send(ViewMessage.ClickedTitle())
+					.send(ViewMessage.ChangedTitleDraft({ value: "Renamed" }))
+					.send(ViewMessage.SubmittedTitle())
+					.keepPending(RenameBoard)
+				s.send(ViewMessage.SavedTags({ tags: ["new"] })).keepPending(SaveBoardTags)
+				s.resolve(RenameBoard, landed(0))
+				s.resolve(SaveBoardTags, failedWrite)
+				assert.strictEqual(s.model.persistenceError, "Conflict")
+				// An unrelated write that lands does not take the banner off the failed edit.
+				s.send(ViewMessage.CompletedWrite({ result: Result.succeed("Synced") }))
+				assert.strictEqual(s.model.persistenceError, "Conflict")
+				s.send(ViewMessage.ClickedRetryPersistence()).expectExact(SaveBoardTags)
+				s.resolve(SaveBoardTags, landed(1))
+				assert.deepStrictEqual(s.model.unsavedEdits, [])
 			}),
 		))
 })

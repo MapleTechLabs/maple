@@ -12,6 +12,7 @@ import { shownLayoutOf } from "./gestures"
 import { canvasGridFor } from "./grid"
 import { ReadViewClock, ViewMessage } from "./messages"
 import { ViewPageNoDeps } from "./ViewPage"
+import { SaveBoardTags } from "./writes"
 import { UpdateBoardLayouts } from "./writes-more"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -116,6 +117,24 @@ describe("a dropped layout's write", () => {
 				assert.strictEqual(shownX(s, initial, "total-errors"), 1)
 				assert.strictEqual(shownX(s, initial, "error-rate"), 6)
 				s.resolve(UpdateBoardLayouts, layoutResult(1, Result.succeed("Synced")))
+			}),
+		))
+
+	it("leaves a failed edit its banner and Try again when it saves", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* editing()
+				drop(s).keepPending(UpdateBoardLayouts)
+				s.send(ViewMessage.SavedTags({ tags: ["new"] }))
+				s.resolve(SaveBoardTags, ViewMessage.CompletedWrite({ result: Result.fail("Conflict") }))
+				s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Synced")))
+				assert.strictEqual(s.model.persistenceError, "Conflict")
+				s.send(ViewMessage.CameBackOnline()).expectExact(SaveBoardTags)
+				s.resolve(
+					SaveBoardTags,
+					ViewMessage.CompletedWrite({ result: Result.succeed("Synced"), editGeneration: 0 }),
+				)
+				assert.isNull(s.model.persistenceError)
 			}),
 		))
 

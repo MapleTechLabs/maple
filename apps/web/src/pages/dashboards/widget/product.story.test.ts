@@ -53,7 +53,7 @@ describe("list, funnel and paths panels", () => {
 				// A logs list saves as it is, with no engine query to mint an id for.
 				s.send(Msg.ClickedApply()).expectExact(SaveDashboardWidget)
 				expect(s.pending[0]?.command.args).toMatchObject({
-					widget: { dataSource: { endpoint: "list_logs" } },
+					edits: { edited: { dataSource: { endpoint: "list_logs" } } },
 				})
 				s.resolve(SaveDashboardWidget, Msg.CompletedSave({ error: "offline" }))
 				s.expectExact(ShowToast).resolve(ShowToast, Component.noop)

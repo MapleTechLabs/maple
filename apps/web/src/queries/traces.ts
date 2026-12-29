@@ -113,13 +113,15 @@ export const TracesPage = Schema.Struct({
 	rows: Schema.Array(TraceRow),
 	scannedCount: Schema.Number,
 	hiddenCount: Schema.Number,
+	/** The page size this page was asked for. */
+	limit: Schema.Number,
 })
 export type TracesPage = typeof TracesPage.Type
 
-/** The list's page size. */
-export const PAGE_SIZE = 100
-
 type Search = typeof TracesSearch.Type
+
+/** The list's page size. The engine answers at most 50 rows to a per-span list with no indexed filter. */
+export const pageSizeOf = (search: Pick<Search, "rootOnly">): number => ((search.rootOnly ?? true) ? 100 : 50)
 
 /** The URL filters and window, the org pin overriding URL namespaces. */
 export const listInput = (
@@ -160,7 +162,7 @@ export const listInput = (
 		root: search.root,
 		sortBy: search.sortBy,
 		sortDir: search.sortDir,
-		limit: PAGE_SIZE,
+		limit: pageSizeOf(search),
 		offset,
 	}
 }
@@ -263,10 +265,18 @@ export const ListTracesArgs = Schema.Struct({
 export type ListTracesArgs = typeof ListTracesArgs.Type
 
 /** The warehouse rows the pages so far consumed: the next page starts there. */
-const nextOffset = (pages: ReadonlyArray<TracesPage>): number => Num.multiply(pages.length, PAGE_SIZE)
+const nextOffset = (pages: ReadonlyArray<TracesPage>): number =>
+	Arr.reduce(pages, 0, (sum, page) => Num.sum(sum, page.limit))
+
+/** The page came back full before the noise filter, so more rows may follow. */
+export const isPageFull = (page: TracesPage): boolean => page.scannedCount === page.limit
+
+/** The API reads no deeper than these pages already went. */
+export const isAtDeepestOffset = (pages: ReadonlyArray<TracesPage>): boolean =>
+	nextOffset(pages) > MAX_TRACES_LIST_OFFSET
 
 /**
- * The table's rows, a page of `PAGE_SIZE` at a time. A page that came back full before the noise
+ * The table's rows, a page of `pageSizeOf` at a time. A page that came back full before the noise
  * filter may have more behind it, until the deepest offset the API reads.
  */
 export class ListTraces extends Query.InfiniteService<ListTraces>()("maple/ListTraces", {
@@ -276,7 +286,7 @@ export class ListTraces extends Query.InfiniteService<ListTraces>()("maple/ListT
 	key: (row) => `${row.traceId}:${row.spanId}`,
 	cursor: Schema.Number,
 	next: (lastPage: TracesPage, allPages: ReadonlyArray<TracesPage>) =>
-		lastPage.scannedCount === PAGE_SIZE && nextOffset(allPages) <= MAX_TRACES_LIST_OFFSET
+		isPageFull(lastPage) && !isAtDeepestOffset(allPages)
 			? Option.some(nextOffset(allPages))
 			: Option.none(),
 	error: LoadFailure,
@@ -298,6 +308,7 @@ export class ListTraces extends Query.InfiniteService<ListTraces>()("maple/ListT
 					rows: Arr.map(response.data, toRow),
 					scannedCount: response.meta.scannedCount,
 					hiddenCount: response.meta.hiddenCount,
+					limit: pageSizeOf(search),
 				}),
 			),
 		),
