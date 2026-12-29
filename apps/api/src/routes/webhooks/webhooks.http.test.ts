@@ -474,6 +474,7 @@ describe("ClerkWebhookRouter", () => {
 			const deliver = (
 				current: Effect.Effect<Option.Option<CurrentMembership>, AuthorizationUnavailableError>,
 				event: "deleted" | "updated" = "deleted",
+				roles?: Layer.Layer<RolesService>,
 			) =>
 				Effect.gen(function* () {
 					const revocation = recordingRevocation()
@@ -493,6 +494,7 @@ describe("ClerkWebhookRouter", () => {
 								directory: "clerk",
 								currentMembership: () => current,
 							}),
+							roles,
 						),
 						{ disableLogger: true },
 					)
@@ -551,6 +553,16 @@ describe("ClerkWebhookRouter", () => {
 			assert.deepStrictEqual(
 				yield* deliver(Effect.succeedSome({ id: "orgmem_old", grants: admin }), "updated"),
 				{ status: 200, calls: [`demote:org_9:user_9:${Arr.join(admin, ",")}`] },
+			)
+			// On a custom role by now: its codes count only as its definition has them.
+			const defined = Policy.grantsOf(["org:custom"], ["telemetry:read"])
+			assert.deepStrictEqual(
+				yield* deliver(
+					Effect.succeedSome({ id: "orgmem_old", grants: admin, isCustom: true }),
+					"updated",
+					settlesAs(() => ({ grants: defined })),
+				),
+				{ status: 200, calls: [`demote:org_9:user_9:${Arr.join(defined, ",")}`] },
 			)
 			// Clerk could not answer: the demotion runs as the event says.
 			assert.deepStrictEqual(

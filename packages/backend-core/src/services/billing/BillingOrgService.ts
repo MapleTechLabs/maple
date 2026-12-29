@@ -410,6 +410,15 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 							) {
 								return yield* reject("not_a_member")
 							}
+							// Relinked while the storage was being billed: that link is not the one asked to end.
+							if (
+								current.createdAt !== ending.value.createdAt ||
+								current.billingOrgId !== ending.value.billingOrgId
+							) {
+								return yield* new BillingAccountPersistenceError({
+									message: "The billing link changed while unlinking; try again",
+								})
+							}
 							const monitors = yield* countMonitors(db, memberOrgId)
 							yield* db.run(
 								PG.deleteFrom(OrgBillingLinks).where(($) => [

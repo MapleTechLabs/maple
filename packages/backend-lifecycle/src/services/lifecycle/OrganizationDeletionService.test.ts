@@ -412,6 +412,10 @@ describe("OrganizationDeletionService.delete", () => {
 	it.effect("gives the monitor count back to the org that paid, however often the credit fails", () => {
 		const testDb = createTestDb(trackedDbs)
 		const credits: Array<{ customer: string; value: number }> = []
+		const disconnected: Array<OffboardedProvider> = []
+		const offboarding = offboardingOver({
+			teardown: (provider) => Effect.sync(() => void disconnected.push(provider)),
+		})
 		const autumn = { status: 503 }
 		const sql = (statement: string, params: Array<string> = []) =>
 			Effect.promise(() => executeSql(testDb, statement, params))
@@ -428,19 +432,61 @@ describe("OrganizationDeletionService.delete", () => {
 			assert.instanceOf(yield* Effect.flip(remove), OrganizationProviderError)
 			assert.strictEqual(yield* countOrgRows(testDb, "org_billing_links", "org_id", ORG_A), 1)
 			assert.strictEqual(yield* countOrgRows(testDb, "uptime_monitors", "org_id", ORG_A), 1)
+			// The org is still there, so what it is connected to is too.
+			assert.deepStrictEqual(disconnected, [])
 
 			autumn.status = 200
 			yield* remove
+			assert.sameMembers(disconnected, [...OFFBOARDED_PROVIDERS])
 			assert.deepStrictEqual(credits, [
 				{ customer: ORG_B, value: -1 },
 				{ customer: ORG_B, value: -1 },
 			])
 			assert.strictEqual(yield* countOrgRows(testDb, "org_billing_links", "org_id", ORG_A), 0)
 		}).pipe(
-			Effect.provide(makeLayer(testDb)),
+			Effect.provide(makeLayer(testDb, undefined, offboarding)),
 			Effect.provideService(FetchHttpClient.Fetch, async (_input, init) => {
 				const body = JSON.parse(await new Response(init?.body).text())
 				credits.push({ customer: body.customer_id, value: body.value })
+				return new Response("{}", { status: autumn.status })
+			}),
+			Effect.provide(
+				ConfigProvider.layer(ConfigProvider.fromUnknown({ AUTUMN_SECRET_KEY: "am_sk_test" })),
+			),
+		)
+	})
+
+	it.effect("bills a member's unbilled storage to the org that pays before purging it", () => {
+		const testDb = createTestDb(trackedDbs)
+		const charged: Array<string> = []
+		const autumn = { status: 503 }
+		const sql = (statement: string, params: Array<string> = []) =>
+			Effect.promise(() => executeSql(testDb, statement, params))
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(Date.UTC(2026, 10, 25, 12))
+			yield* sql(
+				"INSERT INTO org_billing_links (org_id, billing_org_id, linked_by, created_at) VALUES ($1, $2, 'user_a', '2026-11-20T12:00:00Z')",
+				[ORG_A, ORG_B],
+			)
+			yield* sql(
+				"INSERT INTO ingest_storage_ledger (org_id, signal, day, retention_days, bytes) VALUES ($1, 'traces', '2026-11-23T00:00:00Z', 30, 30000000000)",
+				[ORG_A],
+			)
+			const organizations = yield* OrganizationDeletionService
+			const remove = organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
+			assert.instanceOf(yield* Effect.flip(remove), OrganizationProviderError)
+			assert.strictEqual(yield* countOrgRows(testDb, "ingest_storage_ledger", "org_id", ORG_A), 1)
+
+			autumn.status = 200
+			charged.length = 0
+			yield* remove
+			assert.isNotEmpty(charged)
+			assert.deepStrictEqual(Arr.dedupe(charged), [ORG_B])
+			assert.strictEqual(yield* countOrgRows(testDb, "ingest_storage_ledger", "org_id", ORG_A), 0)
+		}).pipe(
+			Effect.provide(makeLayer(testDb)),
+			Effect.provideService(FetchHttpClient.Fetch, async (_input, init) => {
+				charged.push(JSON.parse(await new Response(init?.body).text()).customer_id)
 				return new Response("{}", { status: autumn.status })
 			}),
 			Effect.provide(

@@ -74,7 +74,8 @@ import {
 	withLease,
 } from "./poller"
 import { IntegrationCostLifecycle } from "./integration-lifecycle-hooks"
-import { listDeployments, listProjects, listTeams, VercelApiError, type VercelTeamInfo } from "./vercel/api"
+import { listProjects, listTeams, VercelApiError, type VercelTeamInfo } from "./vercel/api"
+import { makeDeploymentReader } from "./vercel/deployments"
 import { openVercelToken } from "./vercel/token"
 import {
 	makeVercelDrains,
@@ -111,9 +112,6 @@ const LEASE_MS = Num.multiply(4, 60_000)
 const POLL_BUDGET = Duration.seconds(150)
 
 /** Deployment state changes after creation, so each read re-covers the last hour. */
-const DEPLOYMENT_LOOKBACK_MS = Num.multiply(60, 60_000)
-const INITIAL_DEPLOYMENTS_MS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60_000)
-const DEPLOYMENT_PAGES_PER_TICK = 5
 /** Connect and sync run one poll inline; what does not finish is left to the cron. */
 const SYNC_NOW_TIMEOUT = Duration.seconds(20)
 
@@ -311,6 +309,7 @@ export class VercelIntegrationService extends Context.Service<
 			).pipe(Effect.map((rows) => rows.length > 0))
 
 		const { storeProjects, storeDeployments } = makeVercelInventory(dbExecute)
+		const readDeployments = makeDeploymentReader(httpClient, storeDeployments)
 
 		/** Rolls back a failed first connect only if the row still belongs to that connect. */
 		const isCurrentFirstConnect = (connection: VercelConnectionRow) =>
@@ -923,65 +922,6 @@ export class VercelIntegrationService extends Context.Service<
 			if (Option.isSome(polled)) return polled.value
 			// A rate limit's hold reads apart from an overlapping tick's lease on the span.
 			return skip(connection.holdUntil !== null && connection.holdUntil > now ? "held" : "lease held")
-		})
-
-		/**
-		 * Stores the newest deployments, then, when the page cap left older ones unread, the oldest unread
-		 * slice that fits it. The watermark only moves up to where everything before it was read, so a
-		 * backlog drains a slice per tick.
-		 */
-		const readDeployments = Effect.fnUntraced(function* (
-			claimed: VercelConnectionRow,
-			token: string,
-			now: number,
-		) {
-			const watermark = claimed.deploymentsWatermarkAt
-			const readUpTo = watermark ?? Num.subtract(now, INITIAL_DEPLOYMENTS_MS)
-			const read = (range: { readonly since: number; readonly until?: number }) =>
-				listDeployments(httpClient, token, claimed.teamId, range, DEPLOYMENT_PAGES_PER_TICK).pipe(
-					Effect.tap((listing) =>
-						storeDeployments(claimed.orgId, claimed.teamId, listing.deployments, now),
-					),
-				)
-			const newest = yield* read({
-				since: watermark === null ? readUpTo : Num.subtract(watermark, DEPLOYMENT_LOOKBACK_MS),
-			})
-			const newestAt = Num.ReducerMax.combineAll([
-				watermark ?? 0,
-				...Arr.map(newest.deployments, (d) => d.createdAt),
-			])
-			const { unreadBefore } = newest
-			if (unreadBefore === null || unreadBefore <= readUpTo) {
-				return { watermark: newestAt, upserted: newest.deployments.length }
-			}
-			/** Reads `[readUpTo, until)`, narrowed until it fits: a cut-short read tells how much time does. */
-			const oldestSlice = (
-				until: number,
-			): Effect.Effect<
-				{ readonly until: number; readonly upserted: number },
-				VercelApiError | IntegrationsPersistenceError
-			> =>
-				Effect.gen(function* () {
-					const slice = yield* read({ since: Num.decrement(readUpTo), until })
-					const width = Num.subtract(until, readUpTo)
-					if (slice.unreadBefore === null || width <= 1) {
-						return { until, upserted: slice.deployments.length }
-					}
-					const fits = Num.clamp(Num.subtract(until, slice.unreadBefore), {
-						minimum: 1,
-						maximum: Math.ceil(Num.divideUnsafe(width, 2)),
-					})
-					return yield* oldestSlice(Num.sum(readUpTo, fits))
-				})
-			const slice = yield* oldestSlice(
-				Num.min(unreadBefore, Num.sum(readUpTo, Num.max(1, Num.subtract(newestAt, unreadBefore)))),
-			)
-			yield* Effect.annotateCurrentSpan("maple.vercel.deployments_read_up_to", slice.until)
-			return {
-				// The slice met the newest pages: nothing is unread.
-				watermark: slice.until === unreadBefore ? newestAt : slice.until,
-				upserted: Num.sum(newest.deployments.length, slice.upserted),
-			}
 		})
 
 		/** One org's pass under its connection's lease. */

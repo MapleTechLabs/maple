@@ -1,4 +1,5 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
+import type { MapleDb } from "@maple/db/client"
 import { IngestStorageLedger, OrgBillingLinks, StorageBillingRuns } from "@maple/db/tables"
 import { BillingCustomerId } from "@maple/domain/http"
 import { MAX_RETENTION_DAYS } from "@maple/domain/retention"
@@ -96,6 +97,21 @@ interface Charge {
 	readonly value: number
 }
 
+/** Drops every org's rows past any billing, so only the hourly tick runs it, never one org's settling. */
+const prune = Effect.fnUntraced(function* (db: MapleDb, todayMs: number) {
+	const pruned = yield* db.run(
+		PG.deleteFrom(IngestStorageLedger)
+			.where(($) => [$.day.lt(Num.subtract(todayMs, Num.multiply(PRUNE_LEDGER_AFTER_DAYS, DAY_MS)))])
+			.returning("orgId"),
+	)
+	yield* db.run(
+		PG.deleteFrom(StorageBillingRuns).where(($) => [
+			$.day.lt(Num.subtract(todayMs, Num.multiply(PRUNE_RUNS_AFTER_DAYS, DAY_MS))),
+		]),
+	)
+	return pruned.length
+})
+
 /** Postgres accounting for the storage meter. External charges happen between these operations. */
 class StorageBillingLedger extends Context.Service<StorageBillingLedger>()(
 	"@maple/backend/services/billing/StorageBillingLedger",
@@ -115,20 +131,7 @@ class StorageBillingLedger extends Context.Service<StorageBillingLedger>()(
 				const firstDayMs = days[0] ?? lastDayMs
 				return database.execute((db) =>
 					Effect.gen(function* () {
-						const pruned = yield* db.run(
-							PG.deleteFrom(IngestStorageLedger)
-								.where(($) => [
-									$.day.lt(
-										Num.subtract(todayMs, Num.multiply(PRUNE_LEDGER_AFTER_DAYS, DAY_MS)),
-									),
-								])
-								.returning("orgId"),
-						)
-						yield* db.run(
-							PG.deleteFrom(StorageBillingRuns).where(($) => [
-								$.day.lt(Num.subtract(todayMs, Num.multiply(PRUNE_RUNS_AFTER_DAYS, DAY_MS))),
-							]),
-						)
+						const pruned = only === undefined ? yield* prune(db, todayMs) : 0
 						const billed = yield* db.run(
 							PG.from(StorageBillingRuns)
 								.select(($) => ({ orgId: $.orgId, day: $.day }))
@@ -192,7 +195,7 @@ class StorageBillingLedger extends Context.Service<StorageBillingLedger>()(
 										.where(($) => [PG.inList($.orgId, orgIds)]),
 								)
 							: []
-						return { firstDayMs, lastDayMs, stored, links, pruned: pruned.length }
+						return { firstDayMs, lastDayMs, stored, links, pruned }
 					}),
 				)
 			}

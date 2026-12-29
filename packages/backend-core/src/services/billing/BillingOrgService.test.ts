@@ -46,6 +46,8 @@ interface World {
 	cancelFails: boolean
 	/** Refuse storage usage, the way an Autumn outage would. */
 	storageFails: boolean
+	/** Runs while a storage charge is on its way to Autumn. */
+	onStorage: () => Promise<void>
 	/** Every usage track sent to Autumn: customer, feature, value. */
 	tracked: Array<{ customer: string; feature: string; value: number }>
 }
@@ -63,6 +65,7 @@ const makeWorld = (overrides: Partial<World> = {}): World => ({
 	cancelCalls: 0,
 	cancelFails: false,
 	storageFails: false,
+	onStorage: () => Promise.resolve(),
 	tracked: [],
 	...overrides,
 })
@@ -150,8 +153,9 @@ const layerFor = (testDb: TestDb, world: World) =>
 		Layer.provideMerge(
 			Layer.succeed(FetchHttpClient.Fetch, async (_input, init) => {
 				const body = JSON.parse(requestBodyText(init?.body) || "{}")
-				if (world.storageFails && Str.startsWith("storage_")(body.feature_id)) {
-					return new Response("{}", { status: 503 })
+				if (Str.startsWith("storage_")(body.feature_id)) {
+					if (world.storageFails) return new Response("{}", { status: 503 })
+					await world.onStorage()
 				}
 				world.tracked.push({
 					customer: body.customer_id,
@@ -295,6 +299,40 @@ describe("BillingOrgService", () => {
 			}
 		}),
 	)
+
+	it.effect("leaves a link made while the unlink was still billing storage", () => {
+		const world = makeWorld()
+		const testDb = freshDb()
+		const sql = (statement: string) => executeSql(testDb, statement)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(Date.UTC(2026, 10, 25, 12))
+			yield* Effect.promise(() =>
+				sql(
+					`INSERT INTO org_billing_links (org_id, billing_org_id, linked_by, created_at)
+					 VALUES ('org_member', 'org_payer', 'user_a', '2026-11-20T12:00:00Z')`,
+				),
+			)
+			yield* Effect.promise(() =>
+				sql(
+					`INSERT INTO ingest_storage_ledger (org_id, signal, day, retention_days, bytes)
+					 VALUES ('org_member', 'traces', '2026-11-22T00:00:00Z', 30, 30000000000)`,
+				),
+			)
+			world.onStorage = async () => {
+				await sql(
+					"UPDATE org_billing_links SET billing_org_id = 'org_other', created_at = '2026-11-25T12:00:00Z'",
+				)
+			}
+			const service = yield* BillingOrgService
+			const unlink = service.unlink({ orgId: MEMBER, permissions: ADMIN, memberOrgId: MEMBER })
+			assert.strictEqual(
+				rejection(yield* Effect.exit(unlink)),
+				"@maple/http/errors/BillingAccountPersistenceError",
+			)
+			const account = yield* service.account(MEMBER)
+			assert.deepStrictEqual([account.role, account.billingOrg.orgId], ["member", OTHER])
+		}).pipe(Effect.provide(layerFor(testDb, world)))
+	})
 
 	it.effect("bills a member's storage so far to its billing org before the link goes", () => {
 		const world = makeWorld({ storageFails: true })

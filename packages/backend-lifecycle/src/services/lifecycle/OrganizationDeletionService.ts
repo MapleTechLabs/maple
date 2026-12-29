@@ -4,6 +4,7 @@ import { FetchHttpClient, HttpClient } from "effect/http"
 import { UPTIME_MONITORS_FEATURE_ID } from "@maple/domain/billing"
 import { trackFeatureUsageOrFail } from "@maple/backend-core/billing/autumn-tracker"
 import { AutumnClient } from "@maple/backend-core/billing/autumn-http"
+import { settleMemberStorage } from "@maple/backend-core/billing/storage-metering"
 import { ownBillingCustomer } from "@maple/backend-core/billing/billing-customer"
 import { cancelOwnPlans } from "@maple/backend-core/billing/cancel-own-plans"
 import { queueOrgPageRemovals } from "@maple/backend-alerting/status-pages/outbox"
@@ -183,7 +184,27 @@ export class OrganizationDeletionService extends Context.Service<
 			// releases our timestamp-scoped reservation so an immediate retry is not blocked for the
 			// reservation TTL. If `purgeOrgScopedRows` already deleted the row, this matches 0 rows.
 			return yield* Effect.gen(function* () {
-				// First: nobody could stop the plan of a deleted org, and a refusal here has removed nothing.
+				// The purge drops the storage not billed yet, which the org that pays for this one still owes.
+				const [link] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(Tables.OrgBillingLinks)
+							.select("billingOrgId")
+							.where(($) => [$.orgId.eq(orgId)])
+							.limit(1),
+					),
+				)
+				if (link !== undefined)
+					yield* settleMemberStorage(orgId).pipe(
+						Effect.provideService(Database, database),
+						Effect.provideService(HttpClient.HttpClient, httpClient),
+						Effect.mapError(
+							(error) =>
+								new OrganizationProviderError({
+									message: `Could not bill the storage used so far: ${error.message}`,
+								}),
+						),
+					)
+				// Before anything is removed: nobody could stop the plan of a deleted org.
 				yield* cancelOwnPlans(autumn, orgId).pipe(
 					Effect.mapError(
 						(error) =>
@@ -199,13 +220,6 @@ export class OrganizationDeletionService extends Context.Service<
 								message: `Could not remove the organization's single sign-on: ${error.message}`,
 							}),
 					),
-				)
-				// Before billing unlink and row purge, which drops the tokens and ids each vendor is asked with.
-				// Best effort: a vendor that is down keeps its grant, and never keeps the organization.
-				const teardowns = yield* offboarding.teardown(orgId)
-				const incompleteTeardowns = Arr.map(
-					Arr.filter(teardowns, (teardown) => teardown.outcome !== "ok"),
-					(teardown) => teardown.provider,
 				)
 				// One state under the link lock: the member check, the monitor count, its credit and the link's
 				// removal. Monitors made after it bill to the org itself, and a failed purge retried repeats
@@ -229,6 +243,14 @@ export class OrganizationDeletionService extends Context.Service<
 							),
 						),
 					),
+				)
+				// After the last billing step that can refuse, so a refusal leaves integrations connected, and
+				// before the row purge, which drops the tokens and ids each vendor is asked with.
+				// Best effort: a vendor that is down keeps its grant, and never keeps the organization.
+				const teardowns = yield* offboarding.teardown(orgId)
+				const incompleteTeardowns = Arr.map(
+					Arr.filter(teardowns, (teardown) => teardown.outcome !== "ok"),
+					(teardown) => teardown.provider,
 				)
 				yield* purgeOrgScopedRows(orgId)
 				yield* deleteClerkOrganization(orgId)

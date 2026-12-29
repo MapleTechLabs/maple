@@ -1,0 +1,70 @@
+import type { VercelConnectionRow } from "@maple/db/tables"
+import type { IntegrationsPersistenceError } from "@maple/domain/http"
+import { Array as Arr, Effect, Number as Num } from "effect"
+import type { HttpClient } from "effect/http"
+import { listDeployments, type VercelApiError } from "./api"
+import type { makeVercelInventory } from "./inventory"
+
+const DEPLOYMENT_LOOKBACK_MS = Num.multiply(60, 60_000)
+const INITIAL_DEPLOYMENTS_MS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60_000)
+const DEPLOYMENT_PAGES_PER_TICK = 5
+
+export const makeDeploymentReader = (
+	httpClient: HttpClient.HttpClient,
+	storeDeployments: ReturnType<typeof makeVercelInventory>["storeDeployments"],
+) => {
+	/**
+	 * Stores the newest deployments, then, when the page cap left older ones unread, the oldest unread
+	 * slice that fits it. The watermark only moves up to where everything before it was read, so a
+	 * backlog drains a slice per tick.
+	 */
+	return Effect.fnUntraced(function* (claimed: VercelConnectionRow, token: string, now: number) {
+		const watermark = claimed.deploymentsWatermarkAt
+		const readUpTo = watermark ?? Num.subtract(now, INITIAL_DEPLOYMENTS_MS)
+		const read = (range: { readonly since: number; readonly until?: number }) =>
+			listDeployments(httpClient, token, claimed.teamId, range, DEPLOYMENT_PAGES_PER_TICK).pipe(
+				Effect.tap((listing) =>
+					storeDeployments(claimed.orgId, claimed.teamId, listing.deployments, now),
+				),
+			)
+		const newest = yield* read({
+			since: watermark === null ? readUpTo : Num.subtract(watermark, DEPLOYMENT_LOOKBACK_MS),
+		})
+		const newestAt = Num.ReducerMax.combineAll([
+			watermark ?? 0,
+			...Arr.map(newest.deployments, (d) => d.createdAt),
+		])
+		const { unreadBefore } = newest
+		if (unreadBefore === null || unreadBefore <= readUpTo) {
+			return { watermark: newestAt, upserted: newest.deployments.length }
+		}
+		/** Reads `[readUpTo, until)`, narrowed until it fits: a cut-short read tells how much time does. */
+		const oldestSlice = (
+			until: number,
+		): Effect.Effect<
+			{ readonly until: number; readonly upserted: number },
+			VercelApiError | IntegrationsPersistenceError
+		> =>
+			Effect.gen(function* () {
+				const slice = yield* read({ since: Num.decrement(readUpTo), until })
+				const width = Num.subtract(until, readUpTo)
+				if (slice.unreadBefore === null || width <= 1) {
+					return { until, upserted: slice.deployments.length }
+				}
+				const fits = Num.clamp(Num.subtract(until, slice.unreadBefore), {
+					minimum: 1,
+					maximum: Math.ceil(Num.divideUnsafe(width, 2)),
+				})
+				return yield* oldestSlice(Num.sum(readUpTo, fits))
+			})
+		const slice = yield* oldestSlice(
+			Num.min(unreadBefore, Num.sum(readUpTo, Num.max(1, Num.subtract(newestAt, unreadBefore)))),
+		)
+		yield* Effect.annotateCurrentSpan("maple.vercel.deployments_read_up_to", slice.until)
+		return {
+			// The slice met the newest pages: nothing is unread.
+			watermark: slice.until === unreadBefore ? newestAt : slice.until,
+			upserted: Num.sum(newest.deployments.length, slice.upserted),
+		}
+	})
+}

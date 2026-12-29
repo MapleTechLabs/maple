@@ -282,14 +282,15 @@ const handler = Effect.gen(function* () {
 			role.value === Policy.CUSTOM_ROLE_CLERK_KEY
 				? Policy.membershipRoleFromMetadata(payload.value.public_metadata)
 				: Option.none()
-		const settled = Option.isSome(held)
+		const current = Option.isSome(held)
+			? Option.none<CurrentMembership>()
+			: yield* membershipNow(orgId.value, userId.value)
+		const isCustom =
+			Option.isSome(held) || Option.exists(current, (membership) => membership.isCustom === true)
+		const settled = isCustom
 			? yield* roles.settleMembership(orgId.value, userId.value).pipe(Effect.option)
-			: yield* membershipNow(orgId.value, userId.value).pipe(
-					Effect.map((current) =>
-						Option.some<SettledMembership>(
-							Option.getOrElse(current, () => ({ grants: Policy.grantsOf([role.value], []) })),
-						),
-					),
+			: Option.some<SettledMembership>(
+					Option.getOrElse(current, () => ({ grants: Policy.grantsOf([role.value], []) })),
 				)
 		if (Option.isNone(settled)) {
 			yield* Effect.annotateCurrentSpan({
