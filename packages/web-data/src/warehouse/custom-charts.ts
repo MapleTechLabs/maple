@@ -72,14 +72,14 @@ export const toEnvFilter = (
 		),
 	)
 
-// SpanMetrics connector metric names — namespaced first, then default. Both are
+// SpanMetrics connector metric names: namespaced first, then default. All are
 // matched in a single `MetricName IN (...)` query (see `querySpanMetricsCalls`),
 // so no separate catalog round-trip is needed to discover which one an org emits.
-const SPANMETRICS_CALLS_CANDIDATES = ["span.metrics.calls", "calls"] as const
+const SPANMETRICS_CALLS_CANDIDATES = ["traces.span.metrics.calls", "span.metrics.calls", "calls"] as const
 
 /**
  * Per-bucket exact pre-sampling throughput from the OTel SpanMetrics Connector
- * `calls` counter. Resolves the counter under either known spelling via a single
+ * `calls` counter. Resolves the counter under any known spelling via a single
  * `IN (...)` filter (no `listMetrics` preflight). Returns flat
  * `{ bucket, serviceName, sumValue }` rows; callers aggregate as needed.
  *

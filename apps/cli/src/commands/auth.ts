@@ -17,7 +17,7 @@ import {
 } from "effect"
 import { Stdio } from "effect/Stdio"
 import { HttpClient, HttpClientRequest } from "effect/http"
-import { MapleConfig } from "../core/config"
+import { MapleConfig, type StoredCredential } from "../core/config"
 import { deleteNativeCredential } from "../core/credential-store"
 import { Mode } from "../core/mode"
 import { reportProgress } from "../core/onboarding"
@@ -409,6 +409,12 @@ const makeStatus = (name: string) =>
 		Command.withHandler(statusHandler),
 	)
 
+const revokeStoredCredential = (credential: StoredCredential) =>
+	Option.match(credential.token, {
+		onNone: () => Effect.fail(new CliAuthError({ message: "the credential store did not return it" })),
+		onSome: (token) => revokeManagedToken(credential.apiUrl, Redacted.value(token)),
+	})
+
 const logoutHandler = Effect.fnUntraced(function* () {
 	const config = yield* MapleConfig
 	if (config.envTokenOverride) {
@@ -416,19 +422,24 @@ const logoutHandler = Effect.fnUntraced(function* () {
 			message: "MAPLE_API_TOKEN is set and cannot be removed by Maple. Unset it to log out.",
 		})
 	}
-	const apiUrl = Option.getOrUndefined(config.apiUrl)
-	const token = Option.map(config.token, Redacted.value).pipe(Option.getOrUndefined)
-	if (apiUrl && token && config.credentialManaged) {
-		yield* revokeManagedToken(apiUrl, token).pipe(
-			Effect.catchTags({
-				"@maple/cli/CliAuthError": (error) =>
-					Console.error(`Warning: could not revoke the remote credential: ${error.message}`),
-				"@maple/cli/LoginRefusedError": (error) =>
-					Console.error(`Warning: could not revoke the remote credential: ${error.message}`),
-			}),
-		)
-	}
+	// The saved login, not the resolved target: `MAPLE_API_URL` may name another API than its issuer.
+	const stored = yield* config.storedCredential
+	const credential = Option.filter(stored, ({ managed }) => managed)
+	const failure = Option.isSome(credential)
+		? yield* revokeStoredCredential(credential.value).pipe(
+				Effect.as(Option.none<string>()),
+				Effect.catch((error) => Effect.succeedSome(error.message)),
+			)
+		: Option.none<string>()
 	yield* config.clearRemoteCredential
+	if (Option.isSome(credential) && Option.isSome(failure)) {
+		process.exitCode = 1
+		yield* Console.error(
+			`Removed the login from this machine, but could not revoke its API key at ${credential.value.apiUrl}: ${failure.value}\n` +
+				"The key may still work until it expires. Revoke it in Maple under Settings → Keys.",
+		)
+		return
+	}
 	yield* Console.log("✓ Logged out and removed the stored credential.")
 })
 

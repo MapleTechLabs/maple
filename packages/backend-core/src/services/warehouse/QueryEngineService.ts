@@ -1,5 +1,6 @@
 // BOUNDARY-FILE: The direct-route cache accepts arbitrary payloads and their codecs.
-import { Context, Effect, Layer, Option, type Schema } from "effect"
+import { createHash } from "node:crypto"
+import { Clock, Context, Effect, identity, Layer, Option, type Schema } from "effect"
 import { EdgeCacheService } from "@maple/cache"
 import type { QueryEngineExecuteRequest, QueryEngineExecuteResponse } from "@maple/domain/query-engine"
 import type { QueryEngineTimeoutError, TenantContext } from "@maple/domain/http"
@@ -17,13 +18,15 @@ import {
 	type QueryEngineRouteError,
 } from "@maple/query-engine/runtime"
 import { readHorizonKey } from "../auth/tinybird-read-horizon"
+import { OrgClickHouseRuntimeConfig } from "../org/OrgClickHouseRuntimeConfig"
 import { PromqlQueryService } from "../promql/PromqlQueryService"
 import { RetentionService } from "../retention/RetentionService"
 import { WarehouseQueryService } from "./WarehouseQueryService"
 import {
 	effectiveDataScopeKey,
 	effectiveRetentionHorizon,
-	providePinnedRetentionHorizon,
+	providePinnedScope,
+	type PinnedClickHouse,
 	type ResolvedCacheScope,
 } from "./data-scope"
 import { makeCachedExecute } from "./query-cached-execute"
@@ -83,18 +86,52 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 			const edgeCache = yield* EdgeCacheService
 			const bucketCache = yield* BucketCacheService
 			const retention = yield* Effect.serviceOption(RetentionService)
+			const clickHouse = yield* Effect.serviceOption(OrgClickHouseRuntimeConfig)
 			const promql = yield* PromqlQueryService
 			const evaluateImpl = makeQueryEngineEvaluateWithCache(warehouse)
 			const evaluateSeriesImpl = makeQueryEngineEvaluateSeries(warehouse)
+
+			// Which database answers the org: the managed warehouse, or a digest of the org's own ClickHouse.
+			// Keys without a suffix predate this and may hold either's rows, so nothing reads them now.
+			// When the settings cannot be read the key is never shared, so nothing mixes.
+			const resolveDestination = (
+				tenant: TenantContext,
+			): Effect.Effect<{ key: string; pinned: Option.Option<PinnedClickHouse> }> =>
+				Option.match(clickHouse, {
+					onNone: () => Effect.succeed({ key: "", pinned: Option.none() }),
+					onSome: (settings) =>
+						settings.resolveRuntimeConfig(tenant.orgId).pipe(
+							Effect.map((config) => ({
+								key: Option.match(config, {
+									onNone: () => "|managed",
+									onSome: ({ url, user, database }) =>
+										`|ch:${createHash("sha256")
+											.update(`${url}\n${user}\n${database}`, "utf8")
+											.digest("hex")}`,
+								}),
+								pinned: Option.some({ orgId: tenant.orgId, config }),
+							})),
+							Effect.catch(() =>
+								Effect.map(Clock.currentTimeMillis, (nowMs) => ({
+									key: `|ch:unresolved:${nowMs}`,
+									pinned: Option.none(),
+								})),
+							),
+						),
+				})
 
 			// Retention read horizons narrow what rows the warehouse returns, so every
 			// query-engine cache must partition on them alongside the data scope and pin
 			// the resolved horizon onto the miss computation so a mid-miss policy change
 			// cannot store rows read under a newer horizon under the older horizon's key.
+			// The database is pinned for the same reason.
 			const resolveCacheScope = (tenant: TenantContext): Effect.Effect<ResolvedCacheScope> =>
 				Effect.gen(function* () {
-					const dataScope = yield* effectiveDataScopeKey(tenant)
-					if (Option.isNone(retention)) return { key: dataScope, retention: Option.none() }
+					const destination = yield* resolveDestination(tenant)
+					const dataScope = `${yield* effectiveDataScopeKey(tenant)}${destination.key}`
+					if (Option.isNone(retention)) {
+						return { key: dataScope, retention: Option.none(), clickHouse: destination.pinned }
+					}
 					const horizon = yield* effectiveRetentionHorizon(
 						tenant.orgId,
 						retention.value.readHorizon,
@@ -103,6 +140,7 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 					return {
 						key: horizonKey === "" ? dataScope : `${dataScope}|r:${horizonKey}`,
 						retention: Option.some({ orgId: tenant.orgId, horizon }),
+						clickHouse: destination.pinned,
 					}
 				})
 
@@ -118,7 +156,7 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 				const resolved = request.source.kind === "spec" ? yield* resolveCacheScope(tenant) : undefined
 				const { observations, outcome } = yield* withTimeout(
 					evaluateImpl(tenant, request, resolved?.key).pipe(
-						providePinnedRetentionHorizon(resolved?.retention ?? Option.none()),
+						resolved === undefined ? identity : providePinnedScope(resolved),
 					),
 				)
 				yield* Effect.annotateCurrentSpan({
@@ -155,6 +193,7 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 				PromqlQueryService.layer,
 				BucketCacheService.layer,
 				RetentionService.layer,
+				OrgClickHouseRuntimeConfig.layer,
 			),
 		),
 	)

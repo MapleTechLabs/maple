@@ -7,20 +7,21 @@ import type { BucketCacheServiceApi } from "@maple/query-engine/caching"
 import { makeQueryEngineExecute, validateExecute, withTimeout } from "@maple/query-engine/runtime"
 import type { PromqlQueryService } from "../promql/PromqlQueryService"
 import type { WarehouseQueryServiceApi } from "./WarehouseQueryService"
-import { defaultCacheScopeFor, providePinnedRetentionHorizon, type ResolvedCacheScope } from "./data-scope"
+import { defaultCacheScopeFor, providePinnedScope, type ResolvedCacheScope } from "./data-scope"
 import {
 	blobCacheOptions,
 	bucketCacheIdentity,
 	selectQueryCachePath,
+	snapLiveWindow,
 	type BucketPlan,
 	type BlobPlan,
 } from "./query-cache-policy"
 import { recordBucketCacheOutcome, recordCacheOutcome, recordExecuteDuration } from "./query-cache-telemetry"
 import { executePromqlLabelValues } from "./query-promql"
 
-// The runtime fills an extra point when the end is bucket-aligned. Keep
-// whole-window rankings on the same half-open timeline as bucket cache hits.
-const trimRankedTimeline = (response: QueryEngineExecuteResponse, endMs: number) => {
+// The runtime fills an extra point when the end is bucket-aligned. Keep charts that are
+// cached whole on the same half-open timeline as bucket cache hits.
+const trimEndPoint = (response: QueryEngineExecuteResponse, endMs: number) => {
 	const { result } = response
 	if (result.kind !== "timeseries") return response
 	const last = result.data.at(-1)
@@ -41,10 +42,11 @@ export function makeCachedExecute(
 
 	const blob = Effect.fn("QueryEngineService.legacyBlobCachedExecute")(function* (
 		tenant: TenantContext,
-		request: QueryEngineExecuteRequest,
+		asked: QueryEngineExecuteRequest,
 		plan: BlobPlan,
 	) {
 		const startMs = yield* Clock.currentTimeMillis
+		const request = plan.reason === "previous_sample" ? snapLiveWindow(asked, startMs, plan) : asked
 		const scope = yield* resolveCacheScope(tenant)
 		const options = blobCacheOptions(tenant.orgId, scope.key, request, startMs, plan)
 		const compute =
@@ -52,14 +54,14 @@ export function makeCachedExecute(
 				? executePromqlLabelValues(promql.labelValues, tenant, request, request.query)
 				: execute(tenant, request).pipe(
 						Effect.map((response) =>
-							plan.reason === "series_limit"
-								? trimRankedTimeline(response, plan.endMs)
+							plan.reason === "series_limit" || plan.reason === "previous_sample"
+								? trimEndPoint(response, parseWarehouseDateTime(request.endTime))
 								: response,
 						),
 					)
 		const { value, hit } = yield* edgeCache.getOrCompute(
 			{ bucket: "qe-execute", ...options, schema: QueryEngineExecuteResponse },
-			providePinnedRetentionHorizon(scope.retention)(compute),
+			providePinnedScope(scope)(compute),
 		)
 		yield* recordCacheOutcome(hit)
 		yield* Effect.annotateCurrentSpan({ "cache.hit": hit, "cache.ttlSeconds": options.ttlSeconds })
@@ -74,7 +76,7 @@ export function makeCachedExecute(
 	) {
 		const started = yield* Clock.currentTimeMillis
 		const scope = yield* resolveCacheScope(tenant)
-		const pin = providePinnedRetentionHorizon(scope.retention)
+		const pin = providePinnedScope(scope)
 		const outcome = yield* bucketCache.getOrComputeBuckets(
 			{
 				orgId: tenant.orgId,

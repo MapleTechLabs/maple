@@ -1518,7 +1518,7 @@ export function routeCoverage(): ReadonlyMap<string, { true: number; false: numb
 				bucketSeconds: query.bucketSeconds,
 				apdexThresholdMs: query.apdexThresholdMs,
 				rootOnly: filters.rootSpansOnly === true,
-				errorsOnly: filters.errorsOnly === true,
+				errorsOnly: filters.errorsOnly as boolean | undefined,
 				spanName: filters.spanName as string | undefined,
 				attributeFilters: filters.attributeFilters as never,
 				resourceAttributeFilters: filters.resourceAttributeFilters as never,

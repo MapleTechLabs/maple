@@ -5,7 +5,7 @@
 // column declared with `utcDateTime()`/`utcDateTime64()` decodes as a
 // `DateTime.Utc`; the rest still decode as the strings ClickHouse sends.
 
-import { DateTime, Option, Schema, SchemaGetter, String as Str } from "effect"
+import { DateTime, identity, Number as Num, Option, Schema, SchemaGetter, String as Str } from "effect"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import * as Datasources from "@maple/domain/tinybird/datasources"
@@ -33,25 +33,50 @@ export const orgId = Datasources.traces.columns.OrgId
 export const orgIdParam = T.param.of(orgId, "orgId")
 
 /**
- * A string bound written as a `DateTime` literal: floored to whole seconds, as
- * `param.dateTimeSeconds` does, since the column rejects a fractional literal.
+ * A string bound written as a `DateTime` literal: rounded to whole seconds, since the
+ * column rejects a fractional literal.
  */
-const FlooredSecondsString = Schema.String.pipe(
-	Schema.decodeTo(Schema.String, {
-		decode: SchemaGetter.passthrough(),
-		encode: SchemaGetter.transform((value: string) =>
-			Option.match(parseUtc(value), {
-				onNone: () => value,
-				onSome: (utc) => Str.replace("T", " ")(Str.slice(0, 19)(DateTime.formatIso(utc))),
-			}),
-		),
-	}),
-)
+const secondsString = (round: (utc: DateTime.Utc, value: string) => DateTime.Utc) =>
+	Schema.String.pipe(
+		Schema.decodeTo(Schema.String, {
+			decode: SchemaGetter.passthrough(),
+			encode: SchemaGetter.transform((value: string) =>
+				Option.match(parseUtc(value), {
+					onNone: () => value,
+					onSome: (utc) =>
+						Str.replace("T", " ")(Str.slice(0, 19)(DateTime.formatIso(round(utc, value)))),
+				}),
+			),
+		}),
+	)
+
+const ceilToSecond = (utc: DateTime.Utc): DateTime.Utc =>
+	DateTime.makeUnsafe(Num.multiply(Math.ceil(Num.divideUnsafe(utc.epochMilliseconds, 1000)), 1000))
+
+/** `parseUtc` keeps milliseconds, so the digits below them decide too. */
+const ceilStringToSecond = (utc: DateTime.Utc, value: string): DateTime.Utc =>
+	/\.\d{3}\d*[1-9]/.test(value)
+		? DateTime.add(DateTime.startOf(utc, "second"), { seconds: 1 })
+		: ceilToSecond(utc)
 
 const utcSeconds = T.custom(
 	"DateTime",
 	T.dateTime.schema,
-	Schema.Union([T.dateTime.schema, FlooredSecondsString]),
+	Schema.Union([T.dateTime.schema, secondsString(identity)]),
+)
+
+const utcCeilSeconds = T.custom(
+	"DateTime",
+	T.dateTime.schema,
+	Schema.Union([
+		T.dateTime.schema.pipe(
+			Schema.decodeTo(Schema.toType(T.dateTime.schema), {
+				decode: SchemaGetter.passthrough(),
+				encode: SchemaGetter.transform(ceilToSecond),
+			}),
+		),
+		secondsString(ceilStringToSecond),
+	]),
 )
 
 /**
@@ -62,6 +87,9 @@ const utcSeconds = T.custom(
  * runtime despite its type.
  */
 export const utcSecondsParam = <const N extends string>(name: N) => T.param.of(utcSeconds, name)
+
+/** {@link utcSecondsParam} rounded up: the first whole second at or after the bound. */
+export const utcCeilSecondsParam = <const N extends string>(name: N) => T.param.of(utcCeilSeconds, name)
 
 const WIRE_DATETIME64 = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,9})?$/
 

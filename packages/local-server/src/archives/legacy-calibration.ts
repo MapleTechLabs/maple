@@ -1,6 +1,6 @@
-// Archive calibration was removed. A run an older Maple interrupted can leave a
-// checkpoint pin, restored scratch and sample output behind. Archive
-// reconciliation retires them so a stale pin never over-retains a checkpoint.
+// Archive calibration was removed. A run an older Maple interrupted can leave a checkpoint pin and
+// restored scratch behind; reconciliation retires both, so a stale pin never over-retains a checkpoint.
+// The archive's `calibration/` directory is left alone: nothing proves Maple wrote it.
 
 import { type Dirent, readdirSync } from "node:fs"
 import { rm } from "node:fs/promises"
@@ -83,13 +83,12 @@ const releaseCalibrationPin = (
 	})
 
 /**
- * Release every calibration pin, remove calibration scratch and the archive's
- * `calibration/` tree. Must run under the maintenance lock. Never fails: a
- * leftover it cannot remove stays over-retained and is reported under --debug.
+ * Release every calibration pin and remove calibration scratch. Must run under the
+ * maintenance lock. Never fails: a leftover it cannot remove stays over-retained and
+ * is reported under --debug.
  */
 export const retireLegacyCalibration = (
 	dataDir: string,
-	archiveDir: string,
 	scratchRoot: string,
 ): Effect.Effect<LegacyCalibrationCleanup> =>
 	Effect.gen(function* () {
@@ -126,23 +125,9 @@ export const retireLegacyCalibration = (
 					Effect.result,
 				),
 		)
-		const earlierSteps = [...pinSteps, ...scratchSteps]
-		// The recovery record and samples go last, and only once every pin is gone.
-		const calibrationSteps: ReadonlyArray<CleanupStep> =
-			failuresOf(earlierSteps).length === 0
-				? yield* removeOwnedDirectory(
-						archiveDir,
-						join(archiveDir, "calibration"),
-						"legacy calibration directory",
-					).pipe(
-						Effect.mapError((error) => `calibration dir: ${error.message}`),
-						Effect.result,
-						Effect.map(Arr.of),
-					)
-				: []
 		const releasedPins = countDone(pinSteps)
-		const removedDirectories = countDone([...scratchSteps, ...calibrationSteps])
-		const failures = failuresOf([...earlierSteps, ...calibrationSteps])
+		const removedDirectories = countDone(scratchSteps)
+		const failures = failuresOf([...pinSteps, ...scratchSteps])
 		yield* Effect.sync(() => {
 			if (Num.sum(releasedPins, removedDirectories) > 0)
 				debugLog(

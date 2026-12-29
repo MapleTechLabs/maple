@@ -1120,7 +1120,7 @@ export const reconcileArchiveGeneration = (
 ): Effect.Effect<void, ArchiveError> =>
 	Effect.gen(function* () {
 		// Calibration was removed; retire whatever an interrupted run left. Never fails.
-		yield* retireLegacyCalibration(dataDir, archiveDir, scratchRoot)
+		yield* retireLegacyCalibration(dataDir, scratchRoot)
 		// The SINGLE decision-driven executor. inspect → decide → switch on the
 		// decision and execute ONLY that branch's helpers. The decision IS the
 		// operative state machine — no independent re-branching.

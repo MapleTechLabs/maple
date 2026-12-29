@@ -210,54 +210,68 @@ export const applyLocalIngestRules = (
 		return {
 			// A rule that changed nothing hands back the record it was given.
 			record: outcome.record,
-			redactExtra: (attributes) => redactWithMatched(compiled, outcome.matched, attributes),
+			matched: new Set(outcome.matched),
 		}
 	}
-	if (signal === "traces" && isTraceRequest(request)) applyToTraces(request, run)
-	if (signal === "logs" && isLogsRequest(request)) applyToLogs(request, run)
-	if (signal === "metrics" && isMetricsRequest(request)) applyToMetrics(request, run)
+	if (signal === "traces" && isTraceRequest(request)) applyToTraces(request, run, compiled)
+	if (signal === "logs" && isLogsRequest(request)) applyToLogs(request, run, compiled)
+	if (signal === "metrics" && isMetricsRequest(request)) applyToMetrics(request, run, compiled)
 	return { dropped, redactedValues }
 }
 
 interface RuleOutput {
 	readonly record: RuleRecord
-	/** The record's matched redact rules, applied to attributes riding on it (exemplars). */
-	readonly redactExtra: (attributes: AttrMap) => AttrMap
+	readonly matched: Matched
 }
 type Run = (record: RuleRecord) => RuleOutput | null
 
-interface Resource {
+const addAll = (target: Set<number>, matched: Matched) => {
+	for (const index of matched) target.add(index)
+}
+
+/** A resource, an instrumentation scope or a span link. */
+interface Attributed {
 	attributes?: KeyValue[]
 }
 
+/** Rule indexes the kept records of one scope or resource matched. */
+type Matched = ReadonlySet<number>
+
 /**
- * Every change any kept record's rules made to the shared resource. Each record saw the resource
- * as received, so rewrites merge key by key instead of one record's view winning.
+ * Redacts the shared resource once with every rule its kept records matched, in rule order, as the
+ * gateway does. The rules already matched on the records, so their conditions are not read again.
  */
 const writeResource = (
-	resource: Resource | undefined,
-	records: ReadonlyArray<RuleRecord>,
+	resource: Attributed | undefined,
+	signal: RuleRecord["signal"],
 	before: AttrMap,
+	matched: Matched,
+	compiled: CompiledRules,
 ) => {
-	const changed = Arr.filter(records, (record) => record.resource !== before)
-	if (resource === undefined || changed.length === 0) return
-	const merged = Arr.reduce(changed, before, (acc, record): AttrMap =>
-		Rec.fromEntries(
-			Arr.flatMap(Rec.toEntries(acc), ([key, value]): ReadonlyArray<readonly [string, AttrValue]> => {
-				const next = record.resource[key]
-				if (next === undefined) return []
-				return [[key, next === before[key] ? value : next]]
-			}),
-		),
+	const rules = Arr.map(
+		Arr.filter(compiled.rules, (rule) => matched.has(rule.index) && rule.spec.action._tag === "redact"),
+		(rule) => ({ ...rule, conditions: [] }),
 	)
-	resource.attributes = fromMap(merged, resource.attributes)
+	if (resource === undefined || rules.length === 0) return
+	const outcome = applyRules({ ...compiled, rules }, { signal, resource: before, attributes: {} })
+	if (outcome._tag === "kept") resource.attributes = fromMap(outcome.record.resource, resource.attributes)
 }
 
-const applyToTraces = (request: TraceRequest, run: Run) => {
+/** The `attributes`-scoped redact rules in `matched`, on attributes riding on those records. */
+const redactAttributes = (target: Attributed | undefined, matched: Matched, compiled: CompiledRules) => {
+	if (target?.attributes === undefined || matched.size === 0) return
+	target.attributes = fromMap(
+		redactWithMatched(compiled, Arr.fromIterable(matched), toMap(target.attributes)),
+		target.attributes,
+	)
+}
+
+const applyToTraces = (request: TraceRequest, run: Run, compiled: CompiledRules) => {
 	request.resourceSpans = Arr.filter(request.resourceSpans ?? [], (resourceSpans) => {
 		const resource = toMap(resourceSpans.resource?.attributes)
-		const kept: Array<RuleRecord> = []
+		const resourceMatched = new Set<number>()
 		resourceSpans.scopeSpans = Arr.filter(resourceSpans.scopeSpans ?? [], (scopeSpans) => {
+			const scopeMatched = new Set<number>()
 			scopeSpans.spans = Arr.filter(scopeSpans.spans ?? [], (span) => {
 				const output = run({
 					signal: "traces",
@@ -276,8 +290,9 @@ const applyToTraces = (request: TraceRequest, run: Run) => {
 				})
 				if (output === null) return false
 				const { record } = output
-				kept.push(record)
+				addAll(scopeMatched, output.matched)
 				span.attributes = fromMap(record.attributes, span.attributes)
+				Arr.forEach(span.links ?? [], (link) => redactAttributes(link, output.matched, compiled))
 				if (span.status !== undefined && record.statusMessage !== span.status.message) {
 					if (record.statusMessage === undefined) delete span.status.message
 					else span.status.message = record.statusMessage
@@ -289,9 +304,11 @@ const applyToTraces = (request: TraceRequest, run: Run) => {
 				})
 				return true
 			})
+			redactAttributes(scopeSpans.scope, scopeMatched, compiled)
+			addAll(resourceMatched, scopeMatched)
 			return scopeSpans.spans.length > 0
 		})
-		writeResource(resourceSpans.resource, kept, resource)
+		writeResource(resourceSpans.resource, "traces", resource, resourceMatched, compiled)
 		return resourceSpans.scopeSpans.length > 0
 	})
 }
@@ -322,11 +339,12 @@ const writeLog = (
 	log.attributes = fromMap(lifted ? rest : attributes, log.attributes)
 }
 
-const applyToLogs = (request: LogsRequest, run: Run) => {
+const applyToLogs = (request: LogsRequest, run: Run, compiled: CompiledRules) => {
 	request.resourceLogs = Arr.filter(request.resourceLogs ?? [], (resourceLogs) => {
 		const resource = toMap(resourceLogs.resource?.attributes)
-		const kept: Array<RuleRecord> = []
+		const resourceMatched = new Set<number>()
 		resourceLogs.scopeLogs = Arr.filter(resourceLogs.scopeLogs ?? [], (scopeLogs) => {
+			const scopeMatched = new Set<number>()
 			scopeLogs.logRecords = Arr.filter(scopeLogs.logRecords ?? [], (log) => {
 				const body = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(log.body), toValue))
 				const attributes = toMap(log.attributes)
@@ -342,7 +360,7 @@ const applyToLogs = (request: LogsRequest, run: Run) => {
 				})
 				if (output === null) return false
 				const { record } = output
-				kept.push(record)
+				addAll(scopeMatched, output.matched)
 				writeLog(log, record.attributes, named !== null, attributes["event.name"])
 				if (record.body !== undefined && record.body !== body) log.body = fromValue(record.body)
 				// Parse rules can set severity and time.
@@ -357,9 +375,11 @@ const applyToLogs = (request: LogsRequest, run: Run) => {
 				if (record.timeUnixNano !== undefined) log.timeUnixNano = String(record.timeUnixNano)
 				return true
 			})
+			redactAttributes(scopeLogs.scope, scopeMatched, compiled)
+			addAll(resourceMatched, scopeMatched)
 			return scopeLogs.logRecords.length > 0
 		})
-		writeResource(resourceLogs.resource, kept, resource)
+		writeResource(resourceLogs.resource, "logs", resource, resourceMatched, compiled)
 		return resourceLogs.scopeLogs.length > 0
 	})
 }
@@ -369,36 +389,47 @@ interface DataPoint {
 	exemplars?: Exemplar[]
 }
 
-const applyToMetrics = (request: MetricsRequest, run: Run) => {
+const applyToMetrics = (request: MetricsRequest, run: Run, compiled: CompiledRules) => {
 	request.resourceMetrics = Arr.filter(request.resourceMetrics ?? [], (resourceMetrics) => {
 		const resource = toMap(resourceMetrics.resource?.attributes)
-		const kept: Array<RuleRecord> = []
-		const keepPoints = <P extends DataPoint>(name: string, points: ReadonlyArray<P> | undefined): P[] =>
+		const resourceMatched = new Set<number>()
+		const keepPoints = <P extends DataPoint>(
+			name: string,
+			points: ReadonlyArray<P> | undefined,
+			scopeMatched: Set<number>,
+		): P[] =>
 			Arr.filter(points ?? [], (point) => {
 				const output = run({ signal: "metrics", resource, attributes: toMap(point.attributes), name })
 				if (output === null) return false
-				kept.push(output.record)
+				addAll(scopeMatched, output.matched)
 				point.attributes = fromMap(output.record.attributes, point.attributes)
 				Arr.forEach(point.exemplars ?? [], (exemplar) => {
 					exemplar.filteredAttributes = fromMap(
-						output.redactExtra(toMap(exemplar.filteredAttributes)),
+						redactWithMatched(
+							compiled,
+							Arr.fromIterable(output.matched),
+							toMap(exemplar.filteredAttributes),
+						),
 						exemplar.filteredAttributes,
 					)
 				})
 				return true
 			})
 		resourceMetrics.scopeMetrics = Arr.filter(resourceMetrics.scopeMetrics ?? [], (scopeMetrics) => {
+			const scopeMatched = new Set<number>()
 			scopeMetrics.metrics = Arr.filter(scopeMetrics.metrics ?? [], (metric) => {
 				const name = metric.name ?? ""
 				if (metric.gauge !== undefined)
-					metric.gauge.dataPoints = keepPoints(name, metric.gauge.dataPoints)
-				if (metric.sum !== undefined) metric.sum.dataPoints = keepPoints(name, metric.sum.dataPoints)
+					metric.gauge.dataPoints = keepPoints(name, metric.gauge.dataPoints, scopeMatched)
+				if (metric.sum !== undefined)
+					metric.sum.dataPoints = keepPoints(name, metric.sum.dataPoints, scopeMatched)
 				if (metric.histogram !== undefined)
-					metric.histogram.dataPoints = keepPoints(name, metric.histogram.dataPoints)
+					metric.histogram.dataPoints = keepPoints(name, metric.histogram.dataPoints, scopeMatched)
 				if (metric.exponentialHistogram !== undefined)
 					metric.exponentialHistogram.dataPoints = keepPoints(
 						name,
 						metric.exponentialHistogram.dataPoints,
+						scopeMatched,
 					)
 				const remaining = Num.sum(
 					Num.sum(
@@ -410,9 +441,11 @@ const applyToMetrics = (request: MetricsRequest, run: Run) => {
 				// Summaries are not stored locally, so they pass through untouched.
 				return remaining > 0 || metric.summary !== undefined
 			})
+			redactAttributes(scopeMetrics.scope, scopeMatched, compiled)
+			addAll(resourceMatched, scopeMatched)
 			return scopeMetrics.metrics.length > 0
 		})
-		writeResource(resourceMetrics.resource, kept, resource)
+		writeResource(resourceMetrics.resource, "metrics", resource, resourceMatched, compiled)
 		return resourceMetrics.scopeMetrics.length > 0
 	})
 }

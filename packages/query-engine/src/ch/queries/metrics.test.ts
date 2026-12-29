@@ -36,6 +36,14 @@ describe("metricsTimeseriesRateQuery", () => {
 	})
 })
 
+it("tells series of two instrumentation scopes apart", () => {
+	const value = compileUnsafe(metricsTimeseriesQuery({ metricType: "sum" }), baseParams).sql
+	expect(value).toMatch(/cityHash64\([^()]*ScopeName[^()]*ScopeVersion/)
+	const rate = compileUnsafe(metricsTimeseriesRateQuery({ metricName: "requests" }), baseParams).sql
+	expect(rate).toMatch(/PARTITION BY [^()]*ScopeName[^()]*ScopeVersion/)
+	expect(rate).toMatch(/cityHash64\([^()]*ScopeName[^()]*ScopeVersion/)
+})
+
 // A point flagged NO_RECORDED_VALUE is stored with Value 0: read as a sample it is a false
 // zero, and on a cumulative counter the next real sample reads as a reset.
 describe("no-recorded-value points are skipped", () => {
@@ -161,11 +169,6 @@ describe("metric rows decode buckets to DateTime.Utc", () => {
 			),
 		"rate timeseries": () =>
 			bucketOf(compile(metricsTimeseriesRateQuery({ metricName: "requests" }), baseParams), rateRow),
-		"rate timeseries from the span-metrics rollup": () =>
-			bucketOf(
-				compile(metricsTimeseriesRateQuery({ metricName: "calls", bucketSeconds: 3600 }), baseParams),
-				rateRow,
-			),
 		sparklines: () =>
 			bucketOf(compile(metricsSparklinesQuery({ metricType: "sum", metricNames: ["m"] }), baseParams), {
 				bucket: "2024-01-01 10:00:00",

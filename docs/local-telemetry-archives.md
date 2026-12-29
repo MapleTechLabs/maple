@@ -464,9 +464,10 @@ Earlier releases had an `archive calibrate` command. Its interrupted runs could
 leave a checkpoint pin with purpose `archive-calibrate:<operation-id>`, a
 `<scratchRoot>/calibrate-<operation-id>` restore and `<archiveDir>/calibration/`.
 Every applying reconcile (`create`, `gc --apply`, `reconcile`, `expire`,
-`retire-live`) releases those pins and removes those directories under the
+`retire-live`) releases those pins and removes those scratch restores under the
 maintenance lock. It never fails the command; anything it cannot remove stays
-over-retained and is reported under `--debug`.
+over-retained and is reported under `--debug`. The `calibration/` directory is
+never touched, since nothing in it proves Maple wrote it: delete it yourself.
 
 ### GC recovery
 

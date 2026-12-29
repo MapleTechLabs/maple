@@ -1,6 +1,5 @@
-// The hourly span-metrics calls rollup on a real ClickHouse engine (chDB): a counter that
-// climbs by one per second has to read as a rate of 1/s in every bucket, the first and the
-// partial last one included.
+// Counter increases on a real ClickHouse engine (chDB): delta points, restarts, partial windows,
+// two instrumentation scopes and a point on the excluded end of a capped chart.
 
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -11,40 +10,63 @@ import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
-import { DateTime, Array as Arr, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_span_calls"
 const METRIC = "traces.span.metrics.calls"
-// Yesterday, not a fixed date: the rollup's 90-day TTL would drop an older day's rows in a merge.
+// Yesterday, not a fixed date: the 90-day TTL would drop an older day's rows in a merge.
 const DAY = Str.slice(
 	0,
 	10,
 )(DateTime.formatIso(DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds - 24 * 60 * 60 * 1000)))
+const at = (time: string): string => `${DAY} ${time}:00`
 
-const Row = Schema.Struct({
-	bucket: Schema.String,
-	value: CH.CHNumber,
-})
+const Row = Schema.Struct({ groupName: Schema.String, value: CH.CHNumber })
 const decodeRows = decodeJsonEachRow(Row)
 
-const twoDigits = (n: number): string => Str.padStart(2, "0")(String(n))
-const clock = (minute: number): string =>
-	`${DAY} ${twoDigits(Math.floor(minute / 60))}:${twoDigits(minute % 60)}:00`
+interface Point {
+	readonly service: string
+	readonly metric?: string
+	readonly scope?: string
+	readonly start: string
+	readonly time: string
+	readonly value: number
+	readonly temporality?: 1 | 2
+}
 
-describeWithChdb("span-metrics calls hourly rate", () => {
+const POINTS: ReadonlyArray<Point> = [
+	{ service: "steady", start: "09:00", time: "09:50", value: 100 },
+	{ service: "steady", start: "09:00", time: "10:20", value: 120 },
+	{ service: "steady", start: "09:00", time: "10:50", value: 130 },
+	{ service: "restart", start: "09:00", time: "09:50", value: 100 },
+	{ service: "restart", start: "09:00", time: "10:20", value: 120 },
+	{ service: "restart", start: "10:30", time: "10:50", value: 30 },
+	{ service: "delta", start: "09:40", time: "09:50", value: 100, temporality: 1 },
+	{ service: "delta", start: "09:50", time: "10:20", value: 20, temporality: 1 },
+	{ service: "delta", start: "10:20", time: "10:50", value: 10, temporality: 1 },
+	{ service: "api", metric: "requests", scope: "libA", start: "08:00", time: "09:58", value: 100 },
+	{ service: "api", metric: "requests", scope: "libB", start: "08:00", time: "09:59", value: 1000 },
+	{ service: "api", metric: "requests", scope: "libA", start: "08:00", time: "10:01", value: 101 },
+	{ service: "api", metric: "requests", scope: "libB", start: "08:00", time: "10:02", value: 1002 },
+	{ service: "inside", metric: "load", start: "10:00", time: "10:30", value: 9 },
+	{ service: "at-end", metric: "load", start: "10:00", time: "11:00", value: 11 },
+]
+
+describeWithChdb("counter increases", () => {
 	let dir = ""
 	let db: Chdb
 
 	beforeAll(() => {
 		dir = mkdtempSync(join(tmpdir(), "maple-span-calls-"))
 		db = Chdb.open({ dataDir: dir, schemaSql })
-		// One cumulative sample a minute from 00:00 to 15:30, value = seconds since 00:00.
-		const rows = Arr.makeBy(15 * 60 + 31, (minute) => {
-			return `('${ORG}', 'api', '${METRIC}', {'span.kind': 'SPAN_KIND_SERVER'}, '${clock(0)}', '${clock(minute)}', ${minute * 60}, 2, true)`
-		})
+		const rows = Arr.map(
+			POINTS,
+			(p) =>
+				`('${ORG}', '${p.service}', '${p.metric ?? METRIC}', '${p.scope ?? ""}', '${at(p.start)}', '${at(p.time)}', ${p.value}, ${p.temporality ?? 2}, true)`,
+		)
 		db.exec(
-			`INSERT INTO metrics_sum (OrgId, ServiceName, MetricName, Attributes, StartTimeUnix, TimeUnix, Value, AggregationTemporality, IsMonotonic) VALUES ${Arr.join(rows, ", ")}`,
+			`INSERT INTO metrics_sum (OrgId, ServiceName, MetricName, ScopeName, StartTimeUnix, TimeUnix, Value, AggregationTemporality, IsMonotonic) VALUES ${Arr.join(rows, ", ")}`,
 		)
 	})
 
@@ -53,43 +75,59 @@ describeWithChdb("span-metrics calls hourly rate", () => {
 		rmSync(dir, { recursive: true, force: true })
 	})
 
-	const rates = (startTime: string, endTime: string, bucketSeconds: number) => {
-		const compiled = CH.compileUnsafe(
-			CH.metricsTimeseriesRateQuery({ metricName: METRIC, bucketSeconds }),
-			{ orgId: ORG, metricName: METRIC, startTime, endTime, bucketSeconds },
-		)
-		expect(compiled.sql).toContain("span_metrics_calls_hourly")
-		return decodeRows(db.query(normalizeSqlForClickHouseClient(compiled.sql)))
+	const params = (metricName: string, start: string, end: string) => ({
+		orgId: ORG,
+		metricName,
+		startTime: at(start),
+		endTime: at(end),
+		bucketSeconds: 3600,
+	})
+	const read = ({ sql }: { readonly sql: string }) => {
+		const rows = decodeRows(db.query(normalizeSqlForClickHouseClient(sql)))
+		return Rec.fromEntries(Arr.map(rows, (row) => [row.groupName, row.value]))
 	}
 
-	test("6h buckets: the first bucket diffs against the previous one, the partial last one is not diluted", () => {
-		{
-			const rows = rates(`${DAY} 06:00:00`, `${DAY} 15:30:00`, 21600)
-			expect(Arr.map(rows, (r) => r.bucket)).toEqual([`${DAY} 06:00:00`, `${DAY} 12:00:00`])
-			expect(rows[0]?.value).toBeCloseTo(1, 3)
-			// Hour 11's last sample is at 11:59, so the partial bucket reads one extra minute.
-			expect(rows[1]?.value).toBeCloseTo(1, 1)
-		}
-		{
-			// 1h buckets: the first hour of the window is not zero
-			const rows = rates(`${DAY} 06:00:00`, `${DAY} 09:00:00`, 3600)
-			expect(Arr.map(rows, (r) => r.bucket)).toEqual([
-				`${DAY} 06:00:00`,
-				`${DAY} 07:00:00`,
-				`${DAY} 08:00:00`,
-			])
-			for (const row of rows) expect(row.value).toBeCloseTo(1, 3)
-		}
-		{
-			// a past window ending mid-hour reads no samples past its end
-			// Samples run to 15:30, past this window: hour 14 would read up to 14:59 over 60s.
-			const rows = rates(`${DAY} 11:00:00`, `${DAY} 14:01:00`, 3600)
-			expect(Arr.map(rows, (r) => r.bucket)).toEqual([
-				`${DAY} 11:00:00`,
-				`${DAY} 12:00:00`,
-				`${DAY} 13:00:00`,
-			])
-			for (const row of rows) expect(row.value).toBeCloseTo(1, 3)
-		}
+	test("hourly span-metrics calls count delta points, traffic after a restart and partial windows", () => {
+		const calls = CH.metricsTimeseriesRateQuery({
+			metric: "increase",
+			metricName: METRIC,
+			groupBy: ["service"],
+			bucketSeconds: 3600,
+		})
+		expect(read(CH.compileUnsafe(calls, params(METRIC, "10:00", "11:00")))).toEqual({
+			steady: 30,
+			restart: 50,
+			delta: 30,
+		})
+		expect(read(CH.compileUnsafe(calls, params(METRIC, "10:30", "11:00")))).toEqual({
+			steady: 10,
+			restart: 30,
+			delta: 10,
+		})
+		expect(read(CH.compileUnsafe(calls, params(METRIC, "10:00", "10:30")))).toEqual({
+			steady: 20,
+			restart: 20,
+			delta: 20,
+		})
+	})
+
+	test("counters of two instrumentation scopes stay two series", () => {
+		const increase = CH.metricsTimeseriesRateQuery({
+			metric: "increase",
+			metricName: "requests",
+			groupBy: ["service"],
+			bucketSeconds: 3600,
+		})
+		expect(read(CH.compileUnsafe(increase, params("requests", "10:00", "11:00")))).toEqual({ api: 3 })
+	})
+
+	test("a point on the excluded end does not win the series cap", () => {
+		const capped = CH.metricsTimeseriesQuery({
+			metricType: "sum",
+			metric: "avg",
+			groupBy: ["service"],
+			seriesLimit: 1,
+		})
+		expect(read(CH.compileUnsafe(capped, params("load", "10:00", "11:00")))).toEqual({ inside: 9 })
 	})
 })

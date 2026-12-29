@@ -2,6 +2,7 @@ import { type Emit, safeEmit } from "../../capture/shared"
 import { activeTraceId } from "../../events/trace-id"
 import { withStartedTraceId } from "../../events/with-started-trace-id"
 import { patchMethod } from "../../capture/patch"
+import { currentConsentGrant } from "../../identity/consent"
 import type { NetworkBodyOptions } from "../../platform/transport"
 import { truncateText } from "../../platform/text"
 
@@ -165,6 +166,19 @@ export function installNetworkCapture(
 	}
 }
 
+/**
+ * The capture a request starts under, given back only while it is still the same one: a request
+ * that outlives it (consent withdrawn, session rotated) must not be recorded into the next.
+ */
+function startedUnder(
+	live: NetworkHooks,
+	hooks: () => NetworkHooks | undefined,
+): () => NetworkHooks | undefined {
+	const grant = currentConsentGrant()
+	return () =>
+		grant !== undefined && grant === currentConsentGrant() && hooks() === live ? live : undefined
+}
+
 function wrapFetch(original: typeof fetch, hooks: () => NetworkHooks | undefined): typeof fetch {
 	return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
 		const live = hooks()
@@ -178,6 +192,7 @@ function wrapFetch(original: typeof fetch, hooks: () => NetworkHooks | undefined
 		}))
 		if (!request) return original(input, init)
 		const { url, method } = request
+		const current = startedUnder(live, hooks)
 		const start = performance.now()
 		let traceId = request.traceId
 		let res: Response
@@ -188,10 +203,10 @@ function wrapFetch(original: typeof fetch, hooks: () => NetworkHooks | undefined
 			traceId = call.traceId ?? traceId
 			res = await call.result
 		} catch (error) {
-			quietly(() => live.record(url, method, 0, start, traceId, String(error)))
+			quietly(() => current()?.record(url, method, 0, start, traceId, String(error)))
 			throw error
 		}
-		quietly(() => recordResponse(live, res, url, method, start, traceId, init))
+		quietly(() => recordResponse(current, res, url, method, start, traceId, init))
 		return res
 	}
 }
@@ -206,7 +221,7 @@ function quietly<T>(fn: () => T): T | undefined {
 }
 
 function recordResponse(
-	live: NetworkHooks,
+	current: () => NetworkHooks | undefined,
 	res: Response,
 	url: string,
 	method: string,
@@ -214,6 +229,8 @@ function recordResponse(
 	traceId: string | undefined,
 	init: RequestInit | undefined,
 ): void {
+	const live = current()
+	if (!live) return
 	if (!live.wantsBody(url)) {
 		live.record(url, method, res.status, start, traceId)
 		return
@@ -225,7 +242,7 @@ function recordResponse(
 	void (isReadableText(contentType) ? readPrefix(res.clone(), live.maxLength) : Promise.resolve(undefined))
 		.catch(() => undefined)
 		.then((responseBody) =>
-			live.record(
+			current()?.record(
 				url,
 				method,
 				res.status,
@@ -247,42 +264,69 @@ function wrapXhrOpen(
 ): XMLHttpRequest["open"] {
 	return function (this: XMLHttpRequest, method: string, url: string | URL, ...rest: unknown[]) {
 		const call = (): void => original.apply(this, [method, url, ...rest] as never)
-		if (!hooks()) return call()
 		const meta = xhrMeta(this)
-		meta.__mapleMethod = String(method).toUpperCase()
-		// `String`, as the native method coerces: `null` or an object with its own `toString` are valid.
-		meta.__mapleUrl = String(url)
+		meta.__mapleReopen?.()
+		const live = hooks()
+		if (!live) return call()
+		const opened: OpenedXhr = {
+			method: String(method).toUpperCase(),
+			// `String`, as the native method coerces: `null` or an object with its own `toString` are valid.
+			url: String(url),
+			traceId: undefined,
+			current: startedUnder(live, hooks),
+		}
+		meta.__mapleOpened = opened
 		// Some XHR instrumentations start their span in `open`, not `send`.
 		const started = withStartedTraceId(call)
-		meta.__mapleTraceId = started.traceId
+		opened.traceId = started.traceId
 		return started.result
 	}
 }
 
-function wrapXhrSend(
-	original: XMLHttpRequest["send"],
-	hooks: () => NetworkHooks | undefined,
-): XMLHttpRequest["send"] {
+function wrapXhrSend(original: XMLHttpRequest["send"]): XMLHttpRequest["send"] {
 	return function (this: XMLHttpRequest, ...args: unknown[]) {
-		const live = hooks()
-		if (!live) return original.apply(this, args as never)
 		const meta = xhrMeta(this)
+		// Already in flight: the native method refuses a second `send`.
+		if (meta.__mapleReopen) return original.apply(this, args as never)
+		// Used once: an `open` made while capture was off leaves nothing here, so neither its URL
+		// nor its body can be recorded as the request before it.
+		const opened = meta.__mapleOpened
+		meta.__mapleOpened = undefined
+		const live = opened?.current()
+		if (!opened || !live) return original.apply(this, args as never)
 		const start = performance.now()
-		let traceId = meta.__mapleTraceId ?? quietly(activeTraceId)
-		const url = meta.__mapleUrl ?? ""
+		let traceId = opened.traceId ?? quietly(activeTraceId)
+		const { url, method, current } = opened
 		const requestBody = typeof args[0] === "string" ? args[0] : undefined
-		this.addEventListener("loadend", () => {
+		const detach = (): void => {
+			this.removeEventListener("loadend", onLoadEnd)
+			meta.__mapleReopen = undefined
+		}
+		const onLoadEnd = (): void => {
+			// The `loadend` of the request this one replaced, from inside its own handlers.
+			if (this.readyState < XHR_DONE) return
+			detach()
 			// A throw from a listener is an uncaught error on the app's page.
 			quietly(() => {
 				const extra = live.wantsBody(url)
 					? live.bodyAttrs(requestBody, xhrResponseText(this))
 					: undefined
-				live.record(url, meta.__mapleMethod ?? "GET", this.status, start, traceId, undefined, extra)
+				current()?.record(url, method, this.status, start, traceId, undefined, extra)
 			})
-		})
-		const call = withStartedTraceId(() => original.apply(this, args as never))
-		traceId = call.traceId ?? traceId
-		return call.result
+		}
+		// Reopened for another request: one already done is recorded while its response is still here,
+		// one still running was dropped by the browser.
+		meta.__mapleReopen = () => (this.readyState === XHR_DONE ? onLoadEnd() : detach())
+		this.addEventListener("loadend", onLoadEnd)
+		try {
+			const call = withStartedTraceId(() => original.apply(this, args as never))
+			traceId = call.traceId ?? traceId
+			return call.result
+		} catch (error) {
+			// Nothing was sent, or a synchronous request failed: no `loadend` follows.
+			detach()
+			throw error
+		}
 	}
 }
 
@@ -337,10 +381,21 @@ function xhrResponseText(xhr: XMLHttpRequest): string | undefined {
 	return undefined
 }
 
+/** `XMLHttpRequest.DONE`. */
+const XHR_DONE = 4
+
+/** What `open` saw, for the `send` that follows it. */
+interface OpenedXhr {
+	readonly method: string
+	readonly url: string
+	traceId: string | undefined
+	readonly current: () => NetworkHooks | undefined
+}
+
 interface XhrMeta extends XMLHttpRequest {
-	__mapleMethod?: string
-	__mapleUrl?: string
-	__mapleTraceId?: string | undefined
+	/** Settles the request in flight on this xhr; unset once it has settled. */
+	__mapleReopen?: (() => void) | undefined
+	__mapleOpened?: OpenedXhr | undefined
 }
 
 /** The request with the fields capture keeps on it; all optional, so any request is one. */

@@ -712,7 +712,7 @@ Show and validate the active login: API URL, user, workspace and where the crede
 
 ### `maple auth logout`
 
-Revoke the credential with the API and remove it locally. `maple logout` is the shorthand. A token supplied through `MAPLE_API_TOKEN` cannot be removed this way; unset the variable instead.
+Revoke the credential with the API that issued it, whatever `MAPLE_API_URL` is set to, and remove it locally. If the API cannot be reached, the login is still removed from this machine, and the command says the key was not revoked and exits with code 1. `maple logout` is the shorthand. A token supplied through `MAPLE_API_TOKEN` cannot be removed this way; unset the variable instead.
 
 ### `maple whoami`
 

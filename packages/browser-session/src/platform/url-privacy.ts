@@ -40,18 +40,53 @@ function sanitizers(): Set<UrlSanitizer> {
 	return fresh
 }
 
+/** Who registered a sanitizer: `older` is an SDK copy that knows only the set and removes from it itself. */
+interface Registrations {
+	readonly count: number
+	readonly older: boolean
+}
+
+/** Beside the set, which an older SDK copy deletes from no matter who else still uses the sanitizer. */
+const REGISTRATIONS_KEY = "__MAPLE_URL_SANITIZER_REGISTRATIONS__"
+
+function registrations(): Map<UrlSanitizer, Registrations> {
+	const owner = globalThis as Record<string, unknown>
+	const existing = owner[REGISTRATIONS_KEY]
+	if (existing instanceof Map) return existing as Map<UrlSanitizer, Registrations>
+	const fresh = new Map<UrlSanitizer, Registrations>()
+	owner[REGISTRATIONS_KEY] = fresh
+	return fresh
+}
+
 /**
  * Register a host-app sanitizer. Additive, like the consent gates: an SDK
  * initialized without one must not remove the one another SDK was given.
  */
 export function addUrlSanitizer(sanitizer: UrlSanitizer): () => void {
+	const { count, older } = registrations().get(sanitizer) ?? { count: 0, older: false }
+	registrations().set(sanitizer, {
+		count: count + 1,
+		older: sanitizers().has(sanitizer) && (older || count === 0),
+	})
 	sanitizers().add(sanitizer)
-	return () => void sanitizers().delete(sanitizer)
+	let registered = true
+	return () => {
+		if (!registered) return
+		registered = false
+		const { count, older } = registrations().get(sanitizer) ?? { count: 1, older: false }
+		if (count > 1) {
+			registrations().set(sanitizer, { count: count - 1, older })
+			return
+		}
+		registrations().delete(sanitizer)
+		if (!older) sanitizers().delete(sanitizer)
+	}
 }
 
 /** Test seam. */
 export function resetUrlSanitizersForTests(): void {
 	sanitizers().clear()
+	registrations().clear()
 }
 
 function redactParams(params: URLSearchParams): boolean {
@@ -146,7 +181,7 @@ export function redactUrl(url: string): string {
  */
 export function scrubUrl(url: string): string {
 	let out = redactUrl(url)
-	for (const sanitizer of sanitizers()) {
+	for (const sanitizer of new Set([...sanitizers(), ...registrations().keys()])) {
 		try {
 			const next = sanitizer(out)
 			if (typeof next === "string") out = next

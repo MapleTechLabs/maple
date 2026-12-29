@@ -14,6 +14,31 @@ import { type BucketFillOptions, groupAllMetricsTimeSeriesRows, groupTimeSeriesR
 import { extractTracesOpts, tracesChartField } from "./trace-options"
 import { executeCHQuery } from "./warehouse"
 
+/**
+ * Run a traces timeseries, again without the minute tier when the cluster lacks that optional
+ * rollup. The hourly tier rejects sub-hour buckets, which then read the spans at full resolution.
+ */
+export const withOverviewTierFallback = <A, E, R>(
+	tenant: QueryTenant,
+	run: (overviewTiers: QueryEngineExecuteOptions["overviewTiers"]) => Effect.Effect<A, E, R>,
+	overviewTiers?: QueryEngineExecuteOptions["overviewTiers"],
+): Effect.Effect<A, E, R> =>
+	run(overviewTiers).pipe(
+		Effect.catchIf(
+			(error) =>
+				overviewTiers !== "hour" &&
+				isMissingWarehouseTable(Datasources.serviceOverviewMinutely)(error),
+			() =>
+				Effect.gen(function* () {
+					yield* Effect.logWarning(
+						"service_overview_minutely is absent on this cluster; restricting to the hourly tier. Apply ClickHouse schema to restore the fast path.",
+					).pipe(Effect.annotateLogs({ orgId: tenant.orgId }))
+					yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
+					return yield* run("hour")
+				}),
+		),
+	)
+
 export const executeTracesTimeseries = Effect.fnUntraced(function* <T extends QueryTenant>(
 	{ warehouse, tenant, request }: QueryContext<T>,
 	query: TracesTimeseriesQuery,
@@ -38,39 +63,24 @@ export const executeTracesTimeseries = Effect.fnUntraced(function* <T extends Qu
 
 	// The all-metrics series carry no attribute value, so a numeric aggregation takes the single path.
 	if (query.allMetrics && opts.numericAggregation === undefined) {
-		const runAllMetrics = (overviewTiers: "hour" | "minute" | undefined) =>
-			executeCHQuery(
-				warehouse,
-				tenant,
-				(capabilities) =>
-					CH.tracesTimeseriesQuery({
-						...opts,
-						...traceReadModes(capabilities),
-						allMetrics: true,
-						needsSampling: true,
-						overviewTiers,
-					}),
-				params,
-				"tracesAllMetricsTimeseries",
-			)
-
-		// A BYO cluster may lack the optional minutely rollup. Retry before
-		// caching the response. The hourly tier rejects sub-hour buckets,
-		// which sends them to the raw table without losing time resolution.
-		const rows = yield* runAllMetrics(options?.overviewTiers).pipe(
-			Effect.catchIf(
-				(error) =>
-					options?.overviewTiers !== "hour" &&
-					isMissingWarehouseTable(Datasources.serviceOverviewMinutely)(error),
-				() =>
-					Effect.gen(function* () {
-						yield* Effect.logWarning(
-							"service_overview_minutely is absent on this cluster; restricting to the hourly tier. Apply ClickHouse schema to restore the fast path.",
-						).pipe(Effect.annotateLogs({ orgId: tenant.orgId }))
-						yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
-						return yield* runAllMetrics("hour")
-					}),
-			),
+		const rows = yield* withOverviewTierFallback(
+			tenant,
+			(overviewTiers) =>
+				executeCHQuery(
+					warehouse,
+					tenant,
+					(capabilities) =>
+						CH.tracesTimeseriesQuery({
+							...opts,
+							...traceReadModes(capabilities),
+							allMetrics: true,
+							needsSampling: true,
+							overviewTiers,
+						}),
+					params,
+					"tracesAllMetricsTimeseries",
+				),
+			options?.overviewTiers,
 		)
 
 		return new QueryEngineExecuteResponse({
@@ -82,17 +92,23 @@ export const executeTracesTimeseries = Effect.fnUntraced(function* <T extends Qu
 		})
 	}
 
-	const rows = yield* executeCHQuery(
-		warehouse,
+	const rows = yield* withOverviewTierFallback(
 		tenant,
-		(capabilities) =>
-			CH.tracesTimeseriesQuery({
-				...opts,
-				...traceReadModes(capabilities),
-				needsSampling: false,
-			}),
-		params,
-		"tracesTimeseries",
+		(overviewTiers) =>
+			executeCHQuery(
+				warehouse,
+				tenant,
+				(capabilities) =>
+					CH.tracesTimeseriesQuery({
+						...opts,
+						...traceReadModes(capabilities),
+						needsSampling: false,
+						overviewTiers,
+					}),
+				params,
+				"tracesTimeseries",
+			),
+		options?.overviewTiers,
 	)
 
 	const field = tracesChartField(query.metric, opts.numericAggregation)
