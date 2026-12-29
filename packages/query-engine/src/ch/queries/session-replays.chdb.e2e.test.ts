@@ -77,6 +77,10 @@ describe.skipIf(!chdbEnabled)("sessionReplaysListQuery event matches (chDB E2E)"
 				assert.deepStrictEqual(yield* run({ eventMinStatus: 500, eventSessionHasError: true }), [
 					["both", 2, 3],
 				])
+				assert.deepStrictEqual(yield* run({ eventSessionHasError: true }), [
+					["only_error", 1, 1],
+					["both", 3, 3],
+				])
 				assert.deepStrictEqual(yield* run({ eventType: "error" }), [
 					["only_error", 1, 1],
 					["both", 3, 3],

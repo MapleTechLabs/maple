@@ -3716,6 +3716,69 @@ describe("PrReviewService admission", () => {
 		}).pipe(Effect.provide(layerFor(freshDb(), { begun, queued: [], prHead, checks })))
 	})
 
+	it.effect.each([
+		{ name: "an older push delivered last", pushes: [HEAD_2, HEAD], woken: HEAD },
+		{ name: "a push that was then undone", pushes: [HEAD_2, HEAD, HEAD_2], woken: HEAD },
+	])("still reviews the pull request's head after $name", ({ pushes, woken }) => {
+		const begun: Array<Begun> = []
+		const prHead: PullRequestHead = {
+			number: 612,
+			title: "Add the orders route",
+			url: "https://github.com/octo/repo/pull/612",
+			body: "The current head's description.",
+			authorLogin: "octocat",
+			state: "open",
+			draft: false,
+			headSha: HEAD_2,
+			baseSha: BASE,
+			headRef: "feat/orders",
+			baseRef: "main",
+			headRepoFullName: "octo/repo",
+		}
+		return Effect.gen(function* () {
+			yield* limited(1)
+			const reviews = yield* PrReviewService
+			yield* Effect.forEach(pushes, (headSha) =>
+				reviews.onPullRequestEvent(orgId, job({ action: "synchronize", headSha })),
+			)
+			const redacted = { title: null, body: null, authorLogin: null }
+			// The head's own delayed copy finds its review ended; the other push's one brings it back.
+			const own = yield* reviews.onPullRequestEvent(orgId, deferred({ ...redacted, headSha: HEAD_2 }))
+			assert.strictEqual(own.skipReason, "superseded")
+			const started = yield* reviews.onPullRequestEvent(
+				orgId,
+				deferred({ ...redacted, headSha: woken }),
+			)
+			assert.strictEqual(started.outcome, "started")
+			assert.lengthOf(begun, 1)
+			assert.include(at(begun, 0).text, HEAD_2)
+			assert.include(at(begun, 0).text, "The current head's description.")
+		}).pipe(Effect.provide(layerFor(freshDb(), { begun, queued: [], prHead })))
+	})
+
+	it.effect("asks the new day's limit of a review whose kickoff crossed midnight", () => {
+		const testDb = freshDb()
+		const begun: Array<Begun> = []
+		const duringResolve: Interleaved = { current: Effect.void }
+		return Effect.gen(function* () {
+			yield* limited(1)
+			const reviews = yield* PrReviewService
+			yield* TestClock.setTime(Date.UTC(2026, 10, 25, 23, 59, 59))
+			yield* reviews.onPullRequestEvent(orgId, job({ action: "synchronize" }))
+			// While this one reads the repository, the day turns and another pull request takes its slot.
+			duringResolve.current = Effect.suspend(() => {
+				duringResolve.current = Effect.void
+				return TestClock.adjust("2 seconds").pipe(
+					Effect.andThen(reviews.onPullRequestEvent(orgId, job({ number: 613, headSha: HEAD_3 }))),
+					Effect.asVoid,
+				)
+			})
+			const late = yield* reviews.onPullRequestEvent(orgId, deferred())
+			assert.strictEqual(late.skipReason, "quota")
+			assert.lengthOf(begun, 1)
+		}).pipe(Effect.provide(layerFor(testDb, { begun, queued: [], duringResolve })))
+	})
+
 	it.effect("reviews a head whose waiting review was cancelled by a close, once it is reopened", () => {
 		const begun: Array<Begun> = []
 		return Effect.gen(function* () {

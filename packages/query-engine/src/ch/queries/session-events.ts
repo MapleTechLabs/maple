@@ -145,7 +145,7 @@ export function sessionEventMatchQuery(opts: SessionEventMatchOpts) {
 			$.Timestamp.gte(param.dateTime("startTime")),
 			$.Timestamp.lte(param.dateTime("endTime")),
 			...(opts.sessionHasError
-				? [CH.and(...eventPredicates($, opts))?.or($.Type.eq("error"))]
+				? [CH.and(...eventPredicates($, opts))?.or($.Type.eq("error")) ?? $.Type.eq("error")]
 				: eventPredicates($, opts)),
 		])
 		.groupBy("sessionId")

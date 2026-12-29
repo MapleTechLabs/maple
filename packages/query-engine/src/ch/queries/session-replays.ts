@@ -465,7 +465,8 @@ export function sessionReplaysListQuery(
 		opts.eventMinStatus != null ||
 		opts.eventUrlSearch != null ||
 		opts.eventMessageSearch != null ||
-		opts.eventTraceId != null
+		opts.eventTraceId != null ||
+		opts.eventSessionHasError === true
 	const base = sessionReplaysListBase(opts)
 
 	// Event refinement path. When any `event*` predicate is set, INNER JOIN the
