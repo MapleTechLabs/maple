@@ -875,18 +875,7 @@ const make: Effect.Effect<
 		return txid === undefined ? doc : new ErrorIssueDocument({ ...doc, txid })
 	})
 
-	/**
-	 * Push the lease deadline out because the holder is demonstrably still working.
-	 *
-	 * A lease used to expire on wall-clock time alone, renewable only by an explicit
-	 * `heartbeat` call — and in practice nothing ever called it: agents claimed
-	 * issues, worked them, and let the lease lapse, dropping the issue back to
-	 * `todo` underneath them. Any mutating action by the holder is better evidence
-	 * of liveness than a separate call the agent has to remember to make.
-	 *
-	 * Silent by design: a no-op for a non-holder (the caller's own conflict check
-	 * owns that decision) and never a reason to fail the action it accompanies.
-	 */
+	/** Pushes the lease deadline out, since the holder just did some work. A no-op for anyone else. */
 	const refreshLeaseIfHolder = Effect.fn("ErrorIssueWorkflowService.refreshLeaseIfHolder")(function* (
 		orgId: OrgId,
 		actorId: ActorId,
