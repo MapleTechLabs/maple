@@ -327,7 +327,8 @@ export const makeAlertIncidentNotifications = (options: {
 			Arr.map(
 				Arr.filter(
 					priorDeliveries,
-					(row) => row.status !== "silenced" && row.eventType !== "resolve",
+					(row) =>
+						row.status !== "silenced" && row.status !== "skipped" && row.eventType !== "resolve",
 				),
 				(row) => row.destinationId,
 			),

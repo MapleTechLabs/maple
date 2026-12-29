@@ -18,6 +18,7 @@ import type {
 	AlertRuleRow,
 	AlertRuleStateRow,
 } from "@maple/web-data/collections/alerts"
+import { skippedDeliveries } from "../model/shared/delivery-test-fixtures"
 import { chainDestinations, populatedChains } from "../model/shared/escalation-test-fixtures"
 import {
 	populatedWindows,
@@ -354,6 +355,7 @@ export const HUB_STATES: ReadonlyArray<readonly [string, HubAnswers]> = [
 	["routing-failed", { ...ROUTING, routingDeliveries: failed, chains: failed }],
 	["routing-empty", { ...ROUTING, destinations: [], chains: ok([]) }],
 	["routing", ROUTING],
+	["routing-skipped", { ...ROUTING, routingDeliveries: ok(skippedDeliveries) }],
 	["routing-member", { ...ROUTING, grants: MEMBER }],
 	["dialog-new-destination", { ...ROUTING, open: "new-destination" }],
 	["dialog-delete-destination", { ...ROUTING, open: "delete-destination" }],

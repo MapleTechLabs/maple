@@ -16,7 +16,7 @@ import { formatRelativeFrom } from "@maple/ui/lib/time-format"
 import { countLabel } from "@maple/ui/lib/format"
 import type { AlertRuleStateRow } from "../collections/alerts"
 import { comparatorLabels, formatSignalValue } from "./form-utils"
-import { isRuleRouted, staleThresholdMs } from "./rule-status"
+import { isRuleRouted, latestDelivery, staleThresholdMs } from "./rule-status"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 
 const evaluationCadence = (rule: AlertRuleDocument): string => {
@@ -460,11 +460,11 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 	} else if (rule.destinationIds.length === 0) {
 		// Chain-only: judge by the rule's latest destination delivery. Member and schedule pages
 		// are recorded elsewhere, so no event here does not mean nobody was paged.
-		const latest = deliveryEvents[0] ?? null
+		const latest = latestDelivery(deliveryEvents)
 		stages.push({
 			id: "notification",
 			label: "Notification delivered",
-			// Only a success proves delivery; queued, processing or silenced stay unknown.
+			// Only a success proves delivery; queued, processing, silenced or skipped stay unknown.
 			status:
 				latest === null || (latest.status !== "failed" && latest.status !== "success")
 					? "unknown"
@@ -478,7 +478,7 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 						? "Routed to an escalation chain; the latest delivery failed"
 						: latest.status === "success"
 							? "Routed to an escalation chain; notifications are delivering"
-							: `Routed to an escalation chain; the latest delivery is ${latest.status}`,
+							: `Routed to an escalation chain; the latest delivery ${latest.status === "skipped" ? "was" : "is"} ${latest.status}`,
 			evidence:
 				latest?.status === "failed"
 					? [
@@ -497,8 +497,8 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 		for (const destinationId of rule.destinationIds) {
 			const destination = destinationById.get(destinationId)
 			const name = destination?.name ?? "Unknown destination"
-			const latest = Option.getOrNull(
-				Arr.findFirst(deliveryEvents, (e) => e.destinationId === destinationId),
+			const latest = latestDelivery(
+				Arr.filter(deliveryEvents, (e) => e.destinationId === destinationId),
 			)
 			if (destination != null && !destination.enabled) {
 				evidence.push(`${name}: destination disabled`)
@@ -518,7 +518,11 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 					),
 				)
 			} else {
-				evidence.push(`${name}: ${latest.status}`)
+				evidence.push(
+					latest.status === "skipped"
+						? `${name}: nothing sent${latest.providerMessage != null ? ` (${latest.providerMessage})` : ""}`
+						: `${name}: ${latest.status}`,
+				)
 			}
 		}
 		stages.push({

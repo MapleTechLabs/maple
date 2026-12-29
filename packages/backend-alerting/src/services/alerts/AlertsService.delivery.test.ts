@@ -689,7 +689,20 @@ describe("AlertsService chat digests", () => {
 					[digestIncidentId],
 				),
 			)
-			return { posts, queue: queue?.summary ?? "", health, allClears: allClears?.count ?? 0 }
+			const ledger = yield* Effect.promise(() =>
+				queryFirstRow<{ count: number }>(
+					testDb,
+					"select count(*)::int as count from alert_delivery_sends",
+					[],
+				),
+			)
+			return {
+				posts,
+				queue: queue?.summary ?? "",
+				health,
+				allClears: allClears?.count ?? 0,
+				ledgered: ledger?.count,
+			}
 		}).pipe(
 			Effect.provide(
 				makeLayer(
@@ -719,8 +732,15 @@ describe("AlertsService chat digests", () => {
 			{
 				// queues no all-clear for a digest the workspace skipped
 				const { queue, allClears } = yield* runBurst(5, "skipped", undefined, true)
-				assert.strictEqual(queue, Arr.join(Array(5).fill("success@1"), ","))
+				assert.strictEqual(queue, Arr.join(Array(5).fill("skipped@1"), ","))
 				assert.strictEqual(allClears, 0)
+			}
+			{
+				// records a single skipped post as skipped, with no all-clear and no ledger row
+				const { queue, allClears, ledgered } = yield* runBurst(1, "skipped", undefined, true)
+				assert.strictEqual(queue, "skipped@1")
+				assert.strictEqual(allClears, 0)
+				assert.strictEqual(ledgered, 0)
 			}
 			{
 				// keeps two deliveries as two ordinary messages
@@ -1521,7 +1541,7 @@ describe("AlertsService PagerDuty acknowledgements", () => {
 				// skips an acknowledge the incident no longer holds, so a fresh page stays loud
 				const { bodies, row } = yield* run(false)
 				assert.deepStrictEqual(bodies, [])
-				assert.strictEqual(row?.status, "success")
+				assert.strictEqual(row?.status, "skipped")
 				assert.strictEqual(row?.message, "Skipped: the incident is no longer acknowledged")
 			}
 		}),

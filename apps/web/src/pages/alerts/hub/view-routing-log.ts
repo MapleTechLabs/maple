@@ -20,7 +20,7 @@ import { HubMessage as Message } from "./messages"
 import { ProviderLogo } from "../../../kit/ProviderLogo"
 import { type HubState as Model } from "./state"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { Number as Num, Array as Arr, Option } from "effect"
+import { Array as Arr, Option } from "effect"
 import { Badge } from "@maple/views/kit/Display"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -36,12 +36,14 @@ import { Typography } from "@maple/views/kit/Typography"
 
 type H = Html.H<Message>
 
-export const ATTEMPT_CLASS = new Map<AlertDeliveryEventDocument["status"], string>([
-	["success", "bg-severity-info"],
-	["failed", "bg-severity-error"],
-	["queued", "bg-foreground-faint"],
-	["processing", "bg-foreground-faint"],
-])
+const ATTEMPT_CLASS = {
+	success: "bg-severity-info",
+	failed: "bg-severity-error",
+	queued: "bg-foreground-faint",
+	processing: "bg-foreground-faint",
+	silenced: "bg-foreground-faint",
+	skipped: "bg-foreground-faint",
+} satisfies Record<AlertDeliveryEventDocument["status"], string>
 
 /** One page of the org's log: a full one can hold none of a quiet destination's deliveries. */
 export const isLogCut = (events: ReadonlyArray<AlertDeliveryEventDocument>): boolean =>
@@ -61,6 +63,11 @@ export const deliveryStrip = (
 		recent,
 		(event) => event.status === "queued" || event.status === "processing",
 	).length
+	const notSent = Arr.filter(
+		recent,
+		(event) => event.status === "skipped" || event.status === "silenced",
+	).length
+	const delivered = Arr.filter(recent, (event) => event.status === "success").length
 	const total = recent.length
 	// One attempt reads as itself, not "1 of the last 1 attempts".
 	const summary =
@@ -69,18 +76,27 @@ export const deliveryStrip = (
 				? "The last attempt failed"
 				: pending > 0
 					? "The last attempt is pending"
-					: "The last attempt was delivered"
+					: notSent > 0
+						? "The last attempt was not sent"
+						: "The last attempt was delivered"
 			: failed > 0
 				? `${failed} of the last ${total} attempts failed`
-				: pending > 0
-					? `${Num.subtract(total, pending)} of the last ${total} attempts delivered, ${pending} pending`
-					: `Last ${total} attempts delivered`
+				: delivered === total
+					? `Last ${total} attempts delivered`
+					: Arr.join(
+							[
+								`${delivered} of the last ${total} attempts delivered`,
+								...(pending > 0 ? [`${pending} pending`] : []),
+								...(notSent > 0 ? [`${notSent} not sent`] : []),
+							],
+							", ",
+						)
 	return HStack(h, { align: "stretch", as: "span", className: "h-3.5 cursor-default gap-px" })
 		.attrs({ "data-slot": "tooltip-trigger", "aria-label": summary })
 		.attrs(tooltipTrigger(summary))
 		.children(
 			Arr.map([...recent].reverse(), (event) =>
-				h.span.class(cn("w-1 rounded-2xs", ATTEMPT_CLASS.get(event.status))).key(event.id),
+				h.span.class(cn("w-1 rounded-2xs", ATTEMPT_CLASS[event.status])).key(event.id),
 			),
 		)
 }
@@ -228,14 +244,18 @@ export const logRow = (h: H, model: Model, inputs: RoutingInputs, event: AlertDe
 								: [],
 						),
 					]
-				: event.providerReference
+				: event.status === "skipped" || event.providerReference
 					? [
 							Typography(h, {
 								size: "xs",
 								tone: "muted",
 								truncate: true,
 								className: "block",
-							}).children(event.providerReference),
+							}).children(
+								event.status === "skipped"
+									? (event.providerMessage ?? "Nothing was sent")
+									: event.providerReference,
+							),
 						]
 					: [],
 		),

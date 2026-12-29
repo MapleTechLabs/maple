@@ -238,28 +238,31 @@ function deliveryEntry(
 	const failed = event.status === "failed"
 	const sending = event.status === "queued" || event.status === "processing"
 	const silenced = event.status === "silenced"
+	const skipped = event.status === "skipped"
+	const notice =
+		event.eventType === "resolve" ? "All-clear" : event.eventType === "renotify" ? "Reminder" : "Page"
 	const title = silenced
-		? event.eventType === "resolve"
-			? `All-clear to ${name} held back by a silence`
-			: event.eventType === "renotify"
-				? `Reminder to ${name} held back by a silence`
-				: `Page to ${name} held back by a silence`
-		: sending
-			? `Sending to ${name}`
-			: event.eventType === "resolve"
-				? failed
-					? `All-clear to ${name} failed`
-					: `Sent all-clear to ${name}`
-				: event.eventType === "renotify"
+		? `${notice} to ${name} held back by a silence`
+		: skipped
+			? `${notice} to ${name} not sent`
+			: sending
+				? `Sending to ${name}`
+				: event.eventType === "resolve"
 					? failed
-						? `Reminder to ${name} failed`
-						: `Reminded ${name}`
-					: failed
-						? `Could not notify ${name}`
-						: `Notified ${name}`
+						? `All-clear to ${name} failed`
+						: `Sent all-clear to ${name}`
+					: event.eventType === "renotify"
+						? failed
+							? `Reminder to ${name} failed`
+							: `Reminded ${name}`
+						: failed
+							? `Could not notify ${name}`
+							: `Notified ${name}`
 	const reason = failed
 		? (event.errorMessage ?? (event.responseCode != null ? `HTTP ${event.responseCode}` : null))
-		: null
+		: skipped
+			? event.providerMessage
+			: null
 	const parts = [
 		typeLabel(event.destinationType),
 		reason,
@@ -270,7 +273,7 @@ function deliveryEntry(
 		at: parseEpochMs(event.attemptedAt ?? event.scheduledAt),
 		tone: failed
 			? "crit"
-			: sending || silenced
+			: sending || silenced || skipped
 				? "neutral"
 				: event.eventType === "resolve"
 					? "ok"

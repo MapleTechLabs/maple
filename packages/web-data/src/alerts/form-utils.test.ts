@@ -10,6 +10,7 @@ import {
 	ChatWorkspaceId,
 	EscalationChainId,
 } from "@maple/domain/http"
+import type { V2AlertDelivery } from "@maple/domain/http/v2"
 import {
 	buildDestinationCreateParamsV2,
 	buildDestinationUpdateParamsV2,
@@ -460,7 +461,7 @@ describe("v2 response mappers", () => {
 		}
 		{
 			// maps a v2 delivery onto the camelCase domain document
-			const document = v2DeliveryToDocument({
+			const delivery = {
 				id: AlertDeliveryEventId.make("00000000-0000-4000-8000-000000000101"),
 				object: "alert_delivery",
 				incident_id: AlertIncidentId.make("00000000-0000-4000-8000-000000000102"),
@@ -478,7 +479,8 @@ describe("v2 response mappers", () => {
 				provider_reference: "ref-1",
 				response_code: 200,
 				error_message: null,
-			})
+			} satisfies V2AlertDelivery
+			const document = v2DeliveryToDocument(delivery)
 
 			expect.soft(document).toMatchObject({
 				destinationName: "On-call",
@@ -488,6 +490,11 @@ describe("v2 response mappers", () => {
 				status: "success",
 				responseCode: 200,
 			})
+			// the exact status wins, and one this build does not know falls back to `status`
+			const statusOf = (delivery_status: string) =>
+				v2DeliveryToDocument({ ...delivery, delivery_status }).status
+			expect.soft(statusOf("skipped")).toBe("skipped")
+			expect.soft(statusOf("later-status")).toBe("success")
 		}
 	})
 })

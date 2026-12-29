@@ -491,8 +491,8 @@ describe("AlertsService rule deletion with pages in other states", () => {
 					if (skipped) {
 						await executeSql(
 							testDb,
-							"update alert_delivery_events set provider_message = $1 where id = $2",
-							["Skipped: alert notifications are off for this Slack workspace", id],
+							"update alert_delivery_events set status = 'skipped' where id = $1",
+							[id],
 						)
 					}
 				})
@@ -1336,7 +1336,7 @@ describe("AlertsService pages that land after their incident changed", () => {
 				newerPageLanded: true,
 			})
 			assert.deepStrictEqual(actions, ["trigger"])
-			assert.strictEqual(lateResolve?.status, "success")
+			assert.strictEqual(lateResolve?.status, "skipped")
 			assert.include(lateResolve?.providerMessage ?? "", "newer incident")
 		}),
 	)
@@ -1352,7 +1352,7 @@ describe("AlertsService pages that land after their incident changed", () => {
 				newerPageInFlight: true,
 			})
 			assert.deepStrictEqual(actions, ["trigger"])
-			assert.strictEqual(lateResolve?.status, "success")
+			assert.strictEqual(lateResolve?.status, "skipped")
 			assert.include(lateResolve?.providerMessage ?? "", "newer incident")
 		}),
 	)

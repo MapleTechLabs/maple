@@ -711,12 +711,19 @@ describe("v2 alerts over HTTP", () => {
 			from (select id, org_id from alert_rules where org_id = 'org_alerts_e2e' limit 1) as rules
 			cross join (select id from alert_destinations where org_id = 'org_alerts_e2e' limit 1) as destinations`,
 		)
+		await executeSql(
+			harness.testDb,
+			"update alert_delivery_events set status = 'skipped' where delivery_key = 'delivery-1'",
+		)
 		const first = await harness.request("GET", "/v2/alerts/deliveries?limit=60", key.secret)
 		expect(first.status).toBe(200)
 		expect(first.body.data).toHaveLength(60)
 		expect(first.body.has_more).toBe(true)
 		expect(first.body.next_cursor).toEqual(expect.any(String))
 		expect(first.body.data[0].id).toMatch(/^evt_/)
+		// `status` stays a value shipped iOS builds decode; `delivery_status` is exact.
+		expect(first.body.data[0]).toMatchObject({ status: "success", delivery_status: "skipped" })
+		expect(first.body.data[1]).toMatchObject({ status: "success", delivery_status: "success" })
 		expect(first.body.data[0].scheduled_at > first.body.data[1].scheduled_at).toBe(true)
 
 		const second = await harness.request(

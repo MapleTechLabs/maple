@@ -14,7 +14,7 @@ import {
 	IsoDateTimeString,
 	UserId,
 	type AlertComparator,
-	type AlertDeliveryStatus,
+	AlertDeliveryStatus,
 	type AlertDestinationId,
 	type EscalationChainId,
 	type AlertDestinationType,
@@ -1076,6 +1076,8 @@ export function v2CheckToDocument(check: V2AlertCheck): AlertCheckDocument {
 	})
 }
 
+const decodeDeliveryStatus = Schema.decodeUnknownOption(AlertDeliveryStatus)
+
 export function v2DeliveryToDocument(delivery: V2AlertDelivery): AlertDeliveryEventDocument {
 	return new AlertDeliveryEventDocument({
 		id: delivery.id,
@@ -1087,7 +1089,11 @@ export function v2DeliveryToDocument(delivery: V2AlertDelivery): AlertDeliveryEv
 		deliveryKey: delivery.delivery_key,
 		eventType: delivery.event_type,
 		attemptNumber: delivery.attempt_number,
-		status: delivery.status,
+		// A status this build does not know yet falls back to the closed one.
+		status: Option.getOrElse(
+			decodeDeliveryStatus(delivery.delivery_status),
+			(): AlertDeliveryStatus => delivery.status,
+		),
 		scheduledAt: asIso(delivery.scheduled_at),
 		attemptedAt: asIsoOrNull(delivery.attempted_at),
 		providerMessage: delivery.provider_message,
@@ -1199,6 +1205,7 @@ export const deliveryStatusMeta: Record<
 	processing: { label: "Sending", variant: "warn" },
 	queued: { label: "Queued", variant: "outline" },
 	silenced: { label: "Silenced", variant: "outline" },
+	skipped: { label: "Skipped", variant: "outline" },
 } satisfies Record<AlertDeliveryStatus, { label: string; variant: DeliveryStatusVariant }>
 
 export interface DeliveryEventDayGroup {

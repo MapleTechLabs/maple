@@ -1,12 +1,7 @@
 import { EndpointAccess, requires } from "../endpoint-access"
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"
-import {
-	AlertDeliveryStatus,
-	AlertDestinationType,
-	AlertNotificationEventType,
-	AlertPersistenceError,
-} from "../alerts"
+import { AlertDestinationType, AlertNotificationEventType, AlertPersistenceError } from "../alerts"
 import { AuthorizationV2 } from "./auth"
 import { ListOf, ListQuery, Timestamp } from "./envelopes"
 import { V2ParameterInvalid } from "./errors"
@@ -17,6 +12,18 @@ import {
 	AlertIncidentPublicId,
 	AlertRulePublicId,
 } from "./resource-ids"
+
+/**
+ * The closed `status` shipped iOS builds decode; an unknown case fails their whole response.
+ * A skipped delivery keeps reading `success` here, and `delivery_status` says what happened.
+ */
+export const V2AlertDeliveryLegacyStatus = Schema.Literals([
+	"queued",
+	"processing",
+	"success",
+	"failed",
+	"silenced",
+]).annotate({ identifier: "@maple/AlertDeliveryStatus", title: "Alert Delivery Status" })
 
 /** A single attempt to deliver an alert notification to a destination. */
 export const V2AlertDelivery = Schema.Struct({
@@ -30,7 +37,13 @@ export const V2AlertDelivery = Schema.Struct({
 	delivery_key: Schema.String,
 	event_type: AlertNotificationEventType,
 	attempt_number: Schema.Number.pipe(Schema.check(Schema.isInt(), Schema.isGreaterThan(0))),
-	status: AlertDeliveryStatus,
+	status: V2AlertDeliveryLegacyStatus,
+	delivery_status: Schema.optionalKey(
+		Schema.String.annotate({
+			description:
+				"Exact delivery status. Usually equal to `status`; `skipped` means the destination chose to send nothing, which `status` reports as `success`. More values may be added.",
+		}),
+	),
 	scheduled_at: Timestamp,
 	attempted_at: Schema.NullOr(Timestamp),
 	provider_message: Schema.NullOr(Schema.String),
