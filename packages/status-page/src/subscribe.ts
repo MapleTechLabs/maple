@@ -1,5 +1,6 @@
 import { escapeHtml } from "@maple/strings"
 import { Array as Arr, Option } from "effect"
+import { CALENDAR_PATH } from "./calendar"
 import type { RenderOptions } from "./document"
 
 /** The dialog's id: `#subscribe` opens it, with or without script. */
@@ -14,6 +15,9 @@ const ICON = {
 		`<path d="M3 7.5A5.5 5.5 0 0 1 8.5 13M3 3a10 10 0 0 1 10 10"/><circle cx="3.75" cy="12.25" r=".75"/>`,
 	),
 	slack: icon(`<path d="M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11"/>`),
+	calendar: icon(
+		`<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.75h11M5.5 2v3M10.5 2v3"/>`,
+	),
 	close: icon(`<path d="M12 4 4 12M4 4l8 8"/>`),
 	copy: icon(
 		`<rect x="3.5" y="2.75" width="9" height="11.5" rx="1.5"/><path d="M6 2.75v-1h4v1M6 7h4M6 10h4"/>`,
@@ -29,13 +33,14 @@ const copyField = (label: string, value: string): string =>
 export const SUBSCRIBE_LINK = `<a class="sub-open" href="#${DIALOG_ID}">Subscribe to updates</a>`
 
 /**
- * The "Subscribe to updates" dialog: RSS and Slack tabs. Without script it opens as the
+ * The "Subscribe to updates" dialog: RSS, Slack and calendar tabs. Without script it opens as the
  * `#subscribe` target and its tabs are radio inputs; the page's script adds the dialog behaviour.
  */
 export const renderSubscribeDialog = (options: RenderOptions): string => {
 	const feed = (path: string) =>
 		options.publicUrl === undefined ? `${options.basePath ?? ""}${path}` : `${options.publicUrl}${path}`
-	// Slack fetches the feed itself, so the command needs an absolute URL; without one there is no Slack tab.
+	// Slack and calendar apps fetch it themselves, so they need an absolute URL; without one they have no tab.
+	const calendar = options.publicUrl === undefined ? undefined : feed(CALENDAR_PATH)
 	const command = Option.getOrUndefined(
 		Option.map(
 			Option.fromUndefinedOr(options.publicUrl),
@@ -49,6 +54,7 @@ export const renderSubscribeDialog = (options: RenderOptions): string => {
 	const tabs = [
 		tab("rss", "RSS", ICON.rss, true),
 		...(command === undefined ? [] : [tab("slack", "Slack", ICON.slack)]),
+		...(calendar === undefined ? [] : [tab("calendar", "Calendar", ICON.calendar)]),
 	]
 	const panes = Arr.join(
 		[
@@ -56,6 +62,9 @@ export const renderSubscribeDialog = (options: RenderOptions): string => {
 			command === undefined
 				? ""
 				: `<div class="pane pane-slack"><div class="sub-body"><p>To receive live status updates in Slack, copy and paste the text below into the Slack channel of your choice.</p>${copyField("Slack command", command)}<p class="fine">Uses Slack's RSS app, which must be installed in your workspace.</p></div></div>`,
+			calendar === undefined
+				? ""
+				: `<div class="pane pane-calendar"><div class="sub-body"><p>To see planned maintenance in your calendar, add a calendar from a URL in your calendar app and paste the address below.</p>${copyField("Maintenance calendar URL", calendar)}<p class="fine">Rescheduled maintenance moves in your calendar too.</p></div></div>`,
 		],
 		"",
 	)

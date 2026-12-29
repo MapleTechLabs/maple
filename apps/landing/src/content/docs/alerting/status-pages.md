@@ -202,7 +202,7 @@ When Maple is back, it imports these updates into the page's incidents.
 
 ## Subscribers and feeds
 
-A public page has a **Subscribe to updates** link in its header. It lists the feed links and the Slack command `/feed subscribe <feed URL>`, which posts each update to a channel. Maple does not send email or SMS to subscribers. Every public page also serves:
+A public page has a **Subscribe to updates** link in its header. It lists the feed links, the Slack command `/feed subscribe <feed URL>`, which posts each update to a channel, and the address of the planned maintenance calendar. Maple does not send email or SMS to subscribers. Every public page also serves:
 
 | Path                  | What it returns                                                                                            |
 | --------------------- | ---------------------------------------------------------------------------------------------------------- |

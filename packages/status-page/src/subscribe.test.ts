@@ -23,4 +23,10 @@ describe("the subscribe dialog", () => {
 		expect(between(html, "<header", "</header>")).toContain(`href="#subscribe">Subscribe to updates</a>`)
 		expect(dialog(html)).toContain(`role="dialog"`)
 	})
+
+	it("offers the maintenance calendar where a calendar app can fetch it", () => {
+		const shared = dialog(renderPage(makeSnapshot(), live, FIXTURE_NOW, SHARED))
+		expect(shared).toContain(`value="https://status.maple.workers.dev/s/acme/calendar.ics"`)
+		expect(dialog(renderPage(makeSnapshot(), live, FIXTURE_NOW))).not.toContain("calendar.ics")
+	})
 })

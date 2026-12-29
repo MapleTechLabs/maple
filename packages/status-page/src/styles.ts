@@ -63,10 +63,10 @@ body:has(.modal.open),body:not(.js):has(.modal:target){overflow:hidden}
 .tablist{display:flex;flex-wrap:wrap;margin:16px 16px 0;border-bottom:1px solid var(--line)}
 .tablist label{display:flex;align-items:center;gap:8px;padding:8px 12px 6px;font-weight:500;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer;user-select:none}
 .tablist label:hover{color:var(--fg)}
-#sub-rss:checked~.tablist [for=sub-rss],#sub-slack:checked~.tablist [for=sub-slack]{color:var(--fg);border-bottom-color:var(--fg)}
-#sub-rss:focus-visible~.tablist [for=sub-rss],#sub-slack:focus-visible~.tablist [for=sub-slack]{outline:2px solid var(--link);outline-offset:-2px}
+#sub-rss:checked~.tablist [for=sub-rss],#sub-slack:checked~.tablist [for=sub-slack],#sub-calendar:checked~.tablist [for=sub-calendar]{color:var(--fg);border-bottom-color:var(--fg)}
+#sub-rss:focus-visible~.tablist [for=sub-rss],#sub-slack:focus-visible~.tablist [for=sub-slack],#sub-calendar:focus-visible~.tablist [for=sub-calendar]{outline:2px solid var(--link);outline-offset:-2px}
 .pane{display:none}
-#sub-rss:checked~.pane-rss,#sub-slack:checked~.pane-slack{display:block}
+#sub-rss:checked~.pane-rss,#sub-slack:checked~.pane-slack,#sub-calendar:checked~.pane-calendar{display:block}
 .sub-body{display:grid;gap:12px;padding:16px}
 .sub-body p{margin:0}
 .field{display:grid;gap:8px;font-weight:500}
