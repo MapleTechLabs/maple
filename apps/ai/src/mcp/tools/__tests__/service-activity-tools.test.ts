@@ -504,6 +504,15 @@ describe("ingest_usage", () => {
 		})
 		expect(output.totals).toMatchObject({ traceCount: 220, logCount: 11, totalBytes: 23200 })
 		expect(markdown(result)).toContain("| (all) | 220 |")
+		expect(markdown(result)).toContain("23.2 KB")
+	})
+
+	it("names the whole hours it counted", async () => {
+		const result = await call("ingest_usage", {
+			start_time: "2026-10-01 11:20:00",
+			end_time: "2026-10-01 11:50:00",
+		})
+		expect(markdown(result)).toContain("Hours counted: 2026-10-01 11:00:00 to 2026-10-01 12:00:00")
 	})
 })
 
