@@ -343,7 +343,7 @@ machine); ingest and queries never leave it.
 
 ## Notes
 
-- [On-call schedules and escalation chains](https://maple.dev/docs/iac/alchemy-resources#mapleoncallschedule) use IDs from stack state. Names are not unique. Keep shift overrides, acknowledgements and personal notification settings in Maple.
+- [On-call schedules and escalation chains](https://maple.dev/docs/iac/alchemy-resources#mapleoncallschedule) use IDs from stack state. The last line of the description holds an `[alchemy:…]` instance marker to recover interrupted creates. Leave it intact and unique. You have 457 characters for notes. Keep shift overrides, acknowledgements and personal notification settings in Maple.
 - Alert rules reserve one of Maple's 20 tag slots for an `alchemy:` ownership tag, leaving up to 19 user tags. Keep the ownership tag intact. To take over an existing rule deliberately, wrap the resource in Alchemy's `adopt(true)` or deploy with `--adopt`. Use distinct rule names for different stages in the same Maple organization.
 - Existing tracked dashboards and rules gain configuration snapshots on their next deploy; existing tracked rules also gain an ownership tag. If an older rule's state was lost before it had ownership tags, recovery requires explicit adoption.
 - `alchemy drift --repair` restores declared dashboard fields, alert rules, on-call schedules and escalation chains. Alert destinations default to `enabled: true` on both create and update.

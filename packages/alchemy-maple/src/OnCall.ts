@@ -1,9 +1,9 @@
-import { Array as Arr, DateTime, Effect, Option, Schema } from "effect"
+import { Array as Arr, DateTime, Effect, Option, Schema, String as Str, Struct } from "effect"
 import { deepEqual } from "alchemy/Diff"
 import * as Provider from "alchemy/Provider"
 import { Resource } from "alchemy/Resource"
 import { listAll, MapleApi } from "./MapleApi"
-import { MapleErrorTags, type MapleHttpErrorTag } from "./errors"
+import { MapleApiProtocolError, MapleErrorTags, type MapleHttpErrorTag } from "./errors"
 import type { Providers } from "./Providers"
 
 const Weekday = Schema.Literals(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])
@@ -76,9 +76,16 @@ export type EscalationChain = Resource<
 /** Page each step's targets together, then wait for acknowledgement before continuing. */
 export const EscalationChain = Resource<EscalationChain>("Maple.EscalationChain")
 
-// Neither endpoint has unique names or ownership tags. Only an ID from state
-// identifies a resource we can update. The schemas exclude live paging state.
-const pagingProvider = <Props extends { name: string }, Key extends string>(
+// Alchemy checkpoints a random 128-bit instance ID before the first POST.
+// Neither endpoint has unique names or tags, so reserve the last line of
+// the description for recovering an interrupted create.
+const marker = (id: string) => `[alchemy:${id}]`
+const marked = (description: string | null | undefined, id: string) =>
+	description ? `${description}\n${marker(id)}` : marker(id)
+const owns = (description: string | null | undefined, id: string) =>
+	description === marker(id) || Str.endsWith(`\n${marker(id)}`)(description ?? "")
+
+const pagingProvider = <Props extends { name: string; description?: string | null }, Key extends string>(
 	path: string,
 	missing: MapleHttpErrorTag,
 	key: Key,
@@ -90,37 +97,67 @@ const pagingProvider = <Props extends { name: string }, Key extends string>(
 		const api = yield* MapleApi
 		type Output = Attributes<Props, Key>
 		const decode = Schema.decodeUnknownEffect(wire)
-		const attributes = (raw: unknown) =>
-			Effect.map(decode(raw), (item): Output => ({
-				...identity(item.id),
-				name: item.name,
-				configuration: configuration(item),
-			}))
+		const attributes = (item: Props & { id: string }): Output => ({
+			...identity(item.id),
+			name: item.name,
+			configuration: configuration({
+				...item,
+				description:
+					Str.replace(/(?:^|\n)\[alchemy:[a-zA-Z0-9_-]+\]$/, "")(item.description ?? "") || null,
+			}),
+		})
 		const url = (output: Output) => `${path}/${output[key]}`
-		const read = Effect.fn(function* ({ output }: { output: Output | undefined }) {
-			if (!output) return undefined
-			return yield* api.get(url(output)).pipe(
-				Effect.flatMap(attributes),
-				Effect.catchTag(missing, () => Effect.undefined),
-			)
+		const list = Effect.fn(function* () {
+			const items = yield* listAll(api, path)
+			return yield* Effect.forEach(items, (item) => decode(item))
+		})
+		type State = { instanceId: string; output: Output | undefined }
+		const read = Effect.fn(function* ({ output, instanceId }: State) {
+			if (output) {
+				const item = yield* api.get(url(output)).pipe(
+					Effect.flatMap(decode),
+					Effect.catchTag(missing, () => Effect.undefined),
+				)
+				if (item) return attributes(item)
+			}
+			const items = yield* list()
+			const matches = Arr.filter(items, (item) => owns(item.description, instanceId))
+			if (matches.length > 1)
+				return yield* new MapleApiProtocolError({
+					status: 409,
+					message: `Multiple resources in ${path} carry the same Alchemy instance marker.`,
+				})
+			return matches[0] ? attributes(matches[0]) : undefined
 		})
 		return {
 			read,
 			// A deleted resource can acquire a new ID during an update. Leave
 			// dependent inputs unresolved until Alchemy has the actual ID.
-			reconcile: Effect.fn(function* ({ news, output }: { news: Props; output: Output | undefined }) {
+			reconcile: Effect.fn(function* ({ news, output, instanceId }: State & { news: Props }) {
 				const body = configuration(news)
-				const current = yield* read({ output })
-				if (!current) return yield* api.post(path, body).pipe(Effect.flatMap(attributes))
-				if (deepEqual(body, current.configuration)) return current
-				return yield* api.patch(url(current), body).pipe(Effect.flatMap(attributes))
+				const current = yield* read({ output, instanceId })
+				const description = marked(body.description, instanceId)
+				if (!current)
+					return yield* api
+						.post(path, { ...body, description })
+						.pipe(Effect.flatMap(decode), Effect.map(attributes))
+				// Sending unchanged layers or steps revalidates former members.
+				const changed = Arr.filter(
+					Struct.keys(body),
+					(k) => !deepEqual(body[k], current.configuration[k]),
+				)
+				if (Arr.isReadonlyArrayEmpty(changed)) return current
+				const patch = Struct.pick({ ...body, description }, changed)
+				return yield* api
+					.patch(url(current), patch)
+					.pipe(Effect.flatMap(decode), Effect.map(attributes))
 			}),
 			delete: Effect.fn(function* ({ output }: { output: Output }) {
 				yield* api.delete(url(output)).pipe(Effect.catchTag(missing, () => Effect.void))
 			}),
 			list: Effect.fn(function* () {
-				const items = yield* listAll(api, path)
-				return yield* Effect.forEach(items, attributes)
+				const items = yield* list()
+				return Arr.map(items, attributes)
 			}),
 		}
 	})

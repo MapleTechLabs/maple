@@ -19,13 +19,13 @@ import {
 } from "../src/OnCall"
 import { Providers } from "../src/Providers"
 import { MapleApi, type MapleApiContract } from "../src/MapleApi"
-import { makeMapleApiResponseError, MapleErrorTags } from "../src/errors"
+import { makeMapleApiResponseError, MapleApiTransportError, MapleErrorTags } from "../src/errors"
 import { V2AlertRuleCreateParams } from "@maple/domain/http/v2"
 
 type Document = Record<string, unknown> & { id: string; name: string }
 const decodeBody = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))
 
-const makeHarness = () => {
+const makeHarness = (loseResponseFor?: string) => {
 	const documents = new Map<string, Document>()
 	const calls: Array<{ method: string; path: string; body?: unknown }> = []
 	let sequence = 0
@@ -94,7 +94,7 @@ const makeHarness = () => {
 				return doc ? Effect.succeed(structuredClone(doc)) : Effect.fail(missing(path))
 			}),
 		post: (path, body) =>
-			Effect.suspend(() => {
+			Effect.suspend((): ReturnType<MapleApiContract["post"]> => {
 				calls.push({ method: "POST", path, body })
 				if (Str.endsWith("/roll")(path)) {
 					const old = documents.get(Str.slice(0, -5)(path))
@@ -104,7 +104,17 @@ const makeHarness = () => {
 					old.revoked = true
 					return Effect.succeed(next)
 				}
-				return Effect.succeed(insert(path, decodeBody(body)))
+				const item = insert(path, decodeBody(body))
+				if (path === loseResponseFor) {
+					loseResponseFor = undefined
+					return Effect.fail(
+						new MapleApiTransportError({
+							message: "Response lost after create",
+							cause: new Error("Connection closed"),
+						}),
+					)
+				}
+				return Effect.succeed(item)
 			}),
 		patch: (path, body) =>
 			Effect.suspend(() => {
@@ -184,6 +194,32 @@ const ruleProps: AlertRuleProps = {
 }
 
 describe("Alchemy engine lifecycle", () => {
+	it.live("recovers a committed POST after a lost response without matching by name", () => {
+		const path = "/v2/alerts/escalation_chains"
+		const h = makeHarness(path)
+		const stack = h.stack("interrupted")
+		const props = {
+			name: "Page primary",
+			description: "Ops",
+			steps: [{ wait_minutes: 5, targets: [{ type: "user", user_id: "user_ana" }] }],
+		} as const
+		const other = h.insert(path, props)
+		const program = Effect.gen(function* () {
+			const chain = yield* EscalationChain("page", props)
+			return chain.chainId
+		})
+		return h.run(
+			Effect.gen(function* () {
+				expect(Exit.isFailure(yield* Effect.exit(stack.deploy(program)))).toBe(true)
+				const id = yield* stack.deploy(program)
+				expect(id).not.toBe(other.id)
+				expect(Arr.filter(h.calls, (call) => call.method === "POST")).toHaveLength(1)
+				expect(h.documents.get(`${path}/${id}`)?.description).toMatch(/^Ops\n\[alchemy:/)
+				yield* stack.destroy()
+				expect([...h.documents.keys()]).toEqual([`${path}/${other.id}`])
+			}),
+		)
+	})
 	it.live(
 		"resolves the paging graph, repairs baseline drift and removes resources in reverse order",
 		() => {
@@ -254,11 +290,21 @@ describe("Alchemy engine lifecycle", () => {
 					yield* h.sync(stack)
 					expect(Arr.filter(h.calls, (call) => call.method !== "GET")).toEqual([])
 					h.documents.set(schedule, { ...original, name: "Changed in UI" })
+					h.documents.set(chain, { ...h.documents.get(chain)!, name: "Changed in UI" })
 					yield* h.sync(stack)
 					expect(h.documents.get(schedule)?.name).toBe("Primary")
-					expect(Arr.filter(h.calls, (call) => call.method === "PATCH")).toMatchObject([
-						{ path: schedule },
-					])
+					const patches = Arr.filter(h.calls, (call) => call.method === "PATCH")
+					expect(patches).toHaveLength(2)
+					expect(patches).toContainEqual({
+						method: "PATCH",
+						path: schedule,
+						body: { name: "Primary" },
+					})
+					expect(patches).toContainEqual({
+						method: "PATCH",
+						path: chain,
+						body: { name: "Page primary" },
+					})
 					// An operator detaches the rule and removes both paging resources.
 					h.documents.set(rule, {
 						...h.documents.get(rule)!,
@@ -273,6 +319,11 @@ describe("Alchemy engine lifecycle", () => {
 					})
 					h.documents.delete(chain)
 					h.documents.delete(schedule)
+					h.calls.length = 0
+					yield* stack.deploy(program("Primary"))
+					expect(Arr.filter(h.calls, (call) => call.method !== "GET")).toEqual([])
+					expect(h.documents.has(schedule)).toBe(false)
+					expect(h.documents.has(chain)).toBe(false)
 					const next = yield* stack.deploy(program("Renamed"))
 					const newChain = `/v2/alerts/escalation_chains/${next.chain}`
 					const newSchedule = `/v2/alerts/oncall_schedules/${next.schedule}`

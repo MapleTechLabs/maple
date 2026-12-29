@@ -650,6 +650,9 @@ describe("@maple-dev/alchemy providers against the real v2 handlers", () => {
 					],
 				} as const
 				const schedule = yield* schedules.reconcile({ ...resource("rotation"), news: rotation })
+				expect(yield* schedules.reconcile({ ...resource("rotation"), news: rotation })).toEqual(
+					schedule,
+				)
 				const base = `/v2/alerts/oncall_schedules/${schedule.scheduleId}`
 				yield* api.post(`${base}/overrides`, {
 					user_id: "user_ben",

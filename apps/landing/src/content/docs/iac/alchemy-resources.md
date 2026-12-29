@@ -149,7 +149,9 @@ Manage shift swaps as overrides in Maple. A schedule update keeps them. **Deleti
 
 Each step pages all its targets together and waits `wait_minutes` for acknowledgement before proceeding. A target takes a `type` and its matching ID, such as `{ type: "user", user_id: "user_ben" }`, `{ type: "destination", destination_id: hook.destinationId }` or the schedule above. A schedule with a coverage gap reaches nobody, so add a fallback step if needed. Set `repeat_count` for extra passes through the steps. It defaults to zero. Acknowledging or resolving the incident stops escalation.
 
-The chain exposes `chainId` (`esc_…`) and `name`. Both resources accept an optional `description`. Alchemy tracks them by ID. Keep the stack state safe because names can repeat and losing state can create duplicates. If `alchemy drift --repair` recreates a missing resource, deploy the stack again to refresh dependent IDs. Before deleting, detach the chain from its rules and the schedule from its chains. Maple refuses deletion while references remain.
+The chain exposes `chainId` (`esc_…`) and `name`. Alchemy tracks both resources by ID. Names can repeat. To recover a create after a lost response, Alchemy appends a visible `[alchemy:…]` marker to the description, leaving 457 characters for your notes. Keep the marker intact and unique. Losing the entire stack state also loses the instance ID needed to find this marker.
+
+An unchanged deploy skips drift checks. If someone deletes a schedule or chain, run `alchemy drift --repair` and deploy again to refresh dependent IDs. Before deleting, detach the chain from its rules and the schedule from its chains. Maple refuses deletion while references remain.
 
 ## Maple.AlertRule
 
