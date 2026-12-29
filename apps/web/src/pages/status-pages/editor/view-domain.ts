@@ -166,7 +166,7 @@ const HostnameForm = (h: H, c: Ctx, page: V2StatusPage, domain: V2StatusPageCust
 				value: customDomainInput(c),
 				placeholder: "status.acme.com",
 				isMono: true,
-				isDisabled: !canManage(c) || isInternal,
+				isDisabled: !canManage(c) || isInternal || c.model.customDomainAction === "set",
 				error:
 					issue ??
 					(c.model.customDomainFailure === null

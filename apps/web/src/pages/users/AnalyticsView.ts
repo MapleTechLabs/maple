@@ -194,10 +194,12 @@ const tileOf = <M>(metric: OverviewMetric, options: OverviewOptions<M>): Tile | 
 	if (stats === null) return { value: EMPTY_VALUE, subline: `no whole ${interval} in this window` }
 	if (metric === "retained") return shareTile(stats.retained, `of the prior ${interval}'s users`)
 	const figure = metric === "active" ? stats.active : stats.newUsers
+	const delta = changeText(figure)
 	return {
 		value: formatNumber(figure.value),
-		delta: changeText(figure),
-		subline: `${stats.label}, vs ${COMPARED_WITH[interval]}`,
+		delta,
+		// With no earlier number there is no change to name.
+		subline: delta === undefined ? stats.label : `${stats.label}, vs ${COMPARED_WITH[interval]}`,
 	}
 }
 

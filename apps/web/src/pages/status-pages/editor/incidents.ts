@@ -9,7 +9,7 @@ import { StatusPageIncidentImpact, StatusPageIncidentStatus } from "@maple/domai
 import type { V2StatusPageIncident } from "@maple/domain/http/v2"
 import { worstStatus } from "@maple/domain/status-page"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Array as Arr, Equal, Option, Schema, String as Str } from "effect"
 import { closingStatus, componentStatus, isOpenIncident } from "../model/shared/derive"
 import {
 	emptyIncidentForm,
@@ -38,6 +38,7 @@ import {
 	SaveEditorIncident,
 } from "./commands-writes"
 import type { UpdateTextField } from "./messages"
+import { type EditorModel, IncidentDialog } from "./model"
 import { componentsOf, type Ctx, incidentsOf, monitorsOf, pageIdOf } from "./reads"
 import { andRun, errorToast, out, type Out, toast } from "./step"
 
@@ -93,6 +94,70 @@ export const openComposer = (c: Ctx, kind: StatusPageIncidentKind): Out => {
 		}),
 	)
 }
+
+const isSending = (c: Ctx, dialog: IncidentDialog): boolean => {
+	switch (dialog) {
+		case "compose":
+			return c.model.isCreatingIncident
+		case "update":
+			return c.model.updateForm._tag === "Posting"
+		case "edit":
+			return c.model.isSavingIncident
+	}
+}
+
+/** What the Post incident dialog opens without, so any of it was typed. */
+const TYPED_FIELDS = ["title", "body", "startedAt", "scheduledStart", "scheduledEnd"] as const
+
+/** The dialog is open with something typed that no request is sending. */
+const hasUnsentIn = (c: Ctx, dialog: IncidentDialog): boolean => {
+	const { incidentEdit, incidentForm, openedUpdate, updateForm } = c.model
+	if (isSending(c, dialog)) return false
+	switch (dialog) {
+		case "compose":
+			return (
+				c.model.isComposeOpen &&
+				Arr.some(TYPED_FIELDS, (field) => Str.trim(incidentForm[field]) !== "")
+			)
+		case "update":
+			return (
+				c.model.isUpdateOpen &&
+				updateForm._tag !== "Closed" &&
+				openedUpdate !== null &&
+				!Equal.equals(updateForm.form, openedUpdate)
+			)
+		case "edit":
+			return (
+				c.model.isEditIncidentOpen &&
+				incidentEdit !== null &&
+				!Option.exists(findIncident(c, incidentEdit.incidentId), (row) =>
+					Equal.equals(incidentEditFormOf(row, timeZoneOf(c)), incidentEdit),
+				)
+			)
+	}
+}
+
+/** Any open dialog holds words that were not sent: leaving the page would lose them. */
+export const hasUnsentText = (c: Ctx): boolean =>
+	Arr.some(IncidentDialog.literals, (dialog) => hasUnsentIn(c, dialog))
+
+const CLOSED_DIALOG = {
+	compose: { isComposeOpen: false },
+	update: { isUpdateOpen: false },
+	edit: { isEditIncidentOpen: false },
+} as const satisfies Record<IncidentDialog, Partial<EditorModel>>
+
+/** That dialog closed, with what was written in it; one under it stays. */
+export const closedDialog = (dialog: IncidentDialog): Partial<EditorModel> => CLOSED_DIALOG[dialog]
+
+/** Escape, the X, Cancel or a click outside: held while a request is out, asked about with words in it. */
+export const closeIncidentDialog = (c: Ctx, dialog: IncidentDialog): Out =>
+	isSending(c, dialog)
+		? out(c.model)
+		: out({
+				...c.model,
+				...(hasUnsentIn(c, dialog) ? { discardingIncident: dialog } : closedDialog(dialog)),
+			})
 
 /** Switching Incident and Maintenance keeps what was typed; only kind-specific defaults reset. */
 export const changeIncidentKind = (c: Ctx, kind: StatusPageIncidentKind): Out => {
@@ -214,14 +279,16 @@ const allowedUpdateForm = (
 /** The Post update dialog on its write step: the next status along, or the closing one for Resolve. */
 export const openUpdate = (c: Ctx, incidentId: StatusPageIncidentId, isResolving: boolean): Out => {
 	const incident = Option.getOrUndefined(findIncident(c, incidentId))
-	return incident === undefined || !isOpenIncident(incident) || c.model.updateForm._tag === "Posting"
-		? out(c.model)
-		: out({
-				...c.model,
-				panel: { _tag: "Incident", incidentId },
-				updateForm: { _tag: "Writing", form: allowedUpdateForm(incident, isResolving, nowOf(c)) },
-				isUpdateOpen: true,
-			})
+	if (incident === undefined || !isOpenIncident(incident) || c.model.updateForm._tag === "Posting")
+		return out(c.model)
+	const form = allowedUpdateForm(incident, isResolving, nowOf(c))
+	return out({
+		...c.model,
+		panel: { _tag: "Incident", incidentId },
+		updateForm: { _tag: "Writing", form },
+		openedUpdate: form,
+		isUpdateOpen: true,
+	})
 }
 
 /** Edits apply while the update is being written. */

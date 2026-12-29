@@ -21,7 +21,7 @@ import {
 export const PALETTE_ID = "command-palette"
 
 /** What the entries read from the shell (the palette's own services read is in its Model). */
-export type Context = Omit<EntryInputs, "serviceNames">
+export type Context = Omit<EntryInputs, "serviceNames" | "resources">
 
 export type Shown = Readonly<{ entries: ReadonlyArray<PaletteEntry>; isSearch: boolean }>
 
@@ -98,7 +98,8 @@ const computeShownEntries = (inputs: ShownInputs): Shown => {
 const sameItems = <A>(a: ReadonlyArray<A>, b: ReadonlyArray<A>) =>
 	a === b || (a.length === b.length && Arr.every(a, (item, index) => item === b[index]))
 
-export type ShownInputs = Readonly<{ query: string; serviceNames: ReadonlyArray<string> }> &
+export type ShownInputs = Readonly<{ query: string }> &
+	Pick<EntryInputs, "serviceNames" | "resources"> &
 	Context &
 	Readonly<{ visibleFlagged: ReadonlyArray<string>; audience: NavAudience }>
 
@@ -120,6 +121,7 @@ const sameInputs = (a: ShownInputs, b: ShownInputs) =>
 	a.query === b.query &&
 	a.theme === b.theme &&
 	sameItems(a.serviceNames, b.serviceNames) &&
+	a.resources === b.resources &&
 	sameItems(a.dashboards, b.dashboards) &&
 	sameItems(a.favorites, b.favorites) &&
 	sameItems(a.visibleFlagged, b.visibleFlagged) &&

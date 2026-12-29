@@ -21,6 +21,8 @@ import { eventIdentityNote, isBlankStep } from "../lib/product-identity"
 const TOOL = "query_cohort"
 const WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24), maxHours: MCP_PRODUCT_EVENTS_MAX_HOURS })
 const MAX_MEMBERS = 200
+/** Before any stored event: where a read with no lower bound starts. */
+const HISTORY_START = "2000-01-01 00:00:00"
 
 const KEY_BY_NOUN = {
 	person: "persons",
@@ -147,16 +149,27 @@ export function registerQueryCohortTool(server: McpToolRegistrar) {
 							),
 						)
 
-			// Nobody did it, or the events cannot be counted by this key: only the coverage tells.
+			// Nobody did it, or an event cannot be counted by this key: only the coverage tells. An
+			// excluded event nobody did reads as everyone, as one that lacks the key does.
+			const everyone = didNot !== undefined && rows[0]?.total === didTotal
 			const identity =
-				didTotal === 0
+				didTotal === 0 || everyone
 					? yield* eventIdentityNote({
 							// Both events: a key the excluded one lacks would make everyone a member.
 							events: [
 								{ step: did, label: funnelStepLabel(did) },
 								...(didNot === undefined
 									? []
-									: [{ step: didNot, label: funnelStepLabel(didNot) }]),
+									: [
+											{
+												step: didNot,
+												label: funnelStepLabel(didNot),
+												// "Never" reads the event's whole history, so its ids are judged over it.
+												...(didNotScope === "ever"
+													? { startTime: HISTORY_START }
+													: undefined),
+											},
+										]),
 							],
 							keyBy,
 							candidates: RetentionKeyBy.literals,

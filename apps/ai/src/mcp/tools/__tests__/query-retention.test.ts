@@ -4,7 +4,7 @@ import { String as Str } from "effect"
 import type { McpToolResult } from "../types"
 
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"
-import { makeEvalRuntime, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
+import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
 
 const issued: Array<string> = []
 const fixtures: FixtureRule[] = [
@@ -16,6 +16,42 @@ const fixtures: FixtureRule[] = [
 		rows: [],
 	},
 	{ match: (sql) => Str.includes("nobody_does_this")(sql), rows: [] },
+	// People signed up, and the return event is sent for the account alone, after the cohort window.
+	{
+		match: (sql) => Str.includes("signed_up")(sql) && Str.includes("withSession")(sql),
+		rows: [
+			{
+				step: 1,
+				events: 40,
+				withPerson: 40,
+				withUser: 40,
+				withVisitor: 40,
+				withGroup: 40,
+				withSession: 40,
+			},
+		],
+	},
+	{
+		match: (sql) =>
+			Str.includes("plan_renewed")(sql) &&
+			Str.includes("withSession")(sql) &&
+			!Str.includes("2026-10-12")(sql),
+		rows: [
+			{
+				step: 1,
+				events: 15,
+				withPerson: 0,
+				withUser: 0,
+				withVisitor: 0,
+				withGroup: 15,
+				withSession: 0,
+			},
+		],
+	},
+	{
+		match: (sql) => Str.includes("plan_renewed")(sql) && !Str.includes("withSession")(sql),
+		rows: [{ cohort: "2026-10-05", period: 0, count: 40 }],
+	},
 	{
 		match: (sql) => Str.includes("account_only")(sql) && Str.includes("withSession")(sql),
 		rows: [
@@ -66,8 +102,22 @@ describe("query_retention", () => {
 			start_json: JSON.stringify({ kind: "event", eventName: "account_only" }),
 			return_json: JSON.stringify({ kind: "event", eventName: "report_exported" }),
 		})
-		const coverage = issued.findLast((sql) => Str.includes("withSession")(sql)) ?? ""
+		const coverage = issued.filter((sql) => Str.includes("withSession")(sql)).join("\n")
 		expect(coverage).toContain("account_only")
 		expect(coverage).toContain("report_exported")
+	})
+
+	it("says when nobody returns because the return event lacks the counted id", async () => {
+		const text = markdown(
+			await call({
+				...window,
+				start_json: JSON.stringify({ kind: "event", eventName: "signed_up" }),
+				return_json: JSON.stringify({ kind: "event", eventName: "plan_renewed" }),
+			}),
+		)
+		expect(text).toContain("| 40 |")
+		expect(text).toContain("plan_renewed")
+		expect(text).toContain("missing identity")
+		expect(text).toContain('key_by="group"')
 	})
 })

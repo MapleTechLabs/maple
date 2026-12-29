@@ -66,6 +66,7 @@ export const readInitialModel: Effect.Effect<RootModel> = Effect.gen(function* (
 		isShortcutsOpen: false,
 		isConnectOpen: false,
 		isSupportChannelOpen: false,
+		heldUrl: null,
 		preload: initPreload(),
 	}
 })

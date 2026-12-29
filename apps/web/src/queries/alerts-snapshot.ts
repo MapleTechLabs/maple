@@ -29,7 +29,7 @@ interface CursorPage<A> {
 }
 
 /** Walks a cursor-paginated `/v2` list endpoint page by page up to `FALLBACK_MAX_PAGES`. */
-const listAllPages = <A extends { readonly id: string }, E>(
+export const listAllPages = <A extends { readonly id: string }, E>(
 	fetchPage: (query: {
 		readonly limit: number
 		readonly cursor?: string

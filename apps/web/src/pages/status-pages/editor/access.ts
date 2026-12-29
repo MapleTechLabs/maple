@@ -118,6 +118,12 @@ const SAVED = {
 	removePassword: {},
 } as const satisfies Record<AccessAction, Partial<EditorModel>>
 
+/** Access edits that leaving would lose: a save sends one part at a time, so the parts still waiting. */
+export const isAccessAtRisk = ({ model }: Pick<Ctx, "model">): boolean =>
+	isAccessDirty({
+		model: { ...model, ...(model.accessAction === null ? undefined : SAVED[model.accessAction]) },
+	})
+
 /** A part saved moves on to the next. */
 export const changedAccess = (c: Ctx, action: AccessAction, page: V2StatusPage): Out =>
 	saveNext({ ...c.model, savedPage: page, ...SAVED[action] }, page)

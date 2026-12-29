@@ -80,6 +80,7 @@ describe("a dashboard app's redirect under role checks", () => {
 			isShortcutsOpen: false,
 			isConnectOpen: false,
 			isSupportChannelOpen: false,
+			heldUrl: null,
 			preload: preload.initPreload(),
 		})
 		const urlOf = (grants: ReadonlyArray<"security:manage" | "telemetry:read">) =>

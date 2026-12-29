@@ -45,6 +45,29 @@ const maintenance = (fixture: Fixture, start: string, end: string, body = "Brief
 const created = (s: Cursor) => argsOf(s, "statusPageEditor/CreateIncident")
 
 describe("posting an incident", () => {
+	it("closing asks about a maintenance time typed before anything else", () => {
+		const s = entered({})
+			.send(Msg.ClickedNewIncident({ kind: "maintenance" }))
+			.send(Msg.ChangedIncidentField({ field: "scheduledStart", value: "2026-10-03T02:00" }))
+			.send(Msg.RequestedCloseCompose())
+		expect(s.model).toMatchObject({ isComposeOpen: true, discardingIncident: "compose" })
+	})
+
+	it("closing with something written asks first, and keeps it when told to", () => {
+		const untouched = composing().send(Msg.RequestedCloseCompose())
+		expect(untouched.model.isComposeOpen).toBe(false)
+		const s = reviewing().send(Msg.RequestedCloseCompose())
+		expect(s.model).toMatchObject({ isComposeOpen: true, discardingIncident: "compose" })
+		s.send(Msg.RequestedCloseDiscardIncident())
+		expect(s.model).toMatchObject({ isComposeOpen: true, discardingIncident: null })
+		expect(s.model.incidentForm.title).toBe("Slow checkout")
+		// Back or a link would lose it too.
+		expect(s.subscriptions).toContain("blocking:true")
+		s.send(Msg.RequestedCloseCompose()).send(Msg.ClickedConfirmDiscardIncident())
+		expect(s.model).toMatchObject({ isComposeOpen: false, discardingIncident: null })
+		expect(s.subscriptions).toContain("blocking:false")
+	})
+
 	it("Publish creates the incident as reviewed, then the dialog closes on the incident's panel", () => {
 		const s = reviewing().send(Msg.SubmittedIncident({ isPublished: true }))
 		expect(created(s)).toMatchObject({

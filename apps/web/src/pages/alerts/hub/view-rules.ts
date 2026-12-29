@@ -61,13 +61,15 @@ export type RulesTabInputs = Readonly<{
 	data: AlertsOverviewReady
 	destinations: ReadonlyArray<AlertDestinationDocument>
 	status: RuleBucket | undefined
+	/** The search box's text. */
+	search: string
 	emptyState: View.Content<Message>
 }>
 
 /** The Rules section: the filters, the rules grouped by tag, and each one's headroom and history. */
 export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 	const model = s.model
-	const { data, destinations, status } = inputs
+	const { data, destinations, status, search } = inputs
 	const { derivedByRuleId, incidentsByRule, timelineRange } = data
 	const rules = data.rules
 	const now = timelineRange.max
@@ -92,7 +94,7 @@ export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 		]),
 	)
 	const totalFired = Arr.reduce([...firedByRuleId.values()], 0, (sum, n) => Num.sum(sum, n))
-	const query = Str.toLowerCase(Str.trim(model.rulesQuery))
+	const query = Str.toLowerCase(Str.trim(search))
 	const filtered = Arr.filter(rules, (rule) => {
 		if (status !== undefined && bucketByRuleId.get(rule.id) !== status) return false
 		if (query === "") return true
@@ -159,7 +161,7 @@ export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 		ListToolbar(h, {
 			className: "pb-0",
 			leading: HStack(h, { gap: "2", wrap: true }).children(
-				rulesSearch(h, model.rulesQuery),
+				rulesSearch(h, search),
 				Arr.map(BUCKETS, (bucket) =>
 					FilterChip(
 						h,

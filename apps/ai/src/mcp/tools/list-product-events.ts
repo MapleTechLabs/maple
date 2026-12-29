@@ -17,6 +17,18 @@ const WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24), maxHours: MCP_P
 /** The query's own cap: a kind or name filter applies after it, so a narrowed read fetches all of it. */
 const QUERY_MAX = 200
 
+/** The keys a suggested funnel can count by, the default first, with how many of each an event has. */
+const FUNNEL_KEYS = [
+	["person", (event: EventReach) => event.persons],
+	["group", (event: EventReach) => event.groups],
+	["session", (event: EventReach) => event.sessions],
+] as const
+interface EventReach {
+	readonly persons: number
+	readonly groups: number
+	readonly sessions: number
+}
+
 const TRACK_HINT =
 	'To record product events call `maple.track("signup_completed", { plan: "pro" })` from the browser SDK, or `MapleEvents.track()` server-side; each name then shows up here and can be a funnel step.'
 
@@ -147,8 +159,22 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 				kind: "event",
 				eventName: event.eventName,
 			}))
+			// The key every suggested step carries: a step without it would read as nobody.
+			const keyed = customEvents.length > 0 ? customEvents.slice(0, 2) : events
+			const sharedKey = Arr.findFirst(FUNNEL_KEYS, ([, countOf]) =>
+				Arr.every(keyed, (event) => countOf(event) > 0),
+			)
+			const maxSessions = Num.ReducerMax.combineAll([0, ...Arr.map(events, (event) => event.sessions)])
+			// Persons counts non-empty ids only, so none across many sessions means the ids are missing.
+			const collapsed = maxSessions > 1 && Arr.every(events, (event) => event.persons === 0)
 			// The window and people the suggested funnel has to keep to match the counts above it.
 			const samePopulation = {
+				key_by: Option.getOrUndefined(
+					Option.filter(
+						Option.map(sharedKey, ([key]) => key),
+						(key) => key !== "person",
+					),
+				),
 				...output.filters,
 				start_time: output.timeRange.start,
 				end_time: output.timeRange.end,
@@ -156,14 +182,11 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 			const expectsCustom = output.kind === undefined || output.kind === "custom"
 			// Sent for the account alone, as a billing webhook does: no person key will ever count these.
 			const accountOnly = Arr.filter(events, (event) => event.persons === 0 && event.groups > 0)
-			// Every event on one "person" across many sessions means the identity keys are empty.
-			const maxSessions = Num.ReducerMax.combineAll([0, ...Arr.map(events, (event) => event.sessions)])
-			const collapsed = maxSessions > 1 && Arr.every(events, (event) => event.persons <= 1)
 			return {
 				...(collapsed
 					? {
 							notices: [
-								'Persons is at most 1 while events span many sessions: the events carry no VisitorId or UserId, so they all count as one person. Person, visitor and user funnels cannot stitch them; use query_funnel key_by="session", or send a visitor/user id with the events.',
+								'Persons is 0 while events span many sessions: the events carry no VisitorId or UserId. Person, visitor and user funnels cannot count them; use query_funnel key_by="session", or send a visitor/user id with the events.',
 							],
 						}
 					: undefined),
@@ -234,7 +257,8 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 									: []),
 							],
 				next:
-					events.length === 0
+					// Two events with no key in common make no funnel.
+					events.length === 0 || (suggested.length > 0 && Option.isNone(sharedKey))
 						? []
 						: [
 								suggested.length > 0

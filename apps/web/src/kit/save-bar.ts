@@ -1,6 +1,6 @@
 // Floats while a settings tab has unsaved edits; Mod+S presses its Save (the shell's `globalShortcuts`).
-// TODO(settings): confirming an in-app link away needs each settings page on `reportBlocking`; a
-// reload or tab close already asks (`hasUnsavedEdits`).
+// TODO(settings): the settings and account tabs still let an in-app link drop their edits; the role
+// and status page editors ask (`confirmUnsavedEdits`), and a reload asks everywhere (`hasUnsavedEdits`).
 
 /** Marks the button Mod+S presses: the one save bar on the page. */
 export const SAVE_SHORTCUT_ATTRIBUTE = "shortcut-save"

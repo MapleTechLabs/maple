@@ -166,7 +166,7 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,vcs.repository.url.full=https://github.com/acme/my-go-app"
 ```
 
-In `initTelemetry`, call `otlptracehttp.New(ctx)`, `otlpmetrichttp.New(ctx)` and `otlploghttp.New(ctx)` with no options. The resource in [Configure](#configure) already reads `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` through `resource.WithFromEnv()`. In `OTEL_EXPORTER_OTLP_HEADERS` the space after `Bearer` is written `%20`, because the specification URL-decodes header values.
+In `initTelemetry`, call `otlptracehttp.New(ctx)`, `otlpmetrichttp.New(ctx)` and `otlploghttp.New(ctx)` with no options, and delete the `endpoint` and `headers` lines, because Go does not compile with an unused variable. `mapleKey` and `mapleEndpoint` can go too, along with the `strings` import. The resource in [Configure](#configure) already reads `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` through `resource.WithFromEnv()`. In `OTEL_EXPORTER_OTLP_HEADERS` the space after `Bearer` is written `%20`, because the specification URL-decodes header values.
 
 The `*http` exporters always use OTLP over HTTP; setting the protocol variable keeps the configuration explicit for any other tool that reads it.
 

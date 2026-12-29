@@ -3,7 +3,7 @@ import { AlertRuleId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Html } from "effect/ui/html"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Option, Schema } from "effect"
+import { Equal, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { formFromBudget, formFromSearch } from "./derive"
 import { Form } from "./form"
@@ -144,3 +144,8 @@ export const currentForm = ({ model, props, queries }: Context): Form => {
 		? { ...base, currency: options.currency }
 		: base
 }
+
+/** The form differs from the one it opened with. */
+export const isDirty = ($: Context): boolean =>
+	$.model.form !== null &&
+	!Equal.equals(currentForm($), currentForm({ ...$, model: { form: null, isCurrencyPicked: false } }))

@@ -176,3 +176,18 @@ it("an SLO that failed to load can be read again, and a deleted one says so", ()
 			}),
 		),
 	).resolves.toBeUndefined())
+
+it("leaving asks only while the form differs from the one it opened with", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const name = HtmlLocator.role("textbox", { name: "Name" })
+				const s = yield* given()
+				expect(s.subscriptions).toContain("blocking:false")
+				s.type(name, "Checkout API")
+				expect(s.subscriptions).toContain("blocking:true")
+				s.type(name, "")
+				expect(s.subscriptions).toContain("blocking:false")
+			}),
+		),
+	).resolves.toBeUndefined())

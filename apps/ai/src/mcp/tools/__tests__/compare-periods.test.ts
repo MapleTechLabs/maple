@@ -91,4 +91,27 @@ describe("compare_periods", () => {
 		expect(brandNew?.flags).not.toContain("error_rate_up")
 		expect(markdown(result)).toContain('diagnose_service service="checkout" environment="production"')
 	})
+
+	it("stops both periods at now when around_time was under half an hour ago", async () => {
+		const seconds = (period: { readonly start: string; readonly end: string }) =>
+			(Date.parse(`${period.end}Z`) - Date.parse(`${period.start}Z`)) / 1000
+		const compare = async (params: Record<string, unknown>) =>
+			Schema.decodeSync(ComparePeriodsOutput)(
+				(await runToolDirect(rt, "compare_periods", params)).structuredContent,
+			)
+
+		const recent = await compare({ around_time: "-10m" })
+		expect(seconds(recent.currentPeriod)).toBeLessThanOrEqual(601)
+		expect(seconds(recent.previousPeriod)).toBe(seconds(recent.currentPeriod))
+
+		const old = await compare({ around_time: "-3h" })
+		expect(seconds(old.currentPeriod)).toBe(1800)
+
+		const ahead = await compare({
+			previous_start: "-2h",
+			previous_end: "2099-01-01 00:00:00",
+		})
+		expect(seconds(ahead.previousPeriod)).toBeGreaterThan(7000)
+		expect(ahead.previousPeriod.end).not.toContain("2099")
+	})
 })

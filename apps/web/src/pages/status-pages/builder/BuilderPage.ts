@@ -15,7 +15,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { failureMessage } from "@maple/views/data/load-failure"
-import { Number as Num, Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Equal, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { denialReason } from "../../../kit/session-grants"
 import { groupIndexOf, groupOrder, moved, movedGroup } from "../model/shared/component-order"
@@ -24,7 +24,7 @@ import type { ComponentForm } from "../model/shared/form"
 import { SLUG_TAKEN } from "../model/shared/slug"
 import { StatusPageSetupMethod } from "../../../route/search"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import { confirmUnsavedEdits, reportBreadcrumbs } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
@@ -144,6 +144,15 @@ const formInputs = (model: BuilderModel, props: BuilderProps, queries: Queries):
 	grants: grantsOf(props, queries.grants),
 })
 
+/** Something edited that a new visit would have to do again. */
+const isStarted = (model: BuilderModel): boolean =>
+	Str.trim(model.name) !== "" ||
+	model.customDomain !== "" ||
+	model.isSlugEdited ||
+	model.preset !== BUILDER_INITIAL.preset ||
+	model.appearance !== BUILDER_INITIAL.appearance ||
+	!Equal.equals(model.rows, model.seededRows)
+
 /** An edit: the preview is asked for again once the edits pause. */
 const bumped = (model: BuilderModel): BuilderModel => ({
 	...model,
@@ -222,7 +231,8 @@ const builderImpl = {
 		// The first monitors read fills the list; later reads (a retry, a create) leave the user's rows.
 		ChangedMonitors: ($) => {
 			if ($.model.isSeeded || !AsyncResult.isSuccess($.queries.monitors)) return $.model
-			const next = bumped({ ...$.model, isSeeded: true, rows: seedRows($.queries.monitors.value) })
+			const rows = seedRows($.queries.monitors.value)
+			const next = bumped({ ...$.model, isSeeded: true, rows, seededRows: rows })
 			return $.set(next).run(waitFor(next))
 		},
 		ClickedRetry: ($) => $.run(RetryBuilderMonitors.make({})),
@@ -423,6 +433,10 @@ const builderImpl = {
 			$.model.isSeeded && canManage(grantsOf($.props, $.queries.grants)) && $.model.submitting === null
 		return [
 			reportBreadcrumbs(BUILDER_BREADCRUMBS),
+			confirmUnsavedEdits(
+				$.model.submitting === null && isStarted($.model),
+				"This status page has not been created yet. Leave without creating it?",
+			),
 			Subscription.make("component-drag", canDrag, (active) =>
 				active
 					? componentDrags.pipe(

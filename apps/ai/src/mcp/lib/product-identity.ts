@@ -87,7 +87,7 @@ export const identityNoteFor = <K extends FunnelKeyBy>(
 			...Arr.map(
 				uncounted,
 				(row) =>
-					`${subjects[Num.decrement(row.step)] ?? "It"} matched ${formatNumber(row.events)} ${row.events === 1 ? "event" : "events"}, but none carries ${KEY_BY_IDENTITY[keyBy]}, so it cannot be counted by ${keyBy}: the 0 is missing identity, not something nobody did.`,
+					`${subjects[Num.decrement(row.step)] ?? "It"} matched ${formatNumber(row.events)} ${row.events === 1 ? "event" : "events"}, but none carries ${KEY_BY_IDENTITY[keyBy]}, so it cannot be counted by ${keyBy}: that is missing identity, not something nobody did.`,
 			),
 			Option.match(fitting, {
 				onNone: () =>
@@ -129,27 +129,47 @@ export const isBlankStep = (step: Extract<FunnelStep, { kind: "event" | "page" }
 /**
  * The note for tools that count named events: read their coverage and say whether `keyBy` can
  * count them. Every event the answer depends on goes in, so the key offered is one all of them
- * carry. A failed read is no note, never a failed tool.
+ * carry. An event with bounds of its own is read over those. A failed read is no note.
  */
 export const eventIdentityNote = <K extends FunnelKeyBy>(input: {
 	readonly events: ReadonlyArray<{
 		readonly step: Extract<FunnelStep, { kind: "event" | "page" }>
 		readonly label: string
+		readonly startTime?: string
+		readonly endTime?: string
 	}>
 	readonly keyBy: K
 	readonly candidates: ReadonlyArray<K>
 	readonly startTime: string
 	readonly endTime: string
-}) =>
-	withTenantExecutor(
-		productEventsFunnelCoverage({
-			steps: Arr.map(input.events, (event) => event.step),
-			keyBy: input.keyBy,
-			windowSeconds: 86_400,
-			startTime: input.startTime,
-			endTime: input.endTime,
-		}),
+}) => {
+	const window = { startTime: input.startTime, endTime: input.endTime }
+	// One read covers every event over the same window; else each event is read over its own.
+	const reads = Arr.every(input.events, (event) => (event.startTime ?? event.endTime) === undefined)
+		? [{ events: input.events, ...window }]
+		: Arr.map(input.events, (event) => ({
+				events: [event],
+				startTime: event.startTime ?? window.startTime,
+				endTime: event.endTime ?? window.endTime,
+			}))
+	return Effect.forEach(
+		reads,
+		({ events, startTime, endTime }, index) =>
+			Effect.map(
+				withTenantExecutor(
+					productEventsFunnelCoverage({
+						steps: Arr.map(events, (event) => event.step),
+						keyBy: input.keyBy,
+						windowSeconds: 86_400,
+						startTime,
+						endTime,
+					}),
+				),
+				Arr.map((row) => ({ ...row, step: Num.sum(row.step, index) })),
+			),
+		{ concurrency: 2 },
 	).pipe(
+		Effect.map(Arr.flatten),
 		Effect.map((coverage) =>
 			identityNoteFor(
 				coverage,
@@ -160,3 +180,4 @@ export const eventIdentityNote = <K extends FunnelKeyBy>(input: {
 		),
 		orFallback("event identity coverage", () => undefined),
 	)
+}

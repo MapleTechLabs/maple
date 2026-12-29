@@ -254,6 +254,8 @@ it("on-call schedule tools", async () => {
 			{ schedule: { coverageGaps: Arr.map(Arr.range(1, 3), gap) } },
 		)
 		expect(text(few)).toContain("3 gaps with nobody on call")
+		// an override names people by id, so each layer lists them with it
+		expect(text(few)).toContain("Ana Alves (user_ana), Ben Brook (user_ben)")
 	}
 	{
 		// who_is_on_call finds the first shift after a gap and says when nothing follows

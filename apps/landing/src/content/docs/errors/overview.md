@@ -80,7 +80,7 @@ A **Done** issue becomes **Regressed** when a new occurrence arrives more than 1
 
 ### Won't fix and snooze
 
-**Won't fix** suppresses an issue. With a snooze time, the issue returns to **Triage** when the snooze expires. Set a snooze time with the `transition_error_issue` MCP tool (`snooze_until`). The issue page shows when the snooze ends.
+**Won't fix** suppresses an issue. With a snooze time, the issue returns to **Triage** when the snooze expires. Pick **Snooze for** 1, 7 or 30 days in the issue's status menu, or set any time with the `transition_error_issue` MCP tool (`snooze_until`). The issue page shows when the snooze ends.
 
 ### Fix verification
 

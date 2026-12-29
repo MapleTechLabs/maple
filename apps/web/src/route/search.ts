@@ -645,7 +645,12 @@ export type AlertsTab = typeof AlertsTab.Type
 
 const alertsHubSearchFields = {
 	serviceName: StringParam,
+	/** The Rules tab's bucket, or the Uptime tab's monitor status. */
 	status: StringParam,
+	/** The Rules or Uptime tab's search box. */
+	q: StringParam,
+	/** The Uptime tab's monitor type. */
+	kind: StringParam,
 	/** The Inbox narrowed to one kind of incident: "smart_alert" lists Maple AI Alerts alone. */
 	signal: StringParam,
 	/** That view's incidents: open (the default), "resolved" or "all". Named by the view it first served. */

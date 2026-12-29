@@ -1,4 +1,4 @@
-import { Number as Num, DateTime, Effect, Schema, Array as Arr, Option } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr, Option, String as Str } from "effect"
 import { RouteUsageSort } from "@maple/mcp-outputs"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
@@ -215,7 +215,8 @@ export function registerRouteUsageTool(server: McpToolRegistrar) {
 									"search_traces",
 									{
 										service: top.service,
-										span_name: top.route,
+										// The name the route was counted by; not every span has a method attribute.
+										span_name: Str.trim(`${top.method} ${top.route}`),
 										environment: output.environment,
 										// Around the newest call: a quiet route has nothing in the default window.
 										start_time: formatWarehouseDateTime(Num.subtract(topLastMs, HOUR_MS)),

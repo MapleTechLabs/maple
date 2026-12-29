@@ -633,6 +633,28 @@ struct FixtureAPI: MapleAPI {
 				)
 			)
 		}
+		if incident.severity == .critical {
+			// Linear takes no reminders: the server calls it a success and says what happened beside it.
+			deliveries.append(
+				AlertDelivery(
+					attemptNumber: 1,
+					attemptedAt: incident.lastNotifiedAt ?? incident.firstTriggeredAt,
+					deliveryKey: "\(incident.id):renotify:linear",
+					deliveryStatus: "skipped",
+					destinationId: "dest_linear",
+					destinationName: "Payments issues",
+					destinationType: .linear,
+					eventType: .renotify,
+					id: "evt_\(incident.id)_4",
+					incidentId: incident.id,
+					object: .alertDelivery,
+					providerMessage: "Reminders are not sent to Linear",
+					ruleId: incident.ruleId,
+					scheduledAt: incident.lastNotifiedAt ?? incident.firstTriggeredAt,
+					status: .success
+				)
+			)
+		}
 		if let resolved = incident.resolvedAt {
 			deliveries.append(
 				AlertDelivery(

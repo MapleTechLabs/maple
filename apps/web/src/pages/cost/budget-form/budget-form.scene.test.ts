@@ -12,6 +12,7 @@ import { Navigate } from "../../../app-requests"
 import { RefreshBudgetFormOptions } from "../../../queries/cost"
 import { BudgetFormMessage as Msg, SaveCostBudget } from "./messages"
 import { button, create, given, link, run, switchFor, text, textbox } from "./scene"
+import { formFromSearch } from "./derive"
 import { EDITED } from "./states"
 import { budgetFormSeed } from "./fixtures"
 import { failure } from "../budgets/states"
@@ -281,3 +282,32 @@ describe("cost budget editor", () => {
 		).resolves.toBeUndefined()
 	})
 })
+
+it("leaving asks only while the budget differs from the one it opened with", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ search: editSearch, existing: edited })
+				expect(s.subscriptions).toContain("blocking:false")
+				s.type(textbox("Name"), "Another name")
+				expect(s.subscriptions).toContain("blocking:true")
+				s.type(textbox("Name"), edited.name)
+				expect(s.subscriptions).toContain("blocking:false")
+			}),
+		),
+	).resolves.toBeUndefined())
+
+it("a new budget asks about a currency other than the one it opened in", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const picked = (currency: string) =>
+					given({
+						options: { ...budgetFormOptions, currency: "EUR" },
+						model: { form: { ...formFromSearch({}), currency }, isCurrencyPicked: true },
+					})
+				expect((yield* picked("USD")).subscriptions).toContain("blocking:true")
+				expect((yield* picked("EUR")).subscriptions).toContain("blocking:false")
+			}),
+		),
+	).resolves.toBeUndefined())

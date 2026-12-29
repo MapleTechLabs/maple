@@ -1,8 +1,9 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { MeasureCommandList } from "@maple/views/kit/Command"
-import { Effect, type Scope } from "effect"
-import { describe, it } from "vitest"
+import { toLoadFailure } from "@maple/views/data/load-failure"
+import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { describe, expect, it } from "vitest"
 import type { LastApiTrace } from "../platform/last-api-trace"
 import { CommandPaletteNoDeps, PaletteEvents, PaletteMessage, type PaletteProps } from "./CommandPalette"
 
@@ -17,6 +18,7 @@ const TRACE: LastApiTrace = {
 	status: 200,
 }
 
+const NO_RESOURCES = { items: [], unread: [] }
 const BASE_PROPS: PaletteProps = {
 	orgId: "org_palette",
 	dashboards: [
@@ -89,7 +91,9 @@ describe("CommandPalette: inspect trace for last API request", () => {
 					lastApiTrace: TRACE,
 					initialQuery: "slow",
 				})
-				s.expectMount(MeasureCommandList()).loaded("services", DOGFOOD_SERVICES)
+				s.expectMount(MeasureCommandList())
+					.loaded("services", DOGFOOD_SERVICES)
+					.loaded("resources", NO_RESOURCES)
 				s.expect(HtmlLocator.role("option", { name: /Slow queries/ })).toExist()
 				s.expect(HtmlLocator.role("option", { name: /Inspect trace for last API request/ })).toExist()
 			}),
@@ -102,11 +106,134 @@ describe("CommandPalette: inspect trace for last API request", () => {
 					lastApiTrace: TRACE,
 					initialQuery: "trace for execute batch",
 				})
-				s.expectMount(MeasureCommandList()).loaded("services", DOGFOOD_SERVICES)
+				s.expectMount(MeasureCommandList())
+					.loaded("services", DOGFOOD_SERVICES)
+					.loaded("resources", NO_RESOURCES)
 				s.expect(HtmlLocator.role("option", { name: /Inspect trace for last API request/ })).toExist()
 			}),
 		)
 	})
+
+	it("says it is searching until the services are read, and that they were not when the read failed", () =>
+		expectPalette(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					initialQuery: "qqqq",
+				})
+				s.expectMount(MeasureCommandList())
+				s.expect(Locator.text("Searching…")).toExist()
+				s.loadFailed("services", toLoadFailure(new Error("The warehouse timed out")))
+				s.loaded("resources", NO_RESOURCES)
+				s.expect(Locator.text("Couldn't load services")).toExist()
+				const rereading = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					initialQuery: "qqqq",
+				})
+				rereading
+					.expectMount(MeasureCommandList())
+					.loaded("services", CUSTOMER_SERVICES)
+					.loaded("resources", NO_RESOURCES, { waiting: true })
+				rereading.expect(Locator.text("Searching…")).toExist()
+				const partly = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					initialQuery: "qqqq",
+				})
+				partly
+					.expectMount(MeasureCommandList())
+					.loaded("services", CUSTOMER_SERVICES)
+					.loaded("resources", { items: [], unread: ["alert rules", "SLOs"] })
+				partly
+					.expect(Locator.text("Couldn't load alert rules and SLOs, so they are not searched."))
+					.toExist()
+				const read = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					initialQuery: "qqqq",
+				})
+				read.expectMount(MeasureCommandList())
+					.loaded("services", CUSTOMER_SERVICES)
+					.loaded("resources", NO_RESOURCES)
+				read.expect(Locator.text("No results for “qqqq”")).toExist()
+				read.expect(Locator.text("Couldn't load services")).toBeAbsent()
+			}),
+		))
+
+	it("finds an alert rule, a monitor, an SLO and a status page by name, once something is typed", () =>
+		expectPalette(
+			Effect.gen(function* () {
+				const resources = [
+					{ kind: "rule", id: "r1", title: "Checkout errors", href: "/alerts/r1" },
+					{ kind: "monitor", id: "m1", title: "Checkout health", href: "/alerts/uptime/m1" },
+					{ kind: "slo", id: "s1", title: "Checkout availability", href: "/alerts/slos/s1" },
+					{ kind: "status-page", id: "p1", title: "Checkout status", href: "/status-pages/p1" },
+				] as const
+				const browsing = yield* Story.make(CommandPaletteNoDeps, BASE_PROPS)
+				browsing.loaded("services", CUSTOMER_SERVICES)
+				const read = Arr.findFirst(browsing.queryInfo, (info) => info.name === "resources")
+				expect(Option.getOrThrow(read).args).toBeUndefined()
+
+				const s = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					visibleFlagged: ["/status-pages"],
+					initialQuery: "checkout",
+				})
+				s.expectMount(MeasureCommandList())
+					.loaded("services", CUSTOMER_SERVICES)
+					.loaded("resources", { items: resources, unread: [] })
+				Arr.forEach(resources, ({ title, href }) => {
+					s.expect(HtmlLocator.role("option", { name: title })).toHaveAttribute("href", href)
+				})
+
+				// An org without status pages turned on is not offered one.
+				const flagged = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					initialQuery: "checkout",
+				})
+				flagged
+					.expectMount(MeasureCommandList())
+					.loaded("services", CUSTOMER_SERVICES)
+					.loaded("resources", { items: resources, unread: [] })
+				flagged.expect(HtmlLocator.role("option", { name: "Checkout status" })).toBeAbsent()
+			}),
+		))
+
+	it("opens a create form, for an operator only", () =>
+		expectPalette(
+			Effect.gen(function* () {
+				const option = HtmlLocator.role("option", { name: "New alert rule" })
+				const operator = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					initialQuery: "new alert",
+				})
+				operator
+					.expectMount(MeasureCommandList())
+					.loaded("services", DOGFOOD_SERVICES)
+					.loaded("resources", NO_RESOURCES)
+				operator.expect(option).toExist()
+				operator.expect(HtmlLocator.role("option", { name: "New status page" })).toBeAbsent()
+				const analyst = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					audience: "analyst",
+					initialQuery: "new alert",
+				})
+				analyst.expectMount(MeasureCommandList()).loaded("services", DOGFOOD_SERVICES)
+				analyst.expect(option).toBeAbsent()
+			}),
+		))
+
+	it("opens the Investigations page, which the sidebar has no row for", () =>
+		expectPalette(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					initialQuery: "investigations",
+				})
+				s.expectMount(MeasureCommandList())
+					.loaded("services", DOGFOOD_SERVICES)
+					.loaded("resources", NO_RESOURCES)
+				s.expect(HtmlLocator.role("option", { name: "Investigations" })).toExist()
+			}),
+		))
 
 	it("emits Navigated on keyboard pick and Closed on direct link click", () =>
 		expectPalette(

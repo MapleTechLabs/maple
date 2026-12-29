@@ -5,7 +5,7 @@ import { Component } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { appRequestsLayer, Navigate, toast } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import { confirmUnsavedEdits, reportBreadcrumbs } from "../../../chrome"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ListOrgRoles, ListRecentNamespaces, ListRoleMembers } from "../../../queries/settings-roles"
 import { settingsTabLabels } from "../page/nav"
@@ -216,7 +216,13 @@ const update: Impl["update"] = {
 export const roleEditorImpl: Impl = {
 	init: ($) => $.set(ROLE_EDITOR_ENTRY),
 	update,
-	subscriptions: () => [reportBreadcrumbs(roleEditorBreadcrumbs)],
+	subscriptions: ($) => [
+		reportBreadcrumbs(roleEditorBreadcrumbs),
+		confirmUnsavedEdits(
+			!$.model.isSaving && unsavedChanges($) > 0,
+			"This role has changes you have not saved. Leave without saving them?",
+		),
+	],
 	view: (h, model) => roleEditorView(h, { model, props: h.props, queries: h.queries }),
 }
 

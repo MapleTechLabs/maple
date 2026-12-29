@@ -8,13 +8,13 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { failureMessage, LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option, Schema } from "effect"
+import { Array as Arr, Equal, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { detectionsHref, isForbidden } from "../kit/detection-format"
 import { templateOf } from "../kit/detection-templates"
 import { SecurityDetectionNewSearch } from "../../../route/search"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import { confirmUnsavedEdits, reportBreadcrumbs } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { FormActionBar, FormCard, FormScrollArea, ManagersOnlyPage } from "../../../kit/FormSection"
@@ -116,6 +116,11 @@ const currentForm = (state: State): Form =>
 		onNone: () => formFromSearch(state.props.search),
 		onSome: formFromDetection,
 	})
+
+/** The form differs from the one it opened with. */
+const isDirty = (state: State): boolean =>
+	state.model.form !== null &&
+	!Equal.equals(state.model.form, currentForm({ ...state, model: { ...state.model, form: null } }))
 
 const templateIdOf = ({ model, props }: Pick<State, "model" | "props">): string =>
 	model.templateId ??
@@ -294,7 +299,13 @@ export const seededDetectionFormPage = (seed: Partial<DetectionFormModel> = {}) 
 	DetectionFormDef.make({
 		init: ($) => $.set({ form: null, templateId: null, isSaving: false, saveFailure: null, ...seed }),
 		update,
-		subscriptions: () => [reportBreadcrumbs(detectionFormCrumbs())],
+		subscriptions: ($) => [
+			reportBreadcrumbs(detectionFormCrumbs()),
+			confirmUnsavedEdits(
+				!$.model.isSaving && isDirty($),
+				"This detection has changes you have not saved. Leave without saving them?",
+			),
+		],
 		view,
 	})
 

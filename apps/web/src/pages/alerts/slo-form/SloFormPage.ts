@@ -10,14 +10,14 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { failureMessage, LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option, Schema } from "effect"
+import { Array as Arr, Equal, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { SLO_NOT_FOUND_CODE, sloHref, sloIdFromUrl, slosTabHref } from "../model/shared/slo-commands"
 import { formFromSlo, formIssues, wirePayload } from "./derive"
 import { emptyForm, Form, type Tier } from "./form"
 import { AlertsSloNewSearch } from "../../../route/search"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import { confirmUnsavedEdits, reportBreadcrumbs } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { FormActionBar, FormCard, FormScrollArea, ManagersOnlyPage } from "../../../kit/FormSection"
@@ -119,6 +119,10 @@ const patched = ({ model, props, queries }: Context, patch: Partial<Form>): Form
 	...patch,
 })
 
+/** The form differs from the one it opened with. */
+const isDirty = ({ model, props, queries }: Context): boolean =>
+	model.form !== null && !Equal.equals(model.form, currentForm(null, props, queries.existing))
+
 export type SloFormModel = Parameters<Parameters<typeof SloFormDef.view>[0]>[1]
 
 export const ENTRY_MODEL: SloFormModel = { form: null, isSaving: false, saveFailure: null }
@@ -185,7 +189,13 @@ export const sloFormImpl: Parameters<typeof SloFormDef.make>[0] = {
 		// Inline beside the action bar, never a toast over its buttons.
 		FailedSave: ($, { failure }) => $.evolve({ isSaving: false, saveFailure: failure }),
 	},
-	subscriptions: () => [reportBreadcrumbs(SLO_FORM_BREADCRUMBS)],
+	subscriptions: ($) => [
+		reportBreadcrumbs(SLO_FORM_BREADCRUMBS),
+		confirmUnsavedEdits(
+			!$.model.isSaving && isDirty($),
+			"This SLO has changes you have not saved. Leave without saving them?",
+		),
+	],
 	view: (h, model) => {
 		const editingId = editingIdOf(h.props)
 		const header = {

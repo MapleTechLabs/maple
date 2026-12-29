@@ -2,7 +2,7 @@ import { ListToolbar, ToolbarStat } from "../../../kit/ListToolbar"
 import { GatedLinkButton } from "../../../kit/GatedControl"
 import { ListEmpty } from "../../../kit/ListEmpty"
 import { pluralize } from "@maple/ui/lib/format"
-import { Array as Arr } from "effect"
+import { Array as Arr, Schema } from "effect"
 import { newMonitorHref } from "../../../kit/uptime/commands"
 import {
 	displayStatus,
@@ -13,7 +13,7 @@ import {
 	type UptimeMonitor,
 } from "../../../kit/uptime/derive"
 import { HubMessage as Message } from "./messages"
-import type { UptimeKindFilter } from "./messages"
+import { UptimeKindFilter, UptimeStatusFilter } from "./messages"
 import type { HubState as Model } from "./state"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -42,8 +42,14 @@ export const KIND_FILTERS: ReadonlyArray<{ value: UptimeKindFilter; label: strin
 	{ value: "heartbeat", label: "Heartbeat" },
 ]
 
-export const isKindFilter = (value: string): value is UptimeKindFilter =>
-	Arr.some(KIND_FILTERS, (kind) => kind.value === value)
+const isKindFilter = Schema.is(UptimeKindFilter)
+const isStatusFilter = Schema.is(UptimeStatusFilter)
+
+/** The URL's monitor type and status; one it does not know filters nothing. */
+export const uptimeKindOf = (kind: string | undefined): UptimeKindFilter =>
+	isKindFilter(kind) ? kind : "all"
+export const uptimeStatusOf = (status: string | undefined): UptimeStatusFilter =>
+	isStatusFilter(status) ? status : "all"
 
 export const uptimeEmptyState = (h: H, model: Model, serviceName: string | undefined) =>
 	ListEmpty(h, {
@@ -102,7 +108,7 @@ export const statusSegments = (h: H, model: Model, monitors: ReadonlyArray<Uptim
 	return SegmentedSelect(h, {
 		ariaLabel: "Monitor status",
 		size: "sm",
-		value: model.model.uptimeStatus,
+		value: uptimeStatusOf(model.props.search.status),
 		onChange: (filter) => Message.ClickedUptimeStatus({ filter }),
 		options: Arr.map(options, (option) => ({
 			value: option.value,
@@ -120,7 +126,7 @@ export const toolbar = (h: H, model: Model, monitors: ReadonlyArray<UptimeMonito
 			SearchInput(h, {
 				id: "uptime-filter",
 				shortcutFocus: "search",
-				value: model.model.uptimeQuery,
+				value: model.props.search.q ?? "",
 				placeholder: "Filter monitors…",
 				ariaLabel: "Filter monitors by name or target",
 				onInput: (value) => Message.ChangedUptimeQuery({ value }),
@@ -129,12 +135,12 @@ export const toolbar = (h: H, model: Model, monitors: ReadonlyArray<UptimeMonito
 			}),
 			SelectControl(h, {
 				id: "uptime-kind",
-				value: model.model.uptimeKind,
+				value: uptimeKindOf(model.props.search.kind),
 				size: "sm",
 				className: "w-36",
 				ariaLabel: "Monitor type",
 				entries: Arr.map(KIND_FILTERS, (kind) => selectOption(kind.value, kind.label)),
-				onChange: (value) => Message.ChangedUptimeKind({ kind: isKindFilter(value) ? value : "all" }),
+				onChange: (value) => Message.ChangedUptimeKind({ kind: uptimeKindOf(value) }),
 			}),
 			HStack(h, { gap: "3" }).children(readout(h, monitors)),
 		],

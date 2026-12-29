@@ -2,7 +2,7 @@
  * The native root's `update` (pure): the Foldkit root's `update.ts` for the session, the route, the
  * shell and toasts, with native pages' reports in place of `PageOutMessage`s.
  */
-import { Number as Num, Clock, Duration, Effect, Option, Record as Rec, Schema } from "effect"
+import { Number as Num, Clock, Duration, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
 import { fromString as urlFromString } from "@/route/url"
 import type { BillingCustomer } from "@maple/domain/http"
 import { getActivePlan } from "../kit/billing/plan-gating"
@@ -46,7 +46,7 @@ import {
 	syncSessionTimeRange,
 	withoutToastActions,
 } from "./steps"
-import { mediaOf, pageContextOf, targetAfterSignIn } from "./session"
+import { mediaOf, pageContextOf, routeOfUrl, targetAfterSignIn } from "./session"
 import { ShellMessage } from "./shell/message"
 import { routeChanged } from "./shell/update"
 
@@ -65,11 +65,34 @@ const changedUrl = (model: RootModel, href: string, entries: ReadonlyArray<PageE
 				route,
 				signInVisit: isEnteringSignIn ? Num.increment(model.signInVisit) : model.signInVisit,
 				isConnectOpen: false,
+				heldUrl: null,
 			}
 			const shell = routeChanged(model.route._tag === route._tag)(model.shell)
 			return settle(entries)({ ...routed, shell })
 		},
 	})
+
+type OpenedPage = NonNullable<RootModel["page"]>
+
+/**
+ * Whether going to `href` would drop the page's unsaved edits. A page the root asks for keeps them
+ * across its own URLs (a tab, a filter); a page that asks itself hears of every navigation.
+ */
+const isLeavingEdits = (page: OpenedPage, href: string, entries: ReadonlyArray<PageEntry>): boolean =>
+	page.isBlocking &&
+	(page.leavePrompt === null ||
+		!Option.exists(
+			Option.flatMap(routeOfUrl(href), (route) => entryFor(entries, route)),
+			([entry, key]) => Str.startsWith(`${entry.id}|${key}|`)(page.islandKey),
+		))
+
+/** Holds a navigation: the root asks when the page gave it the words, else the page does. */
+const held = (model: RootModel, page: OpenedPage, url: string, isPopped: boolean): Step =>
+	page.leavePrompt === null
+		? stay(model, [
+				run("HoldNavigation", publishToPage(page.islandKey, { _tag: "BlockedNavigation", url })),
+			])
+		: stay({ ...model, heldUrl: { href: url, isPopped } })
 
 /** The identity the model names; `undefined` before Clerk's first answer. */
 const sessionIdentityOf = (model: RootModel): SessionIdentity | null | undefined =>
@@ -196,7 +219,7 @@ const reported = (
 		case "Blocking":
 			return page === null || page.isBlocking === report.isBlocking
 				? stay(model)
-				: withPage({ isBlocking: report.isBlocking })
+				: withPage({ isBlocking: report.isBlocking, leavePrompt: report.leavePrompt ?? null })
 		case "Source":
 			return withPage({ source: report.source })
 		case "Topbar":
@@ -354,25 +377,17 @@ export const update = (model: RootModel, message: RootMessage, entries: Readonly
 		case "PoppedUrl": {
 			// Back or Forward away from a page that blocks it: the URL goes back while it asks.
 			const page = model.page
-			if (page !== null && page.isBlocking)
-				return stay(model, [
-					run("RestoreUrl", navigateUrlBack(hrefOf(model.route))),
-					run(
-						"HoldNavigation",
-						publishToPage(page.islandKey, { _tag: "BlockedNavigation", url: message.href }),
-					),
-				])
+			if (page !== null && isLeavingEdits(page, message.href, entries))
+				return andThen(
+					stay(model, [run("RestoreUrl", navigateUrlBack(hrefOf(model.route)))]),
+					(next) => held(next, page, message.href, true),
+				)
 			return changedUrl(model, message.href, entries)
 		}
 		case "ClickedInternalLink": {
 			const page = model.page
-			return page !== null && page.isBlocking
-				? stay(model, [
-						run(
-							"HoldNavigation",
-							publishToPage(page.islandKey, { _tag: "BlockedNavigation", url: message.href }),
-						),
-					])
+			return page !== null && isLeavingEdits(page, message.href, entries)
+				? held(model, page, message.href, false)
 				: navigateTo(model, message.href, false, entries)
 		}
 		case "SucceededCheckSession":
@@ -484,6 +499,22 @@ export const update = (model: RootModel, message: RootMessage, entries: Readonly
 			)
 		case "ClosedShortcuts":
 			return stay({ ...model, isShortcutsOpen: false })
+		case "StayedOnPage":
+			return stay({ ...model, heldUrl: null })
+		case "ConfirmedLeavePage": {
+			const { heldUrl, page } = model
+			// A second press while the dialog closes: the page stays, so its guard does too.
+			if (heldUrl === null) return stay(model)
+			// The guard drops first, so the root does not hold this navigation again.
+			const left: RootModel = {
+				...model,
+				heldUrl: null,
+				page: page === null ? null : { ...page, isBlocking: false },
+			}
+			return heldUrl.isPopped
+				? stay(left, [run("ResumePop", resumePop)])
+				: navigateTo(left, heldUrl.href, false, entries)
+		}
 		case "ChangedConnectOpen":
 			return stay({ ...model, isConnectOpen: message.isOpen })
 		case "ClosedSupportChannel":
@@ -545,6 +576,12 @@ const waitPreloadDelay = (href: string, version: number, isImmediate: boolean) =
 			RootMessage.ElapsedPreloadDelay({ href, version, nowMs }),
 		),
 	)
+
+/** Goes to the entry a held Back or Forward was for: `RestoreUrl` pushed the page right after it. */
+const resumePop = Effect.sync(() => {
+	window.history.back()
+	return RootMessage.Completed()
+})
 
 /** Puts the URL back without re-entering the route (a held Back). */
 const navigateUrlBack = (href: string) =>

@@ -383,7 +383,7 @@ const roleRedirectOf = (model: RootModel): Option.Option<Redirect> =>
 		: Option.none()
 
 /** A redirect's target as a route; the URLs the app builds are same-origin paths. */
-const routeOfUrl = (url: string): Option.Option<AppRoute> =>
+export const routeOfUrl = (url: string): Option.Option<AppRoute> =>
 	Option.map(urlFromString(new URL(url, "https://dashboard.invalid").href), urlToAppRoute)
 
 /**

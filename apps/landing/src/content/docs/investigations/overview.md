@@ -8,7 +8,7 @@ navLabel: "Overview"
 
 An **investigation** is Maple AI working out what happened. One agent reads the traces, logs and metrics around an incident (and your source code, when GitHub is connected), tests the likely explanations, and comes back with a diagnosis: a cause, the evidence for it, what it ruled out, and what to do first.
 
-Every investigation is listed under **Investigations** in the sidebar. Each one opens in its own workspace with the diagnosis, the evidence, a chat for follow-up questions and the full transcript.
+Every investigation is listed on the **Investigations** page (`/investigations`). To open it, press `⌘K` or `Ctrl+K` and type "Investigations". Each one opens in its own workspace with the diagnosis, the evidence, a chat for follow-up questions and the full transcript.
 
 An investigation is one agent pass. A run past 15 minutes that has recorded no progress for 5 minutes is marked failed. It ends when the agent files its diagnosis. After that it stays open for your questions.
 

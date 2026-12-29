@@ -178,7 +178,7 @@ const profileOf = (queries: Queries): UserProfileItem | null => valueOf(queries.
 const breadcrumbsOf = (userId: string, queries: Queries): ReadonlyArray<BreadcrumbEntry> => {
 	const profile = profileOf(queries)
 	return [
-		{ label: "Users", href: "/users" },
+		{ label: "Users", href: ALL_USERS_HREF },
 		{ label: profile === null ? userId : userLabel(profile), isPageHeading: profile !== null },
 	]
 }

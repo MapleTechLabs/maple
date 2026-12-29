@@ -482,3 +482,17 @@ describe("security detection editor: saving", () => {
 		).resolves.toBeUndefined()
 	})
 })
+
+it("leaving asks only while the detection differs from the one it opened with", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* fresh()
+				assert.include(s.subscriptions, "blocking:false")
+				s.send(Msg.ChangedText({ field: "name", value: "Role changes" }))
+				assert.include(s.subscriptions, "blocking:true")
+				s.send(Msg.ChangedText({ field: "name", value: "" }))
+				assert.include(s.subscriptions, "blocking:false")
+			}),
+		),
+	).resolves.toBeUndefined())

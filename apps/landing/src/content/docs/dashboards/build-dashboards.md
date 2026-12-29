@@ -32,12 +32,12 @@ A new dashboard opens in edit mode. Click **Add widget** to add the first widget
 
 Templates are ready-made dashboards for common setups:
 
-| Group          | Templates                                                                                                                                                   |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Application    | Service Health, HTTP Endpoints, gRPC Service, Error Tracking, Top Errors, Platform Overview, Metric Overview, Node.js Runtime, JVM Runtime, Blank Dashboard |
-| Database       | Postgres Overview, MySQL Overview, MongoDB Overview, Redis Overview                                                                                         |
-| Messaging      | Kafka Overview, NATS Overview, RabbitMQ Overview                                                                                                            |
-| Infrastructure | Host Metrics, Docker Containers, Kubernetes Cluster, Kubernetes Pods, Cloudflare Edge, PlanetScale Databases, Google Cloud                                  |
+| Group          | Templates                                                                                                                                                                                             |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Application    | Service Health, HTTP Endpoints, gRPC Service, Error Tracking, Top Errors, Platform Overview, Metric Overview, Node.js Runtime, JVM Runtime, Go Runtime, .NET Runtime, Python Runtime, Blank Dashboard |
+| Database       | Postgres Overview, MySQL Overview, MongoDB Overview, Redis Overview                                                                                                                                   |
+| Messaging      | Kafka Overview, NATS Overview, RabbitMQ Overview                                                                                                                                                      |
+| Infrastructure | Host Metrics, Docker Containers, Kubernetes Cluster, Kubernetes Pods, Cloudflare Edge, PlanetScale Databases, Google Cloud, Vercel                                                                    |
 
 Pick a template to see a live preview on your own data and what it needs. Some templates take **Parameters**, such as a service name. Click **Create dashboard** to create your own copy, which you can edit or delete freely.
 

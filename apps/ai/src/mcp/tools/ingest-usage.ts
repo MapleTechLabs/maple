@@ -1,6 +1,6 @@
 import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { IngestUsageOutput } from "@maple/mcp-outputs"
-import { CH } from "@maple/query-engine"
+import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
@@ -14,17 +14,27 @@ const TOOL = "ingest_usage"
 /** `service_usage` keeps a year of hourly rows. */
 const WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24), maxHours: Num.multiply(365, 24) })
 
+const HOUR_MS = 3_600_000
+
 type UsageRow = typeof IngestUsageOutput.Type.totals
 
+/** Decimal units, as ingest is billed. */
 const formatBytes = (bytes: number): string => {
 	const units = ["B", "KB", "MB", "GB", "TB"]
 	let value = bytes
 	let unit = 0
-	while (value >= 1024 && unit < Num.decrement(units.length)) {
-		value = Num.divideUnsafe(value, 1024)
+	while (value >= 1000 && unit < Num.decrement(units.length)) {
+		value = Num.divideUnsafe(value, 1000)
 		unit = Num.increment(unit)
 	}
 	return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`
+}
+
+/** The whole hours a window reads: the rollup counts every hour it touches, both ends included. */
+const hoursCounted = (range: { readonly start: string; readonly end: string }): string => {
+	const hourOf = (time: string) =>
+		Num.multiply(Math.floor(Num.divideUnsafe(parseWarehouseDateTime(time), HOUR_MS)), HOUR_MS)
+	return `${formatWarehouseDateTime(hourOf(range.start))} to ${formatWarehouseDateTime(Num.sum(hourOf(range.end), HOUR_MS))}`
 }
 
 const toUsageRow = (row: CH.ServiceUsageOutput): UsageRow => ({
@@ -137,6 +147,7 @@ export function registerIngestUsageTool(server: McpToolRegistrar) {
 				title: "Ingest Usage",
 				scope: [
 					["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
+					["Hours counted", hoursCounted(output.timeRange)],
 					["Service", output.service],
 				],
 				...(services.length === 0

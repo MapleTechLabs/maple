@@ -12,7 +12,7 @@ import { AsyncResult } from "effect/reactivity"
 import { oncallTabHref, scheduleHref } from "../model/shared/oncall-schedules"
 import { formIssues } from "../model/shared/schedule-draft"
 import { appRequestsLayer } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import { confirmUnsavedEdits, reportBreadcrumbs } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { FormActionBar, FormCard, FormScrollArea, ManagersOnlyPage } from "../../../kit/FormSection"
 import { SupportedTimeZones } from "../../../queries/alerts"
@@ -30,6 +30,7 @@ import {
 	editingIdOf,
 	ENTRY_MODEL,
 	formOf,
+	isDirty,
 	isReady,
 	isSessionLoaded,
 	overridesStateOf,
@@ -57,8 +58,12 @@ const backHref = (editingId: ReturnType<typeof editingIdOf>) =>
 export const scheduleFormImpl: Parameters<typeof ScheduleFormDef.make>[0] = {
 	init: ($) => $.set(ENTRY_MODEL).run(ReadScheduleClock.make({})),
 	update: scheduleFormUpdate,
-	subscriptions: () => [
+	subscriptions: ($) => [
 		reportBreadcrumbs(SCHEDULE_FORM_BREADCRUMBS),
+		confirmUnsavedEdits(
+			!$.model.isSaving && isDirty($),
+			"This schedule has changes you have not saved. Leave without saving them?",
+		),
 		Subscription.make("schedule-form-clock", true, () =>
 			Stream.tick(CLOCK_TICK).pipe(
 				Stream.drop(1),

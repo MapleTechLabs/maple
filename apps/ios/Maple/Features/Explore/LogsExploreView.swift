@@ -37,6 +37,8 @@ enum LogLevelFilter: Int, CaseIterable, Identifiable {
 
 struct LogsSnapshot: Sendable {
 	var logs: [LogRecord]
+	/// The window holds older logs than the ones read.
+	var hasMore: Bool
 	/// Nil when the volume read failed; the list still shows.
 	var volume: LogsVolumeBands?
 }
@@ -60,7 +62,10 @@ final class LogsExploreModel {
 			// web Logs page's severity-grouped timeseries.
 			async let logs = self.api.searchLogs(search, limit: 100, cursor: nil)
 			async let volume = self.api.logVolumeBySeverity(search, targetPoints: 40)
-			return LogsSnapshot(logs: try await logs.items, volume: (try? await volume).map(LogsVolumeBands.init))
+			let page = try await logs
+			return LogsSnapshot(
+				logs: page.items, hasMore: page.hasMore, volume: (try? await volume).map(LogsVolumeBands.init)
+			)
 		}
 	}
 
@@ -126,6 +131,13 @@ struct LogsExploreView: View {
 						ForEach(snapshot.logs) { log in
 							LogsListRow(log: log)
 							Hairline()
+						}
+						if snapshot.hasMore {
+							Text("The latest \(snapshot.logs.count) logs. Narrow the filters to see older ones.")
+								.font(Typo.small)
+								.foregroundStyle(Token.mutedForeground)
+								.frame(maxWidth: .infinity, alignment: .leading)
+								.padding(16)
 						}
 					}
 				}

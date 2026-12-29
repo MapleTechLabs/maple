@@ -176,8 +176,9 @@ export const deployWindows = Effect.fn("McpTool.deployWindows")(function* (
 const HALF_WINDOW_MS = Num.multiply(Num.multiply(30, 60), 1000)
 
 /**
- * Two periods to compare: the half hours either side of `around_time`, or the current period
- * (default the last hour) and the previous one (default the same length just before it).
+ * Two periods to compare: up to a half hour either side of `around_time`, or the current period
+ * (default the last hour) and the previous one (default the same length just before it). Neither
+ * runs past now: minutes that have not happened yet would divide away the current rate.
  */
 export const resolveComparisonWindows = (params: {
 	readonly around_time?: WarehouseDateTime | undefined
@@ -187,18 +188,26 @@ export const resolveComparisonWindows = (params: {
 	readonly previous_end?: WarehouseDateTime | undefined
 }): Effect.Effect<{ readonly previous: Period; readonly current: Period }, McpInvalidInputError> =>
 	Effect.gen(function* () {
+		const now = yield* Clock.currentTimeMillis
 		if (params.around_time !== undefined) {
 			const center = parseWarehouseDateTime(params.around_time)
+			// Whole seconds, as the bounds are written, so both periods are the same length.
+			const elapsed = Num.multiply(Math.floor(Num.divideUnsafe(Num.subtract(now, center), 1000)), 1000)
+			const width = Num.ReducerMin.combine(HALF_WINDOW_MS, elapsed)
+			if (width < MIN_AFTER_MS) {
+				return yield* new McpInvalidInputError({
+					message: `around_time (${params.around_time}) needs at least a minute after it to compare; it is now ${warehouseDateTime(now)} UTC.`,
+					parameter: "around_time",
+				})
+			}
 			return {
-				previous: {
-					st: warehouseDateTime(Num.subtract(center, HALF_WINDOW_MS)),
-					et: params.around_time,
-				},
-				current: { st: params.around_time, et: warehouseDateTime(Num.sum(center, HALF_WINDOW_MS)) },
+				previous: { st: warehouseDateTime(Num.subtract(center, width)), et: params.around_time },
+				current: { st: params.around_time, et: warehouseDateTime(Num.sum(center, width)) },
 			}
 		}
-		const now = yield* Clock.currentTimeMillis
-		const ce = params.current_end ?? warehouseDateTime(now)
+		const untilNow = (end: WarehouseDateTime) =>
+			parseWarehouseDateTime(end) < now ? end : warehouseDateTime(now)
+		const ce = params.current_end === undefined ? warehouseDateTime(now) : untilNow(params.current_end)
 		const cs =
 			params.current_start ?? warehouseDateTime(Num.subtract(parseWarehouseDateTime(ce), HOUR_MS))
 		if (parseWarehouseDateTime(cs) > parseWarehouseDateTime(ce)) {
@@ -207,7 +216,7 @@ export const resolveComparisonWindows = (params: {
 				parameter: "current_start",
 			})
 		}
-		const pe = params.previous_end ?? cs
+		const pe = params.previous_end === undefined ? cs : untilNow(params.previous_end)
 		const ps =
 			params.previous_start ??
 			warehouseDateTime(

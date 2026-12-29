@@ -37,6 +37,22 @@ export const customDomainDraftIssue = (c: Pick<Ctx, "model">): string | null =>
 		? null
 		: customDomainIssue(normalizeCustomDomain(c.model.customDomainDraft))
 
+/** A typed hostname that is not the saved one, and no save is sending. */
+export const isCustomDomainDirty = (c: Ctx): boolean =>
+	c.model.customDomainDraft !== null &&
+	c.model.customDomainAction !== "set" &&
+	normalizeCustomDomain(c.model.customDomainDraft) !==
+		Option.getOrElse(
+			Option.flatMap(customDomainOf(c), (domain) => Option.fromNullishOr(domain.hostname)),
+			() => "",
+		)
+
+/** The JSON draft's text differs from the document it was opened on, and no apply is sending it. */
+export const isJsonDirty = (c: Pick<Ctx, "model">): boolean =>
+	c.model.jsonEdit !== null &&
+	!c.model.isApplyingJson &&
+	c.model.jsonEdit.draft !== formatConfig(c.model.jsonEdit.base)
+
 export const changeCustomDomain = (c: Ctx, value: string): Out =>
 	out({ ...c.model, customDomainDraft: value, customDomainFailure: null })
 

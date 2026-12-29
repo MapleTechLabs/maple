@@ -36,6 +36,15 @@ export const reportBlocking = (isBlocking: boolean) =>
 		reportOnce({ _tag: "Blocking", isBlocking: blocking }),
 	)
 
+/**
+ * The same guard for a page with no dialog of its own: while `isDirty` the root asks "Unsaved
+ * changes" with `prompt`, and leaves or stays.
+ */
+export const confirmUnsavedEdits = (isDirty: boolean, prompt: string) =>
+	Subscription.make("blocking", isDirty, (isBlocking) =>
+		reportOnce({ _tag: "Blocking", isBlocking, leavePrompt: prompt }),
+	)
+
 /** Where the page's data comes from, for the top bar's source link; `null` until the page knows. */
 export const reportSource = (source: PageSourceRef | null) =>
 	Subscription.make(

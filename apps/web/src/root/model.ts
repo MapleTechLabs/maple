@@ -51,6 +51,8 @@ export const OpenPage = Schema.Struct({
 	route: AppRoute,
 	breadcrumbs: Schema.Array(Breadcrumb),
 	isBlocking: Schema.Boolean,
+	/** What the root asks before leaving while it blocks; `null` when the page asks itself. */
+	leavePrompt: Schema.NullOr(Schema.String),
 	source: Schema.NullOr(SourceRef),
 	/** Its top bar actions' props as JSON; `null` until it reports them. */
 	topbar: Schema.NullOr(Schema.String),
@@ -99,6 +101,8 @@ export const RootModel = Schema.Struct({
 	isShortcutsOpen: Schema.Boolean,
 	isConnectOpen: Schema.Boolean,
 	isSupportChannelOpen: Schema.Boolean,
+	/** Where a link, Back or Forward (popped) would go while the root asks about unsaved edits. */
+	heldUrl: Schema.NullOr(Schema.Struct({ href: Schema.String, isPopped: Schema.Boolean })),
 	/** Links under the pointer or focus, waiting out the preload delay. */
 	preload: PreloadState,
 })
@@ -138,6 +142,9 @@ export const RootMessage = UiSchema.TaggedEnum({
 	/** A palette pick that opens a page: the palette closes, then the root navigates. */
 	PickedPaletteLink: { href: Schema.String },
 	ClosedShortcuts: {},
+	/** "Unsaved changes": stay on the page, or leave for the held URL. */
+	StayedOnPage: {},
+	ConfirmedLeavePage: {},
 	ChangedConnectOpen: { isOpen: Schema.Boolean },
 	ClosedSupportChannel: {},
 	/** The Undo's write: `error` is why the widgets could not be put back. */

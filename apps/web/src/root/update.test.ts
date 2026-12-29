@@ -52,6 +52,7 @@ const base: RootModel = {
 	isShortcutsOpen: false,
 	isConnectOpen: false,
 	isSupportChannelOpen: false,
+	heldUrl: null,
 	preload: initPreload(),
 }
 
@@ -193,6 +194,45 @@ test("native root: page reports", () => {
 		)
 		expect.soft(left.model.page?.isBlocking).toBe(false)
 		expect.soft(namesOf(left.commands)).toContain("NavigateInternal")
+	}
+	{
+		// a page that gave the root its words: the root asks, stays, or leaves for the held URL
+		const link = RootMessage.ClickedInternalLink({ href: "/logs" })
+		const prompting = update(
+			entered(),
+			RootMessage.PageReported({
+				islandKey: ISLAND,
+				report: { _tag: "Blocking", isBlocking: true, leavePrompt: "Leave?" },
+			}),
+			entries,
+		).model
+		const asked = update(prompting, link, entries)
+		expect.soft(asked.model.heldUrl?.href).toBe("/logs")
+		expect.soft(namesOf(asked.commands)).toEqual([])
+		const back = update(prompting, RootMessage.PoppedUrl({ href: "http://app.test/logs" }), entries)
+		expect.soft(back.model.heldUrl?.href).toBe("http://app.test/logs")
+		expect.soft(namesOf(back.commands)).toEqual(["RestoreUrl"])
+		// Leaving after Back goes back; a push would put the form behind the page it leads to.
+		const popped = update(back.model, RootMessage.ConfirmedLeavePage(), entries)
+		expect.soft(popped.model.page?.isBlocking).toBe(false)
+		expect.soft(namesOf(popped.commands)).toEqual(["ResumePop"])
+		const stayed = update(asked.model, RootMessage.StayedOnPage(), entries).model
+		expect.soft(stayed.heldUrl).toBeNull()
+		const late = update(stayed, RootMessage.ConfirmedLeavePage(), entries)
+		expect.soft(late.model.page?.isBlocking).toBe(true)
+		expect.soft(update(stayed, link, entries).model.heldUrl?.href).toBe("/logs")
+		const left = update(asked.model, RootMessage.ConfirmedLeavePage(), entries)
+		expect.soft(left.model.heldUrl).toBeNull()
+		expect.soft(left.model.page?.isBlocking).toBe(false)
+		expect.soft(namesOf(left.commands)).toContain("NavigateInternal")
+		// Its own URL with another query keeps the page, so nothing is lost and nothing is asked.
+		const within = update(
+			prompting,
+			RootMessage.ClickedInternalLink({ href: "/recommendations/drop-debug-logs?tab=logs" }),
+			entries,
+		)
+		expect.soft(within.model.heldUrl).toBeNull()
+		expect.soft(namesOf(within.commands)).toContain("NavigateInternal")
 	}
 	{
 		// a navigation request carries its toast and pushes the URL

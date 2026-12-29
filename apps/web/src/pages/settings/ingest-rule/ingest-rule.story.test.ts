@@ -261,3 +261,23 @@ describe("ingest rule editor", () => {
 		).resolves.toBeUndefined()
 	})
 })
+
+it("leaving asks only while the rule differs from the one it opened with", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story(fresh("drop-debug-logs"))
+				expect(s.subscriptions).toContain("blocking:false")
+				edit(s, Msg.ChangedText({ part: "name", value: "Drop noise" }))
+				expect(s.subscriptions).toContain("blocking:true")
+				edit(s, Msg.ChangedText({ part: "name", value: "Drop debug logs" }))
+				expect(s.subscriptions).toContain("blocking:false")
+				// A condition added and removed again leaves only the next row's id behind.
+				const id = TEMPLATES["drop-debug-logs"].draft.nextConditionId
+				edit(s, Msg.AddedCondition())
+				expect(s.subscriptions).toContain("blocking:true")
+				edit(s, Msg.RemovedCondition({ id }))
+				expect(s.subscriptions).toContain("blocking:false")
+			}),
+		),
+	).resolves.toBeUndefined())
