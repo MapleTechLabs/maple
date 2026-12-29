@@ -126,11 +126,9 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 						),
 				})
 
-			// Retention read horizons narrow what rows the warehouse returns, so every
-			// query-engine cache must partition on them alongside the data scope and pin
-			// the resolved horizon onto the miss computation so a mid-miss policy change
-			// cannot store rows read under a newer horizon under the older horizon's key.
-			// The database is pinned for the same reason.
+			// A retention horizon narrows what the warehouse returns, so every cache key carries it with the
+			// data scope. It and the database are pinned onto the miss: a change halfway cannot store
+			// rows read under the new one at the old key.
 			const resolveCacheScope = (tenant: TenantContext): Effect.Effect<ResolvedCacheScope> =>
 				Effect.gen(function* () {
 					const destination = yield* resolveDestination(tenant)
