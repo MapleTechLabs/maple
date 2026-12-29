@@ -20,6 +20,8 @@ interface ProbeEvent {
 	readonly attributes: Record<string, unknown>
 }
 interface Report {
+	readonly service: string
+	readonly environment: string
 	readonly instance: string
 	readonly revision: number
 	readonly targets: ReadonlyArray<{ target: string; parameters: string[]; bound: boolean }>
@@ -27,6 +29,10 @@ interface Report {
 const isReport = (value: unknown): value is Report =>
 	typeof value === "object" &&
 	value !== null &&
+	"service" in value &&
+	value.service === SERVICE &&
+	"environment" in value &&
+	value.environment === ENVIRONMENT &&
 	"instance" in value &&
 	typeof value.instance === "string" &&
 	"revision" in value &&
@@ -74,6 +80,7 @@ const active = (revision: number, fields = {}, scope = {}) =>
 /** One fake Maple and one run of the SDK's program. */
 async function start(command: readonly string[], options: { host?: string; key?: string } = {}) {
 	const seen = {
+		requests: 0,
 		polls: 0,
 		urls: new Set<string>(),
 		keys: new Set<unknown>(),
@@ -84,6 +91,7 @@ async function start(command: readonly string[], options: { host?: string; key?:
 	let answer: Answer = idle(0)
 	let reportStatus = 200
 	const server = createServer((request, response) => {
+		seen.requests++
 		seen.keys.add(request.headers.authorization)
 		if (request.method === "POST") {
 			let body = ""
@@ -241,7 +249,9 @@ const cases = {
 		assert.equal((await run.call()).length, 0)
 	},
 	async "expires without hearing from Maple"(run: Run) {
-		await run.activate(active(1, { expires_at_ms: Date.now() + 1500 }))
+		// Registered first, so a slow start does not use up the short lifetime.
+		await run.call()
+		await run.serve(active(1, { expires_at_ms: Date.now() + 1500 }))
 		assert.equal((await run.call()).length, 1)
 		await run.serve(fails(503))
 		await sleep(1500)
@@ -390,14 +400,14 @@ const against = (options: Parameters<typeof start>[1], test: (run: Run) => Promi
 	} finally {
 		await run.close()
 		// Last, so it also explains a case that timed out waiting for a report.
-		assert.deepEqual(run.seen.malformed, [], "The SDK sent something that is not a report")
+		assert.deepEqual(run.seen.malformed, [], "The SDK sent something that is not a report for its scope")
 	}
 }
 
 const silent = async (run: Run) => {
 	await run.call()
 	await sleep(500)
-	assert.equal(run.seen.polls, 0, "The SDK sent a request")
+	assert.equal(run.seen.requests, 0, "The SDK sent a request")
 }
 const all: Array<[string, () => Promise<void>]> = Object.entries(cases).map(([name, test]) => [
 	name,

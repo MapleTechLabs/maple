@@ -151,7 +151,7 @@ Content-Type: application/json
 [`sensitive-names.json`](./sensitive-names.json) holds the shared lists. Refuse a name if any of these is true:
 
 1. Lowercased and without `_` and `$`, it contains an entry of `contains`, or equals an entry of `words`.
-2. One of its words equals an entry of `words`, or starts or ends with an entry of `wordAffixes`. Words are split at `_`, `$`, digits, between a lowercase and an uppercase letter, and before the last capital of an acronym (`OTPCode` is `OTP` and `Code`).
+2. One of its words equals an entry of `words`, or starts or ends with an entry of `wordAffixes`. Words are split at `_`, `$`, digits, between a lowercase and an uppercase letter, and before the last capital of an acronym (`OTPCode` is `OTP` and `Code`). Two of these can share a letter: `userAPin` is `user`, `A` and `Pin`.
 
 `examples` in the same file are test cases. Maple's API applies the same rule when a probe is created. A name cannot prove that a value is safe, so this catches accidents and nothing more.
 

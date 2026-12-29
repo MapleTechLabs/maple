@@ -63,9 +63,10 @@ export function sensitiveParameter(name: string) {
 	const compact = name.replace(/[_$]/g, "").toLowerCase()
 	if (contains.some((part) => compact.includes(part))) return true
 	// Split "customerDob", "OTPCode" and "customer_dob", so the end of "class" and the start of
-	// "Number" cannot form "ssn".
+	// "Number" cannot form "ssn". Two passes: in "userAPin" the two boundaries share a letter.
 	const parts = name
-		.replace(/([a-z])([A-Z])|([A-Z])([A-Z][a-z])/g, "$1$3_$2$4")
+		.replace(/([a-z])([A-Z])/g, "$1_$2")
+		.replace(/([A-Z])([A-Z][a-z])/g, "$1_$2")
 		.toLowerCase()
 		.split(/[_$0-9]+/)
 	return (

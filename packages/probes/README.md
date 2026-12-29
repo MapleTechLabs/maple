@@ -60,7 +60,7 @@ Provide `probesLayer({ apiKey, service, environment })` once at the root. `probe
 
 ### Other languages
 
-The API does not depend on JavaScript. [protocol/README.md](./protocol/README.md) describes everything an SDK has to do, and `conformance/run.ts` checks one in any language. Python and Go are planned.
+The API does not depend on JavaScript. [The protocol](https://github.com/MapleTechLabs/maple/blob/main/packages/probes/protocol/README.md) describes everything an SDK has to do, and the [conformance suite](https://github.com/MapleTechLabs/maple/blob/main/packages/probes/conformance/run.ts) checks one in any language. Python and Go are planned.
 
 ## Without changing the code
 

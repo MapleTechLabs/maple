@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, pipe, String as Str } from "effect"
 
 // The lists in packages/probes/protocol/sensitive-names.json, which every probes SDK applies too.
 // Checked here as well, so an SDK that misses a name cannot be asked for it.
@@ -62,9 +62,13 @@ export const wordAffixes = ["ssn"]
 /** Whether a probe parameter is named like a credential or personal data. */
 export const isSensitiveProbeParameter = (name: string): boolean => {
 	const compact = Str.toLowerCase(Str.replace(/[_$]/g, "")(name))
-	const parts = Str.split(
-		Str.toLowerCase(Str.replace(/([a-z])([A-Z])|([A-Z])([A-Z][a-z])/g, "$1$3_$2$4")(name)),
-		/[_$0-9]+/,
+	// Two passes: in "userAPin" the two boundaries share a letter.
+	const parts = pipe(
+		name,
+		Str.replace(/([a-z])([A-Z])/g, "$1_$2"),
+		Str.replace(/([A-Z])([A-Z][a-z])/g, "$1_$2"),
+		Str.toLowerCase,
+		Str.split(/[_$0-9]+/),
 	)
 	return (
 		Arr.some(contains, (part) => Str.includes(part)(compact)) ||
