@@ -16,13 +16,17 @@ export const AlertIncidentLabels = Schema.Struct({
 })
 export type AlertIncidentLabels = typeof AlertIncidentLabels.Type
 
-/** `silenced`: written while an alert silence matched, never sent. */
+/**
+ * `silenced`: written while an alert silence matched, never sent. `skipped`: the destination was
+ * asked and deliberately sent nothing (a switch is off, or it does not take that event).
+ */
 export const AlertDeliveryStatus = Schema.Literals([
 	"queued",
 	"processing",
 	"success",
 	"failed",
 	"silenced",
+	"skipped",
 ]).annotate({
 	identifier: "@maple/AlertDeliveryStatus",
 	title: "Alert Delivery Status",

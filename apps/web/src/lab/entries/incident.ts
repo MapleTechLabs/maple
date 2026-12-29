@@ -18,6 +18,7 @@ const ITEMS = [
 	"resolve-dialog",
 	"resolved",
 	"held",
+	"delivery-skipped",
 	"analyst",
 	"silence-dialog",
 	"silenced",

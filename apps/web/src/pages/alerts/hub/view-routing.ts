@@ -1,3 +1,4 @@
+import { latestDelivery } from "@maple/web-data/alerts/rule-status"
 import { GatedMenuEntries, GatedSwitch } from "../../../kit/GatedControl"
 import { PageDocsLink } from "../../../kit/SignalEmptyState"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
@@ -161,11 +162,12 @@ const destinationsSection = (h: H, model: Model, inputs: RoutingInputs) => {
 const healthTone = (
 	destination: AlertDestinationDocument,
 	recent: ReadonlyArray<AlertDeliveryEventDocument>,
+	latest: AlertDeliveryEventDocument | null,
 ): Tone => {
 	if (!destination.enabled) return destination.disabledAt != null ? "crit" : "neutral"
 	if (recent[0]?.status === "failed") return "crit"
 	if (Arr.some(recent, (event) => event.status === "failed")) return "warn"
-	return recent.length > 0 ? "ok" : "neutral"
+	return latest === null || latest.status === "skipped" || latest.status === "silenced" ? "neutral" : "ok"
 }
 
 /** The strip and the last delivery; neither says "none" or "never" before the log is read. */
@@ -173,6 +175,7 @@ const deliveryHealth = (
 	h: H,
 	model: Model,
 	inputs: RoutingInputs,
+	events: ReadonlyArray<AlertDeliveryEventDocument>,
 	recent: ReadonlyArray<AlertDeliveryEventDocument>,
 ) => {
 	const log = model.routingDeliveries
@@ -191,7 +194,7 @@ const deliveryHealth = (
 	return {
 		strip: deliveryStrip(h, recent, failed, isCut),
 		last: Option.match(
-			Arr.findFirst(recent, (event) => event.status === "success"),
+			Arr.findFirst(events, (event) => event.status === "success"),
 			{
 				onNone: () => (isCut ? EMPTY_VALUE : "never"),
 				onSome: (event) =>
@@ -213,11 +216,12 @@ export const destinationRow = (
 	inputs: RoutingInputs,
 	destination: AlertDestinationDocument,
 ) => {
-	const recent = Arr.take(
-		Arr.filter(listOf(model.routingDeliveries), (event) => event.destinationId === destination.id),
-		HEALTH_WINDOW,
+	const events = Arr.filter(
+		listOf(model.routingDeliveries),
+		(event) => event.destinationId === destination.id,
 	)
-	const health = deliveryHealth(h, model, inputs, recent)
+	const recent = Arr.take(events, HEALTH_WINDOW)
+	const health = deliveryHealth(h, model, inputs, events, recent)
 	const provider = destinationProvider(destination.type, destination.chatConnector ?? undefined)
 	const problem =
 		!destination.enabled && destination.disabledReason
@@ -246,7 +250,10 @@ export const destinationRow = (
 					shrink: true,
 					className: cn(!destination.enabled && "opacity-60"),
 				}).children(
-					StatusDot(h, { tone: healthTone(destination, recent), size: "lg" }),
+					StatusDot(h, {
+						tone: healthTone(destination, recent, latestDelivery(events)),
+						size: "lg",
+					}),
 					ProviderLogo(h, {
 						type: destination.type,
 						chatConnector: destination.chatConnector ?? undefined,

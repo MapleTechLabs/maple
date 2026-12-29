@@ -588,14 +588,9 @@ describe("AlertsService send ledger", () => {
 					)
 					await executeSql(
 						testDb,
-						`update alert_delivery_events set status = 'success', attempted_at = to_timestamp($2::float8 / 1000),
-						 updated_at = to_timestamp($3::float8 / 1000), provider_message = $4 where id = $1`,
-						[
-							DELIVERY_ID,
-							NOW - 60_000,
-							NOW - 45_000,
-							skipped ? "Skipped: Opening issues is off in the Linear settings" : null,
-						],
+						`update alert_delivery_events set status = $4, attempted_at = to_timestamp($2::float8 / 1000),
+						 updated_at = to_timestamp($3::float8 / 1000) where id = $1`,
+						[DELIVERY_ID, NOW - 60_000, NOW - 45_000, skipped ? "skipped" : "success"],
 					)
 				})
 				if (resolveIfLate !== null)

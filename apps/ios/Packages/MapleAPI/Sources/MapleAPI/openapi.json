@@ -190,6 +190,10 @@
           "delivery_key": {
             "type": "string"
           },
+          "delivery_status": {
+            "description": "Exact delivery status. Usually equal to `status`; `skipped` means the destination chose to send nothing, which `status` reports as `success`. More values may be added.",
+            "type": "string"
+          },
           "destination_id": {
             "$ref": "#/components/schemas/_maple_AlertDestinationId"
           },

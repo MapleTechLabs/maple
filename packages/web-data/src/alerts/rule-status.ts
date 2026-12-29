@@ -19,6 +19,20 @@ export interface RuleAttention {
 	readonly slowedDown: boolean
 }
 
+/**
+ * The newest delivery (of a newest-first list) that says whether pages arrive. A skipped page
+ * does; a skipped reminder or all-clear does not, since a destination can take pages without them.
+ */
+export const latestDelivery = (
+	events: ReadonlyArray<AlertDeliveryEventDocument>,
+): AlertDeliveryEventDocument | null =>
+	Option.getOrNull(
+		Option.orElse(
+			Arr.findFirst(events, (event) => event.status !== "skipped" || event.eventType === "trigger"),
+			() => Arr.head(events),
+		),
+	)
+
 export interface DerivedRuleStatus {
 	readonly status: RuleStatus
 	readonly attention: RuleAttention
@@ -133,11 +147,10 @@ export function deriveRuleStatus(input: {
 }): DerivedRuleStatus {
 	const { rule, states, openIncidents, deliveryEvents, now } = input
 
-	const latestDelivery = deliveryEvents[0] ?? null
 	const attention: RuleAttention = {
 		// A destination or an escalation chain on any tier routes the rule.
 		noDestinations: rule.enabled && input.isFlowRouted !== true && !isRuleRouted(rule),
-		recentDeliveryFailure: latestDelivery?.status === "failed",
+		recentDeliveryFailure: latestDelivery(deliveryEvents)?.status === "failed",
 		slowedDown: rule.enabled && rule.slowedIntervalMinutes !== null,
 	}
 

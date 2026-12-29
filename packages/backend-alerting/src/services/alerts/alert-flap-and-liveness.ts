@@ -15,7 +15,6 @@ import {
 	type AlertIncidentRow,
 } from "@maple/db/tables"
 import type { makeDbExecute } from "@maple/backend-platform/db-execute"
-import { SKIPPED_POST_PREFIX } from "@maple/backend-notifications/alert-delivery-rows"
 import { Array as Arr, Effect, Number as Num, String as Str } from "effect"
 import type { AlertRuleClaimsApi } from "./alert-rule-claims"
 import type { NormalizedRule, StoredAlertRuleRow } from "./AlertRuleModel"
@@ -121,12 +120,11 @@ export const applyFlapSuppression = Effect.fnUntraced(function* (input: {
 							]),
 					),
 				)
-	// A chat post skipped because the workspace has notifications off is stored as a
-	// success with nothing posted: nobody heard that one either.
+	// Only `success` was heard. Rows from before `skipped` existed say so in the message instead;
+	// that check goes once they are backfilled.
 	const isUnheard = !Arr.some(
 		priorPages,
-		(page) =>
-			page.status === "success" && !Str.startsWith(SKIPPED_POST_PREFIX)(page.providerMessage ?? ""),
+		(page) => page.status === "success" && !Str.startsWith("Skipped:")(page.providerMessage ?? ""),
 	)
 	// A chain that pages people leaves no delivery row: its pages are read too.
 	const priorPeoplePaged =

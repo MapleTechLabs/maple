@@ -36,7 +36,8 @@ import * as AlertingMetrics from "@maple/backend-platform/observability/Alerting
 import type { DatabaseApi } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { summarizeCause } from "@maple/backend-platform/describe-cause"
-import { queuedDeliveryEventRow, SKIPPED_POST_PREFIX } from "@maple/backend-notifications/alert-delivery-rows"
+import { queuedDeliveryEventRow } from "@maple/backend-notifications/alert-delivery-rows"
+import { deliveredStatus, type DispatchResult } from "@maple/backend-notifications/delivery/context"
 import {
 	clearDestinationFailureStreakRow,
 	recordTerminalDestinationFailureRow,
@@ -368,15 +369,11 @@ export const makeAlertDeliveryWorker = (options: {
 		const finishLanded = Effect.fnUntraced(function* (
 			row: AlertDeliveryEventRow,
 			destinationType: AlertDestinationRow["type"] | undefined,
-			result: {
-				readonly providerMessage: string
-				readonly providerReference: string | null
-				readonly responseCode: number | null
-			},
+			result: DispatchResult,
 			at: { readonly attemptedAt: number; readonly landedAt: number; readonly resolveIfLate: boolean },
 		) {
 			// The page landed whatever happens to its claim or its own row, so this runs first.
-			if (at.resolveIfLate && !Str.startsWith(SKIPPED_POST_PREFIX)(result.providerMessage)) {
+			if (at.resolveIfLate && result.skipped !== true) {
 				yield* latePages.resolveLatePage(row, at.landedAt).pipe(
 					Effect.retry({ times: 2 }),
 					isolate("A page that landed after its incident resolved could not be resolved", {
@@ -390,6 +387,7 @@ export const makeAlertDeliveryWorker = (options: {
 				providerReference: result.providerReference,
 				responseCode: result.responseCode,
 				errorMessage: null,
+				status: deliveredStatus(result),
 			})
 			if (!held) return false
 
@@ -526,7 +524,7 @@ export const makeAlertDeliveryWorker = (options: {
 					)).length === 0)
 			if (isStaleAcknowledgement) {
 				yield* leases.finalizeClaimedDelivery(row.id, claimTime, {
-					status: "success",
+					status: "skipped",
 					attemptedAt: claimTime,
 					providerMessage: "Skipped: the incident is no longer acknowledged",
 					providerReference: null,
@@ -542,9 +540,9 @@ export const makeAlertDeliveryWorker = (options: {
 				(yield* latePages.resolveClosesNewerPage(row, incidentRow))
 			) {
 				yield* leases.finalizeClaimedDelivery(row.id, claimTime, {
-					status: "success",
+					status: "skipped",
 					attemptedAt: claimTime,
-					providerMessage: `${SKIPPED_POST_PREFIX} a newer incident holds this alert at the provider`,
+					providerMessage: "Skipped: a newer incident holds this alert at the provider",
 					providerReference: null,
 					responseCode: null,
 					errorMessage: null,
@@ -642,16 +640,22 @@ export const makeAlertDeliveryWorker = (options: {
 			// First, in its own write: the success write below can stall past the lease.
 			// A late ticket was already filed as resolved; any other page needs its all-clear.
 			const resolveIfLate = staleReason === undefined
-			yield* sendLedger.recordSent(
-				ledgerTarget,
-				{ attemptedAt: claimTime, sentAt: deliveryEnd, resolveIfLate },
-				result,
+			// A skip sent nothing a reclaim could repeat: it asks the destination again.
+			if (result.skipped !== true)
+				yield* sendLedger.recordSent(
+					ledgerTarget,
+					{ attemptedAt: claimTime, sentAt: deliveryEnd, resolveIfLate },
+					result,
+				)
+			yield* Effect.annotateCurrentSpan(
+				"maple.delivery.outcome",
+				result.skipped === true ? "skipped" : "delivered",
 			)
 			yield* Metric.update(
 				AlertingMetrics.deliveryAttemptDurationMs,
 				Num.subtract(deliveryEnd, deliveryStart),
 			)
-			yield* Metric.update(AlertingMetrics.deliveriesSucceededTotal, 1)
+			if (result.skipped !== true) yield* Metric.update(AlertingMetrics.deliveriesSucceededTotal, 1)
 
 			const held = yield* finishLanded(row, destinationRow.type, result, {
 				attemptedAt: claimTime,

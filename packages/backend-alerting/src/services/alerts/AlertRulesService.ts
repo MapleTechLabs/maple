@@ -106,7 +106,7 @@ export const deleteRuleRows = (db: MapleDb, orgId: OrgId, ruleId: AlertRuleId) =
 			PG.deleteFrom(AlertDeliveryEvents).where(($) => [
 				$.orgId.eq(orgId),
 				$.ruleId.eq(ruleId),
-				PG.or($.eventType.neq("resolve"), $.status.in_("success", "failed", "silenced")),
+				PG.or($.eventType.neq("resolve"), $.status.in_("success", "failed", "silenced", "skipped")),
 			]),
 		)
 		// A kept all-clear that never left has its links moved to the alerts list, as the rebuilt

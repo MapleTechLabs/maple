@@ -9,7 +9,6 @@ import {
 } from "@maple/domain/http"
 import type { AlertDeliveryEventRow, AlertDestinationRow, AlertIncidentRow } from "@maple/db/tables"
 import * as AlertingMetrics from "@maple/backend-platform/observability/AlertingMetrics"
-import { SKIPPED_POST_PREFIX } from "@maple/backend-notifications/alert-delivery-rows"
 import type { AlertDestinationDeliveryApi } from "@maple/backend-notifications/AlertDestinationDelivery"
 import type { ChatAlertPosterApi } from "@maple/backend-notifications/ChatAlertPoster"
 import {
@@ -17,6 +16,7 @@ import {
 	CHAT_DIGEST_THRESHOLD,
 	type ChatDigestItem,
 } from "@maple/backend-notifications/delivery/chat-digest"
+import { deliveredStatus, type DispatchResult } from "@maple/backend-notifications/delivery/context"
 import { ledgerResult, type makeDeliverySendLedger } from "@maple/backend-notifications/delivery/send-ledger"
 import { Array as Arr, Cause, Effect, Metric, Number as Num, Option, Predicate, Record, Ref } from "effect"
 import { DELIVERY_LEASE_TTL_MS, type DeliveryLeaseOps } from "./alert-delivery-leases"
@@ -220,15 +220,11 @@ export const makeDeliveryDigestOps = (deps: DeliveryDigestDeps) => {
 		destinationRow: AlertDestinationRow,
 		claimed: Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow>,
 		claimTime: number,
-		result: {
-			readonly providerMessage: string
-			readonly providerReference: string | null
-			readonly posted: boolean
-		},
+		result: DispatchResult,
 	) {
 		const landedAt = yield* now
 		// First, in its own write, as for a single delivery. A skipped post reached nobody.
-		if (result.posted)
+		if (result.skipped !== true)
 			yield* sendLedger.recordSent(
 				{
 					orgId: destinationRow.orgId,
@@ -237,16 +233,12 @@ export const makeDeliveryDigestOps = (deps: DeliveryDigestDeps) => {
 				},
 				// A digest's stale pages are failed, not sent: every sent row needs its all-clear.
 				{ attemptedAt: claimTime, sentAt: landedAt, resolveIfLate: true },
-				{
-					providerMessage: result.providerMessage,
-					providerReference: result.providerReference,
-					responseCode: null,
-				},
+				result,
 			)
-		yield* Metric.update(AlertingMetrics.deliveriesSucceededTotal, claimed.length)
 		// Before any row is finalized, so a failed write cannot strand a later row's all-clear.
 		// A digest the workspace skipped reached nobody and needs none.
-		if (result.posted) {
+		if (result.skipped !== true) {
+			yield* Metric.update(AlertingMetrics.deliveriesSucceededTotal, claimed.length)
 			// Only a page whose incident left open can need one. A failed read tries every row.
 			const late = yield* latePages.lateResolveCandidates(claimed).pipe(
 				Effect.retry({ times: 2 }),
@@ -276,6 +268,7 @@ export const makeDeliveryDigestOps = (deps: DeliveryDigestDeps) => {
 			providerReference: result.providerReference,
 			responseCode: null,
 			errorMessage: null,
+			status: deliveredStatus(result),
 		})
 		yield* leases
 			.recordIncidentDeliveries(
@@ -290,7 +283,7 @@ export const makeDeliveryDigestOps = (deps: DeliveryDigestDeps) => {
 		yield* clearDestinationFailureStreak(destinationRow.id, claimTime)
 	})
 
-	/** The chat post of a digest; a skipped workspace is a success that reached nobody. */
+	/** The chat post of a digest; a workspace with notifications off skips it. */
 	const sendChatDigest = (
 		destinationRow: AlertDestinationRow,
 		sendable: Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow>,
@@ -311,14 +304,16 @@ export const makeDeliveryDigestOps = (deps: DeliveryDigestDeps) => {
 				channelId: config.channelId,
 				blocks: buildChatDigestBlocks(items, composeLinkUrl(null), claimTime),
 			})
-			return {
+			const result: DispatchResult = {
 				providerMessage:
 					posted.messageId === null
-						? `${SKIPPED_POST_PREFIX} alert notifications are off for this ${posted.connectorName} workspace`
+						? `Skipped: alert notifications are off for this ${posted.connectorName} workspace`
 						: `Delivered to ${posted.connectorName} #${config.channelName} in a digest of ${sendable.length}`,
 				providerReference: posted.messageId,
-				posted: posted.messageId !== null,
+				responseCode: null,
+				...(posted.messageId === null ? { skipped: true as const } : undefined),
 			}
+			return result
 		})
 
 	/**
@@ -350,11 +345,12 @@ export const makeDeliveryDigestOps = (deps: DeliveryDigestDeps) => {
 				items,
 				leases.withinDeliveryLease(leaseUntil, leaseStopped),
 			)
-			return {
+			const sent: DispatchResult = {
 				providerMessage: `${result.providerMessage} in a digest of ${sendable.length}`,
 				providerReference: null,
-				posted: true,
+				responseCode: null,
 			}
+			return sent
 		})
 
 	// One message for a burst to one destination; each row still finalizes on its own.

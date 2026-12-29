@@ -19,7 +19,6 @@ import type { makeDbExecute } from "@maple/backend-platform/db-execute"
 import {
 	acknowledgeDeliveryEventRow,
 	lateResolveDeliveryEventRow,
-	SKIPPED_POST_PREFIX,
 } from "@maple/backend-notifications/alert-delivery-rows"
 import type { AlertDestinationDeliveryApi } from "@maple/backend-notifications/AlertDestinationDelivery"
 import { Array as Arr, Duration, Effect, Metric, Number as Num, Option, Predicate, Ref, Result } from "effect"
@@ -183,7 +182,7 @@ export const makeLatePageOps = (options: {
 								PG.or(
 									$.status.eq("queued"),
 									PG.and($.status.eq("processing"), $.claimedAt.gte(landedAt)),
-									PG.and($.status.eq("success"), $.attemptedAt.gte(landedAt)),
+									PG.and($.status.in_("success", "skipped"), $.attemptedAt.gte(landedAt)),
 								),
 							])
 							.limit(1),
@@ -303,10 +302,6 @@ export const makeLatePageOps = (options: {
 						return [
 							$.status.eq("success"),
 							$.eventType.in_("trigger", "renotify"),
-							PG.or(
-								$.providerMessage.isNull(),
-								PG.not($.providerMessage.startsWith(SKIPPED_POST_PREFIX)),
-							),
 							$.scheduledAt.gte(windowStart),
 							$.updatedAt.gte(windowStart),
 							$.updatedAt.lte(settledBefore),

@@ -12,6 +12,9 @@ const toV2Delivery = (
 ): V2AlertDelivery => ({
 	...toSnakeKeys(doc),
 	object: "alert_delivery",
+	// Shipped iOS builds reject an unknown `status`; `delivery_status` carries the exact one.
+	status: doc.status === "skipped" ? "success" : doc.status,
+	delivery_status: doc.status,
 	scheduled_at: timestamp(doc.scheduledAt),
 	attempted_at: timestampOrNull(doc.attemptedAt),
 })

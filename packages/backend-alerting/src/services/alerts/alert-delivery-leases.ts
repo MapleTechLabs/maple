@@ -14,6 +14,9 @@ export const DELIVERY_LEASE_TTL_MS = 30_000
 /** How long before its claim ends a worker stops sending: clock skew between workers, and the abort. */
 export const DELIVERY_LEASE_STOP_MARGIN_MS = 5_000
 
+/** What a send that returned records: `skipped` when the destination chose to send nothing. */
+type LandedFields = Partial<AlertDeliveryEventRow> & { readonly status: "success" | "skipped" }
+
 type DeliveryDbExecute = ReturnType<typeof makeDbExecute<AlertPersistenceError>>
 
 export const claimableDeliveryWhere = (
@@ -105,7 +108,7 @@ export const makeDeliveryLeaseOps = (options: {
 		deliveryEventId: AlertDeliveryEventRow["id"],
 		currentTime: number,
 		fields: Partial<AlertDeliveryEventRow> & {
-			readonly status: "success" | "failed"
+			readonly status: "success" | "failed" | "skipped"
 		},
 	) =>
 		dbExecute((db) =>
@@ -137,12 +140,8 @@ export const makeDeliveryLeaseOps = (options: {
 	// The send has landed, so a failed write must never become a failed attempt: its retry
 	// would send it again. A blip is retried; past that the row is left to its lease.
 	// `updatedAt` keeps when it landed, which the late all-clear repair reads.
-	const recordLandedDelivery = (
-		row: AlertDeliveryEventRow,
-		landedAt: number,
-		fields: Omit<Partial<AlertDeliveryEventRow>, "status">,
-	) =>
-		finalizeClaimedDelivery(row.id, landedAt, { ...fields, status: "success" }).pipe(
+	const recordLandedDelivery = (row: AlertDeliveryEventRow, landedAt: number, fields: LandedFields) =>
+		finalizeClaimedDelivery(row.id, landedAt, fields).pipe(
 			Effect.retry({ times: 2 }),
 			Effect.catch((error) =>
 				Effect.logError("A delivered notification could not be recorded as sent").pipe(
@@ -159,14 +158,13 @@ export const makeDeliveryLeaseOps = (options: {
 	const recordLandedDeliveries = (
 		rows: Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow>,
 		landedAt: number,
-		fields: Omit<Partial<AlertDeliveryEventRow>, "status">,
+		fields: LandedFields,
 	) =>
 		dbExecute((db) =>
 			db.run(
 				PG.update(AlertDeliveryEvents)
 					.set({
 						...fields,
-						status: "success",
 						claimedAt: null,
 						claimExpiresAt: null,
 						claimedBy: null,
