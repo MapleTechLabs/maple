@@ -460,6 +460,12 @@ export function registerIngestRuleTools(server: McpToolRegistrar) {
 			const notes = previewNotes(spec, signal)
 			return {
 				signal,
+				timeRange: { start: window.st, end: window.et },
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				limit: params.limit,
 				...previewOver(spec, records),
 				problems: [],
 				...(notes.length > 0 ? { notes } : undefined),
@@ -467,6 +473,19 @@ export function registerIngestRuleTools(server: McpToolRegistrar) {
 		}),
 		render: (output) => ({
 			title: "Ingest Rule Preview",
+			scope: [
+				[
+					"Sampled from",
+					output.timeRange === undefined
+						? undefined
+						: `${output.timeRange.start} to ${output.timeRange.end}${
+								output.sampled === output.limit
+									? `, the newest ${output.sampled} only (raise limit for more)`
+									: ""
+							}`,
+				],
+				["Service", output.service],
+			],
 			// A refused preview ran nothing, so it shows why and no counts.
 			blocks:
 				output.problems.length > 0

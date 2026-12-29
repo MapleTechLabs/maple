@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 import { V2IngestRuleAction } from "@maple/domain/http/v2/ingest-rules"
 import { IngestRuleCondition, IngestRuleSignal } from "@maple/domain/ingest-rules"
+import { OutputTimeRange } from "./shared"
 
 export const IngestRuleRow = Schema.Struct({
 	/** REST id (`irule_…`). */
@@ -36,6 +37,11 @@ const PreviewExample = Schema.Struct({
 
 export const PreviewIngestRuleOutput = Schema.Struct({
 	signal: IngestRuleSignal,
+	/** The window the records were sampled from; absent when nothing was sampled. */
+	timeRange: Schema.optionalKey(OutputTimeRange),
+	service: Schema.optionalKey(Schema.String),
+	/** The most records a sample takes: at it, only the newest were read. */
+	limit: Schema.optionalKey(Schema.Number),
 	sampled: Schema.Number,
 	dropped: Schema.Number,
 	redactedRecords: Schema.Number,
