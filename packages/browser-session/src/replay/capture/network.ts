@@ -265,7 +265,7 @@ function wrapXhrOpen(
 	return function (this: XMLHttpRequest, method: string, url: string | URL, ...rest: unknown[]) {
 		const call = (): void => original.apply(this, [method, url, ...rest] as never)
 		const meta = xhrMeta(this)
-		meta.__mapleReopen?.()
+		meta.reopen?.()
 		const live = hooks()
 		if (!live) return call()
 		const opened: OpenedXhr = {
@@ -275,7 +275,7 @@ function wrapXhrOpen(
 			traceId: undefined,
 			current: startedUnder(live, hooks),
 		}
-		meta.__mapleOpened = opened
+		meta.opened = opened
 		// Some XHR instrumentations start their span in `open`, not `send`.
 		const started = withStartedTraceId(call)
 		opened.traceId = started.traceId
@@ -287,11 +287,11 @@ function wrapXhrSend(original: XMLHttpRequest["send"]): XMLHttpRequest["send"] {
 	return function (this: XMLHttpRequest, ...args: unknown[]) {
 		const meta = xhrMeta(this)
 		// Already in flight: the native method refuses a second `send`.
-		if (meta.__mapleReopen) return original.apply(this, args as never)
+		if (meta.reopen) return original.apply(this, args as never)
 		// Used once: an `open` made while capture was off leaves nothing here, so neither its URL
 		// nor its body can be recorded as the request before it.
-		const opened = meta.__mapleOpened
-		meta.__mapleOpened = undefined
+		const opened = meta.opened
+		meta.opened = undefined
 		const live = opened?.current()
 		if (!opened || !live) return original.apply(this, args as never)
 		const start = performance.now()
@@ -300,7 +300,7 @@ function wrapXhrSend(original: XMLHttpRequest["send"]): XMLHttpRequest["send"] {
 		const requestBody = typeof args[0] === "string" ? args[0] : undefined
 		const detach = (): void => {
 			this.removeEventListener("loadend", onLoadEnd)
-			meta.__mapleReopen = undefined
+			meta.reopen = undefined
 		}
 		const onLoadEnd = (): void => {
 			// The `loadend` of the request this one replaced, from inside its own handlers.
@@ -316,7 +316,7 @@ function wrapXhrSend(original: XMLHttpRequest["send"]): XMLHttpRequest["send"] {
 		}
 		// Reopened for another request: one already done is recorded while its response is still here,
 		// one still running was dropped by the browser.
-		meta.__mapleReopen = () => (this.readyState === XHR_DONE ? onLoadEnd() : detach())
+		meta.reopen = () => (this.readyState === XHR_DONE ? onLoadEnd() : detach())
 		this.addEventListener("loadend", onLoadEnd)
 		try {
 			const call = withStartedTraceId(() => original.apply(this, args as never))
@@ -392,14 +392,22 @@ interface OpenedXhr {
 	readonly current: () => NetworkHooks | undefined
 }
 
-interface XhrMeta extends XMLHttpRequest {
+interface XhrMeta {
 	/** Settles the request in flight on this xhr; unset once it has settled. */
-	__mapleReopen?: (() => void) | undefined
-	__mapleOpened?: OpenedXhr | undefined
+	reopen?: (() => void) | undefined
+	opened?: OpenedXhr | undefined
 }
 
-/** The request with the fields capture keeps on it; all optional, so any request is one. */
-const xhrMeta = (xhr: XMLHttpRequest): XhrMeta => xhr
+/** Kept beside the request, not on it: two SDKs on one page each bundle this file and wrap one XHR. */
+const xhrMetas = new WeakMap<XMLHttpRequest, XhrMeta>()
+
+const xhrMeta = (xhr: XMLHttpRequest): XhrMeta => {
+	const known = xhrMetas.get(xhr)
+	if (known) return known
+	const fresh: XhrMeta = {}
+	xhrMetas.set(xhr, fresh)
+	return fresh
+}
 
 /** What `fetch` takes besides a string: a `Request`, or anything it stringifies (a `URL`, a `Location`). */
 interface FetchInputLike {

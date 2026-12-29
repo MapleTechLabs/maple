@@ -337,6 +337,35 @@ describe("installNetworkCapture on a reused XMLHttpRequest", () => {
 		])
 	})
 
+	it("records under each SDK's own settings when two on one page capture the same request", async () => {
+		const first: SessionEvent[] = []
+		const second: SessionEvent[] = []
+		const stopFirst = installNetworkCapture(
+			(event) => first.push(event),
+			() => false,
+		)
+		// Another SDK bundles its own copy of this module, with its own patches.
+		const copyUrl = new URL("./network.ts?second-sdk", import.meta.url).href
+		const other: typeof import("./network") = await import(/* @vite-ignore */ copyUrl)
+		expect(other.installNetworkCapture).not.toBe(installNetworkCapture)
+		forgetPatchesForTests(window)
+		forgetPatchesForTests(XMLHttpRequest.prototype)
+		const stopSecond = other.installNetworkCapture(
+			(event) => second.push(event),
+			() => false,
+			{ urls: [textUrl("allowed")], maxLength: 100 },
+		)
+		uninstall = () => {
+			stopSecond()
+			stopFirst()
+		}
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		await request(xhr)
+		expect(recorded(first)).toEqual([[textUrl("allowed"), undefined]])
+		expect(recorded(second)).toEqual([[textUrl("allowed"), "allowed"]])
+	})
+
 	it("drops a request reopened before it finished", async () => {
 		const events: SessionEvent[] = []
 		capture(events)

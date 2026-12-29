@@ -111,11 +111,17 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 								}),
 								pinned: Option.some({ orgId: tenant.orgId, config }),
 							})),
-							Effect.catch(() =>
-								Effect.map(Clock.currentTimeMillis, (nowMs) => ({
-									key: `|ch:unresolved:${nowMs}`,
-									pinned: Option.none(),
-								})),
+							Effect.catch((error) =>
+								Effect.annotateCurrentSpan({
+									"cache.destination": "unresolved",
+									"cache.destination_error": error.message,
+								}).pipe(
+									Effect.andThen(Clock.currentTimeMillis),
+									Effect.map((nowMs) => ({
+										key: `|ch:unresolved:${nowMs}`,
+										pinned: Option.none(),
+									})),
+								),
 							),
 						),
 				})
