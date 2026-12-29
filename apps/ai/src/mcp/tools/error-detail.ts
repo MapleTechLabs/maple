@@ -13,7 +13,16 @@ import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
 import { bucketLabels, PARTIAL_BUCKET_NOTE } from "../lib/format-query-result"
-import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Effect,
+	Option,
+	Order,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { ErrorDetailOutput } from "@maple/mcp-outputs"
 import { ErrorIssueId } from "@maple/domain/http"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
@@ -26,6 +35,19 @@ const WINDOW = P.timeWindow({ defaultHours: 6 })
 
 /** How far back a fingerprint is looked up when no window is given, to find its last occurrence. */
 const ANCHOR_LOOKBACK_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(30, 24), 60), 60), 1000)
+
+const HOUR_MS = 3_600_000
+
+/** How many of an issue's other fingerprints are tried when its own one has no occurrence. */
+const MAX_OTHER_READS = 5
+
+/** Latest last occurrence first. */
+const newestFirst = Order.flip(
+	Order.mapInput(
+		Order.String,
+		(read: { readonly summary?: { readonly lastSeen: string } }) => read.summary?.lastSeen ?? "",
+	),
+)
 
 /**
  * A FingerprintHash is a ClickHouse UInt64 rendered as a decimal string. An issue id is a
@@ -125,6 +147,7 @@ const resolveTarget = Effect.fn("McpErrorDetail.resolveTarget")(function* (param
 		return {
 			fingerprint: issue.fingerprintHash,
 			issueId: rawIssue,
+			lastSeenMs: issue.lastSeenAt,
 			otherFingerprints: Arr.filter(
 				owned,
 				(hash) => hash !== issue.fingerprintHash && isFingerprintHash(hash),
@@ -139,7 +162,12 @@ const resolveTarget = Effect.fn("McpErrorDetail.resolveTarget")(function* (param
 			example: 'error_detail fingerprint="11640295108927840024"',
 		})
 	if (!isFingerprintHash(rawFingerprint)) return yield* rejectNonFingerprint(rawFingerprint)
-	return { fingerprint: rawFingerprint, issueId: undefined, otherFingerprints: [] }
+	return {
+		fingerprint: rawFingerprint,
+		issueId: undefined,
+		lastSeenMs: undefined,
+		otherFingerprints: [],
+	}
 })
 
 type Output = typeof ErrorDetailOutput.Type
@@ -328,7 +356,7 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 		name: "error_detail",
 		title: "Error Detail",
 		description:
-			"Sample traces (failing span, correlated logs with their cause attributes such as log.error and exception.*) and a summary for one error, by `fingerprint` (decimal UInt64 from find_errors) or `issue_id` (UUID from list_error_issues). Without start_time/end_time it counts the last 30 days and samples the 6 hours before the last occurrence. Use inspect_trace on a trace_id for the full span tree.",
+			"Sample traces (failing span, correlated logs with their cause attributes such as log.error and exception.*) and a summary for one error, by `fingerprint` (decimal UInt64 from find_errors) or `issue_id` (UUID from list_error_issues). With `issue_id`, an issue whose own fingerprint has no occurrence is read by the others it owns. Without start_time/end_time it counts the last 30 days and samples the 6 hours before the last occurrence. Use inspect_trace on a trace_id for the full span tree.",
 		parameters: Schema.Struct({
 			fingerprint: P.optionalText(
 				'The error FingerprintHash from find_errors or list_error_issues: a decimal UInt64 string, e.g. "11640295108927840024".',
@@ -355,46 +383,71 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 			const target = yield* resolveTarget(params)
 			const { st, et } = yield* WINDOW.resolve(params, "error_detail")
 			const tenant = yield* CurrentMcpTenant
-			// No window given: read the error's last 30 days and sample around its last occurrence.
+			// No window given: read the error's last 30 days and sample around its last occurrence. An
+			// issue quiet for longer than that is read up to when it was last seen.
+			const etMs = parseWarehouseDateTime(et)
+			const quiet =
+				target.lastSeenMs !== undefined && Num.subtract(etMs, target.lastSeenMs) > ANCHOR_LOOKBACK_MS
+			const anchorEndMs =
+				quiet && target.lastSeenMs !== undefined ? Num.sum(target.lastSeenMs, HOUR_MS) : etMs
 			const anchorWithin =
 				params.start_time === undefined && params.end_time === undefined
 					? {
-							startTime: formatWarehouseDateTime(
-								Num.subtract(parseWarehouseDateTime(et), ANCHOR_LOOKBACK_MS),
-							),
-							endTime: et,
+							startTime: formatWarehouseDateTime(Num.subtract(anchorEndMs, ANCHOR_LOOKBACK_MS)),
+							endTime: quiet ? formatWarehouseDateTime(anchorEndMs) : et,
 						}
 					: undefined
 
-			const result = yield* errorDetail({
-				fingerprintHash: target.fingerprint,
-				timeRange: { startTime: st, endTime: et },
-				...Option.match(Option.fromUndefinedOr(anchorWithin), {
-					onNone: () => undefined,
-					onSome: (anchorWithin) => ({ anchorWithin }),
-				}),
-				...Option.match(Option.fromUndefinedOr(params.service), {
-					onNone: () => undefined,
-					onSome: (service) => ({ service }),
-				}),
-				includeTimeseries: params.include_timeseries ?? false,
-				limit: params.limit,
-			}).pipe(
-				provideWarehouseExecutorFromTenant(tenant),
-				Effect.catchTags(warehouseToMcpHandlers("error_detail_traces")),
+			const read = (fingerprint: string) =>
+				errorDetail({
+					fingerprintHash: fingerprint,
+					timeRange: { startTime: st, endTime: et },
+					...Option.match(Option.fromUndefinedOr(anchorWithin), {
+						onNone: () => undefined,
+						onSome: (anchorWithin) => ({ anchorWithin }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.service), {
+						onNone: () => undefined,
+						onSome: (service) => ({ service }),
+					}),
+					includeTimeseries: params.include_timeseries ?? false,
+					limit: params.limit,
+				}).pipe(
+					provideWarehouseExecutorFromTenant(tenant),
+					Effect.catchTags(warehouseToMcpHandlers("error_detail_traces")),
+				)
+
+			// A merged or re-keyed issue can have every event under another of its fingerprints.
+			const own = yield* read(target.fingerprint)
+			const elsewhere =
+				own.summary === undefined && own.traces.length === 0
+					? yield* Effect.forEach(Arr.take(target.otherFingerprints, MAX_OTHER_READS), read, {
+							concurrency: MAX_OTHER_READS,
+						})
+					: []
+			const result = Option.getOrElse(
+				Arr.head(
+					Arr.sort(
+						Arr.filter(elsewhere, (r) => r.summary !== undefined || r.traces.length > 0),
+						newestFirst,
+					),
+				),
+				() => own,
+			)
+			const otherFingerprints = Arr.filter(
+				[target.fingerprint, ...target.otherFingerprints],
+				(hash) => hash !== result.fingerprintHash,
 			)
 
 			const summary = result.summary
 			return {
 				timeRange: { start: result.timeRange.startTime, end: result.timeRange.endTime },
-				fingerprintHash: target.fingerprint,
+				fingerprintHash: result.fingerprintHash,
 				...Option.match(Option.fromUndefinedOr(target.issueId), {
 					onNone: () => undefined,
 					onSome: (issueId) => ({ issueId }),
 				}),
-				...(target.otherFingerprints.length === 0
-					? undefined
-					: { otherFingerprints: target.otherFingerprints }),
+				...(otherFingerprints.length === 0 ? undefined : { otherFingerprints }),
 				...Option.match(Option.fromUndefinedOr(result.error), {
 					onNone: () => undefined,
 					onSome: (error) => ({ error }),
