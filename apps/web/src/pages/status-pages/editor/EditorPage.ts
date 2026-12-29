@@ -54,6 +54,7 @@ import {
 import { isAccessDirty } from "./access"
 import { unsavedComponent, unsavedOrder } from "./components"
 import { EditorDef, type EditorImpl } from "./def"
+import { isCustomDomainDirty, isJsonDirty } from "./domain-json"
 import { hasUnsentText } from "./incidents"
 import { hasClickablePreview, isMonitors } from "./location"
 import { EditorMessage as Msg } from "./messages"
@@ -63,8 +64,10 @@ import { editorInit, editorUpdate } from "./update"
 import { breadcrumbsOf, EditorView } from "./view"
 import { STATUS_PAGE_BASE_URL } from "../api"
 
-/** An edit under Settings that a Save bar still offers to save, and no save is sending. */
+/** An edit under Settings that is not saved yet, and no save is sending. */
 const hasUnsavedSettings = (c: Ctx): boolean =>
+	isCustomDomainDirty(c) ||
+	isJsonDirty(c) ||
 	(!c.model.isSavingSettings && (isSettingsDirty(c) || isAccessDirty(c))) ||
 	(c.model.componentSave?._tag !== "Saving" && Option.isSome(unsavedComponent(c))) ||
 	(!c.model.isSavingOrder && Option.isSome(unsavedOrder(c)))

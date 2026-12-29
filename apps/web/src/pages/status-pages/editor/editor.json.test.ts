@@ -69,6 +69,15 @@ describe("the JSON editor under Advanced", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("leaving asks once the document is edited", () => {
+		const opened = entered(ADVANCED).send(Msg.ClickedEditJson())
+		expect(opened.subscriptions).toContain("blocking:false")
+		const edited = editing(JSON.stringify(documentOf([1])))
+		expect(edited.subscriptions).toContain("blocking:true")
+		edited.send(Msg.ClickedApplyJson())
+		expect(edited.subscriptions).toContain("blocking:false")
+	})
+
 	it("Edit fills the editor with the current document, and Reset brings it back", async () => {
 		await expect(
 			run(

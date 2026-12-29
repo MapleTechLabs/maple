@@ -30,6 +30,10 @@ import { emptyPicker, Picker } from "../shared/picker"
 export const ComposeStep = Schema.Literals(["write", "review"])
 export type ComposeStep = typeof ComposeStep.Type
 
+/** The dialogs that hold an incident's words; Edit details can open over Post update. */
+export const IncidentDialog = Schema.Literals(["compose", "update", "edit"])
+export type IncidentDialog = typeof IncidentDialog.Type
+
 /**
  * The Post update dialog's form: being written, under review, posting, or showing why the post
  * failed. `Closed` until the dialog first opens; a closed dialog keeps its last form while it fades.
@@ -161,7 +165,9 @@ export const EditorModel = Schema.Struct({
 	isSavingIncident: Schema.Boolean,
 	incidentEditFailure: Schema.NullOr(LoadFailure),
 	/** Closing a dialog that holds unsent words asks first. */
-	isDiscardIncidentOpen: Schema.Boolean,
+	discardingIncident: Schema.NullOr(IncidentDialog),
+	/** The update as its dialog opened, a prefilled message included: only edits past it are asked about. */
+	openedUpdate: Schema.NullOr(UpdateForm),
 	confirmDeleteIncidentId: Schema.NullOr(StatusPageIncidentId),
 	isDeleteIncidentOpen: Schema.Boolean,
 	isDeletingIncident: Schema.Boolean,
@@ -252,7 +258,8 @@ export const editorInitial = (publicBaseUrl: string): EditorModel => ({
 	incidentEdit: null,
 	isSavingIncident: false,
 	incidentEditFailure: null,
-	isDiscardIncidentOpen: false,
+	discardingIncident: null,
+	openedUpdate: null,
 	confirmDeleteIncidentId: null,
 	isDeleteIncidentOpen: false,
 	isDeletingIncident: false,

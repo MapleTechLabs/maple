@@ -27,9 +27,32 @@ describe("posting an update", () => {
 		const typed = updating(false)
 			.send(Msg.ChangedUpdateField({ field: "body", value: "A fix is rolling out." }))
 			.send(Msg.RequestedCloseUpdate())
-		expect(typed.model).toMatchObject({ isUpdateOpen: true, isDiscardIncidentOpen: true })
+		expect(typed.model).toMatchObject({ isUpdateOpen: true, discardingIncident: "update" })
 		typed.send(Msg.ClickedConfirmDiscardIncident())
-		expect(typed.model).toMatchObject({ isUpdateOpen: false, isDiscardIncidentOpen: false })
+		expect(typed.model).toMatchObject({ isUpdateOpen: false, discardingIncident: null })
+		// The closing message typed by hand is still typed, and so is an end time.
+		const byHand = updating(false)
+			.send(Msg.ChangedUpdateField({ field: "body", value: "This incident has been resolved." }))
+			.send(Msg.RequestedCloseUpdate())
+		expect(byHand.model.discardingIncident).toBe("update")
+		const ended = updating(true).send(
+			Msg.ChangedUpdateField({ field: "endedAt", value: "2026-10-01T11:45" }),
+		)
+		expect(ended.subscriptions).toContain("blocking:true")
+		const restated = updating(true).send(Msg.ChangedUpdateField({ field: "status", value: "monitoring" }))
+		expect(restated.subscriptions).toContain("blocking:true")
+	})
+
+	it("Edit details over an update is asked about on its own, and leaves the update open", () => {
+		const s = updating(false)
+			.send(Msg.ClickedEditIncident({ incidentId: incidentId(1) }))
+			.send(Msg.ChangedIncidentEditField({ field: "title", value: "Slow checkout" }))
+		expect(s.subscriptions).toContain("blocking:true")
+		s.send(Msg.RequestedCloseEditIncident())
+		expect(s.model.discardingIncident).toBe("edit")
+		s.send(Msg.ClickedConfirmDiscardIncident())
+		expect(s.model).toMatchObject({ isEditIncidentOpen: false, isUpdateOpen: true })
+		expect(s.subscriptions).toContain("blocking:false")
 	})
 
 	it("resolving reviews the components going back to operational, then posts the closing message", () => {

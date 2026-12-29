@@ -49,14 +49,14 @@ describe("posting an incident", () => {
 		const untouched = composing().send(Msg.RequestedCloseCompose())
 		expect(untouched.model.isComposeOpen).toBe(false)
 		const s = reviewing().send(Msg.RequestedCloseCompose())
-		expect(s.model).toMatchObject({ isComposeOpen: true, isDiscardIncidentOpen: true })
+		expect(s.model).toMatchObject({ isComposeOpen: true, discardingIncident: "compose" })
 		s.send(Msg.RequestedCloseDiscardIncident())
-		expect(s.model).toMatchObject({ isComposeOpen: true, isDiscardIncidentOpen: false })
+		expect(s.model).toMatchObject({ isComposeOpen: true, discardingIncident: null })
 		expect(s.model.incidentForm.title).toBe("Slow checkout")
 		// Back or a link would lose it too.
 		expect(s.subscriptions).toContain("blocking:true")
 		s.send(Msg.RequestedCloseCompose()).send(Msg.ClickedConfirmDiscardIncident())
-		expect(s.model).toMatchObject({ isComposeOpen: false, isDiscardIncidentOpen: false })
+		expect(s.model).toMatchObject({ isComposeOpen: false, discardingIncident: null })
 		expect(s.subscriptions).toContain("blocking:false")
 	})
 

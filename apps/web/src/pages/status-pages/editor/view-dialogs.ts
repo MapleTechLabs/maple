@@ -118,7 +118,7 @@ const DiscardComponentDialog = (h: H, c: Ctx) => {
 const DiscardIncidentDialog = (h: H, c: Ctx) =>
 	ConfirmDialog(h, {
 		id: "status-page-discard-incident",
-		open: c.model.isDiscardIncidentOpen,
+		open: c.model.discardingIncident !== null,
 		onClose: Msg.RequestedCloseDiscardIncident(),
 		title: "Discard what you wrote?",
 		description: "It has not been posted or saved.",

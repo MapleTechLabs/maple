@@ -144,9 +144,12 @@ const componentHandlers = {
 
 const incidentHandlers = {
 	ClickedNewIncident: ($, { kind }) => stepWith($, (c) => I.openComposer(c, kind)),
-	RequestedCloseCompose: ($) => stepWith($, I.closeIncidentDialog),
-	ClickedConfirmDiscardIncident: ($) => stepWith($, I.discardIncidentText),
-	RequestedCloseDiscardIncident: ($) => $.evolve({ isDiscardIncidentOpen: false }),
+	RequestedCloseCompose: ($) => stepWith($, (c) => I.closeIncidentDialog(c, "compose")),
+	ClickedConfirmDiscardIncident: ($) =>
+		$.model.discardingIncident === null
+			? $.model
+			: $.evolve({ ...I.closedDialog($.model.discardingIncident), discardingIncident: null }),
+	RequestedCloseDiscardIncident: ($) => $.evolve({ discardingIncident: null }),
 	ChangedIncidentKind: ($, { kind }) => stepWith($, (c) => I.changeIncidentKind(c, kind)),
 	ChangedIncidentField: ($, { field, value }) => stepWith($, (c) => I.changeIncident(c, field, value)),
 	ToggledIncidentComponent: ($, { componentId }) =>
@@ -160,7 +163,7 @@ const incidentHandlers = {
 	FailedCreateIncident: ($, { failure }) => stepWith($, (c) => I.createIncidentFailed(c, failure)),
 	ClickedPostUpdate: ($, { incidentId, isResolving }) =>
 		stepWith($, (c) => I.openUpdate(c, incidentId, isResolving)),
-	RequestedCloseUpdate: ($) => stepWith($, I.closeIncidentDialog),
+	RequestedCloseUpdate: ($) => stepWith($, (c) => I.closeIncidentDialog(c, "update")),
 	ChangedUpdateField: ($, { field, value }) => stepWith($, (c) => I.changeUpdate(c, field, value)),
 	SubmittedUpdateWrite: ($) => stepWith($, I.reviewUpdate),
 	ClickedUpdateBack: ($) => stepWith($, I.backToUpdateWrite),
@@ -172,7 +175,7 @@ const incidentHandlers = {
 	FailedPublishIncident: ($, { incidentId, failure }) =>
 		stepWith($, (c) => I.publishIncidentFailed(c, incidentId, failure)),
 	ClickedEditIncident: ($, { incidentId }) => stepWith($, (c) => I.openIncidentEdit(c, incidentId)),
-	RequestedCloseEditIncident: ($) => stepWith($, I.closeIncidentDialog),
+	RequestedCloseEditIncident: ($) => stepWith($, (c) => I.closeIncidentDialog(c, "edit")),
 	ChangedIncidentEditField: ($, { field, value }) =>
 		stepWith($, (c) => I.changeIncidentEdit(c, field, value)),
 	ToggledIncidentEditComponent: ($, { componentId }) =>
