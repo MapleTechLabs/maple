@@ -330,15 +330,19 @@ export const writeUpdate = {
 		},
 	) =>
 		Result.match(result, {
+			// A save that a newer one of its field replaced lost nothing, so its failure is not shown.
 			onFailure: (error) =>
-				$.evolve({
-					persistenceError: error,
-					isPickerOpen: false,
-					pickerTarget: null,
-					unsavedEdits: Arr.map($.model.unsavedEdits, (held) =>
-						held.generation === editGeneration ? { ...held, isFailed: true } : held,
-					),
-				}),
+				editGeneration !== undefined &&
+				!Arr.some($.model.unsavedEdits, (held) => held.generation === editGeneration)
+					? $.model
+					: $.evolve({
+							persistenceError: error,
+							isPickerOpen: false,
+							pickerTarget: null,
+							unsavedEdits: Arr.map($.model.unsavedEdits, (held) =>
+								held.generation === editGeneration ? { ...held, isFailed: true } : held,
+							),
+						}),
 			onSuccess: (sync) => {
 				const saved = savedToast === undefined ? [] : [ShowToast.make(savedToast)]
 				const unsavedEdits = Arr.filter(

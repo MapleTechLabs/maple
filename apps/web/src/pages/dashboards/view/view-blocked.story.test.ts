@@ -185,6 +185,33 @@ describe("an edit whose write failed", () => {
 			}),
 		))
 
+	it("an older save of the same field that fails does not block the board", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* opened()
+				const save = (editGeneration: number, tag: string) =>
+					SaveBoardTags.make({
+						orgId: "org_story",
+						dashboardId: "dash_platform",
+						editGeneration,
+						tags: [tag],
+					})
+				const saveBoth = () => {
+					s.send(ViewMessage.SavedTags({ tags: ["old"] })).keepPending(SaveBoardTags)
+					s.send(ViewMessage.SavedTags({ tags: ["new"] })).keepPending(SaveBoardTags)
+				}
+				saveBoth()
+				s.resolve(save(1, "new"), landed(1)).resolve(save(0, "old"), failed(0))
+				assert.strictEqual(s.model.persistenceError, null)
+				saveBoth()
+				s.resolve(save(2, "old"), failed(2))
+				assert.strictEqual(s.model.persistenceError, null)
+				// The newest one still reports its own failure.
+				s.resolve(save(3, "new"), failed(3))
+				assert.strictEqual(s.model.persistenceError, "Conflict")
+			}),
+		))
+
 	it("Try again leaves an edit still being saved alone", () =>
 		expectSteps(
 			Effect.gen(function* () {
