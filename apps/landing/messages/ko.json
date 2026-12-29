@@ -1631,7 +1631,6 @@
 	"home_objection_otel_claim": "OpenTelemetry 네이티브, 독점 에이전트 없음",
 	"home_objection_otel_cta": "OTel 설정 보기 (영어)",
 	"home_objection_trial_detail": "로그, 트레이스, 메트릭은 각각 100GB까지입니다. 체험 한도에 도달한 항목은 수집이 중지됩니다. Maple AI에는 카드가 필요합니다.",
-	"hero_demo": "실패한 요청 따라가기",
 	"agent_setup_help": "코딩 에이전트에 붙여넣어 서비스를 계측하세요. 수집 키가 없으면 테스트만 실행합니다. 키를 추가하고 실제 요청을 확인하세요.",
 	"agent_setup_link": "키 발급 및 설정 확인 (영어) →",
 	"feat_plan_uptime_rate": "Startup에서는 추가 모니터당 월 $0.50입니다.",

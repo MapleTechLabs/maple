@@ -1631,7 +1631,6 @@
 	"home_objection_otel_claim": "OpenTelemetryネイティブ・独自エージェント不要",
 	"home_objection_otel_cta": "OTel導入ガイドを見る（英語）",
 	"home_objection_trial_detail": "ログ、トレース、メトリクスは各 100 GB まで。試用中は上限に達した種類の取り込みが停止します。Maple AI にはカードが必要です。",
-	"hero_demo": "失敗したリクエストを追う",
 	"agent_setup_help": "開発エージェントに貼り付けて計装します。取り込みキーがないとテストのみです。キーを追加し、実際のリクエストを確認してください。",
 	"agent_setup_link": "キーを取得して確認（英語）→",
 	"feat_plan_uptime_rate": "Startup は追加モニター1件につき月額 $0.50。",
