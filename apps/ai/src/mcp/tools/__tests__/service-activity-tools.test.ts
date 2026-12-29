@@ -406,6 +406,8 @@ describe("route_usage", () => {
 		expect(markdown(result)).toContain(
 			'environment="production" start_time="2026-09-20 13:00:00" end_time="2026-09-20 15:00:00"`: traces for GET',
 		)
+		expect(markdown(result)).toContain('span_name="GET /v1/users/{id}"')
+		expect(markdown(result)).not.toContain("http_method=")
 	})
 })
 
