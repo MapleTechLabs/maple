@@ -102,30 +102,31 @@ async function start(
 	let reportStatus = 200
 	const server = createServer((request, response) => {
 		seen.requests++
-		const { "content-type": type = "" } = request.headers
-		seen.kinds.add(request.method === "POST" ? `POST ${type.split(";")[0]}` : `${request.method}`)
+		const { method, url = "" } = request
+		const type = request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase()
+		seen.kinds.add(method === "POST" ? `POST ${type}` : `${method}`)
 		seen.keys.add(request.headers.authorization)
-		if (request.method === "POST") {
+		const route = `${method} ${url.split("?")[0]}`
+		if (route === "POST /v2/probe_reports") {
 			let body = ""
 			request.setEncoding("utf8")
 			request.on("data", (chunk: string) => (body += chunk))
 			request.on("end", () => {
 				bodies += body
-				if (request.url === "/v2/probe_reports") {
-					const report = parseReport(body)
-					if (report) seen.reports.push(report)
-					else seen.unexpected.push(body)
-				}
+				const report = parseReport(body)
+				if (report) seen.reports.push(report)
+				else seen.unexpected.push(body)
 				json({ received_at_ms: Date.now() }, reportStatus)(request, response)
 			})
 			return
 		}
-		if (request.method !== "GET") {
-			seen.unexpected.push(`${request.method} ${request.url}`)
-			return fails(405)(request, response)
+		// Anything else, such as a followed redirect, fails the case it happens in.
+		if (route !== "GET /v2/probes/config") {
+			seen.unexpected.push(route)
+			return fails(404)(request, response)
 		}
 		seen.polls++
-		seen.urls.add(request.url ?? "")
+		seen.urls.add(url)
 		answer(request, response)
 	})
 	server.listen(0, options.host ? "0.0.0.0" : "127.0.0.1")
@@ -307,7 +308,9 @@ const cases = {
 	async "gives up on an answer that never comes"(run: Run) {
 		await run.activate(active(1))
 		// Sees a second request only if the first one was abandoned.
+		const from = performance.now()
 		await run.serve(() => undefined)
+		assert.ok(performance.now() - from < 3000, "The SDK waited longer than 2 seconds")
 		assert.equal((await run.call()).length, 1)
 	},
 	async "ends the capture for a target or parameter it does not have"(run: Run) {
@@ -345,11 +348,9 @@ const cases = {
 		assert.equal((await run.call()).length, 1)
 	},
 	async "never follows a redirect"(run: Run) {
-		await run.serve((request, response) => {
-			if (request.url?.startsWith("/elsewhere")) return active(9)(request, response)
+		await run.serve((_request, response) => {
 			response.writeHead(307, { location: "/elsewhere" }).end()
 		})
-		assert.ok([...run.seen.urls].every((url) => !url.startsWith("/elsewhere")))
 	},
 	async "accepts a revision again once its target registers"(run: Run) {
 		await run.serve(active(1))
@@ -437,7 +438,7 @@ const against = (options: Parameters<typeof start>[1], test: (run: Run) => Promi
 	} finally {
 		await run.close()
 		// Last, so it also explains a case that timed out waiting for a report.
-		assert.deepEqual(run.seen.unexpected, [], "The SDK sent a wrong method or report")
+		assert.deepEqual(run.seen.unexpected, [], "The SDK sent a wrong request or report")
 	}
 }
 
