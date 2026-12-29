@@ -129,12 +129,13 @@ export const isBlankStep = (step: Extract<FunnelStep, { kind: "event" | "page" }
 /**
  * The note for tools that count named events: read their coverage and say whether `keyBy` can
  * count them. Every event the answer depends on goes in, so the key offered is one all of them
- * carry. An event with its own `endTime` is read to there. A failed read is no note.
+ * carry. An event with bounds of its own is read over those. A failed read is no note.
  */
 export const eventIdentityNote = <K extends FunnelKeyBy>(input: {
 	readonly events: ReadonlyArray<{
 		readonly step: Extract<FunnelStep, { kind: "event" | "page" }>
 		readonly label: string
+		readonly startTime?: string
 		readonly endTime?: string
 	}>
 	readonly keyBy: K
@@ -142,21 +143,25 @@ export const eventIdentityNote = <K extends FunnelKeyBy>(input: {
 	readonly startTime: string
 	readonly endTime: string
 }) => {
-	const endOf = (event: { readonly endTime?: string }) => event.endTime ?? input.endTime
+	const window = { startTime: input.startTime, endTime: input.endTime }
 	// One read covers every event over the same window; else each event is read over its own.
-	const reads = Arr.every(input.events, (event) => endOf(event) === input.endTime)
-		? [{ events: input.events, endTime: input.endTime }]
-		: Arr.map(input.events, (event) => ({ events: [event], endTime: endOf(event) }))
+	const reads = Arr.every(input.events, (event) => (event.startTime ?? event.endTime) === undefined)
+		? [{ events: input.events, ...window }]
+		: Arr.map(input.events, (event) => ({
+				events: [event],
+				startTime: event.startTime ?? window.startTime,
+				endTime: event.endTime ?? window.endTime,
+			}))
 	return Effect.forEach(
 		reads,
-		({ events, endTime }, index) =>
+		({ events, startTime, endTime }, index) =>
 			Effect.map(
 				withTenantExecutor(
 					productEventsFunnelCoverage({
 						steps: Arr.map(events, (event) => event.step),
 						keyBy: input.keyBy,
 						windowSeconds: 86_400,
-						startTime: input.startTime,
+						startTime,
 						endTime,
 					}),
 				),

@@ -24,7 +24,17 @@ const coverage = (step: number, withPerson: number) => ({
 
 const fixtures: FixtureRule[] = [
 	// The excluded event is sent for the account alone, so no person can ever have done it.
-	{ match: (sql) => Str.includes("withSession")(sql), rows: [coverage(1, 40), coverage(2, 0)] },
+	{
+		match: (sql) => Str.includes("withSession")(sql) && Str.includes("workspace_created")(sql),
+		rows: [coverage(1, 40)],
+	},
+	// Before the window it carried a person: "never" can be judged by person after all.
+	{
+		match: (sql) => Str.includes("withSession")(sql) && Str.includes("trial_started")(sql),
+		rows: (sql) => [coverage(1, Str.includes("2000-01-01")(sql) ? 5 : 0)],
+	},
+	{ match: (sql) => Str.includes("trial_started")(sql), rows: [{ ...member, total: 40 }] },
+	{ match: (sql) => Str.includes("withSession")(sql), rows: [coverage(1, 0)] },
 	{ match: (sql) => Str.includes("plan_started")(sql), rows: [{ ...member, total: 40 }] },
 	{ match: () => true, rows: [{ ...member, total: 12 }] },
 ]
@@ -56,6 +66,12 @@ describe("query_cohort", () => {
 		const text = await cohortWithout("plan_started")
 		expect(text).toContain("40 of the 40")
 		expect(text).toContain('key_by="group"')
+	})
+
+	it("judges a never-did event by its whole history, not by the window", async () => {
+		const text = await cohortWithout("trial_started")
+		expect(text).toContain("40 of the 40")
+		expect(text).not.toContain("missing identity")
 	})
 
 	it("adds no note to a cohort the exclusion narrowed", async () => {
