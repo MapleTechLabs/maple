@@ -108,3 +108,7 @@ export interface DispatchResult {
 	/** The destination chose to send nothing (a switch is off, or the event is not one it takes). */
 	readonly skipped?: true
 }
+
+/** The status a delivery records for a send that returned: a skip is not a success. */
+export const deliveredStatus = (result: DispatchResult): "success" | "skipped" =>
+	result.skipped === true ? "skipped" : "success"

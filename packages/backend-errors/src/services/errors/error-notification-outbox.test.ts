@@ -156,12 +156,26 @@ it.effect("a page whose incident closed while it waited is never sent", () =>
 				dispatch: (_orgId, _destinations, request) =>
 					Effect.sync(() => {
 						sent.push(request.deliveryKey)
-						return { delivered: 1, failed: 0, destinations: [] }
+						return {
+							delivered: 1,
+							skipped: 1,
+							failed: 0,
+							destinations: [
+								{
+									destinationId: AlertDestinationId.make(randomUUID()),
+									destinationName: "Tickets",
+									status: "delivered" as const,
+									error: null,
+									skipped: true as const,
+								},
+							],
+						}
 					}),
 			},
 			(id) => `/errors/issues/${id}`,
 		)()
 
+		// The destination was asked for the open one and chose to send nothing.
 		assert.deepStrictEqual(sent, ["open"])
 		const deliveries = yield* database.execute((db) =>
 			db.run(PG.from(ErrorNotificationDeliveries).select("deliveryKey", "status")),
@@ -169,7 +183,7 @@ it.effect("a page whose incident closed while it waited is never sent", () =>
 		assert.sameDeepMembers(
 			[...deliveries],
 			[
-				{ deliveryKey: "open", status: "success" },
+				{ deliveryKey: "open", status: "skipped" },
 				{ deliveryKey: "resolved", status: "silenced" },
 			],
 		)

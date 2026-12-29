@@ -961,7 +961,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 						.select("id")
 						.where(($) => [
 							$.orgId.eq(orgId),
-							$.status.in_("success", "failed", "silenced"),
+							$.status.in_("success", "failed", "silenced", "skipped"),
 							$.updatedAt.lt(
 								Num.subtract(
 									nowMs,

@@ -16,6 +16,7 @@ import * as Policy from "@maple/domain/policy"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { AlertIncidentRow, AlertRuleRow, AlertRuleStateRow } from "@maple/web-data/collections/alerts"
 import type { CheckSummary } from "../model/shared/check-summary"
+import { skippedDeliveries } from "../model/shared/delivery-test-fixtures"
 import { runOf } from "../model/shared/escalation-test-fixtures"
 import { pagedEvents } from "../model/shared/oncall-test-fixtures"
 import { budgetIncidentRow, checkoutSlo } from "../model/shared/slo-test-fixtures"
@@ -116,6 +117,7 @@ export const INCIDENT_STATES: ReadonlyArray<readonly [string, IncidentAnswers]> 
 	["chart-loading", { ...LOADED, isChartReady: false, preview: undefined }],
 	["entries-loading", { ...LOADED, deliveries: undefined }],
 	["entries-failed", { ...LOADED, deliveries: failed }],
+	["delivery-skipped", { ...LOADED, deliveries: ok(skippedDeliveries) }],
 	["preview-failed", { ...LOADED, preview: failed }],
 	["rules-loading", { ...LOADED, rules: undefined, states: undefined }],
 	["rule-deleted", { ...LOADED, rules: [] }],

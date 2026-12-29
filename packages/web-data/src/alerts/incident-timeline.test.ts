@@ -232,6 +232,19 @@ describe("buildIncidentTimeline", () => {
 			])
 			expect.soft(reminder?.title).toBe("Reminder to #alerts held back by a silence")
 		}
+		{
+			// says a destination sent nothing, and why, instead of calling it notified
+			const [, skipped] = build(makeIncident(), [
+				makeDelivery({
+					status: "skipped",
+					eventType: "renotify",
+					providerMessage: "Skipped: Linear issues are not sent reminders",
+				}),
+			])
+			expect.soft(skipped?.title).toBe("Reminder to #alerts not sent")
+			expect.soft(skipped?.tone).toBe("neutral")
+			expect.soft(skipped?.detail).toBe("discord · Skipped: Linear issues are not sent reminders")
+		}
 	})
 
 	it("ends a held incident on the hold instead of a breach", () => {

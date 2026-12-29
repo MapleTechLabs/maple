@@ -309,7 +309,7 @@ export const makeErrorNotificationOutbox = (
 								.set(
 									delivered
 										? {
-												status: "success",
+												status: destination?.skipped === true ? "skipped" : "success",
 												attemptedAt: finishedAt,
 												errorMessage: null,
 												claimedAt: null,

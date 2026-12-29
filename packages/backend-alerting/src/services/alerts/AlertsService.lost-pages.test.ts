@@ -271,6 +271,58 @@ describe("AlertsService flap suppression after an incident that paged nobody", (
 	})
 })
 
+describe("AlertsService flap suppression after a skipped page", () => {
+	for (const { scenario, status, message, pages } of [
+		{ scenario: "was skipped", status: "skipped", message: "Skipped: off", pages: 2 },
+		{
+			scenario: "was skipped before the status existed",
+			status: "success",
+			message: "Skipped: off",
+			pages: 2,
+		},
+		{ scenario: "was delivered", status: "success", message: "Delivered", pages: 1 },
+	]) {
+		it.effect(`sends ${pages} page(s) across a reopen when the first ${scenario}`, () => {
+			const testDb = createTestDb(trackedDbs)
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			const requests: Array<string> = []
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const alerts = yield* alertServices
+				const orgId = asOrgId("org_flap_skipped")
+				const userId = asUserId("user_flap_skipped")
+				const team = yield* webhook(alerts, orgId, userId, "team")
+				yield* alerts.createRule(
+					orgId,
+					userId,
+					adminGrants,
+					tieredRule([tier("critical", 5, [team.id])], 60),
+				)
+				yield* ticks(alerts, 2)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						"update alert_delivery_events set status = $1, provider_message = $2 where event_type = 'trigger'",
+						[status, message],
+					),
+				)
+				state.tracesAggregateRows = errorRateRows(0.5)
+				yield* ticks(alerts, 2)
+				state.tracesAggregateRows = errorRateRows(10)
+				yield* ticks(alerts, 2)
+				assert.lengthOf(
+					Arr.filter(requests, (request) => request === "trigger team"),
+					pages,
+				)
+			}).pipe(
+				Effect.provide(
+					makeLayer(testDb, makeWarehouseStub(state), { fetch: recordingFetch(requests) }),
+				),
+			)
+		})
+	}
+})
+
 describe("AlertsService rule deletion", () => {
 	it.effect("sends the all-clear to a destination the open incident paged", () => {
 		const testDb = createTestDb(trackedDbs)
@@ -491,8 +543,8 @@ describe("AlertsService rule deletion with pages in other states", () => {
 					if (skipped) {
 						await executeSql(
 							testDb,
-							"update alert_delivery_events set provider_message = $1 where id = $2",
-							["Skipped: alert notifications are off for this Slack workspace", id],
+							"update alert_delivery_events set status = 'skipped' where id = $1",
+							[id],
 						)
 					}
 				})
@@ -1336,7 +1388,7 @@ describe("AlertsService pages that land after their incident changed", () => {
 				newerPageLanded: true,
 			})
 			assert.deepStrictEqual(actions, ["trigger"])
-			assert.strictEqual(lateResolve?.status, "success")
+			assert.strictEqual(lateResolve?.status, "skipped")
 			assert.include(lateResolve?.providerMessage ?? "", "newer incident")
 		}),
 	)
@@ -1352,7 +1404,7 @@ describe("AlertsService pages that land after their incident changed", () => {
 				newerPageInFlight: true,
 			})
 			assert.deepStrictEqual(actions, ["trigger"])
-			assert.strictEqual(lateResolve?.status, "success")
+			assert.strictEqual(lateResolve?.status, "skipped")
 			assert.include(lateResolve?.providerMessage ?? "", "newer incident")
 		}),
 	)
