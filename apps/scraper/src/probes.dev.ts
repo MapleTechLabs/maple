@@ -18,6 +18,7 @@ if (apiKey) {
 	Effect.runFork(
 		Layer.launch(
 			probes.layer({
+				// Not MAPLE_API_URL: `bun dev` points that at the local API, and this key is for hosted Maple.
 				apiUrl: process.env.MAPLE_PROBE_API_URL ?? "https://api.maple.dev",
 				apiKey,
 				service: "scraper",

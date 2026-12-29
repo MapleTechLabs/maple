@@ -453,14 +453,15 @@ jobs:
               if: ${{ matrix.shard == 'quality' }}
               run: bun test scripts/effect-audit.test.ts
 
-            # Type-aware lint resolves the dist/ exports of these three; without their
+            # Type-aware lint resolves the dist/ exports of these four; without their
             # declarations Effect channels silently degrade to `any`.
             - name: Build workspace libraries for type-aware Effect lint
               if: ${{ matrix.shard == 'effect-lint' }}
               run: >-
                   bun turbo build --filter=@maple-dev/effect-sdk
                   --filter=@maple-dev/alchemy
-                  --filter=@maple-dev/browser --concurrency=3
+                  --filter=@maple-dev/browser
+                  --filter=@maple-dev/probes --concurrency=3
 
             - name: Lint TypeScript and Effect code
               if: ${{ matrix.shard == 'effect-lint' }}

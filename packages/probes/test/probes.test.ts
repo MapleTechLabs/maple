@@ -103,6 +103,20 @@ it("limits the number of local targets", () => {
 	expect(() => installProbes(Array(129).fill(target), { allowValue: () => false })).toThrow("at most 128")
 })
 
+it("limits target and parameter pairs to what one report may hold", () => {
+	const before = hooks.length
+	const parameters = Array.from({ length: 32 }, (_, index) => `p${index}`)
+	const targets = Array.from({ length: 9 }, (_, index) => ({
+		...target,
+		id: `checkout.${index}`,
+		name: `charge${index}`,
+		parameters,
+	}))
+	expect(() => installProbes(targets, { allowValue: () => false })).toThrow("at most 256")
+	expect(hooks).toHaveLength(before)
+	installProbes(targets.slice(1), { allowValue: () => false }).close()
+})
+
 it("keeps injected names out of source literals", () => {
 	const source = 'function charge(provider) { return "typeof __mapleHooks" }'
 	expect(instrument("payment.js", source, [site])?.source).toContain("const __maple_End=__maple_Hooks[0]")
