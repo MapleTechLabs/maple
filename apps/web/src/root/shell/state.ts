@@ -24,7 +24,7 @@ import type { ClerkOrganization, ClerkUser } from "../../platform/clerk"
 import { LastApiTrace } from "../../platform/last-api-trace"
 import { PinnedDashboardRow } from "./dashboards-shape"
 import { APP } from "@/app"
-import { type NavAudience, type NavGroup, NavSurface } from "./nav"
+import { isOnCallOpenAt, type NavAudience, type NavGroup, NavSurface } from "./nav"
 import { OnCallSnapshot } from "./oncall"
 import { Platform } from "./shortcuts"
 import { Menu } from "../../shell/menu"
@@ -220,6 +220,11 @@ export const surfacesOf = (shell: ShellState): ReadonlySet<NavSurface> | null =>
 	}
 }
 
+/** The sidebar lists On-call: the org has a schedule, or one of its pages is open. */
+export const showsOnCall = (shell: ShellState, currentPath: string): boolean =>
+	isOnCallOpenAt(currentPath) ||
+	Option.exists(AsyncData.getData(shell.onCall), (snapshot) => snapshot.shifts.length > 0)
+
 /** The active org's pinned namespace. */
 export const pinnedNamespaceOf = (shell: ShellState): Option.Option<string> =>
 	Option.flatMap(shell.maybeOrgId, (orgId) => Rec.get(shell.pinnedNamespaces, orgId))
@@ -274,7 +279,10 @@ export const hasSmartAlerts = (
  * `alertFlows` rollout, Deployments the `deployments` rollout and `deployments:read`; self-hosted
  * shows all three. Maple AI Alerts follows `canReadSmartAlerts`.
  */
-export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<NavGroup> => {
+export const shellNavGroups = (
+	clerk: ShellClerk | null = null,
+	hasOnCall = false,
+): ReadonlyArray<NavGroup> => {
 	const canReadSecurity =
 		!isClerkAuthEnabled ||
 		(clerk !== null &&
@@ -288,6 +296,7 @@ export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<N
 			security: canReadSecurity,
 			alertFlows: hasAlertFlows,
 			smartAlerts: canReadSmartAlerts(clerk),
+			onCall: hasOnCall,
 			deployments: canReadDeployments(clerk),
 		},
 		shellAudience(clerk),

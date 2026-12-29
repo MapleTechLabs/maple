@@ -46,6 +46,7 @@ import {
 	type ShellClerk,
 	shellAudience,
 	shellNavGroups,
+	showsOnCall,
 	type ShellState,
 	surfacesOf,
 	userImageOf,
@@ -116,7 +117,7 @@ export const sidebarRegions = (
 		),
 		nav: [
 			...NavGroups(h, {
-				groups: shellNavGroups(clerk),
+				groups: shellNavGroups(clerk, showsOnCall(shell, currentPath)),
 				currentPath,
 				isSidebarOpen: shell.isSidebarOpen,
 				isMobile: shell.isMobile,
@@ -306,7 +307,7 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 								AsyncData.isIdle(shell.namespaces) || AsyncData.isLoading(shell.namespaces),
 							query: shell.namespaceQuery,
 						},
-						groups: shellNavGroups(clerk),
+						groups: shellNavGroups(clerk, showsOnCall(shell, currentPath)),
 						surfaces: surfacesOf(shell),
 						currentPath,
 						onHighlight: (itemId) => toShell(ShellMessage.HoveredMenuItem({ itemId })),

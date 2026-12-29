@@ -54,6 +54,8 @@ export interface NavItem {
 	readonly badge?: NavBadge
 	/** Routes with no row of their own that this row stands in for (`/security` under its parent). */
 	readonly alsoActive?: ReadonlyArray<string>
+	/** Routes under this row's path that have their own row elsewhere (`/alerts/slos`). */
+	readonly notActive?: ReadonlyArray<string>
 	/** Sets the row apart from the ones above it with a small gap, no heading. */
 	readonly startsGroup?: boolean
 }
@@ -168,6 +170,7 @@ const alertsItem: NavItem = {
 	title: "Alerts",
 	href: "/alerts",
 	icon: "BellIcon",
+	notActive: ["/alerts/uptime", "/alerts/slos"],
 	subItems: [
 		{
 			title: "Inbox",
@@ -184,8 +187,6 @@ const alertsItem: NavItem = {
 			alsoActive: ["/alerts/create", "/alerts/smart"],
 			startsGroup: true,
 		},
-		{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon", paletteTitle: "Uptime monitors" },
-		{ title: "SLOs", href: "/alerts/slos", icon: "GaugeIcon", badge: "New" },
 		{ title: "Silences", href: "/alerts/silences", icon: "BellSlashIcon", startsGroup: true },
 		{
 			title: "Maintenance",
@@ -194,22 +195,23 @@ const alertsItem: NavItem = {
 			paletteTitle: "Maintenance windows",
 		},
 		{
-			title: "On-call",
-			href: "/alerts/on-call",
-			icon: "UsersIcon",
-			alsoActive: ["/alerts/schedules"],
-			startsGroup: true,
-			badge: "New",
-		},
-		{
 			title: "Routing",
 			href: "/alerts/routing",
 			icon: "BranchForkIcon",
 			paletteTitle: "Alert routing",
 			alsoActive: ["/alerts/escalation-chains"],
+			startsGroup: true,
 			badge: "New",
 		},
 	],
+}
+
+const onCallSubItem: NavSubItem = {
+	title: "On-call",
+	href: "/alerts/on-call",
+	icon: "UsersIcon",
+	alsoActive: ["/alerts/schedules"],
+	badge: "New",
 }
 
 const flowsSubItem: NavSubItem = {
@@ -227,8 +229,8 @@ const mapleAiAlertsView = {
 	paletteIcon: "SquareSparkleIcon",
 } as const
 
-/** The Alerts row; `alertFlows` adds Flows after Rules, and `smartAlerts` wires Maple AI Alerts under Rules. */
-const alertsItemFor = (flags: Pick<NavFlags, "alertFlows" | "smartAlerts">): NavItem => ({
+/** The Alerts row: `alertFlows` adds Flows, `smartAlerts` Maple AI Alerts under Rules, `onCall` On-call. */
+const alertsItemFor = (flags: Pick<NavFlags, "alertFlows" | "smartAlerts" | "onCall">): NavItem => ({
 	...alertsItem,
 	subItems: Arr.flatMap(alertsItem.subItems ?? [], (sub) =>
 		sub.href === "/alerts/rules"
@@ -236,7 +238,9 @@ const alertsItemFor = (flags: Pick<NavFlags, "alertFlows" | "smartAlerts">): Nav
 					flags.smartAlerts === true ? { ...sub, views: [mapleAiAlertsView] } : sub,
 					...(flags.alertFlows ? [flowsSubItem] : []),
 				]
-			: [sub],
+			: sub.href === "/alerts/routing" && flags.onCall === true
+				? [sub, onCallSubItem]
+				: [sub],
 	),
 })
 
@@ -274,6 +278,8 @@ export type NavFlags = Readonly<{
 	alertFlows: boolean
 	/** The reader holds `telemetry:read`: wires Maple AI Alerts under Alerts → Rules. */
 	smartAlerts?: boolean | undefined
+	/** The org has an on-call schedule, or an on-call page is open. */
+	onCall?: boolean | undefined
 	/** The org is in the `deployments` rollout and the reader holds `deployments:read`. */
 	deployments?: boolean | undefined
 }>
@@ -378,6 +384,18 @@ const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 		items: [servicesItem, infrastructureItem, costItem],
 	},
 	{
+		id: "triage",
+		label: "Triage",
+		items: [
+			{ title: "Errors", href: "/errors", icon: "CircleWarningIcon" },
+			alertsItemFor(flags),
+			reviewItemFor(flags),
+			...(flags.security
+				? [{ title: "Security", href: "/security", icon: "ShieldCheckIcon", badge: "Beta" } as const]
+				: []),
+		],
+	},
+	{
 		id: "analyze",
 		label: "Analyze",
 		items: [
@@ -388,22 +406,12 @@ const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 		],
 	},
 	{
-		id: "triage",
-		label: "Triage",
+		id: "reliability",
+		label: "Reliability",
 		items: [
-			{ title: "Errors", href: "/errors", icon: "CircleWarningIcon" },
-			alertsItemFor(flags),
-			reviewItemFor(flags),
-			...(flags.security
-				? [{ title: "Security", href: "/security", icon: "ShieldCheckIcon", badge: "Beta" } as const]
-				: []),
-			{
-				title: "Status pages",
-				href: "/status-pages",
-				icon: "WindowChartLineIcon",
-				startsGroup: true,
-				badge: "New",
-			},
+			{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon" },
+			{ title: "SLOs", href: "/alerts/slos", icon: "GaugeIcon", badge: "New" },
+			{ title: "Status pages", href: "/status-pages", icon: "WindowChartLineIcon", badge: "New" },
 		],
 	},
 ]
@@ -436,9 +444,14 @@ export const matchSubItem = (currentPath: string, sub: NavSubItem): string | und
 	)
 
 export const isNavItemActive = (currentPath: string, item: NavItem): boolean =>
-	isPathActive(currentPath, item.href) ||
-	Arr.some(item.alsoActive ?? [], (href) => isPathActive(currentPath, href)) ||
-	Arr.some(item.subItems ?? [], (sub) => matchSubItem(currentPath, sub) !== undefined)
+	!Arr.some(item.notActive ?? [], (href) => isPathActive(currentPath, href)) &&
+	(isPathActive(currentPath, item.href) ||
+		Arr.some(item.alsoActive ?? [], (href) => isPathActive(currentPath, href)) ||
+		Arr.some(item.subItems ?? [], (sub) => matchSubItem(currentPath, sub) !== undefined))
+
+/** Pages of the On-call row, which shows while one is open even before the org's first schedule. */
+export const isOnCallOpenAt = (currentPath: string): boolean =>
+	matchSubItem(currentPath, onCallSubItem) !== undefined
 
 /** The Alerts row is open here, so its Inbox count is shown (and worth reading). */
 export const isAlertsOpenAt = (currentPath: string): boolean => isNavItemActive(currentPath, alertsItem)
