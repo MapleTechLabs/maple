@@ -47,3 +47,35 @@ it("reads only the requested value during a capture", async () => {
 	expect(events).toHaveLength(1)
 	probes.close()
 })
+
+it("reports no outage when closing aborts a check", async () => {
+	vi.stubGlobal(
+		"fetch",
+		(_url: string, { signal }: RequestInit) =>
+			new Promise((_resolve, reject) =>
+				signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+			),
+	)
+	const problems: string[] = []
+	const probes = createProbes({
+		apiKey: "key",
+		service: "checkout",
+		environment: "test",
+		onProblem: (problem) => problems.push(problem),
+	})
+	const check = probes.refresh()
+	probes.close()
+	await check
+	expect(problems).toEqual([])
+})
+
+it("survives a problem handler that throws", async () => {
+	vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }))
+	const onProblem = vi.fn(() => {
+		throw new Error("Logger failed")
+	})
+	const probes = createProbes({ apiKey: "key", service: "checkout", environment: "test", onProblem })
+	await expect(probes.refresh()).resolves.toBeUndefined()
+	expect(onProblem).toHaveBeenCalledOnce()
+	probes.close()
+})

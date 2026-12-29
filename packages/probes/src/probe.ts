@@ -12,6 +12,7 @@ const refused = new Set<string>()
 let pairs = 0
 
 function register(target: string, values: ProbeValues) {
+	if (refused.has(target)) return
 	const parameters = Object.keys(values).filter(
 		(name) => /^[A-Za-z_$][\w$]{0,127}$/.test(name) && !sensitiveParameter(name),
 	)
@@ -68,7 +69,14 @@ export interface ProbesOptions extends Omit<ProbeSource, "apiUrl" | "apiKey"> {
 /** Connects `probe` calls to Maple. Create one per process; this alone starts nothing. */
 export function createProbes(options: ProbesOptions) {
 	const { apiKey, apiUrl = "https://api.maple.dev", intervalMs, onProblem } = options
-	const warn = onProblem ?? ((problem) => console.warn("Maple probes:", problem))
+	const report = onProblem ?? ((problem) => console.warn("Maple probes:", problem))
+	const warn = (problem: string) => {
+		try {
+			report(problem)
+		} catch {
+			// A failing logger must not become an unhandled rejection in the application.
+		}
+	}
 	const source = apiKey?.trim() ? { reportTargets: true, ...options, apiUrl, apiKey } : undefined
 	const probes = controller(
 		points,
@@ -88,7 +96,10 @@ export function createProbes(options: ProbesOptions) {
 		checkedAt = performance.now()
 		try {
 			check ??= checker(probes, source)
-			for (const status of await check(closed.signal)) if (isNew(status)) warn(status)
+			const statuses = await check(closed.signal)
+			// Closing aborts a request that is under way. That is no outage.
+			if (closed.signal.aborted) return
+			for (const status of statuses) if (isNew(status)) warn(status)
 		} catch (error) {
 			warn(pollFailureReason(error))
 			close()

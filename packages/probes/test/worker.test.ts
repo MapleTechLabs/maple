@@ -6,17 +6,19 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { expect, it, vi } from "vitest"
+import { expect, it, onTestFinished, vi } from "vitest"
 import workerd from "workerd"
 
 it("captures and stops in a Worker, which has no background work and no Node APIs", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "maple-worker-"))
+	onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
 	const maple = { snapshot: JSON.stringify({ revision: 0, target: null }) }
 	let reports = 0
 	const api = createServer((request, response) => {
 		if (request.method === "POST") reports++
 		response.end(`{"service":"worker","environment":"test","snapshot":${maple.snapshot}}`)
 	}).listen(0, "127.0.0.1")
+	onTestFinished(() => void api.close())
 	await once(api, "listening")
 	const address = api.address()
 	if (address === null || typeof address === "string") throw new Error("Expected loopback port")
@@ -79,7 +81,5 @@ const config :Workerd.Config = (
 		expect(reports).toBeGreaterThan(0)
 	} finally {
 		worker.kill("SIGKILL")
-		api.close()
-		rmSync(dir, { recursive: true, force: true })
 	}
 }, 20_000)

@@ -4,7 +4,6 @@ import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
-import { networkInterfaces } from "node:os"
 import { createInterface } from "node:readline"
 import { setTimeout as sleep } from "node:timers/promises"
 import { gzipSync } from "node:zlib"
@@ -34,6 +33,15 @@ const isReport = (value: unknown): value is Report =>
 	typeof value.revision === "number" &&
 	"targets" in value &&
 	Array.isArray(value.targets)
+/** Undefined for a body that is no report: a request listener must not throw. */
+function parseReport(body: string) {
+	try {
+		const report: unknown = JSON.parse(body)
+		return isReport(report) ? report : undefined
+	} catch {
+		return undefined
+	}
+}
 const isReply = (value: unknown): value is { error?: string; events: readonly ProbeEvent[] } =>
 	typeof value === "object" && value !== null && ("error" in value || "events" in value)
 
@@ -65,7 +73,13 @@ const active = (revision: number, fields = {}, scope = {}) =>
 
 /** One fake Maple and one run of the SDK's program. */
 async function start(command: readonly string[], options: { host?: string; key?: string } = {}) {
-	const seen = { polls: 0, urls: new Set<string>(), keys: new Set<unknown>(), reports: [] as Report[] }
+	const seen = {
+		polls: 0,
+		urls: new Set<string>(),
+		keys: new Set<unknown>(),
+		reports: [] as Report[],
+		malformed: [] as string[],
+	}
 	let bodies = ""
 	let answer: Answer = idle(0)
 	let reportStatus = 200
@@ -78,9 +92,9 @@ async function start(command: readonly string[], options: { host?: string; key?:
 			request.on("end", () => {
 				bodies += body
 				if (request.url === "/v2/probe_reports") {
-					const report: unknown = JSON.parse(body)
-					assert.ok(isReport(report), `Not a report: ${body}`)
-					seen.reports.push(report)
+					const report = parseReport(body)
+					if (report) seen.reports.push(report)
+					else seen.malformed.push(body)
 				}
 				json({ received_at_ms: Date.now() }, reportStatus)(request, response)
 			})
@@ -375,6 +389,8 @@ const against = (options: Parameters<typeof start>[1], test: (run: Run) => Promi
 		await test(run)
 	} finally {
 		await run.close()
+		// Last, so it also explains a case that timed out waiting for a report.
+		assert.deepEqual(run.seen.malformed, [], "The SDK sent something that is not a report")
 	}
 }
 
@@ -388,10 +404,8 @@ const all: Array<[string, () => Promise<void>]> = Object.entries(cases).map(([na
 	against({}, test),
 ])
 all.push(["stays off without a key", against({ key: "" }, silent)])
-const host = Object.values(networkInterfaces())
-	.flat()
-	.find((address) => address?.family === "IPv4" && !address.internal)?.address
-if (host) all.push(["never sends the key over plain HTTP to another host", against({ host }, silent)])
+// 0.0.0.0 reaches this server on any machine, and is not one of the hosts that may use plain HTTP.
+all.push(["never sends the key over plain HTTP to another host", against({ host: "0.0.0.0" }, silent)])
 
 // A few at a time: each case waits on its own process, not on the CPU.
 await Promise.all(
