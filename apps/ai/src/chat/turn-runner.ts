@@ -249,10 +249,11 @@ export const returnUnusedReview = (
 	reviews: Pick<PrReviewServiceApi, "returnUnusedStart">,
 	orgId: OrgId,
 	reviewId: PrReviewId | undefined,
+	turnStartedAt: number | undefined,
 ): Effect.Effect<void> =>
 	reviewId === undefined
 		? Effect.void
-		: reviews.returnUnusedStart(orgId, reviewId).pipe(
+		: reviews.returnUnusedStart(orgId, reviewId, turnStartedAt).pipe(
 				Effect.timeout(METERING_TIMEOUT),
 				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.logWarning("Could not return an unused daily review").pipe(
@@ -439,7 +440,8 @@ export const runChatSessionTurn = (
 			}),
 		)
 		// Only a review's own first run can go unused: a follow-up or a resumed turn never gives a slot back.
-		let agentStarted = !autonomous || input.resume !== undefined
+		// One given up after a restart ran as well.
+		let agentStarted = !autonomous || input.resume !== undefined || (input.abandoned?.attempts ?? 0) > 1
 		const turnBody = (orgKey: Option.Option<Redacted.Redacted>) =>
 			Effect.gen(function* () {
 				const dbConnection = yield* MapleDbConnection
@@ -1140,7 +1142,12 @@ export const runChatSessionTurn = (
 											usage,
 											Option.isSome(orgKey),
 										)
-									: returnUnusedReview(reviews, tenant.orgId, prReviewId),
+									: returnUnusedReview(
+											reviews,
+											tenant.orgId,
+											prReviewId,
+											input.kickoff.startedAt,
+										),
 							),
 						),
 					),

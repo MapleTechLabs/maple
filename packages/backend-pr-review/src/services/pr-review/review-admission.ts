@@ -229,10 +229,10 @@ const admitHead = Effect.fnUntraced(function* (db: MapleDb, input: Admission) {
 			.forUpdate(),
 	)
 	const replacedIds = Arr.map(replaced, (row) => row.id)
-	const hasSlot = retry && existing.startedAt !== null
+	const ranBefore = retry && existing.startedAt !== null
 	if (
 		dailyLimit !== undefined &&
-		!hasSlot &&
+		!ranBefore &&
 		(yield* spentToday(db, orgId, repo.id, job.number, nowMs)) >= dailyLimit
 	)
 		return { _tag: "Quota" } as const
@@ -260,7 +260,7 @@ const admitHead = Effect.fnUntraced(function* (db: MapleDb, input: Admission) {
 				}))
 				.where(($) => [$.orgId.eq(orgId), $.id.eq(existing.id)]),
 		)
-		return { _tag: "Reclaimed", reviewId: existing.id, replaced } as const
+		return { _tag: "Reclaimed", reviewId: existing.id, replaced, ranBefore } as const
 	}
 	const reviewId = newReviewId()
 	const inserted = yield* db.run(
@@ -299,10 +299,12 @@ const claimKickoff = Effect.fnUntraced(function* (
 		readonly dailyLimit: number | undefined
 		/** Whether its admission holds a slot of the day `admittedAt` is on. */
 		readonly hasSlot: boolean
+		/** The retry of a review that ran: never refused, whatever day it starts on. */
+		readonly ranBefore: boolean
 		readonly admittedAt: number
 	},
 ) {
-	const { orgId, reviewId, repositoryId, number, dailyLimit, hasSlot, admittedAt } = input
+	const { orgId, reviewId, repositoryId, number, dailyLimit, hasSlot, ranBefore, admittedAt } = input
 	yield* lockAdmissions(db, orgId, repositoryId)
 	// Before the review, in the order a purge takes them; a purged repository counts nothing.
 	const parent = yield* db.run(
@@ -315,6 +317,7 @@ const claimKickoff = Effect.fnUntraced(function* (
 	const claimedAt = yield* Clock.currentTimeMillis
 	if (
 		dailyLimit !== undefined &&
+		!ranBefore &&
 		!(hasSlot && utcDayStart(claimedAt) === utcDayStart(admittedAt)) &&
 		(yield* spentToday(db, orgId, repositoryId, number, claimedAt)) >= dailyLimit
 	) {
@@ -555,6 +558,7 @@ export const makeReviewAdmission = (options: {
 			readonly config: PrReviewRepositoryConfig
 			/** Whether its admission holds one of today's slots; without one the limit is asked again. */
 			readonly hasSlot: boolean
+			readonly ranBefore?: boolean
 		}) {
 			const { orgId, reviewId, repo, job, headSha, superseded, nowMs, config, hasSlot } = input
 			const sessionId = prReviewSessionId(orgId, reviewId)
@@ -658,6 +662,7 @@ export const makeReviewAdmission = (options: {
 						number: job.number,
 						dailyLimit: config.dailyLimit,
 						hasSlot,
+						ranBefore: input.ranBefore === true,
 						admittedAt: nowMs,
 					}),
 				),
@@ -1290,6 +1295,7 @@ export const makeReviewAdmission = (options: {
 				nowMs,
 				config,
 				hasSlot: true,
+				ranBefore: admission._tag === "Reclaimed" && admission.ranBefore,
 			})
 		})
 

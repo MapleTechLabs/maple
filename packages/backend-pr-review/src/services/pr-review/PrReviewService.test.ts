@@ -3689,8 +3689,12 @@ describe("PrReviewService admission", () => {
 						.where(($) => [$.id.eq(first.reviewId!)]),
 				),
 			)
-			yield* reviews.returnUnusedStart(orgId, first.reviewId!)
-			yield* reviews.returnUnusedStart(orgId, first.reviewId!)
+			// A turn older than this start belongs to an earlier attempt of the same review.
+			const now = yield* Clock.currentTimeMillis
+			yield* reviews.returnUnusedStart(orgId, first.reviewId!, now - 1)
+			assert.deepStrictEqual(yield* reviewsStarted, [1])
+			yield* reviews.returnUnusedStart(orgId, first.reviewId!, now)
+			yield* reviews.returnUnusedStart(orgId, first.reviewId!, now)
 			assert.deepStrictEqual(yield* reviewsStarted, [0])
 			const next = yield* reviews.onPullRequestEvent(orgId, job({ headSha: HEAD_2 }))
 			assert.strictEqual(next.outcome, "started")
@@ -3816,6 +3820,28 @@ describe("PrReviewService admission", () => {
 			assert.strictEqual(late.skipReason, "quota")
 			assert.lengthOf(begun, 1)
 		}).pipe(Effect.provide(layerFor(testDb, { begun, queued: [], duringResolve })))
+	})
+
+	it.effect("never refuses the retry of a review that ran, even across midnight", () => {
+		const begun: Array<Begun> = []
+		const duringResolve: Interleaved = { current: Effect.void }
+		return Effect.gen(function* () {
+			yield* limited(1)
+			const reviews = yield* PrReviewService
+			yield* TestClock.setTime(Date.UTC(2026, 10, 25, 23, 59, 59))
+			const first = yield* reviews.onPullRequestEvent(orgId, job())
+			yield* reviews.failReview(orgId, first.reviewId!, "the run broke")
+			duringResolve.current = Effect.suspend(() => {
+				duringResolve.current = Effect.void
+				return TestClock.adjust("2 seconds").pipe(
+					Effect.andThen(reviews.onPullRequestEvent(orgId, job({ number: 613, headSha: HEAD_3 }))),
+					Effect.asVoid,
+				)
+			})
+			const retried = yield* reviews.onPullRequestEvent(orgId, job())
+			assert.strictEqual(retried.outcome, "started")
+			assert.lengthOf(begun, 3)
+		}).pipe(Effect.provide(layerFor(freshDb(), { begun, duringResolve })))
 	})
 
 	it.effect("reviews a head whose waiting review was cancelled by a close, once it is reopened", () => {

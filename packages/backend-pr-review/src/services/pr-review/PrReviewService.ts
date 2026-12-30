@@ -206,10 +206,14 @@ export interface PrReviewServiceApi {
 		error: string,
 	) => Effect.Effect<void, PrReviewPersistenceError>
 
-	/** A superseded review's agent never ran: its day gets the slot back, and the head counts as never started. */
+	/**
+	 * A superseded review's agent never ran: its day gets the slot back, and the head counts as never
+	 * started. A start later than `turnStartedAt` is another attempt's, and stays.
+	 */
 	readonly returnUnusedStart: (
 		orgId: OrgId,
 		reviewId: PrReviewId,
+		turnStartedAt?: number,
 	) => Effect.Effect<void, PrReviewPersistenceError>
 }
 
@@ -776,7 +780,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 
 			const returnUnusedStart: PrReviewServiceApi["returnUnusedStart"] = Effect.fn(
 				"PrReviewService.returnUnusedStart",
-			)(function* (orgId, reviewId) {
+			)(function* (orgId, reviewId, turnStartedAt) {
 				yield* Effect.annotateCurrentSpan({ orgId, "maple.pr_review.id": reviewId })
 				yield* dbExecute((db) =>
 					db.transaction(
@@ -793,6 +797,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 									.forUpdate(),
 							)
 							if (row === undefined || row.startedAt === null) return
+							if (turnStartedAt !== undefined && row.startedAt > turnStartedAt) return
 							// Cleared in the same step, so a second call returns nothing.
 							yield* db.run(
 								PG.update(PrReviews)
