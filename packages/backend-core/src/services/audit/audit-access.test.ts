@@ -8,7 +8,6 @@ import {
 	V2InvalidCredentials,
 	V2ParameterInvalid,
 } from "@maple/domain/http/v2"
-import { HttpApi, type HttpApiEndpoint, type HttpApiGroup } from "effect/http-api"
 import { OrgId, UserId } from "@maple/primitives"
 import { Effect, Result, Schema, Array as Arr, String as Str, Option } from "effect"
 import { TestClock } from "effect/testing"
@@ -18,6 +17,7 @@ import { ActorId } from "@maple/primitives"
 import { makeMemoryAuditLog } from "./AuditLogService"
 import { auditAttribution, recordMcpToolAudit, recordRawSqlAudit, withAuditedRead } from "./audit-access"
 import { AuditLogService } from "./AuditLogService"
+import { endpointOf } from "@maple/backend-testing/http-api-endpoint"
 import { at } from "@maple/backend-testing/indexed"
 
 const ORG = Schema.decodeSync(OrgId)("org_audit_access_test")
@@ -33,22 +33,6 @@ const CONNECTOR_ORIGIN: ChatTurnOrigin = {
 	workspaceId: "w1",
 	externalUserId: "u-1",
 	displayName: "Ada",
-}
-
-/** The `{ group, endpoint }` a security middleware receives for one endpoint. */
-const endpointOf = <Id extends string, Groups extends HttpApiGroup.Constraint>(
-	api: HttpApi.HttpApi<Id, Groups>,
-	group: string,
-	name: string,
-) => {
-	const found: Array<{ readonly group: HttpApiGroup.Top; readonly endpoint: HttpApiEndpoint.Top }> = []
-	HttpApi.reflect(api, {
-		predicate: (candidate) =>
-			candidate.group.identifier === group && candidate.endpoint.identifier === name,
-		onGroup: () => undefined,
-		onEndpoint: (matched) => void found.push({ group: matched.group, endpoint: matched.endpoint }),
-	})
-	return at(found, 0)
 }
 
 const request = (method: string, url: string, body?: string) =>
