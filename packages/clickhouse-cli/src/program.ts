@@ -63,7 +63,13 @@ const main = (
 ): Effect.Effect<number, ApplyFailure | Config.ConfigError, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const [command, ...rest] = argv
-		if (!command || command === "help" || command === "--help" || command === "-h") {
+		if (
+			!command ||
+			command === "help" ||
+			command === "--help" ||
+			command === "-h" ||
+			Arr.some(rest, isHelpFlag)
+		) {
 			yield* stdout(HELP)
 			return 0
 		}
@@ -82,6 +88,12 @@ const main = (
 		}
 
 		const flags = parseFlags(rest)
+		const unknown = Arr.findFirst(Record.keys(flags), (name) => !Arr.contains(FLAG_NAMES, name))
+		if (Option.isSome(unknown)) {
+			yield* stderr(`unknown flag: --${unknown.value}\n\n`)
+			yield* stderr(HELP)
+			return 2
+		}
 		const config: ClickHouseConfig = yield* Config.all({
 			url: setting(flags.url, "MAPLE_CH_URL", ""),
 			user: setting(flags.user, "MAPLE_CH_USER", "default"),
@@ -189,15 +201,12 @@ const reportError = (error: ApplyFailure): Effect.Effect<number> => {
 	return stderr(`error: ${error.message}\n`).pipe(Effect.as(1))
 }
 
-interface Flags {
-	readonly url?: string
-	readonly user?: string
-	readonly password?: string
-	readonly database?: string
-}
+const FLAG_NAMES: ReadonlyArray<string> = ["url", "user", "password", "database"]
+
+const isHelpFlag = (arg: string) => arg === "--help" || arg === "-h"
 
 /** `--name=value`, `--name value`, or a bare `--name` (read as "true"); anything else is ignored. */
-const parseFlags = (args: ReadonlyArray<string>): Flags => {
+const parseFlags = (args: ReadonlyArray<string>): Record.ReadonlyRecord<string, string> => {
 	const parsed = Arr.reduce(
 		args,
 		{ flags: Record.empty<string, string>(), consumed: false },

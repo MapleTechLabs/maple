@@ -51,6 +51,18 @@ describe("maple-ch exit codes", () => {
 		expect(result.stderr).toContain("unknown command: migrate")
 	})
 
+	it("prints help and applies nothing when a command is asked for help", async () => {
+		const refused = answering(500, "no statement expected")
+		expect((await exitOf(["apply", "--url=http://ch:8123", "--help"], refused)).code).toBe(0)
+		expect((await exitOf(["apply", "-h"], refused)).code).toBe(0)
+	})
+
+	it("exits 2 for a flag it does not know, before it connects", async () => {
+		const result = await exitOf(["apply", "--url=http://ch:8123", "--dry-run"])
+		expect(result.code).toBe(2)
+		expect(result.stderr).toContain("unknown flag: --dry-run")
+	})
+
 	it("exits 3 when ClickHouse refuses the credentials", async () => {
 		const result = await exitOf(
 			["status", "--url=http://ch:8123"],
