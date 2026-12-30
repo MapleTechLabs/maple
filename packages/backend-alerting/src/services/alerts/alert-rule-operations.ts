@@ -32,6 +32,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDestinations, type AlertDestinationRow } from "@maple/db/tables"
 import * as Policy from "@maple/domain/policy"
+import { MAX_RAW_SQL_RESULT_ROWS } from "@maple/domain/raw-sql"
 import {
 	Number as Num,
 	Array as Arr,
@@ -92,6 +93,10 @@ const ALERT_TEST_DELIVERY_CONCURRENCY = 5
  * which clamp and say so via `truncatedToStart`.
  */
 const MAX_PREVIEW_BUCKETS = 1500
+
+// A raw query answers a row per window and is refused past its row cap. One row is left for the
+// window the range ends in, so an ungrouped rule always charts.
+const MAX_RAW_PREVIEW_BUCKETS = Num.decrement(MAX_RAW_SQL_RESULT_ROWS)
 
 // Previews of raw SQL run under the longest interval's limit: they read many windows at
 // once, and say whether one check fits the rule's own limit through `queryTiming`.
@@ -403,7 +408,7 @@ export const makeAlertRuleOperations = (options: {
 			Math.floor(Num.divideUnsafe(requestedStartMs, windowMs)),
 			windowMs,
 		)
-		const maxBuckets = MAX_PREVIEW_BUCKETS
+		const maxBuckets = plan.kind === "raw_sql" ? MAX_RAW_PREVIEW_BUCKETS : MAX_PREVIEW_BUCKETS
 		const minStartMs = Num.subtract(endMs, Num.multiply(maxBuckets, windowMs))
 		const startMs = Num.ReducerMax.combine(alignedStartMs, minStartMs)
 		if (Num.subtract(endMs, startMs) < windowMs) {

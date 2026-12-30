@@ -6,7 +6,7 @@ import {
 	WebhookAlertDestinationConfig,
 } from "@maple/domain/http"
 import { assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Duration, Effect, Layer, Logger, Schema, String as Str } from "effect"
+import { Array as Arr, Duration, Effect, Layer, Logger, Number as Num, Schema, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	AlertRulePreviewRequest,
@@ -14,6 +14,8 @@ import {
 	WarehouseQueryError,
 	WarehouseUpstreamError,
 } from "@maple/domain/http"
+import { MAX_RAW_SQL_RESULT_ROWS } from "@maple/domain/raw-sql"
+import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import type { WarehouseQueryServiceApi } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 
@@ -315,6 +317,55 @@ describe("AlertsService.previewRule", () => {
 				),
 			)
 		})
+	})
+
+	it.effect("charts a dense raw-SQL rule over a range longer than its rows allow", () => {
+		const stub = makeWarehouseStub({})
+		// A row for each minute the statement asks for, as an ungrouped query over a busy table answers.
+		const dense = {
+			...stub,
+			rawSqlQuery: (...args: Parameters<WarehouseQueryServiceApi["rawSqlQuery"]>) => {
+				const [start = 0, end = 0] = Arr.map(
+					[...Str.matchAll(/'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)'/g)(args[1])],
+					([, time = ""]) => parseWarehouseDateTime(time),
+				)
+				const minutes = Num.increment(Math.floor(Num.divideUnsafe(Num.subtract(end, start), 60_000)))
+				return Effect.succeed(
+					Arr.makeBy(
+						Num.ReducerMin.combine(minutes, Num.increment(MAX_RAW_SQL_RESULT_ROWS)),
+						(minute) => ({
+							bucket: formatWarehouseDateTime(Num.sum(start, Num.multiply(minute, 60_000))),
+							value: 1,
+							samples: 1,
+						}),
+					),
+				)
+			},
+		} satisfies WarehouseQueryServiceApi
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const preview = yield* alerts.previewRule(
+				asOrgId("org_preview_raw_dense"),
+				adminGrants,
+				decodePreviewRequest({
+					rule: {
+						name: "Raw every minute",
+						severity: "warning",
+						signalType: "raw_query",
+						rawQuerySql:
+							"SELECT $__timeGroup(Timestamp) AS bucket, count() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) GROUP BY bucket",
+						comparator: "gt",
+						threshold: 10,
+						windowMinutes: 1,
+						destinationIds: [],
+					},
+					startTime: "2026-01-01T00:00:00.000Z",
+					endTime: "2026-01-08T00:00:00.000Z",
+				}),
+			)
+			assert.strictEqual(preview.truncatedToStart, "2026-01-07T07:21:00.000Z")
+			assert.isTrue(Arr.every(preview.series[0]?.points ?? [], (point) => point.status === "healthy"))
+		}).pipe(Effect.provide(makeLayer(freshDb(), dense, { fetch: okFetch })))
 	})
 
 	it.effect("previews a grouped raw-SQL rule that alerts on no data the way the scheduler fires", () =>
