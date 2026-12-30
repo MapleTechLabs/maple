@@ -1,9 +1,9 @@
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
-import { OrgBillingLinks } from "@maple/db/tables"
+import { OrgBillingLinks, OrgDeletionReservations } from "@maple/db/tables"
 import { OrganizationForbiddenError, type OrgId } from "@maple/domain/http"
-import { Effect, Number as Num } from "effect"
+import { Array as Arr, Clock, Effect, Number as Num } from "effect"
 
 /** How long an organization deletion reservation blocks new billing links and overlapping deletes. */
 export const DELETION_RESERVATION_TTL_MS = Num.multiply(15, 60_000)
@@ -11,6 +11,21 @@ export const DELETION_RESERVATION_TTL_MS = Num.multiply(15, 60_000)
 /** Link mutations and deletion reservations must take the same exclusive transaction lock. */
 export const lockBillingLinks = (db: MapleDb) =>
 	db.execute(Orm.sql`select pg_advisory_xact_lock(hashtext('org_billing_links'))`)
+
+/** Whether any of `orgIds` is being deleted. Exact while the link lock is held, shared or not. */
+export const isBeingDeleted = Effect.fnUntraced(function* (db: MapleDb, orgIds: ReadonlyArray<OrgId>) {
+	const now = yield* Clock.currentTimeMillis
+	const active = yield* db.run(
+		PG.from(OrgDeletionReservations)
+			.select(($) => ({ orgId: $.orgId }))
+			.where(($) => [
+				PG.inList($.orgId, orgIds),
+				$.createdAt.gte(Num.subtract(now, DELETION_RESERVATION_TTL_MS)),
+			])
+			.limit(1),
+	)
+	return Arr.isReadonlyArrayNonEmpty(active)
+})
 
 export const lockBillingForOrgDeletion = Effect.fnUntraced(function* (db: MapleDb, orgId: OrgId) {
 	yield* lockBillingLinks(db)

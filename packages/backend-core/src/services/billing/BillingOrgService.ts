@@ -15,15 +15,10 @@ import {
 	type UserId,
 } from "@maple/domain/http"
 import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
-import {
-	OrgBillingLinks,
-	OrgDeletionReservations,
-	type OrgBillingLinkRow,
-	UptimeMonitors,
-} from "@maple/db/tables"
-import { DELETION_RESERVATION_TTL_MS, lockBillingLinks } from "@maple/backend-core/billing/billing-link-rows"
+import { OrgBillingLinks, type OrgBillingLinkRow, UptimeMonitors } from "@maple/db/tables"
+import { isBeingDeleted, lockBillingLinks } from "@maple/backend-core/billing/billing-link-rows"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { Number as Num, Clock, Context, Effect, Layer, Option } from "effect"
+import { Clock, Context, Effect, Layer, Option } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database, type DatabaseClient } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
@@ -199,17 +194,7 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 			 */
 			const checkLinkable = (db: DatabaseClient, orgId: OrgId, payer: OrgId) =>
 				Effect.gen(function* () {
-					const now = yield* Clock.currentTimeMillis
-					const activeDeletion = yield* db.run(
-						PG.from(OrgDeletionReservations)
-							.select(($) => ({ orgId: $.orgId }))
-							.where(($) => [
-								PG.inList($.orgId, [orgId, payer]),
-								$.createdAt.gte(Num.subtract(now, DELETION_RESERVATION_TTL_MS)),
-							])
-							.limit(1),
-					)
-					if (activeDeletion.length > 0) {
+					if (yield* isBeingDeleted(db, [orgId, payer])) {
 						return yield* new BillingForbiddenError({
 							message: "That organization is currently being deleted.",
 						})

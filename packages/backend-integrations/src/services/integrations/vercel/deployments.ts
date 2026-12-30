@@ -32,13 +32,15 @@ export const makeDeploymentReader = (
 		const newest = yield* read({
 			since: watermark === null ? readUpTo : Num.subtract(watermark, DEPLOYMENT_LOOKBACK_MS),
 		})
+		const idsOf = (listing: typeof newest) =>
+			HashSet.fromIterable(Arr.map(listing.deployments, (d) => d.id))
 		const newestAt = Num.ReducerMax.combineAll([
 			watermark ?? 0,
 			...Arr.map(newest.deployments, (d) => d.createdAt),
 		])
 		const { unreadBefore } = newest
 		if (unreadBefore === null || unreadBefore <= readUpTo) {
-			return { watermark: newestAt, upserted: newest.deployments.length }
+			return { watermark: newestAt, upserted: HashSet.size(idsOf(newest)) }
 		}
 		/** Reads `[from, until)`, narrowed until it fits: a cut-short read tells how much time does. */
 		const oldestSlice = (
@@ -46,18 +48,15 @@ export const makeDeploymentReader = (
 			until: number,
 			seen: HashSet.HashSet<string>,
 		): Effect.Effect<
-			{ readonly until: number; readonly upserted: number },
+			{ readonly until: number; readonly stored: HashSet.HashSet<string> },
 			VercelApiError | IntegrationsPersistenceError
 		> =>
 			Effect.gen(function* () {
 				const slice = yield* read({ since: Num.decrement(from), until })
 				const width = Num.subtract(until, from)
-				const stored = HashSet.union(
-					seen,
-					HashSet.fromIterable(Arr.map(slice.deployments, (d) => d.id)),
-				)
+				const stored = HashSet.union(seen, idsOf(slice))
 				if (slice.unreadBefore === null || width <= 1) {
-					return { until, upserted: HashSet.size(stored) }
+					return { until, stored }
 				}
 				const fits = Num.clamp(Num.subtract(until, slice.unreadBefore), {
 					minimum: 1,
@@ -73,7 +72,7 @@ export const makeDeploymentReader = (
 					Num.min(unreadBefore, Num.sum(from, width)),
 					HashSet.empty(),
 				)
-				return slice.upserted > 0 || slice.until === unreadBefore || emptyLeft === 0
+				return HashSet.size(slice.stored) > 0 || slice.until === unreadBefore || emptyLeft === 0
 					? slice
 					: yield* drain(slice.until, Num.multiply(width, 2), Num.decrement(emptyLeft))
 			})
@@ -86,7 +85,8 @@ export const makeDeploymentReader = (
 		return {
 			// The slice met the newest pages: nothing is unread.
 			watermark: slice.until === unreadBefore ? newestAt : slice.until,
-			upserted: Num.sum(newest.deployments.length, slice.upserted),
+			// One at the edge of both listings counts once.
+			upserted: HashSet.size(HashSet.union(idsOf(newest), slice.stored)),
 		}
 	})
 }

@@ -1,5 +1,6 @@
 // BOUNDARY: This module owns unparsed external values and narrows them before domain use.
 import { ownBillingCustomer } from "@maple/backend-core/billing/billing-customer"
+import { isBeingDeleted } from "@maple/backend-core/billing/billing-link-rows"
 import { randomBytes, randomUUID } from "node:crypto"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -290,6 +291,11 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 					yield* db.execute(
 						Orm.sql`select pg_advisory_xact_lock_shared(hashtext('org_billing_links'))`,
 					)
+					// Deletion gives the monitors' usage back once; one created after that would stay billed.
+					if (yield* isBeingDeleted(db, [orgId]))
+						return yield* new UptimeMonitorValidationError({
+							message: "That organization is currently being deleted.",
+						})
 					const [link] = yield* db.run(
 						PG.from(OrgBillingLinks)
 							.select(($) => ({ billingOrgId: $.billingOrgId }))
