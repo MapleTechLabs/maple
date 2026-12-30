@@ -257,6 +257,15 @@ it("service detail reads, more", async () => {
 		}),
 	)
 
+	// a Top operations row opens that operation, not the whole tab
+	await ok(
+		Effect.gen(function* () {
+			const s = yield* drawn({}, { ...OVERVIEW_ANSWERED, operations: [operation("GET /charges", 0)] })
+			s.click(Locator.text("GET /charges"))
+			assert.include(navigated(s)[0]?.url ?? "", 'spanNames=["GET+/charges"]')
+		}),
+	)
+
 	// an operation row drills into its spans in /traces at span level
 	await ok(
 		Effect.gen(function* () {
