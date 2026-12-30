@@ -40,19 +40,30 @@ const breadcrumbsOf = ({ tab = "inbox" }: NonNullable<HubAnswers["at"]> = {}) =>
 
 type HubItems = ReadonlyArray<readonly [string, HubAnswers]>
 
-/** The full hub lab's states, a section's own populated one (`slos`) before its variants. */
-const ALL_STATES: HubItems = [...Arr.filter(HUB_STATES, ([name]) => name in TAB_LABEL), ...HUB_STATES]
+/** A section's own populated state (`slos`) before its loading, failed and empty variants. */
+const populatedFirst = (items: HubItems): HubItems => [
+	...Arr.filter(items, ([name]) => name in TAB_LABEL),
+	...items,
+]
 
-const pathOf = (href: string) => new URL(href, window.location.origin).pathname
-
-/** The lab state that draws the hub section at `pathname`: one of this lab's, else the full hub lab's. */
-const labHrefAt = (pathname: string, path: string, items: HubItems) => {
-	const itemAt = (candidates: HubItems) =>
-		Arr.findFirst(candidates, ([, answers]) => pathOf(hrefOf(hubAt(answers.at))) === pathname)
-	return Option.orElse(
-		Option.map(itemAt(items), ([item]) => `${path}?item=${item}`),
-		() => Option.map(itemAt(ALL_STATES), ([item]) => `/lab/alerts-hub?item=${item}`),
-	)
+/** The lab state a hub link opens: its section and filters, else its section; this lab's before the full hub lab's. */
+const labHrefAt = (link: HTMLAnchorElement, path: string, items: HubItems) => {
+	const data = new URLSearchParams(window.location.search).get("data") === "worst" ? "&data=worst" : ""
+	const stateAt = (labPath: string, states: HubItems, isMatch: (url: URL) => boolean) =>
+		Option.map(
+			Arr.findFirst(populatedFirst(states), ([, answers]) =>
+				isMatch(new URL(hrefOf(hubAt(answers.at)), window.location.origin)),
+			),
+			([item]) => `${labPath}?item=${item}${data}`,
+		)
+	const isSection = (url: URL) => url.pathname === link.pathname
+	const isSame = (url: URL) => isSection(url) && url.search === link.search
+	return Option.firstSomeOf([
+		stateAt(path, items, isSame),
+		stateAt("/lab/alerts-hub", HUB_STATES, isSame),
+		stateAt(path, items, isSection),
+		stateAt("/lab/alerts-hub", HUB_STATES, isSection),
+	])
 }
 
 /** Keeps a link to a hub section in the lab: its real route needs a session. */
@@ -63,7 +74,7 @@ const keepSectionLinksInLab = (container: HTMLElement, path: string, items: HubI
 			const link = event.target instanceof Element ? event.target.closest("a[href]") : null
 			if (!(link instanceof HTMLAnchorElement) || event.button !== 0 || event.metaKey || event.ctrlKey)
 				return
-			Option.map(labHrefAt(link.pathname, path, items), (href) => {
+			Option.map(labHrefAt(link, path, items), (href) => {
 				event.preventDefault()
 				event.stopPropagation()
 				window.location.assign(href)
