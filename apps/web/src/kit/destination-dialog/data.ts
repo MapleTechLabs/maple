@@ -151,6 +151,7 @@ export class RefreshOrgMembers extends Command.Service<RefreshOrgMembers>()(
 export const destinationDataLayers = [
 	ListChatConnectors.layer,
 	ListChatChannels.layer,
+	ListOrgMembers.layer,
 	ReadLinearStatus.layer,
 	ListLinearTeams.layer,
 	RefreshChatConnectors.layer,
