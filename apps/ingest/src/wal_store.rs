@@ -513,6 +513,26 @@ impl WalSegmentStore {
             == Some(true)
     }
 
+    /// This owner's own upload of `seq`, `None` when it made none or the bucket has none.
+    pub async fn fetch_own_segment(
+        &self,
+        lane_key: &str,
+        seq: u64,
+    ) -> Result<Option<Vec<u8>>, S3Error> {
+        let attempted = self
+            .uploaded_segments()
+            .get(lane_key)
+            .is_some_and(|lane| lane.contains_key(&seq));
+        if !attempted {
+            return Ok(None);
+        }
+        match self.s3.get(&self.segment_key(&self.owner, lane_key, seq)).await {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.status() == Some(404) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Another task claimed this owner; it never heartbeats or ships again.
     pub fn is_claimed(&self) -> bool {
         self.claimed.load(Ordering::Acquire)

@@ -451,7 +451,7 @@ async fn the_row_expansion_ceiling_is_a_setting() {
                 .expect("within the ceiling");
         assert_eq!(
             (response.status(), item_count, metered),
-            (StatusCode::OK, 1, body_len),
+            (StatusCode::OK, 500, body_len),
             "ceiling {ceiling}"
         );
         assert_eq!(exported_rows(&mut imports, 500).await.len(), 500);
@@ -496,7 +496,7 @@ async fn rows_larger_than_the_shared_memory_are_stored_a_piece_at_a_time() {
     let (response, item_count, _, metered) = send(points).await.expect("stored in pieces");
     assert_eq!(
         (response.status(), item_count, metered),
-        (StatusCode::OK, 1, body_len)
+        (StatusCode::OK, points, body_len)
     );
     assert_eq!(memory.reserved_bytes(), 0, "a finished request returns its memory");
     let rows = exported_rows(&mut imports, points).await;
@@ -826,11 +826,11 @@ async fn ordinary_batches_are_stored_and_metered_on_their_decoded_size() {
         }],
     };
 
-    // Items are records and spans, and for metrics the metrics themselves.
+    // Items are records, spans and data points.
     for (signal, protobuf, datasource, items) in [
         (Signal::Logs, logs.encode_to_vec(), "logs", 40),
         (Signal::Traces, traces.encode_to_vec(), "traces", 40),
-        (Signal::Metrics, metrics.encode_to_vec(), "metrics_gauge", 1),
+        (Signal::Metrics, metrics.encode_to_vec(), "metrics_gauge", 40),
     ] {
         let path = signal.path();
         let (response, item_count, _, metered) = handle_signal_inner(

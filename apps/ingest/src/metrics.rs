@@ -388,6 +388,13 @@ static WAL_REPLAY_READ_FAILURES_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(||
         .build()
 });
 
+static EXPORT_BATCH_HELD_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
+    METER
+        .u64_counter("ingest_export_batch_held_total")
+        .with_description("Failed attempts to build an export batch; its lane waits and retries")
+        .build()
+});
+
 static WAL_RECLAIMED_BYTES_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
     METER
         .u64_counter("ingest_wal_reclaimed_bytes_total")
@@ -1168,6 +1175,18 @@ pub fn wal_frames_recovered(frames: u64) {
 /// requests until a read succeeds, so a steady rate means a host with a bad disk.
 pub fn wal_replay_read_failed(shard: usize, destination: &str) {
     WAL_REPLAY_READ_FAILURES_TOTAL.add(
+        1,
+        &[
+            KeyValue::new("shard", shard.to_string()),
+            KeyValue::new("destination", destination.to_owned()),
+        ],
+    );
+}
+
+/// One failed attempt to read or build a batch the export worker is holding its lane for.
+/// A steady rate means a lane that exports nothing until its reads succeed.
+pub fn export_batch_held(shard: usize, destination: &str) {
+    EXPORT_BATCH_HELD_TOTAL.add(
         1,
         &[
             KeyValue::new("shard", shard.to_string()),

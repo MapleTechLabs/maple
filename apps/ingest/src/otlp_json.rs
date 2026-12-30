@@ -225,8 +225,6 @@ pub struct Dropped {
     pub removed: usize,
     /// Items, or data points for metrics; a metric with no points adds none.
     pub count: usize,
-    /// Their size as compact JSON.
-    pub bytes: usize,
 }
 
 fn entries<'a>(value: &'a Value, key: &'static str) -> impl Iterator<Item = &'a Value> {
@@ -251,7 +249,7 @@ impl ItemPath {
     }
 
     /// How much one item counts for: its data points, or itself.
-    fn weight(&self, item: &Value) -> usize {
+    pub fn weight(&self, item: &Value) -> usize {
         if !self.in_points {
             return 1;
         }
@@ -268,16 +266,20 @@ impl ItemPath {
             .sum()
     }
 
-    /// Removes the items `decodes` refuses, so the rest of the export can be taken.
-    pub fn drop_undecodable(&self, value: &mut Value, decodes: impl Fn(&Value) -> bool) -> Dropped {
+    /// Removes the items `decodes` refuses, so the rest of the export can be taken. It is given
+    /// each item normalized, to decode without another copy, and what it counts for; the ones kept
+    /// stay as they were sent.
+    pub fn drop_undecodable(&self, value: &mut Value, decodes: impl Fn(Value, usize) -> bool) -> Dropped {
         let mut dropped = Dropped::default();
         for items in self.item_lists(value) {
             items.retain(|item| {
-                let keep = decodes(item);
+                let mut read = item.clone();
+                normalize_value(&mut read);
+                let weight = self.weight(&read);
+                let keep = decodes(read, weight);
                 if !keep {
                     dropped.removed += 1;
-                    dropped.count += self.weight(item);
-                    dropped.bytes += item.to_string().len();
+                    dropped.count += weight;
                 }
                 keep
             });
@@ -618,22 +620,19 @@ mod tests {
         )
         .unwrap();
         assert_eq!(LOG_RECORDS.count(&logs), 3);
-        let dropped = LOG_RECORDS.drop_undecodable(&mut logs, |item| item.get("bad").is_none());
-        assert_eq!(
-            (dropped.removed, dropped.count, dropped.bytes),
-            (1, 1, r#"{"bad":true}"#.len())
-        );
+        let dropped = LOG_RECORDS.drop_undecodable(&mut logs, |item, _| item.get("bad").is_none());
+        assert_eq!((dropped.removed, dropped.count), (1, 1));
         assert_eq!(LOG_RECORDS.count(&logs), 2);
 
         // A metric counts for its data points; one with none is removed but adds no count.
         let mut metrics: Value = serde_json::from_str(
             r#"{"resourceMetrics":[{"scopeMetrics":[{"metrics":[
-                {"sum":{"dataPoints":[{},{},{}]}},{"gauge":{"dataPoints":[{}]}},{"name":"empty"}
+                {"sum":{"dataPoints":[{"asInt":1},{"asInt":2},{"asInt":3}]}},{"gauge":{"dataPoints":[{"asInt":1}]}},{"name":"empty"}
             ]}]}]}"#,
         )
         .unwrap();
         assert_eq!(METRICS.count(&metrics), 4);
-        let dropped = METRICS.drop_undecodable(&mut metrics, |item| item.get("gauge").is_some());
+        let dropped = METRICS.drop_undecodable(&mut metrics, |item, _| item.get("gauge").is_some());
         assert_eq!((dropped.removed, dropped.count), (2, 3));
         assert_eq!(METRICS.count(&metrics), 1);
     }

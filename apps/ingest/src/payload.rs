@@ -18,6 +18,7 @@ use maple_ingest::vercel_logs;
 use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
 use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
+use opentelemetry_proto::tonic::metrics::v1::Metric;
 use prost::Message;
 use tracing::{error, warn, Span};
 
@@ -114,11 +115,12 @@ impl DecodedPayload {
         }
     }
 
+    /// Spans, log records or data points, the units OTLP and the usage metrics count in.
     pub(crate) fn item_count(&self) -> usize {
         match self {
             Self::Traces(request) => count_trace_items(request),
             Self::Logs(request) => count_log_items(request),
-            Self::Metrics(request) => count_metric_items(request),
+            Self::Metrics(request) => count_metric_points(request),
         }
     }
 
@@ -401,11 +403,7 @@ pub(crate) async fn decode_otlp_body(
             (DecodedPayload::Metrics(request), Ingress::PrometheusRemoteWrite) => {
                 request.encoded_len()
             }
-            // Items taken out of the request as undecodable are not metered.
-            _ => payload
-                .len()
-                .saturating_sub(undecodable.bytes)
-                .max(undecodable.kept_bytes),
+            _ => undecodable.metered_bytes(payload.len()),
         };
         // Everything after decoding is sized for a body of at most `max_decoded` bytes,
         // so a write may not fan out into more OTLP than an OTLP request may carry.
@@ -475,7 +473,6 @@ pub(crate) fn decode_otlp_payload(
     payload: &[u8],
 ) -> Result<(DecodedPayload, Undecodable), ApiError> {
     use opentelemetry_proto::tonic::logs::v1::LogRecord;
-    use opentelemetry_proto::tonic::metrics::v1::Metric;
     use opentelemetry_proto::tonic::trace::v1::Span as OtlpSpan;
 
     // Protobuf decodes whole or not at all.
@@ -502,6 +499,7 @@ pub(crate) fn decode_otlp_payload(
                 "traces",
                 &otlp_json::SPANS,
                 count_trace_items,
+                |_| 1,
             )?;
             Ok((DecodedPayload::Traces(request), lost))
         }
@@ -511,6 +509,7 @@ pub(crate) fn decode_otlp_payload(
                 "logs",
                 &otlp_json::LOG_RECORDS,
                 count_log_items,
+                |_| 1,
             )?;
             Ok((DecodedPayload::Logs(request), lost))
         }
@@ -520,6 +519,7 @@ pub(crate) fn decode_otlp_payload(
                 "metrics",
                 &otlp_json::METRICS,
                 count_metric_points,
+                metric_points,
             )?;
             Ok((DecodedPayload::Metrics(request), lost))
         }
@@ -595,12 +595,14 @@ pub(crate) fn decode_vercel_event_drain(
 /// encoding the derives handle. See `otlp_json` for the full list.
 ///
 /// One item that does not decode is left out and counted, and the rest is taken.
-/// `Item` is the type at `path`, and `count` what the decoded request holds of it.
+/// `Item` is the type at `path`; `count` is what the decoded request holds of it and
+/// `weigh` what one decoded item counts for.
 fn decode_otlp_json<T, Item>(
     payload: &[u8],
     signal: &str,
     path: &otlp_json::ItemPath,
     count: fn(&T) -> usize,
+    weigh: fn(&Item) -> usize,
 ) -> Result<(T, Undecodable), ApiError>
 where
     T: serde::de::DeserializeOwned,
@@ -616,49 +618,54 @@ where
     }
     otlp_json::normalize(&mut json, root_field);
     let sent = path.count(&json);
-    let (request, sent, dropped, kept_bytes) = match serde_json::from_value::<T>(json) {
-        Ok(request) => (request, sent, otlp_json::Dropped::default(), 0),
-        Err(error) => {
-            let refused = || invalid_payload(signal, "JSON", &error);
-            // The tree went into the failed decode: read it again and leave out the
-            // items that do not decode on their own.
-            let mut json = otlp_json::parse(payload).map_err(|_| refused())?;
-            otlp_json::normalize(&mut json, root_field);
-            let dropped =
-                path.drop_undecodable(&mut json, |item| Item::deserialize(item).is_ok());
-            let sent = path.count(&json);
-            if dropped.removed == 0 || sent == 0 {
-                return Err(refused());
-            }
-            let kept_bytes = json.to_string().len();
-            let request = serde_json::from_value::<T>(json).map_err(|_| refused())?;
-            (request, sent, dropped, kept_bytes)
-        }
-    };
-    // A metric whose data does not decode still decodes, as a metric with no data.
-    let decoded = count(&request);
-    if decoded == 0 && sent > 0 {
-        return Err(ApiError::bad_request(format!(
+    let refusal = match serde_json::from_value::<T>(json) {
+        // A metric whose data does not decode still decodes, as a metric with no data.
+        Ok(request) if count(&request) >= sent => return Ok((request, Undecodable::default())),
+        Ok(_) => ApiError::bad_request(format!(
             "Invalid OTLP {signal} JSON payload: none of its {sent} {} could be decoded",
             if path.in_points { "data points" } else { "items" },
-        )));
+        )),
+        Err(error) => invalid_payload(signal, "JSON", &error),
+    };
+    // The tree went into the first decode: read it again and leave out the items that do
+    // not decode on their own.
+    let Ok(mut json) = otlp_json::parse(payload) else {
+        return Err(refusal);
+    };
+    let dropped = path.drop_undecodable(&mut json, |item, weight| {
+        Item::deserialize(item).is_ok_and(|decoded| weigh(&decoded) > 0 || weight == 0)
+    });
+    // Weighed as sent: normalizing adds quotes and defaults nobody should pay for.
+    let kept_bytes = json.to_string().len();
+    otlp_json::normalize(&mut json, root_field);
+    let left = path.count(&json);
+    if left == 0 {
+        return Err(refusal);
     }
+    let Ok(request) = serde_json::from_value::<T>(json) else {
+        return Err(refusal);
+    };
     let undecodable = Undecodable {
-        items: dropped.count + sent.saturating_sub(decoded),
-        bytes: dropped.bytes,
-        kept_bytes,
+        items: dropped.count + left.saturating_sub(count(&request)),
+        kept_bytes: Some(kept_bytes),
     };
     Ok((request, undecodable))
 }
 
 /// What an OTLP/JSON body carried that did not decode: the items, counted as a
-/// partial success counts them, and the bytes of those left out of the request.
+/// partial success counts them, and the compact size of what was kept when some was not.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Undecodable {
     items: usize,
-    bytes: usize,
-    /// Compact size of what was kept: compact refused items can outgrow their raw text.
-    kept_bytes: usize,
+    kept_bytes: Option<usize>,
+}
+
+impl Undecodable {
+    /// What was kept, by its own size, so nothing in a refused item moves the bill.
+    /// Never more than the `received` bytes.
+    fn metered_bytes(self, received: usize) -> usize {
+        self.kept_bytes.map_or(received, |kept| kept.min(received))
+    }
 }
 
 /// The parser's own complaint is the only thing that says *which* field a
@@ -699,31 +706,26 @@ pub(crate) fn count_log_items(request: &ExportLogsServiceRequest) -> usize {
         .sum()
 }
 
-fn count_metric_items(request: &ExportMetricsServiceRequest) -> usize {
-    request
-        .resource_metrics
-        .iter()
-        .flat_map(|rm| &rm.scope_metrics)
-        .map(|sm| sm.metrics.len())
-        .sum()
-}
-
 /// Every data point of a metrics export, of every type, stored or not.
 fn count_metric_points(request: &ExportMetricsServiceRequest) -> usize {
-    use opentelemetry_proto::tonic::metrics::v1::metric::Data;
-
     request
         .resource_metrics
         .iter()
         .flat_map(|resource| &resource.scope_metrics)
         .flat_map(|scope| &scope.metrics)
-        .map(|metric| match metric.data.as_ref() {
-            Some(Data::Gauge(gauge)) => gauge.data_points.len(),
-            Some(Data::Sum(sum)) => sum.data_points.len(),
-            Some(Data::Histogram(histogram)) => histogram.data_points.len(),
-            Some(Data::ExponentialHistogram(histogram)) => histogram.data_points.len(),
-            Some(Data::Summary(summary)) => summary.data_points.len(),
-            None => 0,
-        })
+        .map(metric_points)
         .sum()
+}
+
+fn metric_points(metric: &Metric) -> usize {
+    use opentelemetry_proto::tonic::metrics::v1::metric::Data;
+
+    match metric.data.as_ref() {
+        Some(Data::Gauge(gauge)) => gauge.data_points.len(),
+        Some(Data::Sum(sum)) => sum.data_points.len(),
+        Some(Data::Histogram(histogram)) => histogram.data_points.len(),
+        Some(Data::ExponentialHistogram(histogram)) => histogram.data_points.len(),
+        Some(Data::Summary(summary)) => summary.data_points.len(),
+        None => 0,
+    }
 }
