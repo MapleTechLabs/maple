@@ -392,6 +392,25 @@ describe("installNetworkCapture on a reused XMLHttpRequest", () => {
 		expect(events.map((event) => [event.net?.url, event.net?.status])).toEqual([[textUrl("allowed"), 0]])
 	})
 
+	it("keeps a request started while the body of the one before it was being read", async () => {
+		const events: SessionEvent[] = []
+		capture(events)
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		const body = {
+			toString: () => {
+				xhr.open("GET", textUrl("private"))
+				xhr.send()
+				throw new Error("unreadable")
+			},
+		}
+		expect(() => sendAny(xhr, body)).toThrow("unreadable")
+		// Replaces the running request, which must take its listener with it.
+		xhr.open("GET", textUrl("allowed"))
+		await request(xhr)
+		expect(recorded(events)).toEqual([[textUrl("allowed"), "allowed"]])
+	})
+
 	it("records the send that follows one whose body could not be read", async () => {
 		const events: SessionEvent[] = []
 		capture(events)

@@ -311,7 +311,8 @@ function wrapXhrSend(original: XMLHttpRequest["send"]): XMLHttpRequest["send"] {
 		const requestBody = typeof args[0] === "string" ? args[0] : undefined
 		const detach = (): void => {
 			this.removeEventListener("loadend", onLoadEnd)
-			meta.reopen = undefined
+			// A request that replaced this one has its own.
+			if (meta.reopen === reopen) meta.reopen = undefined
 		}
 		const onLoadEnd = (): void => {
 			// The `loadend` of the request this one replaced, from inside its own handlers.
@@ -345,10 +346,12 @@ function wrapXhrSend(original: XMLHttpRequest["send"]): XMLHttpRequest["send"] {
 			traceId = call.traceId ?? traceId
 			return call.result
 		} catch (error) {
+			// Reading the body can run page code that opens another request on this object.
+			const replaced = meta.reopen !== reopen
 			// Nothing was sent, or a synchronous request failed: no `loadend` follows.
 			detach()
 			// A body that cannot be converted leaves the request open, and a second `send` may follow.
-			if (this.readyState === XHR_OPENED) xhrMeta(this).opened ??= opened
+			if (!replaced && this.readyState === XHR_OPENED) meta.opened ??= opened
 			throw error
 		}
 	}
