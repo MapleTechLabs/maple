@@ -6,6 +6,7 @@ import { publicError } from "@maple/domain/http/v2"
 import type { DashboardRow } from "@maple/web-data/collections/dashboards"
 import { Effect, Fiber, Schema } from "effect"
 import { TestClock } from "effect/testing"
+import { applySectionEdit, SectionEdit } from "../../view/lib/section-edit"
 import { commitLayouts } from "./layout"
 import { DashboardConflictError, mutateDocumentIn } from "./store"
 
@@ -17,6 +18,16 @@ describe("mutateDocumentIn when someone else saved first", () => {
 		name,
 		tags,
 		timeRange: { type: "relative", value: "12h" },
+		sections: [
+			{
+				id: "g",
+				title: "Group",
+				tabs: [
+					{ id: "t", title: "Tab" },
+					{ id: "u", title: "Other" },
+				],
+			},
+		],
 		widgets:
 			x === undefined
 				? []
@@ -27,6 +38,8 @@ describe("mutateDocumentIn when someone else saved first", () => {
 							dataSource: { kind: "static" },
 							display: { title: "Stat" },
 							layout: { x, y: 0, w: 3, h: 2 },
+							sectionId: "g",
+							tabId: "t",
 						},
 					],
 		createdAt: "2026-01-01T00:00:00.000Z",
@@ -60,7 +73,7 @@ describe("mutateDocumentIn when someone else saved first", () => {
 	 * A collection whose first save is refused with a 409 while the other editor's change
 	 * (a rename, version 2) syncs in; `afterConflict` answers every save after that.
 	 */
-	const raced = (afterConflict: () => Promise<void>, positions?: { local: number; synced: number }) => {
+	const raced = (afterConflict: () => Promise<void>, positions?: { local?: number; synced: number }) => {
 		const sent: Array<{ readonly version: number; readonly payload: unknown }> = []
 		let calls = 0
 		const collection = createCollection(
@@ -105,6 +118,27 @@ describe("mutateDocumentIn when someone else saved first", () => {
 				},
 			])
 		}),
+	)
+
+	it.effect("never deletes a widget someone added to a group or tab confirmed as empty", () =>
+		Effect.forEach(
+			[
+				SectionEdit.DeleteSection({ sectionId: "g", action: "delete", widgetIds: [] }),
+				SectionEdit.DeleteTab({ sectionId: "g", tabId: "t", action: "delete", widgetIds: [] }),
+			],
+			(edit) =>
+				Effect.gen(function* () {
+					const { collection, sent } = raced(() => Promise.resolve(), { synced: 4 })
+					const error = yield* Effect.flip(
+						mutateDocumentIn(collection, ID, (document, nowIso) =>
+							applySectionEdit(edit, document, nowIso, () => "new"),
+						),
+					)
+					expect(error).toBeInstanceOf(DashboardConflictError)
+					expect(error.message).toContain("Someone else added a widget")
+					expect(sent).toEqual([])
+				}),
+		),
 	)
 
 	it.effect("says the dashboard changed when the retry conflicts too", () =>

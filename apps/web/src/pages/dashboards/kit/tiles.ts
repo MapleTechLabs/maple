@@ -6,13 +6,16 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 import { cn } from "@maple/ui/lib/utils"
 import { dataSourceTransform, type SharedWidgetDisplayV3 } from "@maple/widgets/dashboard"
 import { Number as Num, Formatter, Array as Arr, Record as Rec, String as Str, Option } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import * as AsyncData from "@maple/views/data/async-data"
 import type * as Chart from "@maple/views/charts/chart"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import type { VariableValues } from "@maple/query-client"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { AppRoute, hrefOf } from "../../../route"
-import type { WidgetDataState } from "../model/kit/data-state"
-import { renderMarkdown } from "./markdown"
+import type { RequestSlots, WidgetDataState } from "../model/kit/data-state"
+import type { WidgetFailure, WidgetGate } from "../model/kit/widget-data"
+import { MarkdownNote } from "./MarkdownNote"
 import { widgetEmptyState, widgetFrame, widgetShell } from "./tile-shell"
 import { chartWidgetTile, CHART_WIDGETS } from "./tiles-chart"
 import type { TileOverlays } from "./tile-overlay-view"
@@ -51,6 +54,41 @@ type Row = Readonly<Record<string, unknown>>
 /** Per table widget, the active key and direction. */
 export const TableSort = SortState
 export type TableSort = SortState
+
+/** A column header click: a new column sorts by its natural direction, the same one flips then clears. */
+export const nextSort = (current: TableSort, field: string, isText: boolean): TableSort =>
+	current.key === field
+		? current.dir === "asc"
+			? { key: null, dir: current.dir }
+			: { key: field, dir: "asc" }
+		: { key: field, dir: isText ? "asc" : "desc" }
+
+/** What a tile says when its read died rather than failed. */
+export const DEFECT: WidgetFailure = {
+	title: null,
+	message: "The widget's data could not be read",
+	kind: "runtime",
+}
+
+/** One query's answer as the request slot the shared `dataStateOf` reads. */
+export const slotsOf = (
+	gate: WidgetGate | null,
+	data: AsyncResult.AsyncResult<unknown, WidgetFailure>,
+): RequestSlots => {
+	if (gate?._tag !== "Request") return {}
+	const key = gate.request.key
+	return {
+		[key]: {
+			key,
+			data: AsyncResult.matchWithError(data, {
+				onInitial: () => AsyncData.Loading(),
+				onError: (error) => AsyncData.Failure({ error }),
+				onDefect: () => AsyncData.Failure({ error: DEFECT }),
+				onSuccess: ({ value }) => AsyncData.Success({ data: value }),
+			}),
+		},
+	}
+}
 
 /** Everything a tile reads besides its widget, and the Messages it sends back. */
 export type TileContext<M> = Readonly<{
@@ -454,7 +492,7 @@ const markdownTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 				? Typography(h, { size: "xs", tone: "muted", as: "div", className: "italic" }).children(
 						"Empty note. Edit to add markdown content.",
 					)
-				: h.div.class("text-xs text-foreground space-y-2").children(renderMarkdown(h, content)),
+				: MarkdownNote(h, { key: widget.id, props: { content } }),
 		],
 	)
 }

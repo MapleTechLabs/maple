@@ -12,7 +12,7 @@ import { ThemeColors } from "@maple/views/charts/theme-colors"
 import { Number as Num, Array as Arr, Effect, Option, Queue, Record as Rec, Schema, Stream } from "effect"
 import { toPanelType } from "../dashboards/model/kit/chart-registry"
 import type { WidgetDataState } from "../dashboards/model/kit/data-state"
-import { TableSort, widgetTile } from "../dashboards/kit/tiles"
+import { nextSort, TableSort, widgetTile } from "../dashboards/kit/tiles"
 import { ShareWidget, WidgetState } from "./def"
 
 export const ShareTileProps = Schema.Struct({
@@ -99,14 +99,6 @@ const variableValuesOf = (variables: ShareTileProps["variables"]): VariableValue
 			{ value, isAll: value === ALL_VALUE, options: [] },
 		]),
 	)
-
-/** A column header click: a new column sorts by its natural direction, the same one flips then clears. */
-const nextSort = (current: TableSort, field: string, isText: boolean): TableSort =>
-	current.key === field
-		? current.dir === "asc"
-			? { key: null, dir: current.dir }
-			: { key: field, dir: "asc" }
-		: { key: field, dir: isText ? "asc" : "desc" }
 
 export const ShareTile = Html.component({
 	name: "ShareTile",

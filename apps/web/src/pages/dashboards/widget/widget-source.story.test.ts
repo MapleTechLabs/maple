@@ -4,7 +4,7 @@ import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
-import { ShowToast } from "../../../app-requests"
+import { Navigate, ShowToast } from "../../../app-requests"
 
 import { EDITOR, EDITOR_BOARD, WIDGET_NOW } from "../widget-states"
 import { isDirty, previewWidgetOf } from "./data"
@@ -55,6 +55,44 @@ describe("widget editor", () => {
 		))
 })
 
+describe("widget editor's Apply", () => {
+	it("sends what was edited since the widget opened, not the widget a teammate changed", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* opened()
+				s.send(Msg.ChangedTitle({ value: "Mine" }))
+				const theirs = { ...EDITOR_BOARD, widgets: [] }
+				s.loaded("board", theirs)
+				s.send(Msg.ClickedApply()).expectExact(SaveDashboardWidget)
+				expect(s.pending[0]?.command.args).toMatchObject({
+					edits: { opened: stored("throughput"), edited: { display: { title: "Mine" } } },
+				})
+				// Refused: the draft stays, and the reason shows.
+				s.resolve(SaveDashboardWidget, Msg.CompletedSave({ error: "Someone deleted this widget" }))
+				s.expectExact(ShowToast).resolve(ShowToast, Component.noop)
+				expect(s.model.state?.title).toBe("Mine")
+				assert.isTrue(isDirty(s.model))
+			}),
+		))
+
+	it("keeps an edit made while the save is out, and leaves only once nothing is unsaved", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* opened()
+				s.send(Msg.ChangedTitle({ value: "First" })).send(Msg.ClickedApply())
+				s.keepPending(SaveDashboardWidget).send(Msg.ChangedTitle({ value: "Second" }))
+				s.resolve(SaveDashboardWidget, Msg.CompletedSave({ error: null })).expectExact(ShowToast)
+				s.resolve(ShowToast, Component.noop)
+				expect(s.model.state?.title).toBe("Second")
+				assert.isTrue(isDirty(s.model))
+				s.send(Msg.ClickedApply())
+				s.resolve(SaveDashboardWidget, Msg.CompletedSave({ error: null })).expectExact(Navigate)
+				s.resolve(Navigate, Component.noop)
+				assert.isFalse(isDirty(s.model))
+			}),
+		))
+})
+
 describe("widget editor's Raw SQL tab", () => {
 	it("is an unsaved change, previews the SQL, and Apply writes it only once it scopes to the org", () =>
 		run(
@@ -72,7 +110,7 @@ describe("widget editor's Raw SQL tab", () => {
 				s.send(Msg.ChangedSql({ value: scoped }))
 				s.send(Msg.ClickedApply()).expectExact(SaveDashboardWidget)
 				expect(s.pending[0]?.command.args).toMatchObject({
-					widget: { id: "throughput", dataSource: { kind: "raw_sql" } },
+					edits: { edited: { id: "throughput", dataSource: { kind: "raw_sql" } } },
 				})
 				s.resolve(
 					SaveDashboardWidget,

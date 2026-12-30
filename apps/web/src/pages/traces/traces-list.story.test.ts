@@ -9,7 +9,7 @@ import { Array as Arr, Effect, Option, Record as Rec, Schema, type Scope } from 
 import { assert, describe, it } from "vitest"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Navigate, PinNamespace } from "../../app-requests"
-import { type TracesPage } from "../../queries/traces"
+import { listInput, type TracesPage } from "../../queries/traces"
 import {
 	EMPTY_FACETS,
 	EMPTY_PAGE,
@@ -20,7 +20,7 @@ import {
 	tracesListFixtureLayer,
 	tracesListFixtureProps,
 } from "./fixtures"
-import type { Search } from "./list-derive"
+import { type Search, traceFilterChips, tracesHref } from "./list-derive"
 import { withClause, withSpanSearch } from "./list-edits"
 import {
 	hasOtherOpenDialog,
@@ -204,6 +204,19 @@ it("traces list: span count and the root state", async () => {
 	const filtered = withClause(rootless, "has_error = true")
 	assert.isUndefined(filtered.root)
 	assert.strictEqual(filtered.hasError, true)
+	// "Without an error" is a filter too: it reaches the URL, the request and the chips.
+	const healthy = withClause({}, "has_error = false")
+	assert.strictEqual(healthy.hasError, false)
+	assert.include(tracesHref(healthy), "hasError=false")
+	assert.strictEqual(listInput(healthy, FIXTURE_WINDOW, null, 0).hasError, false)
+	assert.deepStrictEqual(
+		Arr.map(traceFilterChips(healthy), (chip) => [
+			chip.label,
+			chip.values,
+			chip.remove(healthy).hasError,
+		]),
+		[["Has error", ["false"], undefined]],
+	)
 	// A clause that names services alone still applies to traces with no root.
 	assert.strictEqual(withClause(rootless, 'service.name = "checkout"').root, "missing")
 	assert.strictEqual(withClause(rootless, "").root, "missing")
@@ -318,11 +331,11 @@ describe("traces list: never sent", () => {
 })
 
 describe("traces list: a page of noise", () => {
-	const noise: TracesPage = { rows: [], scannedCount: 100, hiddenCount: 100 }
-	const drawn = (page: TracesPage) =>
+	const noise: TracesPage = { rows: [], scannedCount: 100, hiddenCount: 100, limit: 100 }
+	const drawn = (page: TracesPage, search: Search = {}) =>
 		componentHtml(
 			TracesListPageNoDeps,
-			tracesListFixtureProps({}),
+			tracesListFixtureProps(search),
 			tracesListFixtureLayer({ list: { ok: page } }),
 		)
 
@@ -333,10 +346,19 @@ describe("traces list: a page of noise", () => {
 		assert.include(full, "Look further back")
 		assert.notInclude(full, "No traces in this window")
 
-		const last = await drawn({ rows: [], scannedCount: 3, hiddenCount: 3 })
+		const last = await drawn({ rows: [], scannedCount: 3, hiddenCount: 3, limit: 100 })
 		assert.include(last, "3 traces hidden")
 		assert.include(last, "Show noise")
 		assert.notInclude(last, "Look further back")
+	})
+
+	it("a full per-span page has more behind it, though the engine answers 50 spans at most", async () => {
+		const search = { rootOnly: false }
+		const { limit = 0 } = listInput(search, FIXTURE_WINDOW, null, 0)
+		assert.include(
+			await drawn({ rows: [], scannedCount: 50, hiddenCount: 50, limit }, search),
+			"Look further back",
+		)
 	})
 })
 

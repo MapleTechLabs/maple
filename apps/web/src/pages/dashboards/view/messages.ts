@@ -4,6 +4,7 @@ import { Command, Mount, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { Number as Num, Array as Arr, Clock, Duration, Effect, Queue, Schema, Stream } from "effect"
+import { NativeToast } from "../../../outbox"
 import { WriteSync } from "../model/kit/store"
 import { WidgetFailure } from "../model/kit/widget-data"
 import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
@@ -46,7 +47,13 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	ToggledImportReport: {},
 	ClickedDismissImportReport: {},
 	/** A write's outcome: the failure is the message the persistence banner shows. */
-	CompletedWrite: { result: Schema.Result(WriteSync, Schema.String) },
+	CompletedWrite: {
+		result: Schema.Result(WriteSync, Schema.String),
+		/** Which held edit (name, tags, variables) this write was. */
+		editGeneration: Schema.optionalKey(Schema.Number),
+		/** Shown once the write landed, never for one that was refused. */
+		savedToast: Schema.optionalKey(NativeToast),
+	},
 	/** A drop's write: `generation` says which, so a result for an older drop is ignored. */
 	ClickedManageVariables: {},
 	ChangedVariableDraft: { name: Schema.String, value: Schema.String },

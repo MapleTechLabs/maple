@@ -25,6 +25,21 @@ export type LiveRows<A> =
 	| Readonly<{ _tag: "Rows"; rows: ReadonlyArray<A> }>
 	| Readonly<{ _tag: "Unavailable" }>
 
+/** The answers, or `givesUp`'s end state while there is none yet; the first answer wins from then on. */
+export const untilAnswered = <A>(answers: Stream.Stream<A>, givesUp: Stream.Stream<A>): Stream.Stream<A> =>
+	Stream.merge(
+		Stream.map(answers, (item) => ({ item, isAnswer: true })),
+		Stream.map(givesUp, (item) => ({ item, isAnswer: false })),
+	).pipe(
+		Stream.mapAccum(
+			() => false,
+			(hasAnswered, { item, isAnswer }): readonly [boolean, ReadonlyArray<A>] => [
+				hasAnswered || isAnswer,
+				isAnswer || !hasAnswered ? [item] : [],
+			],
+		),
+	)
+
 /**
  * The rows, with an end state for a sync that failed (`collection:sync-failed`) or stalled past
  * `loadTimeoutMs`: `Unavailable` until the first rows, which win from then on.
@@ -34,15 +49,9 @@ export const watchedRows = <A>(
 	loadTimeoutMs: number,
 	rows: Stream.Stream<ReadonlyArray<A>>,
 ): Stream.Stream<LiveRows<A>> =>
-	Stream.merge(
+	untilAnswered(
 		Stream.map(rows, (value): LiveRows<A> => ({ _tag: "Rows", rows: value })),
 		collectionLoadFailed(collectionId, (): LiveRows<A> => ({ _tag: "Unavailable" }), loadTimeoutMs),
-	).pipe(
-		Stream.mapAccum(
-			() => false,
-			(hasRows, item): readonly [boolean, ReadonlyArray<LiveRows<A>>] =>
-				item._tag === "Rows" ? [true, [item]] : hasRows ? [true, []] : [false, [item]],
-		),
 	)
 
 export const LiveArgs = { orgId: Schema.String, loadTimeoutMs: Schema.Number }

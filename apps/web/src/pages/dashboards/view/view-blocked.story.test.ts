@@ -7,7 +7,7 @@ import { Locator, Story } from "effect/ui/testing"
 import { Effect, Result, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { ReconnectOrgCollections } from "../../../app-requests"
-import { SaveBoardTags, SaveBoardVariables } from "./writes"
+import { RenameBoard, SaveBoardTags, SaveBoardVariables } from "./writes"
 import { EDITOR, VIEW_NOW } from "../view-states"
 import type { ViewModel } from "./def"
 import { viewFixtureProps } from "./fixtures"
@@ -44,6 +44,14 @@ const VERSION = {
 const VERSIONS = { rows: [VERSION], hasMore: false, listedAtMs: VIEW_NOW }
 
 const failedWrite = ViewMessage.CompletedWrite({ result: Result.fail("Conflict") })
+
+/** The held edit `editGeneration` failed. */
+const failed = (editGeneration: number) =>
+	ViewMessage.CompletedWrite({ result: Result.fail("Conflict"), editGeneration })
+
+/** The held edit `editGeneration` landed. */
+const landed = (editGeneration: number) =>
+	ViewMessage.CompletedWrite({ result: Result.succeed("Synced"), editGeneration })
 
 /** The board in edit mode, its clock and grants read; the live board left for the case to answer. */
 const opened = (
@@ -130,17 +138,19 @@ describe("an edit whose write failed", () => {
 				const s = yield* opened()
 				const variables = DOCUMENT.variables ?? []
 				s.send(ViewMessage.SavedVariables({ variables })).expectExact(SaveBoardVariables)
-				s.resolve(SaveBoardVariables, failedWrite)
+				s.resolve(SaveBoardVariables, failed(0))
 				assert.strictEqual(s.model.persistenceError, "Conflict")
 				s.send(ViewMessage.ClickedRetryPersistence()).expectExact(
-					SaveBoardVariables.make({ orgId: "org_story", dashboardId: "dash_platform", variables }),
+					SaveBoardVariables.make({
+						orgId: "org_story",
+						dashboardId: "dash_platform",
+						editGeneration: 0,
+						variables,
+					}),
 				)
-				s.resolve(SaveBoardVariables, failedWrite)
+				s.resolve(SaveBoardVariables, failed(0))
 				s.send(ViewMessage.CameBackOnline()).expectExact(SaveBoardVariables)
-				s.resolve(
-					SaveBoardVariables,
-					ViewMessage.CompletedWrite({ result: Result.succeed("Synced") }),
-				)
+				s.resolve(SaveBoardVariables, landed(0))
 				s.send(ViewMessage.ClickedRetryPersistence()).expectNone()
 			}),
 		))
@@ -151,7 +161,7 @@ describe("an edit whose write failed", () => {
 				const lost = yield* drawn(previewV2(yield* afterFailedWrite()).model, false)
 				lost.expect(role("button", { name: "Resume editing" })).toExist()
 				const s = yield* opened()
-				s.send(ViewMessage.SavedTags({ tags: ["new"] })).resolve(SaveBoardTags, failedWrite)
+				s.send(ViewMessage.SavedTags({ tags: ["new"] })).resolve(SaveBoardTags, failed(0))
 				const held = yield* drawn(previewV2(s).model, false)
 				held.expect(role("button", { name: "Try again" })).toExist()
 			}),
@@ -161,12 +171,78 @@ describe("an edit whose write failed", () => {
 		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* opened()
-				s.send(ViewMessage.SavedTags({ tags: ["old"] })).resolve(SaveBoardTags, failedWrite)
-				s.send(ViewMessage.SavedTags({ tags: ["new"] })).resolve(SaveBoardTags, failedWrite)
+				s.send(ViewMessage.SavedTags({ tags: ["old"] })).resolve(SaveBoardTags, failed(0))
+				s.send(ViewMessage.SavedTags({ tags: ["new"] })).resolve(SaveBoardTags, failed(1))
 				s.send(ViewMessage.ClickedRetryPersistence()).expectExact(
-					SaveBoardTags.make({ orgId: "org_story", dashboardId: "dash_platform", tags: ["new"] }),
+					SaveBoardTags.make({
+						orgId: "org_story",
+						dashboardId: "dash_platform",
+						editGeneration: 1,
+						tags: ["new"],
+					}),
 				)
-				s.resolve(SaveBoardTags, ViewMessage.CompletedWrite({ result: Result.succeed("Synced") }))
+				s.resolve(SaveBoardTags, landed(1))
+			}),
+		))
+
+	it("an older save of the same field that fails does not block the board", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* opened()
+				const save = (editGeneration: number, tag: string) =>
+					SaveBoardTags.make({
+						orgId: "org_story",
+						dashboardId: "dash_platform",
+						editGeneration,
+						tags: [tag],
+					})
+				const saveBoth = () => {
+					s.send(ViewMessage.SavedTags({ tags: ["old"] })).keepPending(SaveBoardTags)
+					s.send(ViewMessage.SavedTags({ tags: ["new"] })).keepPending(SaveBoardTags)
+				}
+				saveBoth()
+				s.resolve(save(1, "new"), landed(1)).resolve(save(0, "old"), failed(0))
+				assert.strictEqual(s.model.persistenceError, null)
+				saveBoth()
+				s.resolve(save(2, "old"), failed(2))
+				assert.strictEqual(s.model.persistenceError, null)
+				// The newest one still reports its own failure.
+				s.resolve(save(3, "new"), failed(3))
+				assert.strictEqual(s.model.persistenceError, "Conflict")
+			}),
+		))
+
+	it("Try again leaves an edit still being saved alone", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* opened()
+				s.send(ViewMessage.SavedVariables({ variables: [] })).keepPending(SaveBoardVariables)
+				s.send(ViewMessage.SavedTags({ tags: ["new"] })).resolve(SaveBoardTags, failed(1))
+				s.send(ViewMessage.ClickedRetryPersistence()).expectExact(SaveBoardVariables, SaveBoardTags)
+				s.resolve(SaveBoardTags, landed(1))
+				s.resolve(SaveBoardVariables, landed(0))
+				assert.deepStrictEqual(s.model.unsavedEdits, [])
+			}),
+		))
+
+	it("an earlier write that lands keeps a newer edit for Try again", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* opened()
+				s.send(ViewMessage.ClickedTitle())
+					.send(ViewMessage.ChangedTitleDraft({ value: "Renamed" }))
+					.send(ViewMessage.SubmittedTitle())
+					.keepPending(RenameBoard)
+				s.send(ViewMessage.SavedTags({ tags: ["new"] })).keepPending(SaveBoardTags)
+				s.resolve(RenameBoard, landed(0))
+				s.resolve(SaveBoardTags, failed(1))
+				assert.strictEqual(s.model.persistenceError, "Conflict")
+				// An unrelated write that lands does not take the banner off the failed edit.
+				s.send(ViewMessage.CompletedWrite({ result: Result.succeed("Synced") }))
+				assert.strictEqual(s.model.persistenceError, "Conflict")
+				s.send(ViewMessage.ClickedRetryPersistence()).expectExact(SaveBoardTags)
+				s.resolve(SaveBoardTags, landed(1))
+				assert.deepStrictEqual(s.model.unsavedEdits, [])
 			}),
 		))
 })

@@ -17,7 +17,6 @@ import {
 	boardOf,
 	grantsOf,
 	type Queries,
-	widgetOf,
 	type WidgetEditorDef,
 	type WidgetEditorModel,
 	type WidgetEditorProps,
@@ -68,7 +67,7 @@ export const viewOf = (
 	model: WidgetEditorModel,
 	queries: Queries,
 ): EditorView | null => {
-	const widget = widgetOf(props, queries)
+	const widget = model.opened
 	const state = model.state
 	if (widget === null || state === null || boardOf(queries) === null) return null
 	const preview = previewWidgetOf(model, widget)

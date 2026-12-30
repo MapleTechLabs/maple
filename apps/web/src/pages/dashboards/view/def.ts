@@ -27,7 +27,7 @@ import {
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { GridGesture, KeyboardMove, LayoutWrite } from "./layout"
 import { ViewMessage } from "./messages"
-import { UnsavedEdit } from "./unsaved-edit"
+import { HeldEdit } from "./unsaved-edit"
 
 const SectionTarget = Schema.Struct({ sectionId: Schema.String, tabId: Schema.String })
 
@@ -73,15 +73,15 @@ export const ViewModel = Schema.Struct({
 	tiles: Schema.Record(Schema.String, TileSlot),
 	/** A failed write turns the board read-only with this reason. */
 	persistenceError: Schema.NullOr(Schema.String),
-	/** The last saved name, tags or variables until the write lands; Try again sends it again. */
-	unsavedEdit: Schema.NullOr(UnsavedEdit),
+	/** The last saved name, tags and variables, each until its write lands; Try again sends them again. */
+	unsavedEdits: Schema.Array(HeldEdit),
+	/** The generation the next saved edit takes. */
+	nextEditGeneration: Schema.Number,
 	titleDraft: Schema.NullOr(Schema.String),
 	isImportReportOpen: Schema.Boolean,
 	/** Menus a state starts open (the lab and parity); a menu keeps its own open state after. */
 	initialWidgetMenu: Schema.NullOr(Schema.String),
 	isMoreMenuInitiallyOpen: Schema.Boolean,
-	/** Keys the share links read: a share write reads them again. */
-	sharesGeneration: Schema.Number,
 	/** Each query variable's options, by name, as its chip read them (inline lists need none). */
 	variableOptions: Schema.Record(Schema.String, KeyedSchema(Schema.Array(Schema.String), WidgetFailure)),
 	/** A textbox variable's text while typed, committed on blur or Enter. */
@@ -131,7 +131,6 @@ export const ViewModel = Schema.Struct({
 	expandedWidgetId: Schema.NullOr(Schema.String),
 	/** The history panel; each opening reads the version list again. */
 	isHistoryOpen: Schema.Boolean,
-	versionsGeneration: Schema.Number,
 	/** The version the canvas previews, read-only, with its own local group state. */
 	previewedVersionId: Schema.NullOr(Schema.String),
 	previewSectionView: Schema.Struct({
@@ -163,12 +162,12 @@ export const entryModel: ViewModel = {
 	gridWidth: 0,
 	tiles: {},
 	persistenceError: null,
-	unsavedEdit: null,
+	unsavedEdits: [],
+	nextEditGeneration: 0,
 	titleDraft: null,
 	isImportReportOpen: false,
 	initialWidgetMenu: null,
 	isMoreMenuInitiallyOpen: false,
-	sharesGeneration: 0,
 	variableOptions: {},
 	variableDrafts: {},
 	isPickerOpen: false,
@@ -197,7 +196,6 @@ export const entryModel: ViewModel = {
 	embedNowMs: 0,
 	expandedWidgetId: null,
 	isHistoryOpen: false,
-	versionsGeneration: 0,
 	previewedVersionId: null,
 	previewSectionView: {},
 	isRestoreOpen: false,
@@ -254,10 +252,7 @@ export const ViewDef = Html.component({
 		// Once read, every widget menu offers "Embed chart"; the share dialog reads them too.
 		shares: {
 			query: ReadDashboardShares,
-			args: ({ props, model }: Args) => ({
-				dashboardId: props.dashboardId,
-				generation: model.sharesGeneration,
-			}),
+			args: ({ props }: Args) => ({ dashboardId: props.dashboardId }),
 			onChange: (result) => (AsyncResult.isSuccess(result) ? ViewMessage.ChangedShares() : undefined),
 		},
 		// The tag editor's suggestions: every tag on the org's boards.
@@ -271,7 +266,7 @@ export const ViewDef = Html.component({
 			args: ({ props, model }: Args) =>
 				// A preview finds its version in this list, with the panel closed too.
 				model.isHistoryOpen || model.previewedVersionId !== null
-					? { dashboardId: props.dashboardId, generation: model.versionsGeneration }
+					? { dashboardId: props.dashboardId }
 					: undefined,
 		},
 		versionSnapshot: {

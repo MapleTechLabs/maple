@@ -62,6 +62,7 @@ describe("dashboard view: tags", () => {
 					SaveBoardTags.make({
 						orgId: "org_story",
 						dashboardId: "dash_platform",
+						editGeneration: 0,
 						tags: ["platform", "slo", "checkout"],
 					}),
 				)

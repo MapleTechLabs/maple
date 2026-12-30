@@ -16,6 +16,8 @@ import {
 	ReadDashboardVersions,
 	ReadDashboardVersionSnapshot,
 	ReadVariableOptions,
+	RefreshDashboardShares,
+	RefreshDashboardVersions,
 } from "../../../queries/dashboard-view"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
 import { ReadTileDeploys, ReadTileExemplars } from "../../../queries/dashboard-overlays"
@@ -143,6 +145,8 @@ const fixtureData = (c: ViewCase, reads: FixtureReads = {}) =>
 		RestoreBoardVersion.toLayer(() => Effect.never),
 		ReadDashboardVersions.toLayer(() => Effect.never),
 		ReadDashboardVersionSnapshot.toLayer(() => Effect.never),
+		RefreshDashboardShares.layer,
+		RefreshDashboardVersions.layer,
 	)
 
 /** The view's props in `orgId` at UTC on a desktop viewport, with a session: controls follow the grants. */

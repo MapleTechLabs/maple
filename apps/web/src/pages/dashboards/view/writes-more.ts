@@ -1,7 +1,7 @@
 /** The view's group edits, layout commits and JSON export. */
 import { DashboardDocument } from "@maple/domain/http"
 import { Command } from "effect/ui"
-import { Number as Num, Clock, Effect, Random, Schema } from "effect"
+import { Number as Num, Clock, Effect, Random, Schema, Option } from "effect"
 import type { OrgCollections } from "../../../data/collections/org-collections"
 import { commitLayouts, generateWidgetId } from "../model/kit/layout"
 import { downloadPortable } from "../model/kit/portable"
@@ -9,6 +9,7 @@ import { errorMessageOf, mutateDashboard, readDocument } from "../model/kit/stor
 import { applySectionEdit, SectionEdit } from "./lib/section-edit"
 import { LayoutChange } from "./layout"
 import { ViewMessage } from "./messages"
+import { NativeToast } from "../../../outbox"
 
 const Target = { orgId: Schema.String, dashboardId: Schema.String }
 
@@ -25,13 +26,13 @@ const idsNeeded = (edit: SectionEdit): number =>
 
 /** Groups and tabs: add, rename, reorder, delete, and moving a widget between them. */
 export class EditBoardSections extends Command.Service<EditBoardSections>()("dashboard-view/EditSections", {
-	args: { ...Target, edit: SectionEdit },
+	args: { ...Target, edit: SectionEdit, savedToast: Schema.optionalKey(NativeToast) },
 	success: ViewMessage,
 }) {
 	static readonly layer = this.toLayer(
 		withCollections(
 			(provide) =>
-				({ orgId, dashboardId, edit }) =>
+				({ orgId, dashboardId, edit, savedToast }) =>
 					Effect.gen(function* () {
 						const nowMs = yield* Clock.currentTimeMillis
 						const ids = yield* Effect.forEach(Array.from({ length: idsNeeded(edit) }), () =>
@@ -49,7 +50,15 @@ export class EditBoardSections extends Command.Service<EditBoardSections>()("das
 							).pipe(
 								Effect.mapError((error) => errorMessageOf(error)),
 								Effect.result,
-								Effect.map((result) => ViewMessage.CompletedWrite({ result })),
+								Effect.map((result) =>
+									ViewMessage.CompletedWrite({
+										result,
+										...Option.match(Option.fromUndefinedOr(savedToast), {
+											onNone: () => undefined,
+											onSome: (savedToast) => ({ savedToast }),
+										}),
+									}),
+								),
 							),
 						)
 					}),

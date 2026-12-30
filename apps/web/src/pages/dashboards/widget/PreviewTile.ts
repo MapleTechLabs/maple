@@ -8,13 +8,12 @@ import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { ThemeColors } from "@maple/views/charts/theme-colors"
-import * as AsyncData from "@maple/views/data/async-data"
 import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { dataStateOf, type RequestSlots } from "../model/kit/data-state"
-import { PlannedRequest, readWindowOf, type WidgetFailure, WidgetGate } from "../model/kit/widget-data"
+import { dataStateOf } from "../model/kit/data-state"
+import { PlannedRequest, readWindowOf, WidgetGate } from "../model/kit/widget-data"
 import { ReadWidgetPreview } from "../../../queries/dashboard-widget"
-import { TableSort, widgetTile } from "../kit/tiles"
+import { DEFECT, nextSort, slotsOf, TableSort, widgetTile } from "../kit/tiles"
 
 export const WidgetPreviewProps = Schema.Struct({
 	widget: DashboardWidgetSchema,
@@ -50,8 +49,6 @@ const PreviewMessage = UiSchema.TaggedEnum({
 })
 type Msg = typeof PreviewMessage.Type
 
-const DEFECT: WidgetFailure = { title: null, message: "The widget's data could not be read", kind: "runtime" }
-
 type Args = { readonly props: WidgetPreviewProps }
 const requestOf = (gate: WidgetPreviewProps["gate"]) => (gate?._tag === "Request" ? gate.request : undefined)
 
@@ -83,34 +80,6 @@ const PreviewDef = Html.component({
 		spark: { query: ReadWidgetPreview, args: ({ props }: Args) => requestOf(props.sparkGate) },
 	},
 })
-
-/** An answer as the request slot the shared `dataStateOf` reads. */
-const slotsOf = (
-	gate: WidgetPreviewProps["gate"],
-	data: AsyncResult.AsyncResult<unknown, WidgetFailure>,
-): RequestSlots => {
-	if (gate?._tag !== "Request") return {}
-	const key = gate.request.key
-	return {
-		[key]: {
-			key,
-			data: AsyncResult.matchWithError(data, {
-				onInitial: () => AsyncData.Loading(),
-				onError: (error) => AsyncData.Failure({ error }),
-				onDefect: () => AsyncData.Failure({ error: DEFECT }),
-				onSuccess: ({ value }) => AsyncData.Success({ data: value }),
-			}),
-		},
-	}
-}
-
-/** desc, then asc, then unsorted; text columns start ascending. */
-const nextSort = (current: TableSort, field: string, isText: boolean): TableSort =>
-	current.key === field
-		? current.dir === "asc"
-			? { key: null, dir: current.dir }
-			: { key: field, dir: "asc" }
-		: { key: field, dir: isText ? "asc" : "desc" }
 
 export const WidgetPreview = PreviewDef.make({
 	init: ($) =>

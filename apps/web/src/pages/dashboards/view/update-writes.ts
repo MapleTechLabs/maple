@@ -10,6 +10,7 @@ import { AppRoute, hrefOf } from "../../../route"
 import { pickDashboardControlParams, timeRangeParams } from "../../../route/dashboard-controls"
 import type { DashboardSearch } from "../../../route/search"
 import { Navigate, ShowToast } from "../../../app-requests"
+import type { NativeToast } from "../../../outbox"
 import { documentOf, shownDocumentOf, type ViewDef, type ViewModel, writeGateOf } from "./def"
 import { isSameTimeRange, viewerTimeRangeOf } from "./plan"
 import * as Chart from "@maple/views/charts/chart"
@@ -23,7 +24,7 @@ import {
 	SaveBoardRefreshInterval,
 	SaveBoardTimeRange,
 } from "./writes"
-import { type UnsavedEdit, writeOfEdit } from "./unsaved-edit"
+import { type HeldEdit, type UnsavedEdit, writeOfEdit } from "./unsaved-edit"
 import { EditBoardSections, ExportBoard } from "./writes-more"
 import { openEmbed, openShare } from "./update-share"
 import { openHistory } from "./update-history"
@@ -50,12 +51,19 @@ const navigate = (url: string, isReplace = false) => Navigate.make({ url, isRepl
 const gateOf = ($: $) => writeGateOf($.props, $.model, $.queries)
 const targetOf = ($: $) => ({ orgId: $.props.context.orgId, dashboardId: $.props.dashboardId })
 
-/** The dialog closes on Save, so the edit is held until its write lands. */
+/** The dialog closes on Save, so the edit is held until its write lands or a newer one of its kind. */
 const saveEdit = (
 	$: $,
-	unsavedEdit: UnsavedEdit,
+	edit: UnsavedEdit,
 	closed: Partial<Pick<ViewModel, "titleDraft" | "isTagEditorOpen" | "isVariablesOpen">>,
-) => $.evolve({ ...closed, unsavedEdit }).run(writeOfEdit(targetOf($), unsavedEdit))
+) => {
+	const held: HeldEdit = { generation: $.model.nextEditGeneration, edit, isFailed: false }
+	return $.evolve({
+		...closed,
+		unsavedEdits: [...Arr.filter($.model.unsavedEdits, (other) => other.edit._tag !== edit._tag), held],
+		nextEditGeneration: Num.increment(held.generation),
+	}).run(writeOfEdit(targetOf($), held))
+}
 
 /** Entering edit mode: the viewer controls survive, except a viewer's range (edit works on the board's). */
 export const editModeHref = ($: $): string => {
@@ -308,17 +316,46 @@ export const writeUpdate = {
 		gateOf($).isWriteBlocked
 			? $.model
 			: $.evolve({ isImportReportOpen: false }).run(DismissBoardImportReport.make(targetOf($))),
-	// A failure turns editing off and closes the picker; a failed drop keeps its banner until Try again.
-	CompletedWrite: ($: $, { result }: { readonly result: Result.Result<"Synced" | "Behind", string> }) =>
+	// A failure turns editing off and closes the picker; a failed drop or a held edit keeps its banner.
+	CompletedWrite: (
+		$: $,
+		{
+			result,
+			editGeneration,
+			savedToast,
+		}: {
+			readonly result: Result.Result<"Synced" | "Behind", string>
+			readonly editGeneration?: number
+			readonly savedToast?: NativeToast
+		},
+	) =>
 		Result.match(result, {
+			// A save that a newer one of its field replaced lost nothing, so its failure is not shown.
 			onFailure: (error) =>
-				$.evolve({ persistenceError: error, isPickerOpen: false, pickerTarget: null }),
-			onSuccess: (sync) =>
-				sync === "Behind"
-					? $.evolve({ unsavedEdit: null }).run(ShowToast.make(behindToastContent))
-					: $.model.layoutWrite?._tag === "Failed"
-						? $.evolve({ unsavedEdit: null })
-						: $.evolve({ persistenceError: null, unsavedEdit: null }),
+				editGeneration !== undefined &&
+				!Arr.some($.model.unsavedEdits, (held) => held.generation === editGeneration)
+					? $.model
+					: $.evolve({
+							persistenceError: error,
+							isPickerOpen: false,
+							pickerTarget: null,
+							unsavedEdits: Arr.map($.model.unsavedEdits, (held) =>
+								held.generation === editGeneration ? { ...held, isFailed: true } : held,
+							),
+						}),
+			onSuccess: (sync) => {
+				const saved = savedToast === undefined ? [] : [ShowToast.make(savedToast)]
+				const unsavedEdits = Arr.filter(
+					$.model.unsavedEdits,
+					(held) => held.generation !== editGeneration,
+				)
+				if (sync === "Behind")
+					return $.evolve({ unsavedEdits }).run(ShowToast.make(behindToastContent), ...saved)
+				const keepsBanner = $.model.layoutWrite?._tag === "Failed" || unsavedEdits.length > 0
+				return $.evolve(
+					keepsBanner ? { unsavedEdits } : { persistenceError: null, unsavedEdits },
+				).run(...saved)
+			},
 		}),
 	CompletedExport: ($: $, { error }: { readonly error: string | null }) =>
 		error === null ? $.model : $.run(errorToast("Couldn't export the dashboard", error)),

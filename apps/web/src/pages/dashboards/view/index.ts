@@ -16,7 +16,7 @@ export const dashboardViewSpec: NativePageSpec<"Dashboard", ViewProps> = {
 	// The board is the live collection; the chart library, the shares and the grants load beside it.
 	preload: (route, { context }): ReadonlyArray<AppPreload> => [
 		preloadQuery(LoadChartRuntime, {}),
-		preloadQuery(ReadDashboardShares, { dashboardId: route.dashboardId, generation: 0 }),
+		preloadQuery(ReadDashboardShares, { dashboardId: route.dashboardId }),
 		...(context.requiresSession ? [preloadQuery(ReadSessionGrants, { orgId: context.orgId })] : []),
 	],
 }
