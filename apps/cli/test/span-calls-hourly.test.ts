@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { migrations, renderBackfillFull } from "@maple/domain/clickhouse"
+import { isBackfill, migrations, renderBackfillFull } from "@maple/domain/clickhouse"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -222,7 +222,8 @@ describeWithChdb("span_calls_hourly", () => {
 		const written = dump()
 		expect(written.length).toBeGreaterThan(0)
 		for (const statement of Arr.flatMap(migrations, (m) => (m.version === 93 ? m.statements : [])))
-			db.exec(Predicate.isString(statement) ? statement : renderBackfillFull(statement, "default"))
+			if (Predicate.isString(statement)) db.exec(statement)
+			else if (isBackfill(statement)) db.exec(renderBackfillFull(statement, "default"))
 		expect(dump()).toBe(written)
 	})
 })
