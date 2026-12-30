@@ -244,16 +244,20 @@ export const recordReviewCost = (
 	)
 }
 
+/** Whether an earlier attempt of the turn ran: it was resumed, or given up after a restart. */
+const ranEarlier = (input: Pick<RunChatSessionTurnInput, "resume" | "abandoned">): boolean =>
+	input.resume !== undefined || (input.abandoned?.attempts ?? 0) > 1
+
 /** Gives back the daily slot of a review stopped before its agent ran; one not superseded is left alone. */
 export const returnUnusedReview = (
 	reviews: Pick<PrReviewServiceApi, "returnUnusedStart">,
 	orgId: OrgId,
 	reviewId: PrReviewId | undefined,
-	turnStartedAt: number | undefined,
+	kickoff: RunChatSessionTurnInput["kickoff"],
 ): Effect.Effect<void> =>
 	reviewId === undefined
 		? Effect.void
-		: reviews.returnUnusedStart(orgId, reviewId, turnStartedAt).pipe(
+		: reviews.returnUnusedStart(orgId, reviewId, kickoff.startedAt).pipe(
 				Effect.timeout(METERING_TIMEOUT),
 				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.logWarning("Could not return an unused daily review").pipe(
@@ -440,8 +444,7 @@ export const runChatSessionTurn = (
 			}),
 		)
 		// Only a review's own first run can go unused: a follow-up or a resumed turn never gives a slot back.
-		// One given up after a restart ran as well.
-		let agentStarted = !autonomous || input.resume !== undefined || (input.abandoned?.attempts ?? 0) > 1
+		let agentStarted = !autonomous || ranEarlier(input)
 		const turnBody = (orgKey: Option.Option<Redacted.Redacted>) =>
 			Effect.gen(function* () {
 				const dbConnection = yield* MapleDbConnection
@@ -1142,12 +1145,7 @@ export const runChatSessionTurn = (
 											usage,
 											Option.isSome(orgKey),
 										)
-									: returnUnusedReview(
-											reviews,
-											tenant.orgId,
-											prReviewId,
-											input.kickoff.startedAt,
-										),
+									: returnUnusedReview(reviews, tenant.orgId, prReviewId, input.kickoff),
 							),
 						),
 					),
