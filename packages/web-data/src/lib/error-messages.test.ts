@@ -5,8 +5,9 @@ import {
 	BillingConflictError,
 	CostConnectionPersistenceError,
 	CostConnectionValidationError,
+	WarehouseInvalidSqlError,
 } from "@maple/domain/http"
-import { UnexpectedErrorTag, displayError, isUnexpectedError } from "./error-messages"
+import { UnexpectedErrorTag, displayError, isUnexpectedError, refusedSqlReason } from "./error-messages"
 import { WarehouseQueryError, normalizeWarehouseError } from "../warehouse/effect-utils"
 
 it("displayError", () => {
@@ -76,6 +77,21 @@ it("displayError", () => {
 // Billing failures carry their public presentation on the error class, so the
 // settings screens need no per-tag switch — `displayError(err).message` is the
 // whole mapping. These pin that, since a regression here would silently send
+
+it("names a refused query's mistake without the statement Maple wrapped around it", () => {
+	const refused = new WarehouseInvalidSqlError({
+		pipeName: "rawSqlQuery",
+		message:
+			"HTTP 400: [Error] Unknown expression identifier `Events.Name` in scope SELECT * FROM ( SELECT Events.Name FROM traces WHERE (OrgId = 'org_a') ) AS maple_raw_sql_limited LIMIT 1001. Maybe you meant: ['EventsName']. (UNKNOWN_IDENTIFIER)",
+	})
+	expect
+		.soft(displayError(refused).message)
+		.toBe("Unknown expression identifier `Events.Name`. Maybe you meant: ['EventsName'].")
+
+	// A syntax error keeps the position it names.
+	const syntax = "Syntax error: failed at position 8 (FROM): FROM logs. Expected one of: list, number."
+	expect.soft(refusedSqlReason(syntax)).toBe(syntax)
+})
 // every billing toast back to generic "unexpected error" copy.
 describe("self-describing domain errors", () => {
 	it("reads a redacted policy message rather than the upstream wording", () => {
