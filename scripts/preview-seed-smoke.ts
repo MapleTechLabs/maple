@@ -67,6 +67,10 @@ const timedFetch = (url: string, init?: RequestInit) =>
 
 const elapsedSince = (startedAt: number) => Num.subtract(DateTime.nowUnsafe().epochMilliseconds, startedAt)
 
+/** Whether another attempt, after the wait before it, still starts inside the deadline. */
+const canRetry = (startedAt: number) =>
+	Num.sum(elapsedSince(startedAt), ROLLOUT_RETRY_MS) < HEALTH_DEADLINE_MS
+
 /**
  * An API call, sent again while the location that answers has no Worker yet: `/health` can pass at one
  * location before the next has it. No code ran for such a request, so a write is safe to repeat.
@@ -76,8 +80,7 @@ const apiFetch = async (path: string, init?: RequestInit) => {
 	while (true) {
 		const response = await timedFetch(`${apiUrl}${path}`, init)
 		const text = await response.text()
-		if (!isWorkerMissing(text) || elapsedSince(startedAt) >= HEALTH_DEADLINE_MS)
-			return { status: response.status, text }
+		if (!isWorkerMissing(text) || !canRetry(startedAt)) return { status: response.status, text }
 		console.log(`${path} reached a location without the API Worker, retrying`)
 		await Bun.sleep(ROLLOUT_RETRY_MS)
 	}
@@ -239,7 +242,7 @@ const waitForWebApp = async () => {
 			status: `network error: ${String(error)}`,
 			ok: false,
 		}))
-		if (outcome.ok || elapsedSince(startedAt) >= HEALTH_DEADLINE_MS) return outcome
+		if (outcome.ok || !canRetry(startedAt)) return outcome
 		console.log(`Web app not ready (${outcome.status}), retrying`)
 		await Bun.sleep(ROLLOUT_RETRY_MS)
 	}
