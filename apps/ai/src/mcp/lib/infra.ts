@@ -641,11 +641,14 @@ const SERVICE_POD_LIMIT = 5
  * The Kubernetes workload a service's spans name (via the collector's k8sattributes), and its
  * pods closest to a limit. Undefined when the service reports no k8s context.
  */
-export const serviceInfrastructure = (service: string, window: InfraWindow) =>
+export const serviceInfrastructure = (service: string, window: InfraWindow, environment?: string) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
 		const rows = yield* executor.compiledQuery(
-			CH.serviceWorkloadsSQL({ services: [service] }, compileParams(executor.orgId, window)),
+			CH.serviceWorkloadsSQL(
+				{ services: [service], environment },
+				compileParams(executor.orgId, window),
+			),
 			{ profile: "aggregation", context: "serviceWorkloads" },
 		)
 		const workloads = Arr.filter(rows, (row) => row.workloadName !== "")

@@ -33,6 +33,13 @@ describe("serviceWorkloadsSQL", () => {
 		}),
 	)
 
+	it("reads the workload of one environment when asked", () => {
+		const sqlOf = (environment?: string) =>
+			Effect.runSync(serviceWorkloadsSQL({ services: ["checkout-api"], environment }, baseParams)).sql
+		expect(sqlOf("staging")).toContain("DeploymentEnv = 'staging'")
+		expect(sqlOf()).not.toContain("DeploymentEnv")
+	})
+
 	it("does not join workloads on clusterName and probes pods via cpu.usage", () => {
 		const { sql } = Effect.runSync(serviceWorkloadsSQL({ services: ["checkout-api"] }, baseParams))
 

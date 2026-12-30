@@ -49,6 +49,8 @@ import {
 
 export interface ServiceWorkloadsOpts {
 	services: ReadonlyArray<string>
+	/** Only the workload its spans named in this deployment environment. */
+	environment?: string | undefined
 }
 
 const ServiceWorkloadsOutputSchema = Schema.Struct({
@@ -133,6 +135,7 @@ export function serviceWorkloadsSQL(
 			$.Hour.gte(utcHourFloor("startTime")),
 			$.Hour.lte(utcSecondsParam("endTime")),
 			CH.inList($.ServiceName, opts.services),
+			CH.when(opts.environment, (environment) => $.DeploymentEnv.eq(environment)),
 		])
 		.groupBy("serviceName")
 

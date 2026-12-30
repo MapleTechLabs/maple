@@ -83,10 +83,11 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 						Effect.catchTags(warehouseToMcpHandlers("service_overview")),
 					),
 					// Optional context: a failed lookup is reported beside the diagnosis, never instead of it.
-					serviceInfrastructure(params.service, { startTime: st, endTime: et }).pipe(
-						provideWarehouseExecutorFromTenant(tenant),
-						Effect.result,
-					),
+					serviceInfrastructure(
+						params.service,
+						{ startTime: st, endTime: et },
+						params.environment,
+					).pipe(provideWarehouseExecutorFromTenant(tenant), Effect.result),
 					servicePlatform(
 						params.service,
 						{ startTime: st, endTime: et },
