@@ -1,5 +1,5 @@
 // Counter increases on a real ClickHouse engine (chDB): delta points, restarts, partial windows,
-// two instrumentation scopes and a point on the excluded end of a capped chart.
+// two instrumentation scopes and a point on the inclusive end of a capped chart.
 
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -121,13 +121,13 @@ describeWithChdb("counter increases", () => {
 		expect(read(CH.compileUnsafe(increase, params("requests", "10:00", "11:00")))).toEqual({ api: 3 })
 	})
 
-	test("a point on the excluded end does not win the series cap", () => {
+	test("a point on the end of the range counts toward the series cap, as charts draw its bucket", () => {
 		const capped = CH.metricsTimeseriesQuery({
 			metricType: "sum",
 			metric: "avg",
 			groupBy: ["service"],
 			seriesLimit: 1,
 		})
-		expect(read(CH.compileUnsafe(capped, params("load", "10:00", "11:00")))).toEqual({ inside: 9 })
+		expect(read(CH.compileUnsafe(capped, params("load", "10:00", "11:00")))).toEqual({ "at-end": 11 })
 	})
 })
