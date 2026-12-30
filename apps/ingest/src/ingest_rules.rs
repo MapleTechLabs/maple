@@ -1205,20 +1205,39 @@ struct Found {
 /// Past this many matches with no equal in the copy, the copy is masked rather than searched.
 const MAX_WIDER_MATCHES: usize = 16;
 
+/// Past this many different matches, the copy is masked rather than searched for each.
+const MAX_SEARCHED_TEXTS: usize = 256;
+
+/// The text as a JSON string holds it.
+fn json_escaped(text: &str) -> String {
+    let quoted = serde_json::Value::from(text).to_string();
+    quoted[1..quoted.len() - 1].to_owned()
+}
+
+/// Whether a scanned copy can still hold one of the `texts` its source lost: a match can have hit
+/// the copy's own wrapper instead.
+fn may_hold(copy: &KeyValue, texts: &[String]) -> bool {
+    let value = copy.value.as_ref().and_then(|value| value.value.as_ref());
+    let Some(any_value::Value::StringValue(copy)) = value else {
+        return true;
+    };
+    let texts: std::collections::HashSet<&str> = texts.iter().map(String::as_str).collect();
+    texts.len() > MAX_SEARCHED_TEXTS
+        || texts
+            .into_iter()
+            .any(|text| copy.contains(text) || copy.contains(json_escaped(text).as_str()))
+}
+
 /// Whether `matched`, what a rule matched in a copy, holds each text it `found` in the source: one
 /// match each, equal to it or around it, as written or escaped for JSON.
 fn covers(found: &[String], matched: &[String]) -> bool {
-    let escape = |text: &str| {
-        let quoted = serde_json::Value::from(text).to_string();
-        quoted[1..quoted.len() - 1].to_owned()
-    };
     let mut left: HashMap<&str, usize> = HashMap::new();
     for text in matched {
         *left.entry(text.as_str()).or_default() += 1;
     }
     let mut wider = Vec::new();
     for text in found {
-        let escaped = escape(text);
+        let escaped = json_escaped(text);
         let equal = [text.as_str(), escaped.as_str()]
             .into_iter()
             .find(|text| left.get(*text).is_some_and(|count| *count > 0));
@@ -1350,7 +1369,11 @@ impl<'a> Redactor<'a> {
         // A hit without a text was on a key, whose value the copy's matches say nothing about.
         let has_texts = u64::try_from(found.texts.len()).is_ok_and(|texts| texts == found.count);
         let is_cut = self.cut.iter().any(|key| key == copy);
-        if own.whole || (has_texts && !is_cut && covers(&found.texts, &own.texts)) {
+        let is_clean = has_texts
+            && !is_cut
+            && covers(&found.texts, &own.texts)
+            && !attributes.iter().any(|kv| kv.key == copy && may_hold(kv, &found.texts));
+        if own.whole || is_clean {
             return;
         }
         for kv in attributes.iter_mut().filter(|kv| kv.key == copy) {
@@ -1946,6 +1969,12 @@ impl<'a> Pass<'a> {
         let stamped = (rules.rules.iter().zip(&self.matched).filter(|pair| redacts(*pair)).count() > 1
             && ai_session::is_stamped(targets.attributes))
         .then(|| targets.attributes.clone());
+        // Compared with their sources once, before a rule changes either.
+        let sender_written = ai_session::sender_written(targets.attributes);
+        let (event_copies, output_event) =
+            ai_session::copies_of_events(targets.attributes, targets.events)
+                .map_or((Vec::new(), None), |(copies, index)| (copies, Some(index)));
+        let event_copies = event_copies.as_slice();
         for (index, rule) in rules.rules.iter().enumerate() {
             let CompiledAction::Redact(redaction) = &rule.action else {
                 continue;
@@ -1964,11 +1993,9 @@ impl<'a> Pass<'a> {
                 budget: &mut self.budget,
                 count: 0,
             };
-            let (event_copies, output_event) =
-                ai_session::copies_of_events(stamped.as_ref().unwrap_or(targets.attributes), targets.events)
-                    .map_or((&[][..], None), |(copies, index)| (copies, Some(index)));
             let restated = if redactor.scans_text() {
-                ai_session::restated_copies(stamped.as_ref().unwrap_or(targets.attributes))
+                let sources = stamped.as_ref().unwrap_or(targets.attributes);
+                ai_session::restated_copies(sources, &sender_written)
             } else {
                 Vec::new()
             };
@@ -2001,7 +2028,7 @@ impl<'a> Pass<'a> {
                 if !redaction.keys.is_empty() {
                     // A copy holds its source's nested values too, serialized.
                     let sources = stamped.as_ref().unwrap_or(targets.attributes);
-                    redactor.copies.extend(ai_session::copies_of_matched(sources, |key| {
+                    redactor.copies.extend(ai_session::copies_of_matched(sources, &sender_written, |key| {
                         redaction.matching_glob(key).or_else(|| {
                             let mut sources = sources.iter().filter(|kv| kv.key == key);
                             sources.find_map(|kv| redaction.matching_nested(kv.value.as_ref()?))
@@ -3294,6 +3321,8 @@ mod tests {
         // As many matches as in the source, but on the wrapper's own text.
         assert_eq!(scan("SECRET", "^SECRET$|role"), MASK);
         assert_eq!(scan("SECRET", "^SECRET$"), MASK);
+        // Escaped, the prompt's own word no longer starts at a boundary; the wrapper's still does.
+        assert_eq!(scan("\nrole", r"\brole\b"), MASK);
         let kept = scan("mail SECRET and SECRET", "SECRET");
         assert!(kept.contains("mail") && !kept.contains("SECRET"), "{kept}");
         let escaped = scan("say \"hi\" twice", r#"\\?"hi\\?""#);
@@ -3311,6 +3340,17 @@ mod tests {
         );
         assert_eq!(span["user_prompt"], MASK);
         assert_eq!(span["gen_ai.input.messages"], own);
+    }
+
+    #[test]
+    fn an_events_rule_leaves_a_result_the_sender_wrote() {
+        let span = redact_stamped(
+            "claude_code.tool",
+            &[("tool_name", "Bash"), ("gen_ai.tool.call.result", "public result")],
+            Some(("stdout", "private output")),
+            redact(&["stdout"], &["events"], "remove"),
+        );
+        assert_eq!(span["gen_ai.tool.call.result"], "public result");
     }
 
     #[test]

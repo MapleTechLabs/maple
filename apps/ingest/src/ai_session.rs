@@ -222,6 +222,7 @@ pub fn stamp_trace_request(request: &mut ExportTraceServiceRequest) {
 /// without this a rule on `gen_ai.tool.call.result` would leave `maple_ai.tool.error_result`.
 pub(crate) fn copies_of_matched<R>(
     span_attrs: &[KeyValue],
+    sender_written: &[&str],
     matches: impl Fn(&str) -> Option<R>,
 ) -> Vec<(&'static str, R)> {
     let vendor = span_attrs.iter().find(|attr| attr.key == VENDOR_ID_ATTR);
@@ -233,13 +234,11 @@ pub(crate) fn copies_of_matched<R>(
         cloudflare_ai_gateway::VENDOR_ID => cloudflare_ai_gateway::COPIES,
         _ => &[],
     };
-    let is_restated =
-        |copy: &str| vendor != claude_code::VENDOR_ID || claude_code::is_restated(copy, span_attrs);
     let present = |key: &str| span_attrs.iter().any(|attr| attr.key == key);
     let value = |key: &str| span_attrs.iter().find(|attr| attr.key == key)?.value.as_ref();
     let mut copies: Vec<(&'static str, R)> = facts::COPIES
         .iter()
-        .chain(restated.iter().filter(|(copy, _)| is_restated(copy)))
+        .chain(restated.iter().filter(|(copy, _)| !sender_written.contains(copy)))
         .filter_map(|(copy, sources)| {
             let sources: Vec<&str> = sources.iter().copied().flatten().copied().collect();
             // A copy equal to one source came from it: a rule on a source that lost changes nothing here.
@@ -276,6 +275,19 @@ pub(crate) fn copies_of_matched<R>(
     copies
 }
 
+/// The keys the gateway restates that hold a value the span's sender wrote: copies of nothing.
+pub(crate) fn sender_written(span_attrs: &[KeyValue]) -> Vec<&'static str> {
+    let vendor = span_attrs.iter().find(|attr| attr.key == VENDOR_ID_ATTR);
+    if vendor.map(value_str) != Some(claude_code::VENDOR_ID) {
+        return Vec::new();
+    }
+    claude_code::COPIES
+        .iter()
+        .map(|(copy, _)| *copy)
+        .filter(|copy| !claude_code::is_restated(copy, span_attrs))
+        .collect()
+}
+
 /// Whether the gateway stamped this span, and so may have copied values on it.
 pub(crate) fn is_stamped(span_attrs: &[KeyValue]) -> bool {
     span_attrs.iter().any(|attr| attr.key == VENDOR_ID_ATTR)
@@ -284,7 +296,10 @@ pub(crate) fn is_stamped(span_attrs: &[KeyValue]) -> bool {
 /// The copies on a stamped span that are not their source's exact text (serialized, wrapped or
 /// cut), with the span's keys each can come from. A text scan can miss in one what it finds in
 /// the other.
-pub(crate) fn restated_copies(span_attrs: &[KeyValue]) -> Vec<(&'static str, Vec<&'static str>)> {
+pub(crate) fn restated_copies(
+    span_attrs: &[KeyValue],
+    sender_written: &[&str],
+) -> Vec<(&'static str, Vec<&'static str>)> {
     let vendor = span_attrs.iter().find(|attr| attr.key == VENDOR_ID_ATTR);
     // Cloudflare's copies are not here: their source is rewritten without the text they took, so
     // what a scan finds in it says nothing about them.
@@ -293,11 +308,10 @@ pub(crate) fn restated_copies(span_attrs: &[KeyValue]) -> Vec<(&'static str, Vec
         Some(claude_code::VENDOR_ID) => claude_code::COPIES,
         Some(_) => &[],
     };
-    let is_restated = |copy: &str| claude_code::is_restated(copy, span_attrs);
     let value = |key: &str| span_attrs.iter().find(|attr| attr.key == key)?.value.as_ref();
     facts::COPIES
         .iter()
-        .chain(restated.iter().filter(|(copy, _)| is_restated(copy)))
+        .chain(restated.iter().filter(|(copy, _)| !sender_written.contains(copy)))
         .filter_map(|(copy, sources)| {
             let copied = value(copy)?;
             let sources = sources.iter().copied().flatten().copied();
@@ -309,18 +323,19 @@ pub(crate) fn restated_copies(span_attrs: &[KeyValue]) -> Vec<(&'static str, Vec
 }
 
 /// The keys of a stamped span that hold a copy of its tool output event, and that event's
-/// index. `None` for a span without one.
+/// index. `None` for a span without one. Read before a rule changes the event.
 pub(crate) fn copies_of_events(
     span_attrs: &[KeyValue],
     events: &[Event],
-) -> Option<(&'static [&'static str], usize)> {
+) -> Option<(Vec<&'static str>, usize)> {
     let index = events
         .iter()
         .position(|event| event.name == claude_code::OUTPUT_EVENT)?;
     span_attrs
         .iter()
         .any(|attr| attr.key == VENDOR_ID_ATTR && value_str(attr) == claude_code::VENDOR_ID)
-        .then_some((claude_code::OUTPUT_COPIES, index))
+        .then(|| (claude_code::output_copies(span_attrs, &events[index]), index))
+        .filter(|(copies, _)| !copies.is_empty())
 }
 
 /// The keys a failed tool call copies from its execution span, with the key each came from.

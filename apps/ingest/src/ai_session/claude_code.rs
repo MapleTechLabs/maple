@@ -28,6 +28,7 @@ use std::collections::HashMap;
 
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use opentelemetry_proto::tonic::common::v1::{any_value, AnyValue, KeyValue};
+use opentelemetry_proto::tonic::trace::v1::span::Event;
 use opentelemetry_proto::tonic::trace::v1::Span;
 
 pub(super) const VENDOR_ID: &str = "claude_agent_sdk";
@@ -167,6 +168,21 @@ fn prompt_messages(attrs: &[KeyValue]) -> Option<String> {
         "parts": [{ "type": "text", "content": prompt }],
     }]);
     Some(messages.to_string())
+}
+
+/// The `OUTPUT_COPIES` keys whose value came from the output `event`: its whole text, or the start
+/// of it that a failed call keeps.
+pub(super) fn output_copies(attrs: &[KeyValue], event: &Event) -> Vec<&'static str> {
+    let Some(output) = json_object(&event.attributes, &[]) else {
+        return Vec::new();
+    };
+    let is_copy = |key: &str| {
+        text(attrs, key).is_some_and(|value| {
+            value == output
+                || (key == super::facts::TOOL_ERROR_RESULT_ATTR && output.starts_with(&value))
+        })
+    };
+    OUTPUT_COPIES.iter().copied().filter(|key| is_copy(key)).collect()
 }
 
 /// Whether `normalize` wrote the value under `copy`: a sender that set the key itself keeps its own.
