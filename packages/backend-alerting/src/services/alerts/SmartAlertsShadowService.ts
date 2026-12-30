@@ -146,6 +146,10 @@ export interface SmartAlertsShadowServiceApi {
 	readonly enabledSettings: (
 		orgId: OrgId,
 	) => Effect.Effect<SmartAlertsSettingsSnapshot, SmartAlertsShadowPersistenceError>
+	/** Which of `orgIds` have a saved destination a send can reach, as `enabledSettings` reads it. */
+	readonly notifiedOrgs: (
+		orgIds: ReadonlyArray<OrgId>,
+	) => Effect.Effect<ReadonlyArray<OrgId>, SmartAlertsShadowPersistenceError>
 	/** Replaces both lists. Every id must be one of the org's destinations. */
 	readonly saveSettings: (
 		orgId: OrgId,
@@ -533,6 +537,35 @@ export class SmartAlertsShadowService extends Context.Service<
 			return yield* readSettings(orgId, true)
 		})
 
+		const notifiedOrgs = Effect.fn("SmartAlertsShadowService.notifiedOrgs")(function* (
+			orgIds: ReadonlyArray<OrgId>,
+		) {
+			yield* Effect.annotateCurrentSpan("maple.smart_alerts.organizations", orgIds.length)
+			if (!Arr.isReadonlyArrayNonEmpty(orgIds)) return []
+			const saved = yield* dbExecute((db) =>
+				db.run(
+					PG.from(SmartAlertsSettings)
+						.select("orgId", "pageDestinationIdsJson", "warningDestinationIdsJson")
+						.where(($) => [$.orgId.in_(...orgIds)]),
+				),
+			)
+			const asked = Arr.dedupe(
+				Arr.flatMap(saved, (row) => [
+					...row.pageDestinationIdsJson,
+					...row.warningDestinationIdsJson,
+				]),
+			)
+			if (!Arr.isReadonlyArrayNonEmpty(asked)) return []
+			const reachable = yield* dbExecute((db) =>
+				db.run(
+					PG.from(AlertDestinations)
+						.select("orgId")
+						.where(($) => [$.orgId.in_(...orgIds), $.id.in_(...asked), $.enabled.eq(true)]),
+				),
+			)
+			return Arr.dedupe(Arr.map(reachable, (row) => row.orgId))
+		})
+
 		const saveSettings = Effect.fn("SmartAlertsShadowService.saveSettings")(function* (
 			orgId: OrgId,
 			userId: UserId,
@@ -583,6 +616,7 @@ export class SmartAlertsShadowService extends Context.Service<
 			listDecisions,
 			settings,
 			enabledSettings,
+			notifiedOrgs,
 			saveSettings,
 		} satisfies SmartAlertsShadowServiceApi
 	}),
