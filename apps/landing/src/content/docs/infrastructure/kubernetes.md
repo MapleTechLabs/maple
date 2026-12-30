@@ -220,7 +220,7 @@ The chart bundles the OpenTelemetry Operator and an `Instrumentation/maple-defau
 
 **This only injects environment variables. It does not add an SDK to your app.** Your service must already emit OTLP spans, and its SDK must read the standard `OTEL_*` variables. Most auto-instrumentation agents and Maple's SDKs do.
 
-To opt many namespaces in at install time, list them under `autoInstrumentation.instrumentation.autoInstrumentNamespaces` instead of annotating each one.
+To opt many namespaces in at install time, list them under `autoInstrumentation.instrumentation.autoInstrumentNamespaces` instead of annotating each one. The chart then owns those namespaces, and keeps them when you uninstall it.
 
 ## Per-cloud notes
 

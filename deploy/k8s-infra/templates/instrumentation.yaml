@@ -82,9 +82,8 @@ spec:
 Optional: auto-annotate listed namespaces so they opt in at install/upgrade
 time without the user running `kubectl annotate` per namespace. We render a
 small batch of Namespace objects with the operator's inject-sdk annotation.
-Helm will manage them as resources, so they survive upgrades but get cleaned
-up on `helm uninstall` — be careful enabling this for namespaces you don't
-want Helm to own.
+`resource-policy: keep`: uninstalling the chart, or taking a namespace off the
+list, must not delete the namespace and every workload in it.
 */ -}}
 {{- if and .Values.autoInstrumentation.enabled .Values.autoInstrumentation.instrumentation.autoInstrumentNamespaces }}
 {{- range $ns := .Values.autoInstrumentation.instrumentation.autoInstrumentNamespaces }}
@@ -94,6 +93,7 @@ kind: Namespace
 metadata:
   name: {{ $ns }}
   annotations:
+    helm.sh/resource-policy: keep
     instrumentation.opentelemetry.io/inject-sdk: {{ include "maple-k8s-infra.autoInstrument.crNamespacedName" $ | quote }}
   labels:
     maple.io/instrumented: "true"
