@@ -16,6 +16,7 @@ import {
 	buildTelegramText,
 	buildTelegramTextFromTemplate,
 	buildTemplateContext,
+	renderTitleBody,
 	truncateTelegramHtml,
 	type DispatchContext,
 } from "./AlertDeliveryDispatch"
@@ -379,6 +380,26 @@ describe("anomaly notifications", () => {
 			buildSummaryLine(resolved, (value) => value),
 			"The anomaly ended.",
 		)
+	})
+})
+
+describe("a template that sets only a title", () => {
+	it("still says a resolved alert is over and that an empty window had no data", () => {
+		const titled = { ...baseContext, template: { title: "Payments: {{ rule.name }}" } }
+		const bodyOf = (context: TemplateRenderContext) =>
+			Str.split("\n")(renderTitleBody(context, "discord", LINK, CHAT)?.body ?? "")
+		assert.deepStrictEqual(bodyOf(titled), [
+			"Error Rate is *8%* (> 5%) over the last 5m.",
+			"*Severity:* critical · *Group:* all",
+		])
+		assert.deepStrictEqual(bodyOf({ ...titled, eventType: "resolve", value: 0.01 }), [
+			"*Error Rate* is back within its threshold (> 5%) — now *1%*.",
+			"*Severity:* critical · *Group:* all",
+		])
+		assert.deepStrictEqual(bodyOf({ ...titled, value: null }), [
+			"*Error Rate* has no data over the last 5m (alert threshold > 5%).",
+			"*Severity:* critical · *Group:* all",
+		])
 	})
 })
 
