@@ -12,6 +12,7 @@
  * PREVIEW_SEED_ORG_ID and PREVIEW_SEED_EMAIL.
  */
 import { DateTime, Number as Num, Schema, Array as Arr, String as Str } from "effect"
+import { assetScriptsOf, describeBody, isJavaScript, isWorkerMissing } from "./lib/preview-rollout.ts"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
@@ -25,6 +26,7 @@ const HEALTH_DEADLINE_MS = 180_000
 const REQUEST_TIMEOUT_MS = 60_000
 // The API allows 10 sign-in attempts a minute, so retry well below that.
 const SIGN_IN_RETRY_MS = 10_000
+const ROLLOUT_RETRY_MS = 5_000
 
 const skipSeed = process.argv.includes("--skip-seed")
 
@@ -63,6 +65,27 @@ const clerkFetch = async <T>(path: string, init?: RequestInit): Promise<T> => {
 const timedFetch = (url: string, init?: RequestInit) =>
 	fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
 
+const elapsedSince = (startedAt: number) => Num.subtract(DateTime.nowUnsafe().epochMilliseconds, startedAt)
+
+/** Whether another attempt, after the wait before it, still starts inside the deadline. */
+const canRetry = (startedAt: number) =>
+	Num.sum(elapsedSince(startedAt), ROLLOUT_RETRY_MS) < HEALTH_DEADLINE_MS
+
+/**
+ * An API call, sent again while the location that answers has no Worker yet: `/health` can pass at one
+ * location before the next has it. No code ran for such a request, so a write is safe to repeat.
+ */
+const apiFetch = async (path: string, init?: RequestInit) => {
+	const startedAt = DateTime.nowUnsafe().epochMilliseconds
+	while (true) {
+		const response = await timedFetch(`${apiUrl}${path}`, init)
+		const text = await response.text()
+		if (!isWorkerMissing(text) || !canRetry(startedAt)) return { status: response.status, text }
+		console.log(`${path} reached a location without the API Worker, retrying`)
+		await Bun.sleep(ROLLOUT_RETRY_MS)
+	}
+}
+
 // 1. Wait for the API to come up; a fresh Worker can take a moment to route.
 const waitForHealth = async () => {
 	const startedAt = DateTime.nowUnsafe().epochMilliseconds
@@ -91,7 +114,7 @@ console.log(`API healthy: ${apiUrl}`)
 const previewSignIn = async (key: string) => {
 	const startedAt = DateTime.nowUnsafe().epochMilliseconds
 	while (true) {
-		const response = await timedFetch(`${apiUrl}/api/auth/preview/sign-in`, {
+		const response = await apiFetch("/api/auth/preview/sign-in", {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: encodeJson({ key }),
@@ -107,7 +130,7 @@ const previewSignIn = async (key: string) => {
 if (previewSignInKey) {
 	const response = await previewSignIn(previewSignInKey)
 	if (response.status !== 200) {
-		fail(`Preview sign-in returned ${response.status}: ${Str.slice(0, 500)(await response.text())}`)
+		fail(`Preview sign-in returned ${response.status}: ${describeBody(response.text)}`)
 	}
 	console.log(`Preview sign-in ready for ${PREVIEW_REVIEWER_EMAIL}`)
 }
@@ -148,16 +171,16 @@ const results: Array<{ name: string; status: string; ok: boolean }> = []
 const call = async (name: string, method: "GET" | "POST", path: string, body?: unknown) => {
 	const headers = new Headers({ authorization: `Bearer ${token}` })
 	if (body !== undefined) headers.set("content-type", "application/json")
-	const outcome = await timedFetch(`${apiUrl}${path}`, {
+	const outcome = await apiFetch(path, {
 		method,
 		headers,
 		...(body !== undefined && { body: encodeJson(body) }),
 	}).then(
 		// Every call is a known-good request from an org admin, so any 4xx is a regression too.
-		async (response) => ({
+		(response) => ({
 			status: String(response.status),
 			ok: response.status >= 200 && response.status < 300,
-			text: await response.text(),
+			text: response.text,
 		}),
 		(error: unknown) => ({ status: `network error: ${String(error)}`, ok: false, text: "" }),
 	)
@@ -168,8 +191,7 @@ const call = async (name: string, method: "GET" | "POST", path: string, body?: u
 // 4. Seed. Ingest keys are created on first read, so the GET below provisions them.
 if (!skipSeed) {
 	const seeded = await call("/internal/demo/seed", "POST", "/internal/demo/seed", { hours: 6 })
-	if (seeded.status !== "200")
-		fail(`Demo seed returned ${seeded.status}: ${Str.slice(0, 500)(seeded.text)}`)
+	if (seeded.status !== "200") fail(`Demo seed returned ${seeded.status}: ${describeBody(seeded.text)}`)
 	console.log(`Seed: ${seeded.text}`)
 }
 
@@ -193,11 +215,39 @@ await call(
 await call("/v2/traces/search", "POST", "/v2/traces/search", { ...window, limit: 10 })
 await call("/v2/logs/search", "POST", "/v2/logs/search", { ...window, limit: 10 })
 
-const web = await timedFetch(webUrl).then(
-	(response) => ({ status: String(response.status), ok: response.status === 200 }),
-	(error: unknown) => ({ status: `network error: ${String(error)}`, ok: false }),
-)
-results.push({ name: `GET ${webUrl}`, status: web.status, ok: web.ok })
+// 6. The sign-in page and every script it loads. Mid-rollout a script can come back as the app's HTML at
+// 200, and the page then hangs without an error, so read the page again until all are JavaScript.
+const readWebApp = async () => {
+	const page = await timedFetch(`${webUrl}/sign-in`)
+	const scripts = assetScriptsOf(await page.text())
+	if (page.status !== 200 || scripts.length === 0)
+		return { status: `${page.status}, ${scripts.length} scripts`, ok: false }
+	const served = await Promise.all(
+		Arr.map(scripts, async (path) => {
+			const script = await timedFetch(`${webUrl}${path}`)
+			await script.body?.cancel()
+			return script.status === 200 && isJavaScript(script.headers.get("content-type"))
+		}),
+	)
+	const bad = Arr.filter(served, (isServed) => !isServed).length
+	return bad === 0
+		? { status: `200, ${scripts.length} scripts`, ok: true }
+		: { status: `${bad} of ${scripts.length} scripts are not JavaScript`, ok: false }
+}
+
+const waitForWebApp = async () => {
+	const startedAt = DateTime.nowUnsafe().epochMilliseconds
+	while (true) {
+		const outcome = await readWebApp().catch((error: unknown) => ({
+			status: `network error: ${String(error)}`,
+			ok: false,
+		}))
+		if (outcome.ok || !canRetry(startedAt)) return outcome
+		console.log(`Web app not ready (${outcome.status}), retrying`)
+		await Bun.sleep(ROLLOUT_RETRY_MS)
+	}
+}
+results.push({ name: `GET ${webUrl}/sign-in`, ...(await waitForWebApp()) })
 
 // Best effort: the session is throwaway, revoke it so it does not linger.
 await fetch(`${CLERK_API}/sessions/${session.id}/revoke`, {
