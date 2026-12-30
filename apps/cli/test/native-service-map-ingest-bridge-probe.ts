@@ -47,9 +47,8 @@ WHERE OrgId = 'native-migration'
 	if (source.count !== "0")
 		throw new Error(`Null-engine service-map ingress expected 0 retained rows, got ${source.count}`)
 
-	// v2 temporarily changed error_events_by_time_mv to cascade from
-	// error_events. The v2 -> v3 migration must recreate the deployment-safe
-	// traces trigger while preserving the new error_events -> minutely cascade.
+	// error_events_by_time and error_fingerprints_minutely both cascade from error_events: one
+	// migrated insert into traces must reach each of them.
 	db.exec(`INSERT INTO traces (
   OrgId, Timestamp, TraceId, SpanId, ParentSpanId, TraceState,
   SpanName, SpanKind, ServiceName, ResourceAttributes, SpanAttributes,

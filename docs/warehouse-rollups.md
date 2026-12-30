@@ -379,7 +379,15 @@ A view's query is analysed on every insert into its source, whether or not a row
 inserts are small. Aliases that build on each other in one `WITH` block are expanded wherever they
 are used, so the cost grows with the depth: the three error views took 1,605 ms of CPU for a
 one-row insert, and 568 ms with the same expressions in nested subqueries. Use `steppedSelectSql`
-(`packages/domain/src/tinybird/stepped-select.ts`) for a view like that.
+(`packages/domain/src/tinybird/stepped-select.ts`) for a view like that. Then plan it once: a second
+view that needs the same derived values reads the first one's target, as the error views read
+`error_events`, not the raw table.
+
+Moving a deployed view to another source needs a new view name (Tinybird refuses a new trigger on an
+existing pipe) and `forwardQuery: "SELECT *"` on its target, or the deploy replays the source over
+the stored history. A column the new source needs goes in an earlier deploy: Tinybird refuses
+`alter` in a deploy that also copies tables fed by the same chain. Migrations 0091 and 0092 are
+the example.
 
 Steps 5 and 6 are expensive, so **batch removals into one migration** instead of shipping
 them one at a time. Migration `0019_mv_sweep` is the worked example.

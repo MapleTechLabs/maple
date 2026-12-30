@@ -1170,7 +1170,8 @@ export const errorEventsByTime = defineDatasource("error_events_by_time", {
 		// The end user (`user.id`, else `enduser.id`), '' when the span named none. Not hashed.
 		UserId: t.string().default(""),
 	},
-	...RETENTION_REPARTITION_FORWARD,
+	// A rebuild copies the live rows: a replay would lose them or double them.
+	forwardQuery: `SELECT *`,
 	engine: engine.mergeTree({
 		partitionKey: "toDate(Timestamp)",
 		sortingKey: ["OrgId", "Timestamp", "FingerprintHash"],
@@ -1248,7 +1249,8 @@ export const errorFingerprintLineage = defineDatasource("error_fingerprint_linea
 		FingerprintHash: t.uint64(),
 		PreviousFingerprintHash: t.uint64(),
 	},
-	...RETENTION_REPARTITION_FORWARD,
+	// Copied on a rebuild, as error_events_by_time.
+	forwardQuery: `SELECT *`,
 	// Each (hash, previous hash) pair is its own key, so a bump that folds two old issues
 	// into one hash keeps both; repeats of a pair merge away.
 	engine: engine.aggregatingMergeTree({

@@ -38,6 +38,8 @@ import {
 	sortingKeyMigrationColumns,
 	createSchemaFeaturesTableSql,
 	defaultRestored,
+	replacementViews,
+	withoutSupersededViews,
 	runZeroKeyRepair,
 	createSchemaMigrationsTableSql,
 	type ActualTable,
@@ -59,6 +61,7 @@ import {
 	Schema,
 	Array as Arr,
 	String as Str,
+	Record as Rec,
 } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { EdgeCacheService } from "@maple/cache"
@@ -264,8 +267,11 @@ export const execClickHouse = (
 const planMigrationSteps = (
 	cfg: ChConfig,
 	migration: (typeof clickHouseMigrations)[number],
+	applied: ReadonlySet<number>,
 ): Effect.Effect<ReadonlyArray<ApplyStep>, ClickHouseExecError, HttpClient.HttpClient> =>
-	expandMigrationToSteps(migration, cfg.database, (sql) => execClickHouse(cfg, sql, CLICKHOUSE_DDL_TIMEOUT))
+	expandMigrationToSteps(withoutSupersededViews(migration, applied), cfg.database, (sql) =>
+		execClickHouse(cfg, sql, CLICKHOUSE_DDL_TIMEOUT),
+	)
 
 /**
  * The queries are ours and ask for JSONEachRow, so a line that does not decode
@@ -487,18 +493,22 @@ const fetchActualSchema = (
 /**
  * The snapshot pass's DDL: create each missing object and add each missing column. A column a
  * migration adds to a sorting key is left to it (`sortingKeyMigrationColumns`), since an existing
- * column can no longer join the key.
+ * column can no longer join the key. A view that replaces another waits for its migration, or both
+ * would store each row until then.
  */
 export const snapshotDiffStatements = (
 	desired: ReadonlyArray<DesiredTable>,
 	actual: ReadonlyMap<string, ActualTable>,
 	database: string,
+	applied: ReadonlySet<number>,
 ): ReadonlyArray<string> => {
 	const desiredByName = new Map(Arr.map(desired, (t) => [t.name, t]))
 	return Arr.flatMap(computeSchemaDiff({ tables: desired }, actual), (entry) => {
 		const table = desiredByName.get(entry.name)
 		if (!table) return []
 		if (entry.status === "missing") {
+			if (Option.exists(Rec.get(replacementViews, entry.name), (version) => !applied.has(version)))
+				return []
 			return [qualifyStatementForDatabase(table.createStatement, database)]
 		}
 		if (entry.status !== "drifted" || entry.kind !== "table") return []
@@ -520,10 +530,11 @@ export const snapshotDiffStatements = (
 
 const reconcileSchemaSnapshot = (
 	cfg: ChConfig,
+	applied: ReadonlySet<number>,
 ): Effect.Effect<void, ClickHouseExecError, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const actual = yield* fetchActualSchema(cfg)
-		const statements = snapshotDiffStatements(parseDesiredTables(), actual, cfg.database)
+		const statements = snapshotDiffStatements(parseDesiredTables(), actual, cfg.database, applied)
 		yield* Effect.forEach(statements, (statement) => execClickHouse(cfg, statement), {
 			discard: true,
 		})
@@ -745,7 +756,7 @@ const applySchema = (fence: RunFence) =>
 				Effect.gen(function* () {
 					const steps = yield* durableStep(
 						`plan-m${migration.version}`,
-						planMigrationSteps(cfg, migration),
+						planMigrationSteps(cfg, migration, appliedSet),
 						STEP,
 					)
 					yield* Effect.forEach(
@@ -786,6 +797,7 @@ const applySchema = (fence: RunFence) =>
 						recordVersion(cfg, migration.version, migration.description),
 						STEP,
 					)
+					appliedSet.add(migration.version)
 					appliedVersions.push(migration.version)
 				}),
 			{ discard: true },
@@ -797,7 +809,7 @@ const applySchema = (fence: RunFence) =>
 			"snapshot-diff",
 			fence
 				.update({ phase: "reconciling schema snapshot" })
-				.pipe(Effect.andThen(withRunHeartbeat(fence, reconcileSchemaSnapshot(cfg)))),
+				.pipe(Effect.andThen(withRunHeartbeat(fence, reconcileSchemaSnapshot(cfg, appliedSet)))),
 			STEP,
 		)
 
@@ -824,7 +836,7 @@ const applySchema = (fence: RunFence) =>
 					const applyPerformanceMigration = Effect.gen(function* () {
 						const steps = yield* durableStep(
 							`plan-performance-m${migration.version}`,
-							planMigrationSteps(cfg, migration),
+							planMigrationSteps(cfg, migration, appliedSet),
 							STEP,
 						)
 						yield* Effect.forEach(

@@ -62,11 +62,11 @@ export type TableDeletePlan =
 			readonly strategy: "excluded"
 			readonly reason: string
 			/**
-			 * Set on user identity tables some views write from deletable events and spans: a
-			 * replay into them merges to the rows already stored, and they hold who a user is,
-			 * not a service's telemetry, so a scoped delete leaves them to their TTL.
+			 * Set on tables some views write from deletable events and spans, but that hold no
+			 * service's telemetry. A replay into them merges to the rows already stored, so a
+			 * scoped delete leaves them to their TTL.
 			 */
-			readonly identityFromTelemetry?: true
+			readonly keptFromTelemetry?: true
 	  }
 
 const RESOURCE: DimensionSource = { resourceAttributes: "ResourceAttributes" }
@@ -144,8 +144,13 @@ export const TABLE_DELETE_PLAN = {
 	error_events: derived("Timestamp"),
 	error_events_by_time: derived("Timestamp"),
 	error_fingerprints_minutely: unkeyed("Minute"),
-	error_fingerprint_lineage: unkeyed("Minute"),
-	identity_links: { strategy: "excluded", reason: USER_IDENTITY, identityFromTelemetry: true },
+	// Rebuilt from error_events it would lose errors stored before their previous hash was.
+	error_fingerprint_lineage: {
+		strategy: "excluded",
+		reason: "pairs of error hashes, no service data: a scoped delete keeps them until the TTL removes them",
+		keptFromTelemetry: true,
+	},
+	identity_links: { strategy: "excluded", reason: USER_IDENTITY, keptFromTelemetry: true },
 	// No ServiceName column: a scoped delete recomputes it from the raw points.
 	infra_metrics_hourly: unkeyed("Hour"),
 	logs: raw("Timestamp"),
@@ -158,7 +163,7 @@ export const TABLE_DELETE_PLAN = {
 	metrics_gauge: raw("TimeUnix"),
 	metrics_histogram: raw("TimeUnix"),
 	metrics_sum: raw("TimeUnix"),
-	person_properties: { strategy: "excluded", reason: USER_IDENTITY, identityFromTelemetry: true },
+	person_properties: { strategy: "excluded", reason: USER_IDENTITY, keptFromTelemetry: true },
 	product_events: derived("Timestamp", { env: null, keep: "Source = 'browser'" }),
 	profiles: raw("Timestamp"),
 	scanner_requests: derived("Timestamp", { env: null }),
@@ -207,7 +212,7 @@ export const TABLE_DELETE_PLAN = {
 	user_activity_daily: derived("Day", { namespace: SERVICE_NAMESPACE, env: null }),
 	// A month of a user's days in one bitmask. Kept: a rebuild clears and refills by the hour, which
 	// would empty a whole month and refill one day of it, and the events view carries no namespace.
-	user_active_days: { strategy: "excluded", reason: USER_IDENTITY, identityFromTelemetry: true },
+	user_active_days: { strategy: "excluded", reason: USER_IDENTITY, keptFromTelemetry: true },
 } satisfies TableDeletePlans
 
 const lookup =
@@ -222,8 +227,8 @@ const ROLLUP_SOURCE = "traces"
 
 type ScopedPlan = Extract<TableDeletePlan, { strategy: "scoped" }>
 
-const keepsIdentity = (plan: TableDeletePlan | undefined): boolean =>
-	plan?.strategy === "excluded" && plan.identityFromTelemetry === true
+const isKept = (plan: TableDeletePlan | undefined): boolean =>
+	plan?.strategy === "excluded" && plan.keptFromTelemetry === true
 
 const declares = (entry: ScopedPlan, dimension: Dimension): boolean => entry[dimension] !== null
 
@@ -491,7 +496,7 @@ export const validateDeletePlan = (
 			}
 			// Re-inserting fires the views this table feeds; their own recompute must wipe that.
 			for (const view of Arr.filter(views, (candidate) => candidate.sources.includes(rebuild.table))) {
-				if (keepsIdentity(plans[view.target])) continue
+				if (isKept(plans[view.target])) continue
 				const downstream = rebuilt.get(view.target)
 				if (downstream === undefined)
 					problems.push(
@@ -519,7 +524,7 @@ export const validateDeletePlan = (
 
 	// Rows derived from deletable telemetry must never land in an excluded table.
 	for (const view of views) {
-		if (plans[view.target]?.strategy !== "excluded" || keepsIdentity(plans[view.target])) continue
+		if (plans[view.target]?.strategy !== "excluded" || isKept(plans[view.target])) continue
 		for (const source of view.sources)
 			if (plans[source] !== undefined && plans[source].strategy !== "excluded")
 				problems.push(`${view.name}: writes excluded ${view.target} from ${source}`)
