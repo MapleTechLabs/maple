@@ -318,7 +318,7 @@ export function registerGetIncidentTimelineTool(server: McpToolRegistrar) {
 			if (output.incidents.length > 0) {
 				blocks.push(
 					doc.text(
-						`Total: ${output.total} (${output.openCount} open, ${output.resolvedCount} resolved)`,
+						`${output.hasMore === true ? "Listed" : "Total"}: ${output.total} (${output.openCount} open, ${output.resolvedCount} resolved)`,
 					),
 				)
 			}

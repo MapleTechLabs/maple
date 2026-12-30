@@ -241,7 +241,7 @@ export function registerListAlertIncidentsTool(server: McpToolRegistrar) {
 						? []
 						: [
 								doc.text(
-									`Total: ${output.total} (${output.openCount} open, ${output.resolvedCount} resolved)${recentNote === undefined ? "" : `. ${recentNote}`}`,
+									`${output.hasMore === true ? "Listed" : "Total"}: ${output.total} (${output.openCount} open, ${output.resolvedCount} resolved)${recentNote === undefined ? "" : `. ${recentNote}`}`,
 								),
 								doc.table(
 									[
