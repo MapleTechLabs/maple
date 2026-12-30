@@ -15,7 +15,7 @@ import {
 	type ErrorIssueVerificationRow,
 } from "@maple/db/tables"
 import { CH } from "@maple/query-engine"
-import { Number as Num, Clock, Context, DateTime, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect"
 import { InvestigationStarter } from "@maple/backend-errors/InvestigationStarter"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
@@ -31,14 +31,6 @@ import { systemTenant } from "@maple/backend-core/auth/system-tenant"
 
 const decodeUserIdSync = Schema.decodeUnknownSync(UserId)
 const SYSTEM_USER_ID = decodeUserIdSync("system-errors")
-
-/**
- * Verifications examined per tick. The tick runs every minute and each row costs
- * one warehouse read plus (usually) one workflow start, so the cap is what keeps
- * a burst of simultaneous merges from turning one minute's tick into a long
- * outbound-call queue. Leftovers are simply due again next minute.
- */
-const MAX_VERIFICATIONS_PER_TICK = 20
 
 /**
  * Distinct versions read per occurrence scan. Membership against the baseline
@@ -113,30 +105,11 @@ export const verdictFromInvestigationStatus = (
 	}
 }
 
-export interface FixVerificationTickResult {
-	readonly examined: number
-	readonly refuted: number
-	readonly investigationsStarted: number
-	readonly verdictsApplied: number
-	readonly skipped: number
-	/** Rows settled as `abandoned` because their issue or pull request link is gone. */
-	readonly abandoned: number
-	/** Rows whose verdict could not be written this tick; they are due again next minute. */
-	readonly failedRows: number
-}
-
 export interface FixVerificationTickServiceApi {
 	/**
-	 * Never fails. A tick that cannot read its own rows logs and reports nothing
-	 * done — the rows stay `waiting` and are due again next minute, which is the
-	 * right answer for a transient database problem and avoids a failed cron
-	 * invocation for something that self-heals.
-	 */
-	readonly runTick: Effect.Effect<FixVerificationTickResult>
-	/**
-	 * Single-verification step for the Effect Cluster `FixVerificationWorkflow`.
-	 * Returns the next epoch ms to wake (when still waiting, deferred, running an investigation, or
-	 * re-armed for another attempt) or `null` once the verification is terminal.
+	 * One step of `FixVerificationWorkflow`: the next epoch ms to wake, or `null` once the
+	 * verification is terminal. Never fails: a database problem is logged and the row looked at again
+	 * a minute later.
 	 */
 	readonly verifyOne: (
 		orgId: OrgId,
@@ -394,7 +367,7 @@ const make: Effect.Effect<
 
 			// If admission failed with an error and returned no investigationId, re-read the row
 			// before falling back: if the row already moved to `running`, preserve that in-flight
-			// claim and let `settledRuns` / the next wake settle it.
+			// claim and let the next wake settle it.
 			if (enqueued.reason === "error" && enqueued.investigationId === undefined) {
 				const currentRow = yield* dbExecute((db) =>
 					db.run(
@@ -412,10 +385,9 @@ const make: Effect.Effect<
 				}
 			}
 
-			// If admission never claimed the row (e.g. `daily_cap`), keep the `waiting` CAS so a
-			// concurrent refutation wins; if admission committed `running` + `investigationId` and
-			// `startTurn` then failed, target that claimed row (and if this write fails,
-			// `settledRuns` still recovers it from the failed investigation).
+			// A row admission never claimed (e.g. `daily_cap`) keeps the `waiting` CAS, so a concurrent
+			// refutation wins. One it claimed before `startTurn` failed is targeted as claimed; if this
+			// write fails, the next wake recovers it from the failed investigation.
 			const fallbackRow: ErrorIssueVerificationRow =
 				enqueued.investigationId === undefined
 					? row
@@ -453,97 +425,6 @@ const make: Effect.Effect<
 				)
 			return outcome
 		})
-
-	// Not annotated with the public signature: this one can fail on persistence.
-	// `runTickSafely` below is what satisfies the never-failing contract.
-	const runTick = Effect.gen(function* () {
-		const nowMs = yield* Clock.currentTimeMillis
-		const settled = yield* verification.settledRuns(MAX_VERIFICATIONS_PER_TICK)
-		const settledOutcomes = yield* Effect.forEach(settled, (run) =>
-			resolveSettledVerdict(run.verification, run.investigationStatus, run.summary, nowMs).pipe(
-				Effect.flatMap(
-					Option.match({
-						onNone: () => Effect.succeed("skipped" as const),
-						onSome: ({ verdict, note }) =>
-							verification
-								.applyVerdict(run.verification, verdict, note, nowMs)
-								.pipe(
-									Effect.map((landed) =>
-										landed ? ("applied" as const) : ("skipped" as const),
-									),
-								),
-					}),
-				),
-				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
-					Effect.logError("[FixVerification] could not apply a verdict").pipe(
-						Effect.annotateLogs({
-							orgId: run.verification.orgId,
-							verificationId: run.verification.id,
-							error: summarizeCause(cause),
-						}),
-						Effect.as("failed" as const),
-					),
-				),
-			),
-		)
-		const due = yield* verification.dueVerifications(nowMs, MAX_VERIFICATIONS_PER_TICK)
-		const outcomes = yield* Effect.forEach(due, (row) => evaluateWaitingRow(row, nowMs))
-
-		const countOutcome = (outcome: (typeof outcomes)[number]) =>
-			Arr.filter(outcomes, (candidate) => candidate === outcome).length
-		const refuted = countOutcome("refuted")
-		const investigationsStarted = countOutcome("started")
-		const skipped = Num.sum(
-			Arr.filter(settledOutcomes, (outcome) => outcome === "skipped").length,
-			countOutcome("skipped"),
-		)
-		const abandoned = countOutcome("abandoned")
-		const verdictsApplied = Num.sum(
-			Arr.filter(settledOutcomes, (outcome) => outcome === "applied").length,
-			countOutcome("verdict"),
-		)
-		const failedRows = Num.sum(
-			Arr.filter(settledOutcomes, (outcome) => outcome === "failed").length,
-			countOutcome("failed"),
-		)
-
-		yield* Effect.annotateCurrentSpan({
-			"maple.verification.examined": due.length,
-			"maple.verification.refuted": refuted,
-			"maple.verification.investigations_started": investigationsStarted,
-			"maple.verification.verdicts_applied": verdictsApplied,
-			"maple.verification.skipped": skipped,
-			"maple.verification.abandoned": abandoned,
-			"maple.verification.failed_rows": failedRows,
-		})
-
-		return {
-			examined: due.length,
-			refuted,
-			investigationsStarted,
-			verdictsApplied,
-			skipped,
-			abandoned,
-			failedRows,
-		}
-	}).pipe(Effect.withSpan("FixVerificationTick.runTick"))
-
-	const runTickSafely: FixVerificationTickServiceApi["runTick"] = runTick.pipe(
-		Effect.catchCauseFilter(nonInterruptCause, (cause) =>
-			Effect.logError("[FixVerification] verification tick failed").pipe(
-				Effect.annotateLogs({ error: summarizeCause(cause) }),
-				Effect.as({
-					examined: 0,
-					refuted: 0,
-					investigationsStarted: 0,
-					verdictsApplied: 0,
-					skipped: 0,
-					abandoned: 0,
-					failedRows: 0,
-				} satisfies FixVerificationTickResult),
-			),
-		),
-	)
 
 	const nextAfterRow = (orgId: OrgId, verificationId: ErrorIssueVerificationId, nowMs: number) =>
 		dbExecute((db) =>
@@ -627,7 +508,7 @@ const make: Effect.Effect<
 		),
 	)
 
-	return { runTick: runTickSafely, verifyOne } satisfies FixVerificationTickServiceApi
+	return { verifyOne } satisfies FixVerificationTickServiceApi
 })
 
 export class FixVerificationTickService extends Context.Service<

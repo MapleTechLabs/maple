@@ -8,7 +8,7 @@ import { COLLECTION_LOAD_TIMEOUT_MS } from "../pages/dashboards/model/kit/live-s
 import { documentOf } from "../pages/dashboards/view/lib/command-history"
 import { MapleApiV2Client } from "../platform/api-clients"
 import { deriveDashboardsList, ListDashboard, toListDashboard } from "../pages/dashboards/list/data"
-import { orgLiveQuery } from "./live"
+import { orgLiveQuery, untilAnswered } from "./live"
 
 /** The rows, or `Unavailable` when the sync sat loading past the timeout before it delivered any. */
 export const LiveDashboards = Schema.Union([
@@ -37,20 +37,10 @@ export class LiveDashboardRows extends Query.StreamService<LiveDashboardRows>()(
 			),
 			(live) =>
 				({ orgId }: { readonly orgId: string; readonly attempt: number }) =>
-					Stream.merge(
+					untilAnswered(
 						Stream.map(live({ orgId }), (rows): LiveDashboards => ({ _tag: "Rows", rows })),
 						Stream.fromEffect(
 							Effect.as(Effect.sleep(Duration.millis(COLLECTION_LOAD_TIMEOUT_MS)), UNAVAILABLE),
-						),
-					).pipe(
-						Stream.mapAccum(
-							() => false,
-							(hasRows, item): readonly [boolean, ReadonlyArray<LiveDashboards>] =>
-								item._tag === "Rows"
-									? [true, [item]]
-									: hasRows
-										? [true, []]
-										: [false, [item]],
 						),
 					),
 		),

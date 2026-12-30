@@ -5,6 +5,7 @@ import { Command } from "effect/ui"
 import { displayError } from "@maple/web-data/lib/error-messages"
 import { Number as Num, Clock, DateTime, Effect, Schema } from "effect"
 import { ShareWrite } from "./lib/share"
+import { ReadDashboardShares, ReadDashboardVersions } from "../../../queries/dashboard-view"
 import { MapleApiV2Client } from "../../../platform/api-clients"
 import { ViewMessage } from "./messages"
 
@@ -25,6 +26,7 @@ const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 export class WriteBoardShare extends Command.Service<WriteBoardShare>()("dashboard-view/WriteShare", {
 	args: { dashboardId: Schema.String, write: ShareWrite },
 	success: ViewMessage,
+	invalidates: ({ dashboardId }) => [ReadDashboardShares.entry({ dashboardId })],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
@@ -94,6 +96,7 @@ export class RestoreBoardVersion extends Command.Service<RestoreBoardVersion>()(
 	{
 		args: { dashboardId: Schema.String, versionId: Schema.String, versionNumber: Schema.Number },
 		success: ViewMessage,
+		invalidates: ({ dashboardId }) => [ReadDashboardVersions.entry({ dashboardId })],
 	},
 ) {
 	static readonly layer = this.toLayer(

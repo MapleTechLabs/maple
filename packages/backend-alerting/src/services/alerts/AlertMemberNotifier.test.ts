@@ -1,16 +1,17 @@
 import { assert, describe, it } from "@effect/vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertIncidents, AlertMemberNotifications, AlertRules } from "@maple/db/tables"
+import { AlertEscalationRuns, AlertIncidents, AlertMemberNotifications, AlertRules } from "@maple/db/tables"
 import {
 	AlertEscalationRunId,
 	AlertIncidentId,
 	AlertIncidentPageStatus,
 	AlertRuleId,
 	type AlertSignalType,
+	EscalationChainId,
 	OrgId,
 	UserId,
 } from "@maple/domain/http"
-import { Array as Arr, Cause, Deferred, Effect, Exit, Fiber, Layer, Ref, Schema } from "effect"
+import { Array as Arr, Cause, Deferred, Effect, Exit, Fiber, Layer, Number as Num, Ref, Schema } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { EmailService, type EmailServiceApi } from "@maple/backend-platform/EmailService"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
@@ -29,6 +30,7 @@ const USER = Schema.decodeSync(UserId)("user_member_oncall")
 const RULE_ID = Schema.decodeSync(AlertRuleId)("00000000-0000-4000-8000-000000000501")
 const INCIDENT_ID = Schema.decodeSync(AlertIncidentId)("00000000-0000-4000-8000-000000000502")
 const RUN_ID = Schema.decodeSync(AlertEscalationRunId)("00000000-0000-4000-8000-000000000503")
+const WARNING_RUN_ID = Schema.decodeSync(AlertEscalationRunId)("00000000-0000-4000-8000-000000000504")
 const NOTIF_ID = "00000000-0000-4000-8000-000000000504"
 const QUEUED = Schema.decodeSync(AlertIncidentPageStatus)("queued")
 const NOW = Date.parse("2026-08-11T12:00:00.000Z")
@@ -223,6 +225,71 @@ const seedPage = Effect.fnUntraced(function* (
 })
 
 describe("AlertMemberNotifier", () => {
+	it.effect("does not page a person from a critical chain once the incident is a warning", () => {
+		const testDb = freshDb()
+		return Effect.gen(function* () {
+			const pages = yield* Ref.make(0)
+			yield* Effect.gen(function* () {
+				yield* seedPage("error_rate")
+				const database = yield* Database
+				yield* database.execute((db) =>
+					Effect.gen(function* () {
+						// The warning tier ran the same chain first, which does not keep the critical run's pages.
+						yield* db.run(
+							PG.insertInto(AlertEscalationRuns).values(
+								Arr.map(
+									[
+										{ id: RUN_ID, severity: "critical" as const },
+										{ id: WARNING_RUN_ID, severity: "warning" as const },
+									],
+									(run) => ({
+										...run,
+										orgId: ORG,
+										incidentId: INCIDENT_ID,
+										chainId: EscalationChainId.make(
+											"99999999-9999-4999-8999-999999999999",
+										),
+										chainName: "Page chain",
+										stepsJson: [
+											{
+												targets: [{ type: "user" as const, userId: USER }],
+												waitMinutes: 10,
+											},
+										],
+										repeatCount: 0,
+										stepIndex: 0,
+										passIndex: 0,
+										nextStepAt: NOW,
+										status: "exhausted" as const,
+										payloadJson: {},
+										stepsSent: 1,
+										lastStepAt: NOW - 1_000,
+										endedAt: NOW - 1_000,
+										createdAt: NOW - 1_000,
+										updatedAt: NOW - 1_000,
+									}),
+								),
+							),
+						)
+						yield* db.run(
+							PG.update(AlertIncidents)
+								.set({ severity: "warning" })
+								.where(($) => [$.id.eq(INCIDENT_ID)]),
+						)
+					}),
+				)
+				const notifier = yield* AlertMemberNotifier
+				yield* notifier.drain
+				const [row] = yield* database.execute((db) =>
+					db.run(PG.from(AlertMemberNotifications).select("status", "errorMessage")),
+				)
+				assert.strictEqual(row?.status, "skipped")
+				assert.include(row?.errorMessage ?? "", "dropped to a lower severity")
+			}).pipe(Effect.provide(notifierLayer(testDb, () => Ref.update(pages, Num.increment))))
+			assert.strictEqual(yield* Ref.get(pages), 0)
+		})
+	})
+
 	it.effect("preserves fiber interruption inside drainBatch instead of swallowing it as failed", () => {
 		const testDb = freshDb()
 		return Effect.gen(function* () {

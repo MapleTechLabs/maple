@@ -4376,3 +4376,87 @@
 +        FROM metrics_sum
 +        WHERE startsWith(MetricName, 'gcp.') AND NOT startsWith(MetricName, 'gcp.cloud_sql.query.statement.')
 +        GROUP BY OrgId, MetricType, MetricName, Hour, ServiceName, Resource, Attributes, RetentionDays;
+-- === v83 ===
+-- @@ 2,1
++-- projectRevision: 49f2e03d7e7255f02cf0b508341b41912d1ff8026ec8c317f633bda04f993c3d
+-- @@ 322,1
++    UserId String DEFAULT '',
++    PreviousFingerprintHash UInt64 DEFAULT 0
+-- @@ 1979,1
++          if(SpanAttributes['user.id'] != '', SpanAttributes['user.id'], SpanAttributes['enduser.id']) AS UserId,
++          _prevHash AS PreviousFingerprintHash
+-- @@ 1997,0
++          if(position(_exType, '/') > 0 AND _prevMsgSig != '', 1, 3) AS _prevMaxFrames,
++          arraySlice(if(length(_prevAppFrames) > 0, _prevAppFrames, _prevDistinctFrames), 1, _prevMaxFrames) AS _prevTopFrames,
+-- @@ 1999,0
++          arrayStringConcat(_prevTopFrames, '\n') AS _prevFpFrames,
+-- @@ 2006,0
++          multiIf(
++            (_customFp != '' AND NOT _customExtends) OR _spanKeyed,
++            _hash,
++            _customExtends AND _customExtension != '',
++            cityHash64(OrgId, ServiceName, _exType, _prevFpFrames, _prevMsgSig, 'fp4', 'maple.fingerprint', _customExtension),
++            cityHash64(OrgId, ServiceName, _exType, _prevFpFrames, _prevMsgSig, 'fp4')
++          ) AS _prevHash,
+-- @@ 2039,0
++            _ei > 0 AND StatusMessage = '', '',
++            _isJsonObj, _jsonSig,
++            substringUTF8(
++              replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(substringUTF8(_msgText, 1, 1000), '\\x1b\\[[0-9;]*m', ''), '^((\\[Error\\]|[\\s\\S]*?DB::Exception:)[\\s\\S]*?)( [Ii]n scope | [Ww]hile processing )[\\s\\S]*', '\\1'), 'RouteNotFound \\(([A-Z]+) [^ \\t\\r\\n]*\\)?', 'RouteNotFound (\\1 PATH)'), '^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) /[^ \\t\\r\\n]* not found([\\r\\n]|$)', '\\1 PATH not found\\2'), '\\bCannot (GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) /[^ \\t\\r\\n]*', 'Cannot \\1 PATH'), '\\bRoute (GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS):/[^ \\t\\r\\n]* not found', 'Route \\1:PATH not found'), 'No route found for "([A-Z]+) [^"\\r\\n]*"', 'No route found for "\\1 PATH"'), '(^|[ \\t\\r\\n\'"(`=])~/[^ \'"`:,)]*', '\\1PATH'), '(^|[ \\t\\r\\n\'"(`=])/(tmp|var|srv|private|opt|mnt|data|Volumes|System|app|work|run|Users/[^/ \\t\\r\\n\'"`:,)]+|home/[^/ \\t\\r\\n\'"`:,)]+)([/.][^ \\t\\r\\n\'"`:,)]*)?([ \\t\\r\\n\'"`:,)]|$)', '\\1PATH\\4'), '(^|[ \\t\\r\\n\'"(`=])/(tmp|var|srv|private|opt|mnt|data|Volumes|System|app|work|run|Users/[^/ \\t\\r\\n\'"`:,)]+|home/[^/ \\t\\r\\n\'"`:,)]+)([/.][^ \\t\\r\\n\'"`:,)]*)?([ \\t\\r\\n\'"`:,)]|$)', '\\1PATH\\4'), '\\b[a-z]{2,8}_[a-z]*[A-Z0-9][A-Za-z0-9]{8,}\\b', 'ID'), '\\b[0-9A-HJKMNP-TV-Z]{26}\\b', 'ID'), '\\b(HTTP|[Ss]tatus_?[Cc]ode|[Ss]tatus|returned|code|failed|failed with)(:? ?|=)([1-4][0-9][0-9]|500)\\b', '\\1\\2§\\3'), '\\b(HTTP|[Ss]tatus_?[Cc]ode|[Ss]tatus|returned|code|failed|failed with)(:? ?|=)5(0[1-9]|[1-9][0-9])\\b', '\\1\\2§5xx'), '(^|[^§0-9A-Za-z_.])([1-4][0-9][0-9]|500) (GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) ', '\\1§\\2 \\3 '), '(^|[^§0-9A-Za-z_.])5(0[1-9]|[1-9][0-9]) (GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) ', '\\1§5xx \\3 '), '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}', 'EMAIL'), 'https?://[^/ )"]+', ''), '/[^/? \\t\\r\\n\'"`:,)]*[~@%$][^/? \\t\\r\\n\'"`:,)]*', '/#'), '\'[^\' ]*([.][.][.]|[*]{3,})[^\' ]*\'', '\'#\''), '"[^" ]*([.][.][.]|[*]{3,})[^" ]*"', '"#"'), '/(Users|home)/[^/ ]+', '/~'), '[?][A-Za-z0-9_]+=[^ )"]*', '?#'), '\'[^\' ]*/[^\' ]*\'|\'[^\' ]{25,}\'', '\'#\''), '"[^" ]*/[^" ]*"|"[^" ]{25,}"', '"#"'), '`[^` ]*/[^` ]*`|`[^` ]{25,}`', '`#`'), '(^|[^A-Za-z0-9_-])([A-Za-z0-9_-]{20,})', '\\1⟦\\2⟧'), '⟦([^⟧0-9]*)⟧', '\\1'), '⟦([^⟧A-Z]*)⟧', '\\1'), '⟦([^⟧a-z]*)⟧', '\\1'), '⟦[^⟧]*⟧', '#'), '(^|[^A-Za-z0-9_-])([A-Za-z0-9_-]{10,})', '\\1⟦\\2⟧'), '⟦([^⟧]*[_-][^⟧]*)⟧', '\\1'), '⟦(0[xX][0-9a-fA-F]*)⟧', '\\1'), '⟦([^⟧]*[a-z][^⟧]*[A-Z][^⟧]*)⟧', '\\1'), '⟦([^⟧]*[A-Z][^⟧]*[a-z][^⟧]*)⟧', '\\1'), '⟦[^⟧]*[0-9][A-Za-z]+[0-9]+[A-Za-z]+[0-9][^⟧]*⟧', '#'), '⟦([^⟧]*)⟧', '\\1'), '(§[1-4][0-9][0-9]|§500|§5xx)|[0-9a-fA-F-]{6,}|[0-9]+', '\\1#'), '§([1-4][0-9][0-9]|500|5xx)#', '\\1'),
++              1, 120
++            )
++          ) AS _prevMsgSig,
++          multiIf(
+-- @@ 2059,1
++          arrayFilter(frame -> NOT match(frame, '(^|[ \\t("@/])(node_modules|site-packages|dist-packages|gems|pkg/mod)/|/python#/|/ruby/#/|/usr/local/go/src/|/rustc/|\\.cargo/registry/|^[ \\t]*at (java|javax|jdk|sun|kotlin|kotlinx|scala)\\.'), _distinctFrames) AS _appFrames,
++          arrayFilter((frame, i) -> i = 1 OR frame != _prevNormFrames[i - 1], _prevNormFrames, arrayEnumerate(_prevNormFrames)) AS _prevDistinctFrames,
++          arrayFilter(frame -> NOT match(frame, '(^|[ \\t("@/])(node_modules|site-packages|dist-packages|gems|pkg/mod)/|/python#/|/ruby/#/|/usr/local/go/src/|/rustc/|\\.cargo/registry/|^[ \\t]*at (java|javax|jdk|sun|kotlin|kotlinx|scala)\\.'), _prevDistinctFrames) AS _prevAppFrames
+-- @@ 2074,0
++          _ei,
+-- @@ 2113,1
++          ) AS _normFrames,
++          arrayMap(
++            line -> replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(line, '@v?[0-9]+\\.[0-9]+\\.[0-9]+[^/ )]*', '@#'), '\\(index [0-9]+\\)', '(index #)'), 'file:///bundle/', ''), 'https?://[^/ )]+', ''), '(^|[ \\t("@])(file://)?([/.][^ \\t()"]*)?/(node_modules|site-packages|dist-packages|gems|pkg/mod)/', '\\1\\4/'), '([/-])v?[0-9]+\\.[0-9]+\\.[0-9]+[^/ )]*/', '\\1#/'), '(/python)[0-9]+\\.[0-9]+/', '\\1#/'), '(/\\$bunfs|[A-Z]:/~BUN)/root/', ''), '(\\$\\$Lambda|\\$Proxy|jdk\\.proxy|Generated[A-Za-z]*Accessor)\\$?[0-9]+', '\\1'), '(\\$(HibernateProxy|ByteBuddy|MockitoMock))\\$[A-Za-z0-9]+', '\\1'), '(-[A-Za-z0-9_-]{8})+\\.js', '.js'), '(-[A-Za-z0-9_-]{8})+\\.css', '.css'), '(/_astro/[^/ ).]+)\\.[A-Za-z0-9_-]{8}\\.js', '\\1.js'), ':[0-9]+|line [0-9]+|0x[0-9a-fA-F]+|[0-9a-fA-F]{8,}|[0-9]{6,}', ''),
++            arraySlice(
++              if(match(_prevFrameLines[1], '^[ \\t]*File "'), arrayReverse(_prevFrameLines), _prevFrameLines),
++              1, 10
++            )
++          ) AS _prevNormFrames
+-- @@ 2128,0
++          _ei,
+-- @@ 2153,1
++          ) AS _frameLines,
++          arrayFilter(
++            line -> match(line, '^[ \\t]*at |^[ \\t]*File "|^[ \\t]+from [^ ]+:[0-9]+|^[^ \\t@{"\\[]+@[^ \\t]*:[0-9]+|^[ \\t]*[^ \\t@{"\\[]*@([a-z][a-z0-9+.-]*:)?/[^ \\t]*:[0-9]+|^[ \\t]+[^ \\t]+\\.(go|rs):[0-9]+|^[0-9]+ +\\S.* +0x[0-9a-fA-F]+')
++              AND position(line, '(definition)') = 0
++              AND NOT match(line, '^[ \\t]*at \\[')
++              AND NOT match(line, '^[ \\t]*at ([^(:]|:[^0-9])*:?$')
++              AND NOT match(line, '^[ \\t]*at ([^(]* \\()?(<anonymous>\\)?$|native(:|\\)|$)|node:|ext:)'),
++            splitByChar('\n', _exStack)
++          ) AS _prevFrameLines
+-- === v84 ===
+-- @@ 2,1
++-- projectRevision: f00cc98b64e87bed5cbadfa055ec098ba5195339ecff5657873b038d25bea2af
+-- @@ 1731,1
++CREATE MATERIALIZED VIEW IF NOT EXISTS error_events_by_time_cascade_mv TO error_events_by_time AS
+-- @@ 1734,19
+-- @@ 1758,0
++          DeploymentEnv,
++          ExceptionType,
++          ExceptionMessage,
++          ExceptionStacktrace,
++          TopFrame,
++          FingerprintHash,
+-- @@ 1760,201
++          ErrorLabel,
++          ServiceVersion,
++          UserId
++        FROM error_events;
+-- @@ 2231,1
++CREATE MATERIALIZED VIEW IF NOT EXISTS error_fingerprint_lineage_cascade_mv TO error_fingerprint_lineage AS
+-- @@ 2234,181
++          toStartOfMinute(Timestamp) AS Minute,
++          FingerprintHash,
++          PreviousFingerprintHash
++        FROM error_events
++        WHERE PreviousFingerprintHash != 0 AND PreviousFingerprintHash != FingerprintHash;

@@ -51,6 +51,11 @@ const DELETION_FACTS = [
 		isDestructive: false,
 	},
 	{
+		key: "Plan",
+		value: "The organization's own plan is cancelled: it runs to the end of the period already paid for and does not renew. A plan another organization pays for is not changed.",
+		isDestructive: false,
+	},
+	{
 		key: "Kept",
 		value: "The audit log, billing records, and some history and settings: anomaly history, AI triage and escalation settings, attribute mappings and sampling.",
 		isDestructive: false,

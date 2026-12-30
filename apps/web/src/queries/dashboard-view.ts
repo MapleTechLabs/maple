@@ -6,9 +6,11 @@ import { DashboardDocument, DashboardId, DashboardVersionId } from "@maple/domai
 import { DashboardVariableSchema } from "@maple/widgets/dashboard"
 import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-services"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Query } from "effect/ui"
+import { Command, Query } from "effect/ui"
 import { Array as Arr, Clock, Duration, Effect, Option, Schema, Stream } from "effect"
 import { rowToDocument } from "../data/collections/dashboards"
+import { documentStream } from "../data/collections/document-stream"
+import type { OrgCollections } from "../data/collections/org-collections"
 import { liveQueryStream } from "../data/live-query"
 import { COLLECTION_LOAD_TIMEOUT_MS } from "../pages/dashboards/model/kit/live-sync"
 import { fetchVariableOptions } from "../pages/dashboards/model/kit/variables"
@@ -17,7 +19,7 @@ import { documentOf } from "../pages/dashboards/view/lib/command-history"
 import { VersionRow } from "../pages/dashboards/view/lib/history"
 import { ShareRow } from "../pages/dashboards/view/lib/share"
 import { MapleApiV2Client } from "../platform/api-clients"
-import { orgLiveQuery } from "./live"
+import { orgLiveQuery, untilAnswered } from "./live"
 
 /** The board's row: the document, no row (`Missing`), or nothing within the bounded wait. */
 export const LiveBoard = Schema.Union([
@@ -42,39 +44,18 @@ export class LiveDashboardBoard extends Query.StreamService<LiveDashboardBoard>(
 ) {
 	static readonly layer = this.toLayer(
 		Effect.map(
-			orgLiveQuery((set) =>
-				liveQueryStream(
-					(q) => q.from({ d: set.dashboards }),
-					(rows) => rows,
-				),
-			),
-			(live) =>
+			Effect.context<OrgCollections>(),
+			(context) =>
 				({ orgId, dashboardId }: { readonly orgId: string; readonly dashboardId: string }) =>
-					Stream.merge(
-						Stream.map(live({ orgId }), (rows): LiveBoard =>
-							Option.match(
-								Option.flatMap(
-									Arr.findFirst(rows, (row) => row.id === dashboardId),
-									rowToDocument,
-								),
-								{
-									onNone: () => ({ _tag: "Missing" }),
-									onSome: (document) => ({ _tag: "Document", document }),
-								},
-							),
-						),
+					untilAnswered(
+						documentStream(orgId, dashboardId, (found) =>
+							Option.match(found, {
+								onNone: (): LiveBoard => ({ _tag: "Missing" }),
+								onSome: (document): LiveBoard => ({ _tag: "Document", document }),
+							}),
+						).pipe(Stream.provideContext(context)),
 						Stream.fromEffect(
 							Effect.as(Effect.sleep(Duration.millis(COLLECTION_LOAD_TIMEOUT_MS)), UNAVAILABLE),
-						),
-					).pipe(
-						Stream.mapAccum(
-							() => false,
-							(hasAnswered, item): readonly [boolean, ReadonlyArray<LiveBoard>] =>
-								item._tag !== "Unavailable"
-									? [true, [item]]
-									: hasAnswered
-										? [true, []]
-										: [false, [item]],
 						),
 					),
 		),
@@ -164,12 +145,12 @@ export class ReadVariableOptions extends Query.Service<ReadVariableOptions>()("m
 	)
 }
 
-/** The board's share links; `generation` reads them again after a write. */
+/** The board's share links; a share write reads them again, and so does a later visit. */
 export class ReadDashboardShares extends Query.Service<ReadDashboardShares>()("maple/ReadDashboardShares", {
-	args: { dashboardId: Schema.String, generation: Schema.Number },
+	args: { dashboardId: Schema.String },
 	success: Schema.Array(ShareRow),
 	error: LoadFailure,
-	staleTime: "Infinity",
+	staleTime: "30 seconds",
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
@@ -178,7 +159,10 @@ export class ReadDashboardShares extends Query.Service<ReadDashboardShares>()("m
 				({ dashboardId }) =>
 					Effect.gen(function* () {
 						const id = yield* decodeDashboardId(dashboardId)
-						const shares = yield* client.dashboards.listShares({ params: { id } })
+						// The client's own limit ends at the headers; a share write waits for the whole list.
+						const shares = yield* client.dashboards
+							.listShares({ params: { id } })
+							.pipe(Effect.timeout("60 seconds"))
 						// A session always reads the token; a share without one cannot be linked to.
 						return Arr.flatMap(shares, (share) =>
 							share.token === undefined
@@ -200,7 +184,6 @@ export class ReadDashboardShares extends Query.Service<ReadDashboardShares>()("m
 	)
 }
 
-/** The board's versions, newest first; `generation` reads them again when the panel reopens. */
 /** A board's versions, and when the list was read: a row saved after page load never reads as future. */
 export const VersionList = Schema.Struct({
 	rows: Schema.Array(VersionRow),
@@ -210,13 +193,15 @@ export const VersionList = Schema.Struct({
 })
 export type VersionList = typeof VersionList.Type
 
+/** The board's versions, newest first. Not kept once unwatched, so the panel opens on a new read. */
 export class ReadDashboardVersions extends Query.Service<ReadDashboardVersions>()(
 	"maple/ReadDashboardVersions",
 	{
-		args: { dashboardId: Schema.String, generation: Schema.Number },
+		args: { dashboardId: Schema.String },
 		success: VersionList,
 		error: LoadFailure,
 		staleTime: "Infinity",
+		idleTimeToLive: 0,
 	},
 ) {
 	static readonly layer = this.toLayer(
@@ -243,6 +228,22 @@ export class ReadDashboardVersions extends Query.Service<ReadDashboardVersions>(
 					}).pipe(Effect.mapError(toLoadFailure)),
 		),
 	)
+}
+
+/** Reads the share links again (Try again). */
+export class RefreshDashboardShares extends Command.Service<RefreshDashboardShares>()(
+	"dashboard-view/RefreshShares",
+	{ invalidates: () => [ReadDashboardShares] },
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** Reads the version list again (Try again, or a panel reopened over a preview). */
+export class RefreshDashboardVersions extends Command.Service<RefreshDashboardVersions>()(
+	"dashboard-view/RefreshVersions",
+	{ invalidates: () => [ReadDashboardVersions] },
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
 }
 
 const decodeVersionId = Schema.decodeUnknownEffect(DashboardVersionId)

@@ -114,23 +114,6 @@ export interface IssueFixVerificationServiceApi {
 		observed: Pick<ErrorTickScanRow, "serviceVersions" | "firstSeenMs">,
 		nowMs: number,
 	) => Effect.Effect<boolean, ErrorPersistenceError>
-	/**
-	 * Verifications whose agent run has finished, paired with the outcome of that
-	 * run. Read by the tick to settle the verdict.
-	 */
-	readonly settledRuns: (limit: number) => Effect.Effect<
-		ReadonlyArray<{
-			readonly verification: ErrorIssueVerificationRow
-			readonly investigationStatus: string
-			readonly summary: string | null
-		}>,
-		ErrorPersistenceError
-	>
-	/** Verifications whose window has closed and which are ready for a verdict. */
-	readonly dueVerifications: (
-		nowMs: number,
-		limit: number,
-	) => Effect.Effect<ReadonlyArray<ErrorIssueVerificationRow>, ErrorPersistenceError>
 	readonly markRunning: (
 		row: ErrorIssueVerificationRow,
 		investigationId: InvestigationId | null,

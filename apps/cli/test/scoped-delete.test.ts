@@ -361,9 +361,16 @@ describeWithChdb("namespace delete against chDB", () => {
 			),
 		).toBe(2)
 
+		// Lineage of an error from before error_events held its previous hash: nothing can rebuild it.
+		db.exec(`INSERT INTO error_fingerprint_lineage VALUES ('local', toDateTime('${iso(at)}'), 11, 22)`)
 		const report = await Effect.runPromise(
 			runScopedDelete(db, LOCAL_SCHEMA_MANIFEST, dataDir, { namespace: "pr-1" }, { dryRun: false }),
 		)
+		expect(
+			count(
+				"SELECT toString(count()) AS n FROM error_fingerprint_lineage WHERE PreviousFingerprintHash = 22",
+			),
+		).toBe(1)
 		const strategy = (table: string) =>
 			Option.getOrUndefined(
 				Option.map(

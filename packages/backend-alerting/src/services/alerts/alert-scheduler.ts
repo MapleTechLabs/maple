@@ -1187,12 +1187,15 @@ export const makeAlertScheduler = (options: {
 		).pipe(
 			Stream.mapEffect((chunk) =>
 				Effect.gen(function* () {
-					const timestamp = yield* now
-					if (timestamp >= deadline) {
+					const claimTime = yield* now
+					if (claimTime >= deadline) {
 						yield* deferRules(chunk.length)
 						yield* retryUnclaimed(chunk)
 						return []
 					}
+					// Dated within the tick's own minute, which names the window it checks (never before
+					// tickStart), so a tick that runs past its minute does not use up the next window.
+					const timestamp = Num.ReducerMin.combine(claimTime, Num.sum(tickWindowEndMs, 59_999))
 					// A failed claim skips this chunk; its rules are claimed next tick.
 					const skipChunk = (cause: Cause.Cause<unknown>) =>
 						Effect.logError("Alert rule chunk claim failed").pipe(
@@ -1204,7 +1207,12 @@ export const makeAlertScheduler = (options: {
 							Effect.andThen(retryUnclaimed(chunk)),
 							Effect.as([]),
 						)
-					const claimed = yield* claimRuleChunk(chunk, timestamp, lane.lockTtlMs).pipe(
+					const claimed = yield* claimRuleChunk(
+						chunk,
+						timestamp,
+						lane.lockTtlMs,
+						tickWindowEndMs,
+					).pipe(
 						Effect.catch((error) => skipChunk(Cause.fail(error))),
 						Effect.catchDefect((defect) => skipChunk(Cause.die(defect))),
 					)

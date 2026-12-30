@@ -114,7 +114,12 @@ export const makeAlertSchedulerPrefetch = (options: {
 	 * evaluation: the claims are already committed by then, and the heartbeat
 	 * is cosmetic.
 	 */
-	const claimRuleChunk = (chunk: ReadonlyArray<StoredAlertRuleRow>, timestamp: number, lockTtlMs: number) =>
+	const claimRuleChunk = (
+		chunk: ReadonlyArray<StoredAlertRuleRow>,
+		timestamp: number,
+		lockTtlMs: number,
+		windowEndMs: number,
+	) =>
 		dbExecute((db) =>
 			Effect.gen(function* () {
 				const claimed = yield* db.run(
@@ -129,7 +134,11 @@ export const makeAlertSchedulerPrefetch = (options: {
 						.onConflictDoUpdate({
 							target: ["ruleId"],
 							set: { lastScheduledAt: timestamp },
-							where: ($) => $.lastScheduledAt.lt(Num.subtract(timestamp, lockTtlMs)),
+							// A claim dated in this window's minute already checked it: never count a window twice.
+							where: ($) =>
+								$.lastScheduledAt.lt(
+									Num.ReducerMin.combine(Num.subtract(timestamp, lockTtlMs), windowEndMs),
+								),
 						})
 						.returning(($) => ({ id: $.ruleId })),
 				)

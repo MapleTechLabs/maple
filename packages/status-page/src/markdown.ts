@@ -5,14 +5,23 @@ import { safeUrl } from "./escape"
 // Incident update text: paragraphs, bullet and numbered lists, **bold**, *italic*, `code`,
 // [links](https://...) and bare URLs. Everything else is escaped text; no raw HTML passes.
 
+/** A run of an update's text. A link's `href` is always an absolute http(s) URL. */
+export type UpdateInline =
+	| { readonly _tag: "Text"; readonly text: string }
+	| { readonly _tag: "Code"; readonly text: string }
+	| { readonly _tag: "Link"; readonly href: string; readonly label: string }
+	| { readonly _tag: "Strong"; readonly children: ReadonlyArray<UpdateInline> }
+	| { readonly _tag: "Em"; readonly children: ReadonlyArray<UpdateInline> }
+
 type BlockKind = "p" | "ul" | "ol"
 
-interface Block {
+/** A paragraph's lines, or a list's items. */
+export interface UpdateBlock {
 	readonly kind: BlockKind
-	readonly lines: ReadonlyArray<string>
+	readonly lines: ReadonlyArray<ReadonlyArray<UpdateInline>>
 }
 
-/** A block still being filled; see `blocks`. */
+/** A block still being filled; see `parseUpdateBody`. */
 interface OpenBlock {
 	readonly kind: BlockKind
 	readonly lines: Array<string>
@@ -26,48 +35,42 @@ const MAX_INLINE_CHARS = 20_000
 const INLINE =
 	/`([^`\n]+)`|\[([^\]\n]{1,500})\]\(([^\s)]{1,2000})\)|(https?:\/\/[^\s<>"]+)|\*\*([^*\n]+)\*\*|(?<![\w*])\*([^*\s][^*\n]*)\*(?![\w*])/gu
 
-const anchor = (href: string, label: string): string | null => {
-	const url = safeUrl(href, ["https:", "http:"])
-	return url === null ? null : `<a href="${escapeHtml(url)}" rel="noopener nofollow ugc">${label}</a>`
+const text = (value: string): UpdateInline => ({ _tag: "Text", text: value })
+
+const link = (target: string, label: string): UpdateInline | null => {
+	const href = safeUrl(target, ["https:", "http:"])
+	return href === null ? null : { _tag: "Link", href, label }
 }
 
 /** Sentence punctuation after a bare URL, which is not part of it. */
 const trailing = (url: string): string =>
 	(Str.includes("(")(url) ? /[.,;:!?]+$/u : /[.,;:!?)]+$/u).exec(url)?.[0] ?? ""
 
-const bareLink = (text: string): string => {
-	const tail = trailing(text)
-	const url = Str.slice(0, Num.subtract(text.length, tail.length))(text)
-	return `${anchor(url, escapeHtml(url)) ?? escapeHtml(url)}${escapeHtml(tail)}`
+const bareLink = (bare: string): ReadonlyArray<UpdateInline> => {
+	const tail = trailing(bare)
+	const url = Str.slice(0, Num.subtract(bare.length, tail.length))(bare)
+	return [link(url, url) ?? text(url), text(tail)]
 }
 
-const inline = (text: string): string => {
-	if (text.length > MAX_INLINE_CHARS) return escapeHtml(text)
-	const done = Arr.reduce(
-		Arr.fromIterable(Str.matchAll(INLINE)(text)),
-		{ html: "", at: 0 },
-		(state, match) => {
-			const [whole, code, label, target, bare, strong, em] = match
-			const start = match.index ?? state.at
-			const rendered =
-				code !== undefined
-					? `<code>${escapeHtml(code)}</code>`
-					: label !== undefined && target !== undefined
-						? (anchor(target, escapeHtml(label)) ?? escapeHtml(whole))
-						: bare !== undefined
-							? bareLink(bare)
-							: strong !== undefined
-								? `<strong>${inline(strong)}</strong>`
-								: em !== undefined
-									? `<em>${inline(em)}</em>`
-									: escapeHtml(whole)
-			return {
-				html: `${state.html}${escapeHtml(Str.slice(state.at, start)(text))}${rendered}`,
-				at: Num.sum(start, whole.length),
-			}
-		},
+const inline = (line: string): ReadonlyArray<UpdateInline> => {
+	if (line.length > MAX_INLINE_CHARS) return [text(line)]
+	const matches = Arr.fromIterable(Str.matchAll(INLINE)(line))
+	const endOf = (match: RegExpMatchArray | undefined): number =>
+		match === undefined ? 0 : Num.sum(match.index ?? 0, match[0].length)
+	const runs = Arr.flatMap(matches, (match, index): ReadonlyArray<UpdateInline> => {
+		const [whole, code, label, target, bare, strong, em] = match
+		const before = text(Str.slice(endOf(matches[Num.decrement(index)]), match.index)(line))
+		if (code !== undefined) return [before, { _tag: "Code", text: code }]
+		if (label !== undefined && target !== undefined) return [before, link(target, label) ?? text(whole)]
+		if (bare !== undefined) return [before, ...bareLink(bare)]
+		if (strong !== undefined) return [before, { _tag: "Strong", children: inline(strong) }]
+		if (em !== undefined) return [before, { _tag: "Em", children: inline(em) }]
+		return [before, text(whole)]
+	})
+	return Arr.filter(
+		[...runs, text(Str.slice(endOf(matches.at(-1)))(line))],
+		(run) => run._tag !== "Text" || run.text !== "",
 	)
-	return `${done.html}${escapeHtml(Str.slice(done.at)(text))}`
 }
 
 const classify = (line: string): { readonly kind: BlockKind; readonly text: string } => {
@@ -78,11 +81,11 @@ const classify = (line: string): { readonly kind: BlockKind; readonly text: stri
 	return { kind: "p", text: line }
 }
 
-/** Runs of lines of one kind; a blank line ends the run. */
-const blocks = (text: string): ReadonlyArray<Block> => {
+/** An incident update's text as blocks: runs of lines of one kind; a blank line ends the run. */
+export const parseUpdateBody = (body: string): ReadonlyArray<UpdateBlock> => {
 	// Filled in place: copying the list for every line makes a body of many lines cost its square.
 	const out: Array<OpenBlock> = []
-	Arr.reduce(Str.split("\n")(Str.replaceAll("\r\n", "\n")(text)), false, (open, line) => {
+	Arr.reduce(Str.split("\n")(Str.replaceAll("\r\n", "\n")(body)), false, (open, line) => {
 		if (Str.trim(line) === "") return false
 		const { kind, text: content } = classify(line)
 		const last = open ? out.at(-1) : undefined
@@ -100,16 +103,34 @@ const blocks = (text: string): ReadonlyArray<Block> => {
 		else out.push({ kind, lines: [content] })
 		return true
 	})
-	return out
+	return Arr.map(out, ({ kind, lines }) => ({ kind, lines: Arr.map(lines, inline) }))
 }
 
-const renderBlock = (block: Block): string =>
-	block.kind === "p"
-		? `<p>${Arr.join(Arr.map(block.lines, inline), "<br>")}</p>`
-		: `<${block.kind}>${Arr.join(
-				Arr.map(block.lines, (line) => `<li>${inline(line)}</li>`),
+const renderInline = (run: UpdateInline): string => {
+	switch (run._tag) {
+		case "Text":
+			return escapeHtml(run.text)
+		case "Code":
+			return `<code>${escapeHtml(run.text)}</code>`
+		case "Link":
+			return `<a href="${escapeHtml(run.href)}" rel="noopener nofollow ugc">${escapeHtml(run.label)}</a>`
+		case "Strong":
+			return `<strong>${renderLine(run.children)}</strong>`
+		case "Em":
+			return `<em>${renderLine(run.children)}</em>`
+	}
+}
+
+const renderLine = (line: ReadonlyArray<UpdateInline>): string => Arr.join(Arr.map(line, renderInline), "")
+
+const renderBlock = ({ kind, lines }: UpdateBlock): string =>
+	kind === "p"
+		? `<p>${Arr.join(Arr.map(lines, renderLine), "<br>")}</p>`
+		: `<${kind}>${Arr.join(
+				Arr.map(lines, (line) => `<li>${renderLine(line)}</li>`),
 				"",
-			)}</${block.kind}>`
+			)}</${kind}>`
 
 /** An incident update's text as HTML: a small, safe subset of markdown with links. */
-export const renderUpdateBody = (text: string): string => Arr.join(Arr.map(blocks(text), renderBlock), "")
+export const renderUpdateBody = (body: string): string =>
+	Arr.join(Arr.map(parseUpdateBody(body), renderBlock), "")

@@ -10,6 +10,7 @@ import {
 	Number as Num,
 	Context,
 	Effect,
+	Exit,
 	Layer,
 	Option,
 	Order,
@@ -173,27 +174,30 @@ const listFrom = (
 /** List calls one page's break-glass cleanup may make; the edge caps a page's entries well below. */
 const PAGE_OVERLAY_LIST_PAGES = 10
 
+/**
+ * Runs every write to its end before failing with the first error: one cut off by a sibling's
+ * failure would still be in flight, and could land after a later publish.
+ */
+const writeAll = (writes: ReadonlyArray<Effect.Effect<void, StatusPageStoreError>>) =>
+	Effect.forEach(writes, Effect.exit, { concurrency: 4 }).pipe(
+		Effect.flatMap((exits) => Option.getOrElse(Arr.findFirst(exits, Exit.isFailure), () => Effect.void)),
+	)
+
 const makeApi = (backend: StoreBackend): StatusPageStoreApi => ({
 	putSnapshot: (pageId, json) =>
-		Effect.all(
-			[
-				backend.kvPut(StatusPageKeys.snapshot(pageId), json),
-				backend.objectPut(StatusPageKeys.snapshotObject(pageId), json),
-			],
-			{ concurrency: 2, discard: true },
-		),
+		writeAll([
+			backend.kvPut(StatusPageKeys.snapshot(pageId), json),
+			backend.objectPut(StatusPageKeys.snapshotObject(pageId), json),
+		]),
 	putRoutes: (pageId, routes) =>
-		Effect.all(
-			[
-				backend.kvPut(StatusPageKeys.slug(routes.address), pageId),
-				backend.objectPut(StatusPageKeys.slugObject(routes.address), pageId),
-				...Arr.flatMap(routes.hostnames, (hostname) => [
-					backend.kvPut(StatusPageKeys.host(hostname), pageId),
-					backend.objectPut(StatusPageKeys.hostObject(hostname), pageId),
-				]),
-			],
-			{ concurrency: 4, discard: true },
-		),
+		writeAll([
+			backend.kvPut(StatusPageKeys.slug(routes.address), pageId),
+			backend.objectPut(StatusPageKeys.slugObject(routes.address), pageId),
+			...Arr.flatMap(routes.hostnames, (hostname) => [
+				backend.kvPut(StatusPageKeys.host(hostname), pageId),
+				backend.objectPut(StatusPageKeys.hostObject(hostname), pageId),
+			]),
+		]),
 	readSlugRoute: (address) => backend.kvGet(StatusPageKeys.slug(address)),
 	readHostRoute: (hostname) => backend.kvGet(StatusPageKeys.host(hostname)),
 	deleteHostRoute: (hostname) =>

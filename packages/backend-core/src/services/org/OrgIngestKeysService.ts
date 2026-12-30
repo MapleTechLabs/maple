@@ -230,6 +230,18 @@ export class OrgIngestKeysService extends Context.Service<OrgIngestKeysService>(
 				return yield* toResponse(row)
 			})
 
+			/** Like `getOrCreate`, past the memo: another isolate may have rolled a key since it was filled. */
+			const getCurrent = Effect.fn("OrgIngestKeysService.getCurrent")(function* (
+				orgId: OrgId,
+				userId: UserId,
+			) {
+				const stored = yield* selectRow(orgId)
+				if (Option.isNone(stored)) return yield* getOrCreate(orgId, userId)
+				const now = yield* Clock.currentTimeMillis
+				yield* ingestKeysMemo.set(orgId, stored.value, Num.sum(now, ORG_INGEST_KEYS_MEMO_TTL_MS))
+				return yield* toResponse(stored.value)
+			})
+
 			// Batch form for the scraper's target list: memo hits, then one SELECT for
 			// every missing org, then the per-org create path only for orgs with no row.
 			const getOrCreateMany = Effect.fn("OrgIngestKeysService.getOrCreateMany")(function* (
@@ -397,6 +409,7 @@ export class OrgIngestKeysService extends Context.Service<OrgIngestKeysService>(
 
 			return {
 				getOrCreate,
+				getCurrent,
 				getOrCreateMany,
 				forget,
 				rerollPublic,

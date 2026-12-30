@@ -397,8 +397,9 @@ export const FIXTURE_PAGE: TracesPage = {
 	rows: Arr.map(Arr.range(1, 8), (i) => fixtureRow(i)),
 	scannedCount: 8,
 	hiddenCount: 0,
+	limit: 100,
 }
-export const EMPTY_PAGE: TracesPage = { rows: [], scannedCount: 0, hiddenCount: 0 }
+export const EMPTY_PAGE: TracesPage = { rows: [], scannedCount: 0, hiddenCount: 0, limit: 100 }
 
 export const FIXTURE_FACETS: TracesFacets = {
 	services: [

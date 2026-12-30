@@ -403,6 +403,7 @@ describe.skipIf(!clickhouseE2eEnabled)("error fingerprint differential fuzz (Cli
 	let materialized = 0
 	let mismatches: ReadonlyArray<typeof Mismatch.Type> = []
 	let strayLineage = -1
+	let wrongPrevious = -1
 	let missingLineage = -1
 	let rekeyed = 0
 	let unrealLineage = -1
@@ -456,6 +457,15 @@ describe.skipIf(!clickhouseE2eEnabled)("error fingerprint differential fuzz (Cli
 			cityHash64('${ORG_ID}', '${SERVICE}', m.${column}[1], m.${column}[2]),
 			cityHash64('${ORG_ID}', '${SERVICE}', m.${column}[1], m.${column}[2], m.${column}[3], m.${column}[4])
 		)`
+		wrongPrevious = Number(
+			Str.trim(
+				await clickhouseExec(
+					`SELECT count() FROM error_events AS e INNER JOIN fingerprint_mirror AS m ON e.SpanId = m.SpanId
+					 WHERE e.OrgId = '${ORG_ID}' AND e.PreviousFingerprintHash != ${hashOf("PreviousHashInputs")}`,
+					database,
+				),
+			),
+		)
 		const expected = `SELECT DISTINCT ${hashOf("HashInputs")} AS FingerprintHash, ${hashOf("PreviousHashInputs")} AS PreviousFingerprintHash
 			FROM fingerprint_mirror AS m WHERE FingerprintHash != PreviousFingerprintHash`
 		const actual = `SELECT DISTINCT FingerprintHash, PreviousFingerprintHash FROM error_fingerprint_lineage WHERE OrgId = '${ORG_ID}'`
@@ -509,6 +519,10 @@ describe.skipIf(!clickhouseE2eEnabled)("error fingerprint differential fuzz (Cli
 			{ strayLineage: 0, missingLineage: 0 },
 			`replay with FINGERPRINT_FUZZ_SEED=${SEED}`,
 		)
+	})
+
+	it("stores each error's previous hash exactly as the TS mirror derives it", () => {
+		assert.strictEqual(wrongPrevious, 0, `replay with FINGERPRINT_FUZZ_SEED=${SEED}`)
 	})
 
 	it("names as previous hash only what the previous version's view hashed", () => {

@@ -110,7 +110,9 @@ type State = Readonly<{
 
 const stateOf = (item: Item, data: LabData): State => {
 	const rows = data === "worst" ? WORST_ROWS : ROWS
-	const loaded: TracesListFixture = { list: { ok: { rows, scannedCount: rows.length, hiddenCount: 3 } } }
+	const loaded: TracesListFixture = {
+		list: { ok: { rows, scannedCount: rows.length, hiddenCount: 3, limit: 100 } },
+	}
 	switch (item) {
 		case "loaded":
 			return { search: {}, fixture: loaded }
@@ -122,7 +124,7 @@ const stateOf = (item: Item, data: LabData): State => {
 		case "noise":
 			return {
 				search: {},
-				fixture: { list: { ok: { rows: [], scannedCount: 100, hiddenCount: 100 } } },
+				fixture: { list: { ok: { rows: [], scannedCount: 100, hiddenCount: 100, limit: 100 } } },
 			}
 		case "never-received":
 			return { search: {}, fixture: { list: "never", presence: "absent" } }
@@ -150,7 +152,9 @@ const stateOf = (item: Item, data: LabData): State => {
 					deploymentEnvs: ["production"],
 					attributeFilters: error ? [{ key: "error.type", value: "TimeoutError" }] : undefined,
 				},
-				fixture: { list: { ok: { rows: samples, scannedCount: samples.length, hiddenCount: 0 } } },
+				fixture: {
+					list: { ok: { rows: samples, scannedCount: samples.length, hiddenCount: 0, limit: 100 } },
+				},
 			}
 		}
 		case "filtered":
@@ -168,7 +172,14 @@ const stateOf = (item: Item, data: LabData): State => {
 			return {
 				search: { root: "missing", services: ["payments-worker"] },
 				fixture: {
-					list: { ok: { rows: ROOTLESS_ROWS, scannedCount: ROOTLESS_ROWS.length, hiddenCount: 0 } },
+					list: {
+						ok: {
+							rows: ROOTLESS_ROWS,
+							scannedCount: ROOTLESS_ROWS.length,
+							hiddenCount: 0,
+							limit: 100,
+						},
+					},
 					rootCounts: { ok: { stored: 48, missing: 12, unknown: 0 } },
 				},
 			}
@@ -191,7 +202,9 @@ const stateOf = (item: Item, data: LabData): State => {
 			return {
 				search: {},
 				fixture: {
-					list: { ok: { rows: GENAI_ROWS, scannedCount: GENAI_ROWS.length, hiddenCount: 0 } },
+					list: {
+						ok: { rows: GENAI_ROWS, scannedCount: GENAI_ROWS.length, hiddenCount: 0, limit: 100 },
+					},
 				},
 			}
 		case "too-wide":

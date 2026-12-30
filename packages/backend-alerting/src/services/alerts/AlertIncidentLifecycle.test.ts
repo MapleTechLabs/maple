@@ -333,8 +333,15 @@ describe("AlertFlowsService.cancelRun lifecycle integration", () => {
 			)
 			const runId = yield* seedLiveRun(rule.id, flow.id, "sp")
 			const runner = yield* AlertFlowRunner
-			const tick = yield* runner.runTick
-			assert.strictEqual(tick.acted, 1)
+			yield* runner.advanceById(orgId, runId)
+			const [advanced] = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertFlowRuns)
+						.select("acted")
+						.where(($) => [$.id.eq(runId)]),
+				),
+			)
+			assert.isTrue(advanced?.acted)
 			return { runId, pageId }
 		})
 

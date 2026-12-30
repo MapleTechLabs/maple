@@ -17,6 +17,7 @@ import {
 	type CloudflareCustomHostnamesApi,
 } from "./CloudflareCustomHostnames"
 import { CLEANUP_DELETE_LEASE_MS, encodeCleanupDeleteLease } from "./cleanup-delete-lease"
+import { PUBLISH_LEASE_MS, PUBLISH_TIMEOUT_MS } from "./publish-lease"
 import { DnsTxtResolver } from "@maple/backend-platform/DnsTxtResolver"
 import { StatusPageCustomDomainsService } from "./StatusPageCustomDomainsService"
 import { StatusPagePublisher } from "./StatusPagePublisher"
@@ -96,7 +97,7 @@ describe("StatusPagePublisher.publish", () => {
 		),
 	)
 
-	it.effect("clears the hash when a concurrent publish advanced first, so the next one rewrites", () =>
+	it.effect("marks a newer publish's lease stale, so the page is rewritten after it", () =>
 		Effect.gen(function* () {
 			{
 				const pageId = newPageId()
@@ -116,19 +117,21 @@ describe("StatusPagePublisher.publish", () => {
 							race.armed = true
 							yield* publisher.publish(pageId)
 							const row = yield* readPage(testDb, pageId)
-							assert.isNull(row?.published_hash)
-							// Bumped, so the next sweep publishes it again.
-							assert.strictEqual(row?.revision, "5")
+							// Still held, so no third publish starts beside the newer one.
+							assert.strictEqual(row?.published_hash, "publishing:9999999999999:other:stale")
+							assert.isTrue((yield* publisher.publish(pageId)).queued)
+							// Behind its revision, so the next sweep publishes it again.
+							assert.strictEqual(row?.published_revision, "3")
 						}),
 					(api, testDb) => ({
 						...api,
-						// The other publish lands its revision between our edge write and our compare-and-set.
+						// Our lease ran out and another publish took the page during our edge write.
 						putSnapshot: (id, json) =>
 							(race.armed
 								? Effect.promise(() =>
 										executeSql(
 											testDb,
-											"UPDATE status_pages SET published_revision = 9 WHERE id = $1",
+											"UPDATE status_pages SET published_hash = 'publishing:9999999999999:other' WHERE id = $1",
 											[id],
 										),
 									)
@@ -181,11 +184,298 @@ describe("StatusPagePublisher.publish", () => {
 	)
 })
 
+describe("StatusPagePublisher concurrent publishes", () => {
+	const PASSWORD_HASH = "pbkdf2-sha256$1$c2FsdA$a2V5"
+	const change = (testDb: TestDb, pageId: StatusPageId, visibility: string) =>
+		Effect.promise(() =>
+			executeSql(
+				testDb,
+				"UPDATE status_pages SET visibility = $2, revision = revision + 1 WHERE id = $1",
+				[pageId, visibility],
+			),
+		)
+	const expireLease = (testDb: TestDb, pageId: StatusPageId) =>
+		Effect.promise(() =>
+			executeSql(testDb, "UPDATE status_pages SET published_hash = 'publishing:1:old' WHERE id = $1", [
+				pageId,
+			]),
+		)
+	const edgePassword = (store: InMemoryStatusPageStore, pageId: StatusPageId) =>
+		store.contents.pipe(
+			Effect.map(
+				({ kv }) =>
+					Option.getOrThrow(
+						decodeStatusPageSnapshotJson(kv.get(StatusPageKeys.snapshot(pageId)) ?? ""),
+					).passwordHash,
+			),
+		)
+	interface Hook {
+		next: Effect.Effect<unknown>
+	}
+	/** `run`, put before an edge write, runs `hook.next` once. */
+	const makeHook = () => {
+		const hook: Hook = { next: Effect.void }
+		const run = Effect.suspend(() => {
+			const next = hook.next
+			hook.next = Effect.void
+			return next
+		})
+		return { hook, run }
+	}
+
+	it.effect.each([
+		{ name: "while the older one holds the page", takenOver: false, routeFails: true },
+		{ name: "after taking over a lease, the older one failing", takenOver: true, routeFails: true },
+		{ name: "after taking over a lease, the older one finishing", takenOver: true, routeFails: false },
+	])("never leaves public content after a password publish $name", ({ takenOver, routeFails }) => {
+		const { hook, run } = makeHook()
+		return withPublisher(
+			({ testDb, store, publisher }) =>
+				Effect.gen(function* () {
+					const pageId = newPageId()
+					yield* seedPage(testDb, {
+						id: pageId,
+						slug: "acme-late",
+						visibility: "public",
+						passwordHash: PASSWORD_HASH,
+					})
+					hook.next = Effect.gen(function* () {
+						yield* change(testDb, pageId, "password")
+						if (takenOver) yield* expireLease(testDb, pageId)
+						const newer = yield* publisher.publish(pageId)
+						assert.strictEqual(newer.queued, takenOver ? undefined : true)
+						yield* store.setFailing(
+							(key) => routeFails && key === StatusPageKeys.slug(route("acme-late")),
+						)
+					}).pipe(Effect.orDie)
+					const older = yield* Effect.exit(publisher.publish(pageId))
+					assert.strictEqual(Exit.isFailure(older), routeFails)
+					if (routeFails || takenOver)
+						assert.isNull((yield* readPage(testDb, pageId))?.published_hash)
+
+					yield* store.setFailing(false)
+					yield* publisher.sweep(NOW + 60_000)
+					assert.strictEqual(yield* edgePassword(store, pageId), PASSWORD_HASH)
+				}),
+			(api) => ({ ...api, putSnapshot: (id, json) => Effect.andThen(run, api.putSnapshot(id, json)) }),
+		)
+	})
+
+	it.effect("rewrites the page after a newer publish that an older one wrote over", () => {
+		const older = makeHook()
+		const newer = makeHook()
+		return withPublisher(
+			({ testDb, store, publisher }) =>
+				Effect.gen(function* () {
+					const pageId = newPageId()
+					yield* seedPage(testDb, {
+						id: pageId,
+						slug: "acme-overlap",
+						visibility: "public",
+						passwordHash: PASSWORD_HASH,
+					})
+					const started = yield* Deferred.make<void>()
+					const release = yield* Deferred.make<void>()
+					const running = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>()
+					newer.hook.next = Deferred.succeed(started, undefined).pipe(
+						Effect.andThen(Deferred.await(release)),
+					)
+					older.hook.next = Effect.gen(function* () {
+						yield* change(testDb, pageId, "password")
+						yield* expireLease(testDb, pageId)
+						yield* Deferred.succeed(running, yield* Effect.forkDetach(publisher.publish(pageId)))
+						yield* Deferred.await(started)
+					}).pipe(Effect.orDie)
+					yield* publisher.publish(pageId)
+					assert.isTrue((yield* publisher.publish(pageId)).queued)
+					yield* Deferred.succeed(release, undefined)
+					yield* Fiber.join(yield* Deferred.await(running))
+					assert.isNull((yield* readPage(testDb, pageId))?.published_hash)
+					const swept = yield* publisher.sweep(NOW + 60_000)
+					assert.deepStrictEqual([swept.written, swept.queued], [1, 0])
+					assert.strictEqual(yield* edgePassword(store, pageId), PASSWORD_HASH)
+				}),
+			(api) => ({
+				...api,
+				// The older write is held first, then the newer one's.
+				putSnapshot: (id, json) =>
+					Effect.andThen(
+						Effect.suspend(() => (older.hook.next === Effect.void ? newer.run : older.run)),
+						api.putSnapshot(id, json),
+					),
+			}),
+		)
+	})
+
+	it.effect.each([{ takenOver: false }, { takenOver: true }])(
+		"publishes a page reopened during its unpublish (lease taken over: $takenOver)",
+		({ takenOver }) => {
+			const { hook, run } = makeHook()
+			return withPublisher(
+				({ testDb, store, publisher }) =>
+					Effect.gen(function* () {
+						const pageId = newPageId()
+						yield* seedPage(testDb, { id: pageId, slug: "acme-reopen", visibility: "internal" })
+						hook.next = Effect.gen(function* () {
+							yield* change(testDb, pageId, "public")
+							if (takenOver) yield* expireLease(testDb, pageId)
+							yield* publisher.publish(pageId)
+						}).pipe(Effect.orDie)
+						yield* publisher.publish(pageId)
+						yield* publisher.sweep(NOW + 60_000)
+						const { kv } = yield* store.contents
+						assert.isTrue(kv.has(StatusPageKeys.snapshot(pageId)))
+						assert.strictEqual(kv.get(StatusPageKeys.slug(route("acme-reopen"))), pageId)
+					}),
+				(api) => ({ ...api, retireSnapshot: (id) => Effect.andThen(run, api.retireSnapshot(id)) }),
+			)
+		},
+	)
+
+	it.effect("takes down an internal page an older worker wrote back before it failed", () =>
+		withPublisher(({ testDb, store, publisher }) =>
+			Effect.gen(function* () {
+				const pageId = newPageId()
+				yield* seedPage(testDb, { id: pageId, slug: "acme-legacy" })
+				yield* publisher.publish(pageId)
+				// The page is hidden and up to date as recorded, while its public copy is still served.
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						"UPDATE status_pages SET visibility = 'internal', published_hash = NULL, last_publish_error = 'route write failed' WHERE id = $1",
+						[pageId],
+					),
+				)
+				assert.strictEqual((yield* publisher.sweep(NOW + 60_000)).due, 1)
+				assert.isFalse((yield* store.contents).kv.has(StatusPageKeys.snapshot(pageId)))
+				assert.strictEqual((yield* publisher.sweep(NOW + 120_000)).due, 0)
+			}),
+		),
+	)
+
+	it.effect("frees a page whose publish hung or died once its lease runs out", () => {
+		const { hook, run } = makeHook()
+		return withPublisher(
+			({ testDb, store, publisher }) =>
+				Effect.gen(function* () {
+					const pageId = newPageId()
+					yield* seedPage(testDb, { id: pageId, slug: "acme-hung" })
+					const started = yield* Deferred.make<void>()
+					hook.next = Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never))
+					const hung = yield* Effect.forkChild(Effect.exit(publisher.publish(pageId)))
+					yield* Deferred.await(started)
+					yield* TestClock.adjust(PUBLISH_TIMEOUT_MS)
+					assert.isTrue(Exit.isFailure(yield* Fiber.join(hung)))
+
+					// The cut-off write may still land, so nobody else writes before the lease is over.
+					// A worker whose clock runs ahead waits too: the database's clock decides.
+					yield* TestClock.adjust(PUBLISH_LEASE_MS)
+					const early = yield* publisher.sweep(NOW + PUBLISH_LEASE_MS)
+					assert.deepStrictEqual([early.queued, early.unchanged], [1, 0])
+					yield* expireLease(testDb, pageId)
+					assert.strictEqual((yield* publisher.sweep(NOW + PUBLISH_LEASE_MS + 60_000)).written, 1)
+					assert.isTrue((yield* store.contents).kv.has(StatusPageKeys.snapshot(pageId)))
+				}),
+			(api) => ({ ...api, putSnapshot: (id, json) => Effect.andThen(run, api.putSnapshot(id, json)) }),
+		)
+	})
+
+	it.effect("waits for the R2 write before failing on the KV one", () =>
+		Effect.gen(function* () {
+			const landed: Array<string> = []
+			const store = StatusPageStore.fromBindings(
+				{
+					get: async () => null,
+					put: async () => {
+						throw new Error("kv down")
+					},
+					delete: async () => undefined,
+					list: async () => ({ keys: [], list_complete: true }),
+				},
+				{
+					put: async (key) => {
+						await new Promise((resolve) => setTimeout(resolve, 20))
+						landed.push(key)
+						return null
+					},
+					delete: async () => undefined,
+				},
+			)
+			const pageId = newPageId()
+			yield* StatusPageStore.use((api) => Effect.flip(api.putSnapshot(pageId, "{}"))).pipe(
+				Effect.provide(store),
+			)
+			assert.deepStrictEqual(landed, [StatusPageKeys.snapshotObject(pageId)])
+		}),
+	)
+})
+
 describe("StatusPagePublisher visibility", () => {
 	const setVisibility = (testDb: TestDb, pageId: StatusPageId, visibility: string) =>
 		Effect.promise(() =>
 			executeSql(testDb, "UPDATE status_pages SET visibility = $2 WHERE id = $1", [pageId, visibility]),
 		).pipe(Effect.andThen(bumpRevision(testDb, pageId)))
+
+	it.effect("rewrites the edge copy after a publish whose route write failed was switched back", () =>
+		withPublisher(({ testDb, store, publisher }) =>
+			Effect.gen(function* () {
+				const pageId = newPageId()
+				yield* seedPage(testDb, {
+					id: pageId,
+					slug: "acme-back",
+					visibility: "password",
+					passwordHash: "pbkdf2-sha256$1$c2FsdA$a2V5",
+				})
+				yield* publisher.publish(pageId)
+				yield* setVisibility(testDb, pageId, "public")
+				yield* store.setFailing((key) => key === StatusPageKeys.slug(route("acme-back")))
+				yield* Effect.flip(publisher.publish(pageId))
+
+				yield* store.setFailing(false)
+				yield* setVisibility(testDb, pageId, "password")
+				assert.isTrue((yield* publisher.publish(pageId)).written)
+				const { kv } = yield* store.contents
+				const copy = decodeStatusPageSnapshotJson(kv.get(StatusPageKeys.snapshot(pageId)) ?? "")
+				assert.isNotNull(Option.getOrThrow(copy).passwordHash)
+			}),
+		),
+	)
+
+	it.effect("never publishes components read after the page went internal mid-publish", () => {
+		const race = { armed: false }
+		return withPublisher(({ testDb, store, publisher }) =>
+			Effect.gen(function* () {
+				const pageId = newPageId()
+				yield* seedPage(testDb, { id: pageId, slug: "acme-hide" })
+				yield* seedComponent(testDb, {
+					id: SecureRandom.uuidV4Unsafe(),
+					pageId,
+					name: "Public API",
+					position: 0,
+				})
+				yield* publisher.publish(pageId)
+				const query = testDb.pglite.query.bind(testDb.pglite)
+				// Lands between the build's page read and its component read.
+				testDb.pglite.query = async (sql, ...args) => {
+					const result = await query<never>(sql, ...args)
+					if (race.armed && Str.includes("break_glass_token_sha256")(sql)) {
+						race.armed = false
+						await testDb.pglite.exec(`
+							UPDATE status_pages SET visibility = 'internal', revision = revision + 1;
+							UPDATE status_page_components SET name = 'Secret backend';`)
+					}
+					return result
+				}
+				race.armed = true
+				yield* publisher.publish(pageId)
+				assert.isFalse(race.armed)
+				const { kv, objects } = yield* store.contents
+				assert.isFalse(kv.has(StatusPageKeys.snapshot(pageId)))
+				assert.isFalse(kv.has(StatusPageKeys.slug(route("acme-hide"))))
+				assert.notInclude(objects.get(StatusPageKeys.snapshotObject(pageId)) ?? "", "Secret backend")
+			}),
+		)
+	})
 
 	it.effect("publishes the password hash only while the page is password-protected", () =>
 		withPublisher(({ testDb, store, publisher }) =>

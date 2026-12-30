@@ -278,8 +278,8 @@ export class UptimeProbeTarget extends Schema.Class<UptimeProbeTarget>("UptimePr
 	/** The org's public ingest key: check spans go into the org's own traces. */
 	ingestKey: Schema.String,
 	/**
-	 * When the monitor's settings last changed (epoch ms). A report echoes it, so the API can tell a
-	 * check that probed an earlier target; absent from APIs that predate it.
+	 * Names the settings this target was read with. A report echoes it, so the API can tell a check
+	 * that probed an earlier target; absent from APIs that predate it.
 	 */
 	revision: Schema.optionalKey(Schema.Number),
 }) {}

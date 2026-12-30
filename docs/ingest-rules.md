@@ -115,6 +115,13 @@ keys such as `maple_ai.*` carry customer text and are redacted like any other.
       (`*password*`, `http.request.header.*`).
     - In a kvlist, a nested key is matched by its own name.
     - `body` has no key; key patterns never apply to it, except to keys inside a kvlist body.
+    - Maple's AI stamps copy some attributes before rules run (`maple_ai.tool.error_result` from
+      `gen_ai.tool.call.result`, say). A pattern that matches the attribute a value was copied from
+      covers the copy too, and so does one that matches a key nested inside it. A failed Claude Code
+      call copies its error from its execution span, so a rule that matches only that span covers the
+      call's copy as well. A copy in which `detectors` or `patterns` find less than in its source is
+      masked whole. A masked session id takes `maple_ai.session.id` off the span, since one mask
+      on every span would merge all sessions.
 - **`detectors`** and **`patterns`** replace only the matched text inside string values.
     - Values that are not strings are left alone.
     - At most the first 16 KiB of a value is scanned, counted in UTF-8 bytes and cut at the last

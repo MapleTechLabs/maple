@@ -283,19 +283,27 @@ const verificationOf = (issueId: ErrorIssueId) =>
 		const rows = yield* database.execute((db) =>
 			db.run(
 				PG.from(ErrorIssueVerifications)
-					.select("status", "verifyAfter", "updatedAt", "investigationId", "attempt")
+					.select("id", "status", "verifyAfter", "updatedAt", "investigationId", "attempt")
 					.where(($) => [$.issueId.eq(issueId)]),
 			),
 		)
 		return rows[0]
 	})
 
-describe("FixVerificationTickService.runTick", () => {
+/** One wake of the issue's verification, as the cluster workflow runs it. */
+const verify = (issueId: ErrorIssueId, org: OrgId = ORG) =>
+	Effect.gen(function* () {
+		const tick = yield* FixVerificationTickService
+		const row = yield* verificationOf(issueId)
+		assert.isDefined(row)
+		return yield* tick.verifyOne(org, row.id)
+	})
+
+describe("FixVerificationTickService.verifyOne on a due verification", () => {
 	// The link's URL goes into the verification agent's prompt, so it must be this org's link.
 	it.effect("treats a row pointing at another org's pull request link as having none", () =>
 		Effect.gen(function* () {
 			yield* TestClock.setTime(NOW)
-			const tick = yield* FixVerificationTickService
 			const database = yield* Database
 			const issueId = yield* seedOverdueVerification
 			const otherIssueId = yield* seedOverdueVerificationIn(OTHER_ORG)
@@ -316,32 +324,30 @@ describe("FixVerificationTickService.runTick", () => {
 				),
 			)
 
-			yield* tick.runTick
+			yield* verify(issueId)
+			yield* verify(otherIssueId, OTHER_ORG)
 			assert.strictEqual((yield* verificationOf(issueId))?.status, "abandoned")
 			// The other org's own row is untouched by it: its occurrences could not be read, so it waits.
 			assert.strictEqual((yield* verificationOf(otherIssueId))?.status, "waiting")
 		}).pipe(Effect.provide(makeTickLayer())),
 	)
 
-	it.effect("re-checks post-merge occurrences before settling a running verification in runTick", () =>
+	it.effect("re-checks post-merge occurrences before settling a running verification", () =>
 		Effect.gen(function* () {
 			yield* TestClock.setTime(NOW)
-			const tick = yield* FixVerificationTickService
 			const { issueId } = yield* seedRunningVerification({ investigationStatus: "inconclusive" })
 
-			const result = yield* tick.runTick
-			assert.strictEqual(result.verdictsApplied, 1)
+			yield* verify(issueId)
 			assert.strictEqual((yield* verificationOf(issueId))?.status, "not_fixed")
 		}).pipe(Effect.provide(makeTickLayer(warehouseReturning([{ serviceVersion: "v2", count: 4 }])))),
 	)
 
 	it.effect(
-		"claims a waiting verification atomically inside admission so concurrent ticks spend quota once",
+		"claims a waiting verification atomically inside admission so concurrent wakes spend quota once",
 		() => {
 			const begunSessions: Array<string> = []
 			return Effect.gen(function* () {
 				yield* TestClock.setTime(NOW)
-				const tick = yield* FixVerificationTickService
 				const database = yield* Database
 				yield* database.execute((db) =>
 					db.run(
@@ -355,19 +361,8 @@ describe("FixVerificationTickService.runTick", () => {
 					),
 				)
 				const issueId = yield* seedOverdueVerification
-				const [row] = yield* database.execute((db) =>
-					db.run(
-						PG.from(ErrorIssueVerifications)
-							.select("id")
-							.where(($) => [$.orgId.eq(ORG), $.issueId.eq(issueId)])
-							.limit(1),
-					),
-				)
-				assert.isDefined(row)
 
-				yield* Effect.all([tick.runTick, tick.verifyOne(ORG, row.id), tick.runTick], {
-					concurrency: 3,
-				})
+				yield* Effect.all([verify(issueId), verify(issueId), verify(issueId)], { concurrency: 3 })
 
 				const investigations = yield* database.execute((db) =>
 					db.run(
@@ -389,7 +384,6 @@ describe("FixVerificationTickService.runTick", () => {
 		let issueIdToRefute: ErrorIssueId | undefined
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW)
-			const tick = yield* FixVerificationTickService
 			const database = yield* Database
 			// Daily cap is 1 and already spent today so `admit` refuses with `daily_cap`.
 			yield* database.execute((db) =>
@@ -426,7 +420,7 @@ describe("FixVerificationTickService.runTick", () => {
 			const issueId = yield* seedOverdueVerification
 			issueIdToRefute = issueId
 
-			yield* tick.runTick
+			yield* verify(issueId)
 
 			// The concurrent refutation must win over the `daily_cap` fallback verdict.
 			assert.strictEqual((yield* verificationOf(issueId))?.status, "not_fixed")
@@ -461,14 +455,14 @@ describe("FixVerificationTickService.runTick", () => {
 		const failApplyVerdictOnce = { failed: false }
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW)
-			const tick = yield* FixVerificationTickService
 			const database = yield* Database
 			const issueId = yield* seedOverdueVerification
 
-			// Tick 1: `admit` commits `running` + `investigationId`, `beginTurn` throws (marking
+			// Wake 1: `admit` commits `running` + `investigationId`, `beginTurn` throws (marking
 			// the investigation `failed`), and the fallback `applyVerdict` transiently fails.
-			const first = yield* tick.runTick
-			assert.strictEqual(first.failedRows, 1)
+			const first = yield* verify(issueId)
+			assert.deepStrictEqual(first, { nextAtMs: NOW + 60_000 })
+			assert.isTrue(failApplyVerdictOnce.failed)
 
 			const afterFirst = yield* verificationOf(issueId)
 			assert.strictEqual(afterFirst?.status, "running")
@@ -482,9 +476,8 @@ describe("FixVerificationTickService.runTick", () => {
 			)
 			assert.strictEqual(inv?.status, "failed")
 
-			// Tick 2: `settledRuns` picks up `running` + `failed` investigation and re-arms cleanly.
-			const second = yield* tick.runTick
-			assert.strictEqual(second.verdictsApplied, 1)
+			// Wake 2: finds `running` + a `failed` investigation and re-arms cleanly.
+			yield* verify(issueId)
 			const afterSecond = yield* verificationOf(issueId)
 			assert.strictEqual(afterSecond?.status, "waiting")
 			assert.strictEqual(afterSecond?.attempt, 1)
@@ -502,11 +495,9 @@ describe("FixVerificationTickService.runTick", () => {
 	it.effect("settles cleanly on no_binding without leaving a running/null row", () =>
 		Effect.gen(function* () {
 			yield* TestClock.setTime(NOW)
-			const tick = yield* FixVerificationTickService
 			const issueId = yield* seedOverdueVerification
 
-			const result = yield* tick.runTick
-			assert.strictEqual(result.verdictsApplied, 1)
+			yield* verify(issueId)
 			assert.strictEqual((yield* verificationOf(issueId))?.status, "verified")
 		}).pipe(Effect.provide(makeTickLayer(warehouseReturning([])))),
 	)

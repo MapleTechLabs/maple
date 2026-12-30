@@ -3,14 +3,30 @@ import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { formatWarehouseDateTime } from "@maple/query-client/datetime"
 import { discoverPromql } from "@maple/web-data/warehouse/promql-chart"
 import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-services"
-import { DashboardDocument, DashboardWidgetSchema, HEATMAP_SCALE_TYPES } from "@maple/domain/http"
+import { DashboardDocument, HEATMAP_SCALE_TYPES } from "@maple/domain/http"
 import { Command, Component, UiSchema } from "effect/ui"
-import { Number as Num, Array as Arr, Clock, Duration, Effect, Schema, String as Str, Option } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Duration,
+	Effect,
+	Schema,
+	String as Str,
+	Option,
+	Result,
+} from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type { OrgCollections } from "../../../data/collections/org-collections"
-import { errorMessageOf, mutateDashboard } from "../model/kit/store"
+import {
+	DashboardConflictError,
+	type DocumentUpdater,
+	errorMessageOf,
+	mutateDashboard,
+} from "../model/kit/store"
 import { QueryChange } from "../../../kit/query-builder/change"
 import { ProductEdit } from "./product-edit"
+import { mergedWidget, WidgetEdits } from "./merge-edits"
 import { LegendPosition, PointsMode } from "./editor-state"
 import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { MetricOptionSchema } from "../../../kit/query-builder/metric-options"
@@ -150,11 +166,41 @@ export class GenerateListQueryId extends Command.Service<GenerateListQueryId>()(
 	)
 }
 
-/** The edited widget replaces the stored one; the board is read again once it lands. */
+/** The edited widget over the board as it is now, or why the edits no longer fit it. */
+const withEdits =
+	(edits: WidgetEdits): DocumentUpdater =>
+	(document, nowIso) => {
+		const refused = (reason: string) =>
+			new DashboardConflictError({
+				message: `${reason} Your edits are still here, but not saved.`,
+				rawId: document.id,
+			})
+		const id = edits.opened.id
+		return Option.match(
+			Arr.findFirst(document.widgets, (widget) => widget.id === id),
+			{
+				onNone: () => refused("Someone deleted this widget while you were editing it."),
+				onSome: (current) =>
+					Result.match(mergedWidget(edits, current), {
+						onFailure: (field) =>
+							refused(`Someone else changed this widget's ${field} while you were editing it.`),
+						onSuccess: (merged) => ({
+							...document,
+							widgets: Arr.map(document.widgets, (widget) =>
+								widget.id === id ? merged : widget,
+							),
+							updatedAt: nowIso,
+						}),
+					}),
+			},
+		)
+	}
+
+/** The edits land on the stored widget; the board is read again once they do. */
 export class SaveDashboardWidget extends Command.Service<SaveDashboardWidget>()(
 	"widgetEditor/SaveDashboardWidget",
 	{
-		args: { orgId: Schema.String, dashboardId: Schema.String, widget: DashboardWidgetSchema },
+		args: { orgId: Schema.String, dashboardId: Schema.String, edits: WidgetEdits },
 		success: WidgetEditorMessage,
 		invalidates: ({ orgId, dashboardId }) => [LiveWidgetBoard.entry({ orgId, dashboardId })],
 	},
@@ -163,14 +209,8 @@ export class SaveDashboardWidget extends Command.Service<SaveDashboardWidget>()(
 		Effect.map(
 			Effect.context<OrgCollections>(),
 			(context) =>
-				({ orgId, dashboardId, widget }) =>
-					mutateDashboard(orgId, dashboardId, (document, nowIso) => ({
-						...document,
-						widgets: Arr.map(document.widgets, (existing) =>
-							existing.id === widget.id ? widget : existing,
-						),
-						updatedAt: nowIso,
-					})).pipe(
+				({ orgId, dashboardId, edits }) =>
+					mutateDashboard(orgId, dashboardId, withEdits(edits)).pipe(
 						Effect.provideContext(context),
 						Effect.match({
 							onFailure: (error) => Msg.CompletedSave({ error: errorMessageOf(error) }),

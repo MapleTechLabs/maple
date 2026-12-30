@@ -2984,6 +2984,67 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 			},
 		],
 	},
+	{
+		// Metadata-only column add, and the view that fills it recreated. Nothing is backfilled:
+		// a row from before holds 0, which the lineage view reads as no previous hash.
+		slug: "error-previous-fingerprint",
+		description: "Keep each error's previous fingerprint hash on error_events",
+		clonedBefore: "any DDL runs",
+		beforeBootstrap: [
+			dropViews("error_events_mv"),
+			addColumns("error_events", [["PreviousFingerprintHash", "UInt64 DEFAULT 0"]]),
+		],
+		plan: [
+			[
+				"add-previous-fingerprint-hash",
+				"Add PreviousFingerprintHash to error_events and recreate its view to fill it",
+			],
+		],
+		dispositions: [
+			TRACES_UNDER_REPLACED_VIEWS,
+			{
+				name: "error_events",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"The column is added with a 0 default; existing rows keep every value, and new occurrences hash and label exactly as before.",
+				...ERROR_RETENTION,
+			},
+		],
+	},
+	{
+		// Two error views now read error_events instead of traces, under new names. No column
+		// change; nothing is backfilled.
+		slug: "error-views-cascade",
+		description: "Fill error_events_by_time and the lineage table from error_events instead of traces",
+		clonedBefore: "the views are replaced",
+		beforeBootstrap: [dropViews("error_events_by_time_mv", "error_fingerprint_lineage_mv")],
+		plan: [
+			[
+				"cascade-error-views",
+				"Drop the time-ordered and lineage views over traces and create them over error_events",
+			],
+		],
+		dispositions: [
+			TRACES_UNDER_REPLACED_VIEWS,
+			{
+				name: "error_events_by_time",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee: "Existing rows are untouched; new ones hold the same values as before.",
+				...ERROR_RETENTION,
+			},
+			{
+				name: "error_fingerprint_lineage",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee: "Existing rows are untouched; new ones hold the same values as before.",
+				preservationInterval: "error retention horizon",
+				sourceRetentionDays: 90,
+				targetRetentionDays: 30,
+			},
+		],
+	},
 	// local-schema:bump appends the next step above this line.
 ]
 

@@ -1,11 +1,9 @@
-import { randomUUID } from "node:crypto"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	ErrorIncidents,
 	ErrorIssues,
 	ErrorIssueStates,
-	type ErrorIncidentRow,
 	type ErrorIssueRow,
 	type ErrorNotificationPolicyRow,
 } from "@maple/db/tables"
@@ -16,7 +14,6 @@ import { snoozeHolds, SYSTEM_WORKFLOW_MOVES } from "@maple/domain/error-issue-li
 import { regressedColumns } from "./issue-reopen"
 import {
 	type ErrorEnvironmentObservation,
-	type PlannedErrorNotification,
 	EMPTY_ERROR_NOTIFICATION_SCOPE,
 	extractTriggeringScopes,
 	filterRegressingEnvironments,
@@ -24,8 +21,12 @@ import {
 	mergeEnvironmentObservations,
 	mergeTriggeringScopes,
 	planOpenErrorNotifications,
-	planResolveErrorNotifications,
 } from "./error-notification-routing"
+import {
+	buildPlannedNotificationRows,
+	planResolves,
+	type PlannedNotificationRow,
+} from "./error-issue-resolves"
 import {
 	chunks,
 	inChunks,
@@ -43,18 +44,6 @@ import { Array as Arr, Effect, Number as Num, Order } from "effect"
  * otherwise reopen the issue immediately.
  */
 const REGRESSION_GRACE_MS = Num.multiply(Num.multiply(60, 60), 1000)
-
-interface NotificationPayload {
-	readonly kind: "open" | "resolve"
-	readonly issueId: string
-	readonly incidentId: string
-	readonly serviceName: string
-	readonly exceptionType: string
-	readonly deploymentEnv?: string | null | undefined
-	readonly severity: "warning" | "critical"
-	readonly threshold: number
-	readonly count: number
-}
 
 export interface ObservedIssue {
 	readonly issueId: ErrorIssueId
@@ -182,72 +171,6 @@ const hasNewBuildForDeferredRegression = (
 		row.serviceVersions.length === 0 ||
 		Arr.some(row.serviceVersions, (version) => !resolvedVersions.includes(version))
 	)
-}
-
-export const buildPlannedNotificationRows = (
-	input: Pick<PersistErrorTickWindowInput, "orgId" | "windowEndMs">,
-	planned: ReadonlyArray<PlannedErrorNotification>,
-	basePayload: Omit<NotificationPayload, "deploymentEnv" | "count">,
-) =>
-	Arr.flatMap(planned, (entry) => {
-		const payload: NotificationPayload = {
-			...basePayload,
-			...(entry.deploymentEnv !== null ? { deploymentEnv: entry.deploymentEnv } : undefined),
-			count: entry.count,
-		}
-		return Arr.map(entry.destinationIds, (destinationId) => ({
-			id: randomUUID(),
-			orgId: input.orgId,
-			destinationId,
-			deliveryKey: entry.deliveryKey,
-			payloadJson: payload,
-			status: "queued" as const,
-			attemptCount: 0,
-			scheduledAt: input.windowEndMs,
-			claimedAt: null,
-			claimExpiresAt: null,
-			claimedBy: null,
-			attemptedAt: null,
-			errorMessage: null,
-			createdAt: input.windowEndMs,
-			updatedAt: input.windowEndMs,
-		}))
-	})
-
-export type PlannedNotificationRow = ReturnType<typeof buildPlannedNotificationRows>[number]
-
-/** The resolve notifications a closed incident owes under the org's policy. */
-export const planIncidentResolve = (
-	input: Pick<
-		PersistErrorTickWindowInput,
-		"orgId" | "windowEndMs" | "policy" | "destinationIds" | "environmentRoutes" | "notificationScope"
-	>,
-	incident: ErrorIncidentRow,
-	issue: Pick<ErrorIssueRow, "serviceName" | "exceptionType">,
-): ReadonlyArray<PlannedNotificationRow> => {
-	if (!input.policy.enabled || !input.policy.notifyOnResolve) return []
-	// Held below the minimum count, its open was never announced.
-	if (!incident.notificationDispatched) return []
-	const planned = planResolveErrorNotifications({
-		orgId: input.orgId,
-		incidentId: incident.id,
-		serviceName: issue.serviceName,
-		totalCount: incident.occurrenceCount,
-		deploymentEnvs: incident.deploymentEnvsJson,
-		triggeringScopes: incident.triggeringScopesJson,
-		defaultDestinationIds: input.destinationIds,
-		environmentRoutes: input.environmentRoutes ?? [],
-		scope: input.notificationScope,
-	})
-	return buildPlannedNotificationRows(input, planned, {
-		kind: "resolve",
-		issueId: incident.issueId,
-		incidentId: incident.id,
-		serviceName: issue.serviceName,
-		exceptionType: issue.exceptionType,
-		severity: input.policy.severity,
-		threshold: input.policy.minOccurrenceCount,
-	})
 }
 
 /**
@@ -818,10 +741,12 @@ export const resolveStaleIncidents = (
 						),
 					)
 					const staleIssueById = new Map(Arr.map(staleIssues, (issue) => [issue.id, issue]))
-					for (const incident of resolvedIncidents) {
+					const closed = Arr.flatMap(resolvedIncidents, (incident) => {
 						const issue = staleIssueById.get(incident.issueId)
-						if (issue) notifications.push(...planIncidentResolve(input, incident, issue))
-					}
+						return issue === undefined ? [] : [{ incident, issue }]
+					})
+					// An incident opened while notifications were off recorded no page: it routes as set now.
+					notifications.push(...(yield* planResolves(tx, input, closed, () => true)))
 				}
 			}
 		}

@@ -9,13 +9,11 @@ import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { ThemeColors } from "@maple/views/charts/theme-colors"
-import * as AsyncData from "@maple/views/data/async-data"
 import { Schema } from "effect"
-import { AsyncResult } from "effect/reactivity"
-import { dataStateOf, type RequestSlots } from "../model/kit/data-state"
+import { dataStateOf } from "../model/kit/data-state"
 import { WidgetGate } from "../model/kit/widget-data"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
-import { TableSort, widgetTile } from "../kit/tiles"
+import { nextSort, slotsOf, TableSort, widgetTile } from "../kit/tiles"
 import { previewVariableValues } from "./data"
 
 export const PreviewTileProps = Schema.Struct({
@@ -52,36 +50,6 @@ const PreviewTileDef = Html.component({
 		},
 	},
 })
-
-type Impl = Parameters<typeof PreviewTileDef.make>[0]
-type Queries = Parameters<Impl["view"]>[0]["queries"]
-
-const DEFECT = { title: null, message: "The widget's data could not be read", kind: "runtime" } as const
-
-/** The tile's answer as the request slot the shared `dataStateOf` reads. */
-const slotsOf = (gate: PreviewTileProps["gate"], data: Queries["data"]): RequestSlots => {
-	if (gate?._tag !== "Request") return {}
-	const key = gate.request.key
-	return {
-		[key]: {
-			key,
-			data: AsyncResult.matchWithError(data, {
-				onInitial: () => AsyncData.Loading(),
-				onError: (error) => AsyncData.Failure({ error }),
-				onDefect: () => AsyncData.Failure({ error: DEFECT }),
-				onSuccess: ({ value }) => AsyncData.Success({ data: value }),
-			}),
-		},
-	}
-}
-
-/** A column header click: a new column sorts by its natural direction, the same one flips then clears. */
-const nextSort = (current: TableSort, field: string, isText: boolean): TableSort =>
-	current.key === field
-		? current.dir === "asc"
-			? { key: null, dir: current.dir }
-			: { key: field, dir: "asc" }
-		: { key: field, dir: isText ? "asc" : "desc" }
 
 export const PreviewTile = PreviewTileDef.make({
 	init: ($) => $.set({ chart: Chart.init(), tableSort: { key: null, dir: "desc" } }),

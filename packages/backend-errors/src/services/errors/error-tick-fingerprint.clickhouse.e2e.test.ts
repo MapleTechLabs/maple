@@ -15,9 +15,10 @@ import {
 	Clock,
 	Option,
 	Predicate,
+	Record as Rec,
 } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { migrations } from "@maple/domain/clickhouse"
+import { migrations, replacementViews } from "@maple/domain/clickhouse"
 import { OrgId } from "@maple/domain/http"
 import { ErrorIssueId } from "@maple/primitives"
 import { FINGERPRINT_VERSION } from "@maple/domain/tinybird/fingerprint"
@@ -342,8 +343,11 @@ describe.skipIf(!clickhouseE2eEnabled)("errors tick over the v3 fingerprint (Cli
 		() =>
 			Effect.gen(function* () {
 				// A self-hosted warehouse that has not applied migration 0039 yet: put
-				// the v2 views (0030) back over the v3 ones.
+				// the v2 views (0030) back over the v3 ones, without the views that later replaced them.
 				const database = yield* Effect.promise(prepareWarehouse)
+				yield* Effect.forEach(Rec.keys(replacementViews), (view) =>
+					Effect.promise(() => clickhouseExec(`DROP VIEW ${view}`, database)),
+				)
 				const v2 = Option.getOrUndefined(
 					Arr.findFirst(migrations, (migration) => migration.version === 30),
 				)

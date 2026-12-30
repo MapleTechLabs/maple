@@ -90,7 +90,9 @@ import { migration_0087_error_view_steps } from "./0087_error_view_steps"
 import { migration_0088_traces_deployment_env } from "./0088_traces_deployment_env"
 import { migration_0089_logs_deployment_env } from "./0089_logs_deployment_env"
 import { migration_0090_gcp_metrics_hourly } from "./0090_gcp_metrics_hourly"
-import { Number as Num, Array as Arr } from "effect"
+import { migration_0091_error_previous_fingerprint } from "./0091_error_previous_fingerprint"
+import { migration_0092_error_views_cascade } from "./0092_error_views_cascade"
+import { Array as Arr, Number as Num, Option, Predicate, Record as Rec } from "effect"
 
 /**
  * A migration statement is either a raw SQL string (structural DDL), a
@@ -116,6 +118,48 @@ export interface ClickHouseMigration {
 /** Whether an apply may record a failed `migration` as skipped and retry it on the next apply. */
 export const migrationFailureIsSkippable = (migration: ClickHouseMigration): boolean =>
 	migration.requiredForIngest === false && migration.failureIsFatal !== true
+
+/** Views that replace an older one under a new name: only this migration creates them, as it drops the old. */
+export const replacementViews: Rec.ReadonlyRecord<string, number> = {
+	error_events_by_time_cascade_mv: 92,
+	error_fingerprint_lineage_cascade_mv: 92,
+}
+
+/** The view a statement creates, drops or changes the query of. */
+const viewSetBy = (statement: MigrationStatement): Option.Option<string> =>
+	Predicate.isString(statement)
+		? Option.fromNullishOr(
+				/^\s*(?:CREATE MATERIALIZED VIEW (?:IF NOT EXISTS )?|DROP VIEW (?:IF EXISTS )?|ALTER TABLE )(\w+)(?: TO | MODIFY QUERY|;?\s*$)/.exec(
+					statement,
+				)?.[1],
+			)
+		: Option.none()
+
+/**
+ * `migration` without its statements on views a newer applied one has set: a late retry must not
+ * put an old query or a replaced view back. One that must succeed or swaps tables runs whole.
+ */
+export const withoutSupersededViews = (
+	migration: ClickHouseMigration,
+	applied: ReadonlySet<number>,
+): ClickHouseMigration => {
+	const swapsTables = Arr.some(
+		migration.statements,
+		(statement) =>
+			Predicate.isString(statement) &&
+			/^\s*(?:DROP TABLE|RENAME TABLE|EXCHANGE TABLES)\b/.test(statement),
+	)
+	if (swapsTables || !migrationFailureIsSkippable(migration)) return migration
+	const newer = Arr.filter(migrations, ({ version }) => version > migration.version && applied.has(version))
+	const superseded = Arr.flatMap(newer, ({ statements }) => Arr.getSomes(Arr.map(statements, viewSetBy)))
+	return {
+		...migration,
+		statements: Arr.filter(
+			migration.statements,
+			(statement) => !Option.exists(viewSetBy(statement), (view) => Arr.contains(superseded, view)),
+		),
+	}
+}
 
 /**
  * Ordered list of every ClickHouse schema migration.
@@ -222,6 +266,8 @@ export const migrations: ReadonlyArray<ClickHouseMigration> = [
 	migration_0088_traces_deployment_env,
 	migration_0089_logs_deployment_env,
 	migration_0090_gcp_metrics_hourly,
+	migration_0091_error_previous_fingerprint,
+	migration_0092_error_views_cascade,
 ] as const
 
 /** Highest migration `version` bundled — i.e. the schema level a fully-applied

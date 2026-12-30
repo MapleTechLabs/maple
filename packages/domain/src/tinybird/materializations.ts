@@ -1061,10 +1061,7 @@ export const servicePlatformsHourlyMv = defineMaterializedView("service_platform
  * the shared constants. The tests exercise the TypeScript mirror; without this
  * they would prove nothing about what the warehouse actually computes.
  */
-export {
-	errorEventsSelectSql as ERROR_EVENTS_MV_SQL,
-	errorFingerprintLineageSelectSql as ERROR_FINGERPRINT_LINEAGE_MV_SQL,
-}
+export { errorEventsSelectSql as ERROR_EVENTS_MV_SQL }
 
 const jsonStringIsSet = (key: string) =>
 	`JSONType(_msgText, '${key}') = 'String' AND JSONExtractString(_msgText, '${key}') != ''`
@@ -1376,19 +1373,8 @@ const errorEventsSelectSql = steppedSelectSql({
           Duration,
           _errorLabel AS ErrorLabel,
           ResourceAttributes['service.version'] AS ServiceVersion,
-          ${SPAN_USER_ID_SQL} AS UserId`,
-})
-
-const errorFingerprintLineageSelectSql = steppedSelectSql({
-	table: "traces",
-	tableColumns: ERROR_SPAN_COLUMNS,
-	steps: ERROR_SPAN_STEPS,
-	select: `
-          OrgId,
-          toStartOfMinute(toDateTime(Timestamp)) AS Minute,
-          _hash AS FingerprintHash,
+          ${SPAN_USER_ID_SQL} AS UserId,
           _prevHash AS PreviousFingerprintHash`,
-	where: "_hash != _prevHash",
 })
 
 export const errorEventsMv = defineMaterializedView("error_events_mv", {
@@ -1408,23 +1394,37 @@ export const errorEventsMv = defineMaterializedView("error_events_mv", {
 })
 
 /**
- * Same per-occurrence projection as `error_events_mv`, written to the time-ordered
- * `error_events_by_time` datasource so recent-window scans can prune by Timestamp.
- *
- * Keep this pipe triggered by `traces`: Tinybird does not support changing the
- * trigger datasource of an existing materialized pipe in-place. The compact
- * evaluator rollup can still cascade independently from `error_events` below.
+ * Copies each `error_events` row to the time-ordered table. Cascades because planning the
+ * fingerprint costs about 100 ms of CPU per insert into `traces`, errors or not.
  */
-export const errorEventsByTimeMv = defineMaterializedView("error_events_by_time_mv", {
+export const errorEventsByTimeMv = defineMaterializedView("error_events_by_time_cascade_mv", {
 	description:
-		"Time-ordered copy of error_events_mv's projection, written to error_events_by_time (sorted by OrgId, Timestamp, FingerprintHash) for recent-window error scans.",
+		"Time-ordered copy of error_events, written to error_events_by_time (sorted by OrgId, Timestamp, FingerprintHash) for recent-window error scans.",
 	datasource: errorEventsByTime,
-	// Same as error_events_mv: a rebuild would drop history and re-key stored rows.
-	deploymentMethod: "alter",
 	nodes: [
 		node({
-			name: "error_events_by_time_mv_node",
-			sql: errorEventsSelectSql,
+			name: "error_events_by_time_cascade_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          Timestamp,
+          TraceId,
+          SpanId,
+          ParentSpanId,
+          ServiceName,
+          DeploymentEnv,
+          ExceptionType,
+          ExceptionMessage,
+          ExceptionStacktrace,
+          TopFrame,
+          FingerprintHash,
+          StatusMessage,
+          Duration,
+          ErrorLabel,
+          ServiceVersion,
+          UserId
+        FROM error_events
+      `,
 		}),
 	],
 })
@@ -1464,21 +1464,25 @@ export const errorFingerprintsMinutelyMv = defineMaterializedView("error_fingerp
 })
 
 /**
- * Each fingerprint's previous-version hashes, for every error a version bump re-keyed:
- * all of them but the user-keyed ones, which no bump touches. Reads `traces` with the
- * same expressions as `error_events_mv`, so both hashes come from one evaluation.
+ * Each fingerprint's previous-version hashes, for every error a version bump re-keyed. Cascades
+ * from `error_events`, which holds both hashes of one evaluation; 0 is a row from before the column.
  */
-export const errorFingerprintLineageMv = defineMaterializedView("error_fingerprint_lineage_mv", {
+export const errorFingerprintLineageMv = defineMaterializedView("error_fingerprint_lineage_cascade_mv", {
 	description:
 		"Records the previous-version fingerprint hashes of each error fingerprint a version bump re-keyed, for the issue evaluator.",
 	datasource: errorFingerprintLineage,
-	// Shares the error views' steps, so a fingerprint change reaches it too: swap the
-	// query in place rather than replay `traces`, the same as error_events_mv.
-	deploymentMethod: "alter",
 	nodes: [
 		node({
-			name: "error_fingerprint_lineage_mv_node",
-			sql: errorFingerprintLineageSelectSql,
+			name: "error_fingerprint_lineage_cascade_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          toStartOfMinute(Timestamp) AS Minute,
+          FingerprintHash,
+          PreviousFingerprintHash
+        FROM error_events
+        WHERE PreviousFingerprintHash != 0 AND PreviousFingerprintHash != FingerprintHash
+      `,
 		}),
 	],
 })

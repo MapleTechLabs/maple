@@ -1,16 +1,16 @@
 /** The editor's update: seeding from the board, Apply, and leaving with or without the edits. */
-import { Array as Arr } from "effect"
 import { toPanelType } from "../model/kit/chart-registry"
 import type { EditorState } from "./editor-state"
 import { LeavePage, Navigate, ShowToast } from "../../../app-requests"
 import {
 	backHref,
 	canApply,
-	editedSourceOf,
-	editedWidget,
 	isBlockingNavigation,
+	isDirty,
 	isSqlSource,
 	seededFrom,
+	widgetEditsOf,
+	withSubmittedSaved,
 } from "./data"
 import { widgetOf, WidgetEditorDef, type WidgetEditorModel } from "./def"
 import { GenerateListQueryId, SaveDashboardWidget } from "./messages"
@@ -29,36 +29,33 @@ const isEngineList = (model: WidgetEditorModel, state: EditorState): boolean =>
 	toPanelType(state.visualization, state.chartId) === "list" &&
 	state.listDataSource !== "logs"
 
-const withListQueryId = (state: EditorState, id: string | null): EditorState =>
-	id === null
-		? state
-		: {
-				...state,
-				queries: Arr.map(state.queries, (query, index) => (index === 0 ? { ...query, id } : query)),
-			}
-
 const savedSql = (model: WidgetEditorModel): WidgetEditorModel["rawSql"] =>
 	model.rawSql === null ? null : { ...model.rawSql, initial: model.rawSql.draft }
 
 const savedPromql = (model: WidgetEditorModel): WidgetEditorModel["promql"] =>
 	model.promql === null ? null : { ...model.promql, initial: model.promql.draft }
 
-/** Apply: the edited widget replaces the stored one (a list first takes a fresh query id). */
+/** Apply: the edits land on the stored widget (a list first takes a fresh query id). */
 export const apply = ($: $, listQueryId: string | null) => {
 	const model = $.model
-	const widget = widgetOf($.props, $.queries)
-	if (model.isSaving || widget === null || model.state === null || !canApply(model)) return model
+	if (model.isSaving || model.state === null || !canApply(model)) return model
 	if (listQueryId === null && isEngineList(model, model.state)) return $.run(GenerateListQueryId.make({}))
-	return $.evolve({ isSaving: true }).run(
+	const edits = widgetEditsOf(model, listQueryId)
+	if (edits === null) return model
+	return $.evolve({
+		isSaving: true,
+		submitted: {
+			widget: edits.edited,
+			state: model.state,
+			sourceMode: model.sourceMode,
+			rawSql: model.rawSql?.draft ?? null,
+			promql: model.promql?.draft ?? null,
+		},
+	}).run(
 		SaveDashboardWidget.make({
 			orgId: $.props.context.orgId,
 			dashboardId: $.props.dashboardId,
-			widget: editedWidget(
-				widget,
-				withListQueryId(model.state, listQueryId),
-				editedSourceOf(model, "draft"),
-				model.metricUnits,
-			),
+			edits,
 		}),
 	)
 }
@@ -79,25 +76,29 @@ export const shellUpdate = {
 		widthPx === $.model.previewWidth ? $.model : $.evolve({ previewWidth: widthPx }),
 	ClickedApply: ($: $) => apply($, null),
 	GeneratedListQueryId: ($: $, { id }: { readonly id: string }) => apply($, id),
-	// What was saved is no longer an unsaved change, so the way back is not held.
-	CompletedSave: ($: $, { error }: { readonly error: string | null }) =>
-		error === null
-			? $.evolve({
-					isSaving: false,
-					initial: $.model.state,
-					initialSourceMode: $.model.sourceMode,
-					rawSql: savedSql($.model),
-					promql: savedPromql($.model),
-				}).run(Navigate.make({ url: backHref($.props), isReplace: false }))
-			: $.evolve({ isSaving: false }).run(
-					ShowToast.make({
-						type: "error",
-						title: error,
-						description: "",
-						timeoutMs: null,
-						action: null,
-					}),
-				),
+	// Edits made while the save was out are not in it: the editor stays open on them.
+	CompletedSave: ($: $, { error }: { readonly error: string | null }) => {
+		if (error !== null)
+			return $.evolve({ isSaving: false, submitted: null }).run(
+				ShowToast.make({
+					type: "error",
+					title: error,
+					description: "",
+					timeoutMs: null,
+					action: null,
+				}),
+			)
+		const saved = { ...withSubmittedSaved($.model), isSaving: false, submitted: null }
+		return $.set(saved).run(
+			isDirty(saved)
+				? ShowToast.make({
+						type: "success",
+						title: "Widget saved",
+						description: "Your changes since then aren't saved yet.",
+					})
+				: Navigate.make({ url: backHref($.props), isReplace: false }),
+		)
+	},
 	ClickedCancel: ($: $) => leave($, backHref($.props)),
 	BlockedNavigation: ($: $, { url }: { readonly url: string }) =>
 		$.evolve({ isLeaveOpen: true, pendingLeaveUrl: url }),
@@ -114,8 +115,8 @@ export const shellUpdate = {
 
 const unitsWith = ($: $, units: Readonly<Record<string, string>>) => ({ ...$.model.metricUnits, ...units })
 
-/** The unit the stored widget names; a widget that has not arrived is treated as naming none yet. */
-const storedUnitOf = ($: $): string | undefined => widgetOf($.props, $.queries)?.display.unit
+/** The unit the opened widget names; a widget that has not arrived is treated as naming none yet. */
+const storedUnitOf = ($: $): string | undefined => $.model.opened?.display.unit
 
 export const update: Impl["update"] = {
 	...shellUpdate,

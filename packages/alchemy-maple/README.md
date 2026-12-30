@@ -116,7 +116,7 @@ seam when constructing the API client without the Alchemy provider collection.
 | `Maple.ApiKey`           | Create / roll / revoke (the API has no key update). Changing props replaces the key; bumping the `rotate` prop rolls it in place (same name/scopes, new secret). `secret` is captured once and preserved in Alchemy state; it can never be re-read from the API.                                                      |
 | `Maple.UptimeMonitor`    | Create / update / delete. Props are the `POST /v2/uptime_monitors` body; the kind is `config.type`, and changing it replaces the monitor. Outputs `monitorId`, `heartbeatUrl`.                                                                                                                                        |
 | `Maple.StatusPage`       | Create / update / delete through the page's config document, plus `password` and `custom_domain`. Components keep their IDs by name; an unset `manual_status` leaves a responder's override alone. Outputs `statusPageId`, `components`, `customDomain.dnsRecords`.                                                   |
-| `Maple.IngestKeys`       | Read-only per-org singleton. Surfaces `publicKey` / `privateKey` as `Redacted` outputs; delete only stops tracking it.                                                                                                                                                                                                |
+| `Maple.IngestKeys`       | Read-only per-org singleton. Surfaces `publicKey` / `privateKey` as `Redacted` outputs; a deploy picks up a key rolled in Maple; delete only stops tracking it.                                                                                                                                                       |
 | `Maple.SourceMaps`       | Uploads a build's JavaScript source maps (see below). Re-uploads only when the maps, service, release or prefix changed. Deleting it deletes nothing: older releases still need their maps, and Maple removes maps unused for 90 days. Needs `source_maps:write`.                                                     |
 
 ## Typed dashboard data
@@ -138,7 +138,7 @@ const requests = Maple.DashboardWidget.make({
 	visualization: "stat",
 	data_source: {
 		kind: "raw_sql",
-		sql: "SELECT count() AS value FROM traces WHERE $__orgFilter",
+		sql: "SELECT count() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
 		transform: { reduce_to_value: { field: "value", aggregate: "first" } },
 	},
 	display: { title: "Requests" },
@@ -343,7 +343,7 @@ machine); ingest and queries never leave it.
 
 - Alert rules reserve one of Maple's 20 tag slots for an `alchemy:` ownership tag, leaving up to 19 user tags. Keep the ownership tag intact. To take over an existing rule deliberately, wrap the resource in Alchemy's `adopt(true)` or deploy with `--adopt`. Use distinct rule names for different stages in the same Maple organization.
 - Existing tracked dashboards and rules gain configuration snapshots on their next deploy; existing tracked rules also gain an ownership tag. If an older rule's state was lost before it had ownership tags, recovery requires explicit adoption.
-- `alchemy sync` restores declared dashboard fields and alert-rule configuration. Fields omitted from those props remain unmanaged. Alert destinations default to `enabled: true` on both create and update.
+- `alchemy drift --repair` restores declared dashboard fields and alert-rule configuration. Fields omitted from those props remain unmanaged. Alert destinations default to `enabled: true` on both create and update.
 - Store your Alchemy state somewhere durable: the `ApiKey.secret` output lives only there.
 - The client retries 429 on every request, and 5xx on reads and deletes, with bounded exponential backoff (the v2 API allows 600 requests per 60s per key).
 - Deleting an `AlertDestination` fails with a conflict while alert rules still reference it — Alchemy's dependency ordering handles this automatically when the rule is declared in the same stack.

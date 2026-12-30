@@ -17,7 +17,7 @@ import { type MenuEntry, type MenuItemEntry, MenuView } from "@maple/views/kit/M
 import * as AsyncData from "@maple/views/data/async-data"
 import { Array as Arr, Option, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { dataStateOf, type RequestSlots } from "../model/kit/data-state"
+import { dataStateOf } from "../model/kit/data-state"
 import { isShareSupported } from "../kit/share-support"
 import {
 	dataSourceTransform,
@@ -32,7 +32,7 @@ import { isAlertable } from "./lib/widget-actions"
 import { GatedMenuEntries } from "../../../kit/GatedControl"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
 import { ErrorDetails } from "../kit/ErrorDetails"
-import { TableSort, widgetTile } from "../kit/tiles"
+import { nextSort, slotsOf, TableSort, widgetTile } from "../kit/tiles"
 import { CHART_WIDGETS } from "../kit/tiles-chart"
 import { deployIdentityOf, deployScopeOf, exemplarIdentityOf, exemplarScopeOf } from "../kit/tile-overlays"
 import { tileMarkers } from "../kit/tile-overlay-view"
@@ -272,45 +272,19 @@ const commitDataOf = (result: Queries["commits"][number]["result"]): CommitData 
 		onSuccess: ({ value }): CommitData => AsyncData.Success({ data: value }),
 	})
 
-const DEFECT = { title: null, message: "The widget's data could not be read", kind: "runtime" } as const
-
-/**
- * One query's answer as the request slot the shared `dataStateOf` reads. A last answer kept while
- * a different query loads is not shown: the tile loads afresh, as only a new window keeps its data.
- */
-const slotsOf = (
+/** A last answer kept while a different query loads is not shown: only a new window keeps its data. */
+const shownAnswerOf = (
 	gate: ViewTileProps["gate"],
 	answered: Answered[keyof Answered],
 	result: Queries["data"],
-): RequestSlots => {
-	if (gate?._tag !== "Request") return {}
-	const key = gate.request.key
-	const isOtherQuery =
-		AsyncResult.isSuccess(result) &&
-		result.waiting &&
-		answered !== null &&
-		answered.shape !== gate.request.shape
-	const data: Queries["data"] = isOtherQuery ? AsyncResult.initial(true) : result
-	return {
-		[key]: {
-			key,
-			data: AsyncResult.matchWithError(data, {
-				onInitial: () => AsyncData.Loading(),
-				onError: (error) => AsyncData.Failure({ error }),
-				onDefect: () => AsyncData.Failure({ error: DEFECT }),
-				onSuccess: ({ value }) => AsyncData.Success({ data: value }),
-			}),
-		},
-	}
-}
-
-/** A column header click: a new column sorts by its natural direction, the same one flips then clears. */
-const nextSort = (current: TableSort, field: string, isText: boolean): TableSort =>
-	current.key === field
-		? current.dir === "asc"
-			? { key: null, dir: current.dir }
-			: { key: field, dir: "asc" }
-		: { key: field, dir: isText ? "asc" : "desc" }
+): Queries["data"] =>
+	gate?._tag === "Request" &&
+	AsyncResult.isSuccess(result) &&
+	result.waiting &&
+	answered !== null &&
+	answered.shape !== gate.request.shape
+		? AsyncResult.initial(true)
+		: result
 
 /** "Embed chart"; a widget a shared view cannot render keeps it, disabled, with the reason. */
 const embedEntry = (widget: Widget): MenuItemEntry<Msg> =>
@@ -475,7 +449,10 @@ export const ViewTile = ViewTileDef.make({
 			props.sparkGate === null || sparkSource === undefined
 				? null
 				: dataStateOf(
-						slotsOf(props.sparkGate, model.answered.spark, h.queries.spark),
+						slotsOf(
+							props.sparkGate,
+							shownAnswerOf(props.sparkGate, model.answered.spark, h.queries.spark),
+						),
 						{ ...widget, dataSource: sparkSource },
 						props.sparkGate,
 					)
@@ -484,7 +461,7 @@ export const ViewTile = ViewTileDef.make({
 			{
 				h,
 				state: dataStateOf(
-					slotsOf(props.gate, model.answered.data, h.queries.data),
+					slotsOf(props.gate, shownAnswerOf(props.gate, model.answered.data, h.queries.data)),
 					widget,
 					props.gate,
 				),

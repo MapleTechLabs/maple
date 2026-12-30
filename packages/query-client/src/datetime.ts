@@ -1255,8 +1255,10 @@ export const isAlertRuleDue = (input: AlertRuleDueInput): boolean => {
 	const { intervalMinutes } = input
 	const lastClaimedAt = input.lastClaimedAt ?? 0
 	if (lastClaimedAt <= 0 || input.updatedAt > lastClaimedAt) return true
-	// Claims land seconds into their minute, so compare on the minute.
+	// A claim is dated inside its window's minute, so compare on the minute.
 	const elapsed = Num.subtract(input.windowEndMs, floorToBucketMs(lastClaimedAt, ALERT_TICK_SECONDS))
+	// Already claimed for this window: a repeated or delayed tick must not count it twice.
+	if (elapsed <= 0) return false
 	// When moving from a rule's own phase to a shared phase, the next slot may
 	// be too late to cover the full window. Check at the old deadline as well.
 	if (

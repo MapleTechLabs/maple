@@ -1,6 +1,7 @@
 import { highestBreachedLevel, planAlertLifecycle, type AlertLifecycleInput } from "@maple/alerting-core"
 import type { AlertChecksRow } from "@maple/domain/tinybird"
 import { Array as Arr, Chunk, Effect, HashMap, Metric, Number as Num, Option, Ref } from "effect"
+import type { AlertRuleStateRow } from "@maple/db/tables"
 import * as AlertingMetrics from "@maple/backend-platform/observability/AlertingMetrics"
 import { Database, type DatabaseApi } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
@@ -56,6 +57,20 @@ import {
 const TRIAGE_START_CONCURRENCY = 8
 
 /**
+ * Whether a check of this window already counted the group: its rule failed on another group and
+ * runs again. A failed check dates the rule's own row with an error, which counts nothing.
+ */
+const countedInWindow = (state: AlertRuleStateRow, windowEndMs: number): boolean =>
+	(state.lastReportedAt !== null && state.lastReportedAt >= windowEndMs) ||
+	(state.lastError === null && state.lastEvaluatedAt !== null && state.lastEvaluatedAt >= windowEndMs)
+
+/** The group's history before this window's check, so checking the window again replaces its tick. */
+const historyBeforeWindow = (state: AlertRuleStateRow, windowEndMs: number): ReadonlyArray<number> =>
+	countedInWindow(state, windowEndMs) && state.lastStatus !== "skipped"
+		? Arr.dropRight(state.historyJson, 1)
+		: state.historyJson
+
+/**
  * Applies the alerting lifecycle state machine to one `(rule, group)` evaluation: persists
  * hysteresis state, routes live/shadow alert-flow episodes, checks flap suppression and telemetry
  * liveness holds, opens/updates/escalates/de-escalates/resolves incidents, links issue-hub items,
@@ -102,6 +117,7 @@ export const makeAlertEvaluationProcessor = (options: {
 		groupKey: string,
 		timestamp: number,
 		prefetch: TickPrefetch,
+		windowEndMs: number,
 	) {
 		// The incident and its notifications name the threshold this check was judged against.
 		const normalized = withTierThresholds(storedRule, evaluation.tierThresholds)
@@ -131,7 +147,11 @@ export const makeAlertEvaluationProcessor = (options: {
 					: {
 							consecutiveBreaches: state.consecutiveBreaches,
 							consecutiveHealthy: state.consecutiveHealthy,
-							history: state.historyJson,
+							// A skipped check adds no tick, so it replaces none either.
+							history:
+								evaluation.status === "skipped"
+									? state.historyJson
+									: historyBeforeWindow(state, windowEndMs),
 						},
 			openIncident:
 				openIncident == null
@@ -152,6 +172,24 @@ export const makeAlertEvaluationProcessor = (options: {
 		}
 
 		const lifecycle = yield* planAlertLifecycle(lifecycleInput)
+		// Stored state does not tell whether a silence's held-back page or a quiet's end went through.
+		const mayOweWork =
+			evaluation.status !== "skipped" &&
+			((openIncident !== null && openIncident.silencedAt !== null) ||
+				prefetch.quietFor(row.orgId, row.id, groupKey).length > 0)
+		// A retry in the same minute that comes to what is already stored has nothing left to do. One
+		// that still opens, resolves or notifies failed at that the first time.
+		const settled =
+			state !== null &&
+			!mayOweWork &&
+			countedInWindow(state, windowEndMs) &&
+			(lifecycle.transition === "none" || lifecycle.transition === "continued") &&
+			lifecycle.eventType === null &&
+			lifecycle.hold === null &&
+			flows.length === 0 &&
+			(state.lastStatus === evaluation.status || evaluation.status === "skipped") &&
+			state.historyJson.length === lifecycle.state.history.length &&
+			Arr.every(state.historyJson, (code, index) => code === lifecycle.state.history[index])
 		// Only decides whether the group gets a span. A breach that opens nothing and a group
 		// with an open incident keep theirs: those are the ticks a missed alert is traced from.
 		const quiet =
@@ -170,6 +208,7 @@ export const makeAlertEvaluationProcessor = (options: {
 			shadowFlows,
 			lifecycleInput,
 			lifecycle,
+			settled,
 			quiet,
 		}
 	})
@@ -221,7 +260,13 @@ export const makeAlertEvaluationProcessor = (options: {
 					consecutiveBreaches: lifecycle.state.consecutiveBreaches,
 					consecutiveHealthy: lifecycle.state.consecutiveHealthy,
 					historyJson: lifecycle.state.history,
-					lastStatus: evaluation.status,
+					// A skipped retry leaves the status its window was counted under, for the next retry.
+					lastStatus:
+						evaluation.status === "skipped" &&
+						state !== null &&
+						countedInWindow(state, windowEndMs)
+							? (state.lastStatus ?? evaluation.status)
+							: evaluation.status,
 					lastValue: evaluation.value,
 					lastSampleCount: evaluation.sampleCount,
 				},
@@ -549,7 +594,16 @@ export const makeAlertEvaluationProcessor = (options: {
 		stateWrites: RuleStateWrites,
 		windowEndMs: number,
 	) {
-		const plan = yield* planEvaluation(row, storedRule, evaluation, groupKey, timestamp, prefetch)
+		const plan = yield* planEvaluation(
+			row,
+			storedRule,
+			evaluation,
+			groupKey,
+			timestamp,
+			prefetch,
+			windowEndMs,
+		)
+		if (plan.settled) return
 		const applied = applyEvaluation(
 			plan,
 			row,

@@ -369,6 +369,33 @@ describe("SmartAlertsShadowService", () => {
 		),
 	)
 
+	it.effect("names an org as notified only while a saved destination is switched on", () =>
+		provide(
+			Effect.gen(function* () {
+				const service = yield* SmartAlertsShadowService
+				const database = yield* Database
+				yield* addDestination(ORG, PAGER)
+				yield* addDestination(OTHER_ORG, THEIRS)
+				assert.deepStrictEqual(yield* service.notifiedOrgs([ORG, OTHER_ORG]), [])
+				yield* service.saveSettings(ORG, USER, {
+					pageDestinationIds: [],
+					warningDestinationIds: [PAGER],
+				})
+				assert.deepStrictEqual(yield* service.notifiedOrgs([ORG, OTHER_ORG]), [ORG])
+				assert.deepStrictEqual(yield* service.notifiedOrgs([OTHER_ORG]), [])
+				assert.deepStrictEqual(yield* service.notifiedOrgs([]), [])
+				yield* database.execute((db) =>
+					db.run(
+						PG.update(AlertDestinations)
+							.set({ enabled: false })
+							.where(($) => [$.id.eq(PAGER)]),
+					),
+				)
+				assert.deepStrictEqual(yield* service.notifiedOrgs([ORG, OTHER_ORG]), [])
+			}),
+		),
+	)
+
 	it.effect("opens, escalates, and auto-resolves real alert incidents and syncs rule destinations", () =>
 		provide(
 			Effect.gen(function* () {

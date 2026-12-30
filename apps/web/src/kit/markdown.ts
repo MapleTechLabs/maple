@@ -35,7 +35,10 @@ type ParserModule = Pick<typeof import("./markdown-parse"), "parseMarkdown">
  */
 export const parseMarkdownTextsWith =
 	(load: () => Promise<ParserModule>) =>
-	(texts: ReadonlyArray<string>): Effect.Effect<Array<ParsedMarkdown>> =>
+	(
+		texts: ReadonlyArray<string>,
+		options?: Readonly<{ keepsUnknownAsTyped?: boolean }>,
+	): Effect.Effect<Array<ParsedMarkdown>> =>
 		Effect.tryPromise({
 			try: load,
 			catch: (cause) =>
@@ -47,7 +50,7 @@ export const parseMarkdownTextsWith =
 				onSuccess: ({ parseMarkdown }) =>
 					Effect.forEach(texts, (text) =>
 						Effect.try({
-							try: () => parseMarkdown(text, { directives: false }),
+							try: () => parseMarkdown(text, { ...options, directives: false }),
 							catch: (cause) =>
 								new MarkdownParseError({
 									message: "The remark pipeline rejected the text",

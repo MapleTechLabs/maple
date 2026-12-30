@@ -45,7 +45,7 @@ export type UptimeMonitor = Resource<
 		heartbeatUrl: string | null
 		/** The alert rule that delivers this monitor's notifications. */
 		alertRuleId: string | null
-		/** Observed declared fields, used by Alchemy sync to detect drift. */
+		/** Observed declared fields, used by `alchemy drift` to detect drift. */
 		configuration: Record<string, unknown>
 	},
 	never,

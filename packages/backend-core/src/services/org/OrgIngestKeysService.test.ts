@@ -330,6 +330,25 @@ describe("OrgIngestKeysService", () => {
 		}),
 	)
 
+	it.effect("getCurrent sees a roll made by another isolate, and getOrCreate does after it", () =>
+		Effect.gen(function* () {
+			const testDb = freshDb()
+			const org = asOrgId("org_a")
+			const user = asUserId("user_a")
+			// Each build has its own memo, like a separate isolate.
+			const reader = yield* OrgIngestKeysService.pipe(Effect.provide(makeLayer(testDb)))
+			const roller = yield* OrgIngestKeysService.pipe(Effect.provide(makeLayer(testDb)))
+
+			const first = yield* reader.getCurrent(org, user)
+			yield* roller.rerollPublic(org, user)
+			const rolled = yield* roller.rerollPrivate(org, user)
+
+			assert.strictEqual((yield* reader.getOrCreate(org, user)).privateKey, first.privateKey)
+			assert.deepStrictEqual(yield* reader.getCurrent(org, user), rolled)
+			assert.deepStrictEqual(yield* reader.getOrCreate(org, user), rolled)
+		}),
+	)
+
 	it.effect("a shared memo carries an org's keys from one service instance to the next", () =>
 		Effect.gen(function* () {
 			{

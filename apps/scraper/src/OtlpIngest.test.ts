@@ -254,5 +254,57 @@ describe("OtlpIngest", () => {
 				}
 			}).pipe(Effect.provide(ChunkedLayer)),
 		)
+
+		it.effect("fails an export whose points the gateway left out, after sending every chunk once", () =>
+			Effect.gen(function* () {
+				const tracer = makeCapturingTracer()
+				const recorded: Array<RecordedRequest> = []
+				const otlp = yield* OtlpIngest
+				const error = yield* otlp.send("maple_pk_test_key", LARGE_REQUEST).pipe(
+					Effect.provideService(
+						FetchHttpClient.Fetch,
+						stubFetch(recorded, () =>
+							// OTLP/JSON writes an int64 as a string, and a number is as valid.
+							recorded.length === 3
+								? Response.json({ partialSuccess: {} })
+								: Response.json({
+										partialSuccess: {
+											rejectedDataPoints: recorded.length === 1 ? "1" : 2,
+											errorMessage: "could not be decoded",
+										},
+									}),
+						),
+					),
+					Effect.provide(tracer.layer),
+					Effect.flip,
+				)
+
+				assert.strictEqual(error.reason, "scrape_failed")
+				assert.include(error.message, "3 of 5 data points")
+				assert.include(error.message, "could not be decoded")
+				assert.lengthOf(recorded, 3)
+				const [span] = endedSpansNamed(tracer.ended, "OtlpIngest.send")
+				assert.isDefined(span)
+				assert.isTrue(Exit.isFailure(span.exit))
+				assert.strictEqual(span.attributes.get("maple.otlp.rejected_points"), 3)
+				assert.strictEqual(span.attributes.get("maple.otlp.chunks_delivered"), 3)
+			}).pipe(Effect.provide(ChunkedLayer)),
+		)
+
+		it.effect("takes an accepted export whose response body says nothing as delivered", () =>
+			Effect.forEach(["", "ok", "{}", '{"partialSuccess":{"errorMessage":"a warning"}}'], (body) =>
+				Effect.gen(function* () {
+					const recorded: Array<RecordedRequest> = []
+					const otlp = yield* OtlpIngest
+					yield* otlp.send("maple_pk_test_key", SAMPLE_REQUEST).pipe(
+						Effect.provideService(
+							FetchHttpClient.Fetch,
+							stubFetch(recorded, () => new Response(body)),
+						),
+					)
+					assert.lengthOf(recorded, 1)
+				}),
+			).pipe(Effect.provide(TestLayer)),
+		)
 	})
 })

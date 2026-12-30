@@ -46,8 +46,8 @@ export interface ParsedWhereClauseFilters extends AttributeMaps {
 	namespace?: string
 	httpMethod?: string
 	httpStatusCode?: string
+	hasError?: boolean
 	/** A later clause can reset an earlier one's value to undefined. */
-	hasError?: true | undefined
 	rootOnly?: false | undefined
 	minDurationMs?: number
 	maxDurationMs?: number
@@ -170,7 +170,7 @@ export function parseWhereClause(whereClause: string | undefined): {
 				Match.when("has_error", () => {
 					const boolValue = parseBoolean(clause.value)
 					if (boolValue === null) return invalid()
-					return { ...parsed, hasError: boolValue === true ? (true as const) : undefined }
+					return { ...parsed, hasError: boolValue }
 				}),
 				Match.when("root_only", () => {
 					const boolValue = parseBoolean(clause.value)

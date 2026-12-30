@@ -148,8 +148,7 @@ describe("StatusPageCustomDomainsService", () => {
 					errors: [],
 				})
 				yield* TestClock.adjust(60_000)
-				const first = yield* domains.poll(NOW + 60_000)
-				assert.strictEqual(first.checked, 1)
+				yield* domains.pollOne(ORG, pageId, "status.acme.com")
 				const pendingSsl = yield* domains.get(ORG, pageId)
 				assert.strictEqual(pendingSsl.domain?.status, "pending_ssl")
 				// Verified: the ownership record is no longer asked for.
@@ -161,8 +160,7 @@ describe("StatusPageCustomDomainsService", () => {
 
 				yield* cloudflare.setHostname(id, { sslStatus: "active" })
 				yield* TestClock.adjust(60_000)
-				const second = yield* domains.poll(NOW + 120_000)
-				assert.strictEqual(second.activated, 1)
+				yield* domains.pollOne(ORG, pageId, "status.acme.com")
 				const active = yield* domains.get(ORG, pageId)
 				assert.strictEqual(active.domain?.status, "active")
 				assert.strictEqual(active.domain?.activatedAt, NOW + 120_000)
@@ -251,12 +249,8 @@ describe("StatusPageCustomDomainsService", () => {
 							reason?._tag === "Fail" ? reason.error._tag : null,
 							"@maple/http/errors/StatusPageCustomDomainsUnavailableError",
 						)
-						assert.deepStrictEqual(yield* domains.poll(NOW), {
-							checked: 0,
-							activated: 0,
-							failed: 0,
-							errored: 0,
-							expired: 0,
+						assert.deepStrictEqual(yield* domains.pollOne(ORG, pageId, "status.acme.com"), {
+							nextAtMs: null,
 						})
 					}),
 				{ cnameTarget: null },

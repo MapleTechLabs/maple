@@ -61,7 +61,8 @@ import {
 	foldReports,
 	forgetCertificate,
 	keepCertificate,
-	probedCurrentTarget,
+	probedReplacedTarget,
+	probeRevision,
 	selectCheckStates,
 	selectMonitors,
 	toCheckDetail,
@@ -143,7 +144,7 @@ export interface UptimeProbeTargetRow {
 	readonly serviceName: string | null
 	readonly intervalSeconds: number
 	readonly config: UptimeProbeConfig
-	/** When the settings last changed; reports echo it (see `probedCurrentTarget`). */
+	/** Names the settings to probe; reports echo it (see `probedReplacedTarget`). */
 	readonly revision: number
 }
 
@@ -654,7 +655,7 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 								headersCiphertext: $.headersCiphertext,
 								headersIv: $.headersIv,
 								headersTag: $.headersTag,
-								updatedAt: $.updatedAt,
+								revision: probeRevision($),
 							}))
 							.where(($) => [
 								$.enabled.eq(true),
@@ -691,7 +692,7 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 											serviceName: row.serviceName,
 											intervalSeconds: row.intervalSeconds,
 											config,
-											revision: row.updatedAt,
+											revision: row.revision,
 										},
 									],
 						),
@@ -744,11 +745,17 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 					(group) => {
 						const row = rowsById.get(Arr.headNonEmpty(group).monitorId)
 						if (row === undefined || row.kind === "heartbeat") return []
-						// A report at or before the stored last check is a retry of one already applied.
+						// A report at or before the stored last check is a retry of one already applied. One that
+						// probed settings edited since says nothing about the current target.
 						const after =
 							row.lastCheckJson === null ? Number.NEGATIVE_INFINITY : row.lastCheckJson.at
 						const fresh = Arr.sort(
-							Arr.filter(group, (report) => report.checkedAt > after),
+							Arr.filter(
+								group,
+								(report) =>
+									report.checkedAt > after &&
+									!probedReplacedTarget(report, row.targetRevision),
+							),
 							Order.mapInput(Order.Number, (report: UptimeCheckReport) => report.checkedAt),
 						)
 						const last = Arr.last(fresh)
@@ -764,9 +771,9 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 								statusChangedAt: folded.statusChangedAt,
 								// Folded in order, so a renewal earlier in a retried batch is not lost to a later failure.
 								lastCheckJson: Arr.reduce(fresh, row.lastCheckJson, (previous, report) =>
-									probedCurrentTarget(report, row.configUpdatedAt)
-										? toCheckDetail(report, previous)
-										: keepCertificate(toCheckDetail(report, previous), previous),
+									report.targetRevision === undefined
+										? keepCertificate(toCheckDetail(report, previous), previous)
+										: toCheckDetail(report, previous),
 								),
 								recentJson: folded.recent,
 								readUpdatedAt: row.stateUpdatedAt,

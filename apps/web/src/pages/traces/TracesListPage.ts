@@ -6,7 +6,6 @@
  */
 import { Command, Component, Subscription, UiSchema, View } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { MAX_TRACES_LIST_OFFSET } from "@maple/domain/query-engine"
 import { getServiceColor } from "@maple/ui/lib/colors"
 import { countLabel } from "@maple/ui/lib/format"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
@@ -95,8 +94,9 @@ import { ReadCorrelationSeries, ResolveCorrelationWindow } from "../../queries/i
 import { ReadResourceAttributeKeys } from "../../queries/logs-list"
 import {
 	fitsTraceIndex,
+	isAtDeepestOffset,
+	isPageFull,
 	ListTraces,
-	PAGE_SIZE,
 	ReadSpanAttributeKeys,
 	ReadTraceRootCounts,
 	ReadTracesFacets,
@@ -106,6 +106,7 @@ import {
 	traceDataLayers,
 	type TraceRootCounts,
 	type TraceRow,
+	type TracesPage,
 	type TracesFacets,
 } from "../../queries/traces"
 import { ReadSignalPresence } from "../../queries/users"
@@ -403,9 +404,7 @@ type H = Html.H<TracesListMessage>
 type ListResult = AsyncResult.AsyncResult<
 	Readonly<{
 		items: ReadonlyArray<TraceRow>
-		pages: ReadonlyArray<
-			Readonly<{ rows: ReadonlyArray<TraceRow>; scannedCount: number; hiddenCount: number }>
-		>
+		pages: ReadonlyArray<TracesPage>
 		more:
 			| Readonly<{ _tag: "End" | "Available" | "Loading" }>
 			| Readonly<{ _tag: "Failed"; error: LoadFailure }>
@@ -448,15 +447,13 @@ const isLastPageFull = (list: ListResult): boolean =>
 	AsyncResult.isSuccess(list) &&
 	Option.match(Arr.last(list.value.pages), {
 		onNone: () => false,
-		onSome: (page) => page.scannedCount === PAGE_SIZE,
+		onSome: isPageFull,
 	})
 
 /** The list hit a limit rather than its end: the rows it keeps, or the deepest offset the API reads. */
 const isCappedOf = (list: ListResult): boolean =>
 	rowsOf(list).length >= MAX_RETAINED_TRACES ||
-	(AsyncResult.isSuccess(list) &&
-		Num.multiply(list.value.pages.length, PAGE_SIZE) > MAX_TRACES_LIST_OFFSET &&
-		isLastPageFull(list))
+	(AsyncResult.isSuccess(list) && isAtDeepestOffset(list.value.pages) && isLastPageFull(list))
 
 const hasNextPageOf = (list: ListResult): boolean =>
 	AsyncResult.isSuccess(list) &&

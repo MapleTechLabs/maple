@@ -7,7 +7,7 @@ import {
 	type OrgId,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Duration, Effect, Exit, Schema } from "effect"
+import { Array as Arr, Duration, Effect, Exit, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	cleanupTestDbs,
@@ -17,13 +17,13 @@ import {
 	type TestDb,
 } from "@maple/backend-testing/test-pglite"
 
-import { AlertFlowRunner } from "./AlertFlowRunner"
 import { AlertFlowsService } from "./AlertFlowsService"
 import type { AlertIncidentActor } from "./AlertIncidentAckService"
 import {
 	type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
 	adminGrants,
+	advanceDueFlowRuns,
 	alertServices,
 	asOrgId,
 	asUserId,
@@ -534,7 +534,6 @@ describe("a grouped rule that alerts on no data", () => {
 			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
 			const alerts = yield* alertServices
 			const flows = yield* AlertFlowsService
-			const runner = yield* AlertFlowRunner
 			const orgId = asOrgId("org_absent_group_flow")
 			const rule = yield* createGroupedRule(alerts, orgId, true)
 			yield* flows.create(
@@ -564,7 +563,7 @@ describe("a grouped rule that alerts on no data", () => {
 			yield* ticks(alerts, 2)
 			assert.deepStrictEqual(yield* episodes, ["payments"])
 			// The flow run tells its destination, which opens the run's incident.
-			yield* runner.runTick
+			yield* advanceDueFlowRuns
 
 			yield* hourlyTicks(alerts, 23)
 			assert.deepStrictEqual(yield* episodes, ["payments"])
@@ -576,7 +575,7 @@ describe("a grouped rule that alerts on no data", () => {
 			assert.deepStrictEqual(yield* telemetryChecks(testDb), { held: 0, probed: 0 })
 
 			// The flow's all-clear says why: nothing came back within a threshold.
-			yield* runner.runTick
+			yield* advanceDueFlowRuns
 			const allClears = yield* Effect.promise(() =>
 				queryFirstRow<{ payloads: string }>(
 					testDb,
@@ -594,7 +593,11 @@ describe("a grouped rule that alerts on no data", () => {
 			assert.deepStrictEqual(yield* episodes, [])
 			yield* tick(alerts)
 			assert.deepStrictEqual(yield* episodes, ["payments"])
-		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+		}).pipe(
+			Effect.provide(
+				Layer.merge(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch }), testDb.layer),
+			),
+		)
 	})
 })
 

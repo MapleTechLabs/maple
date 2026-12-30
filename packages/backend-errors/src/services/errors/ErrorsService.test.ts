@@ -11,7 +11,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDestinations, ErrorIssueEvents, ErrorIssues, IssueEscalations } from "@maple/db/tables"
 import { Database } from "@maple/backend-platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb } from "@maple/backend-testing/test-pglite"
+import { cleanupTestDbs, createTestDb, executeSql } from "@maple/backend-testing/test-pglite"
 import { configResolvingWarehouse, makeOrgConfigProbe } from "@maple/backend-core/warehouse/org-config-probe"
 import { ErrorActorsService } from "./ErrorActorsService"
 import { ErrorIssueReadModelsService } from "./ErrorIssueReadModelsService"
@@ -241,6 +241,91 @@ describe("Error issue severity, policies, and read models", () => {
 })
 
 describe("ErrorsService.claimIssue audit events", () => {
+	it.effect("keeps the length asked for when the claim also starts the issue", () =>
+		Effect.gen(function* () {
+			const errors = yield* ErrorsService
+			const actorService = yield* ErrorActorsService
+			const workflow = yield* ErrorIssueWorkflowService
+			yield* TestClock.setTime(TICK_MS)
+			const actor = yield* actorService.ensureUserActor(ORG, USER)
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(issueId, { workflowState: "triage" })
+			const remainingMinutes = Effect.gen(function* () {
+				const { leaseExpiresAt } = yield* workflow.requireIssue(ORG, issueId)
+				return ((leaseExpiresAt ?? 0) - (yield* Clock.currentTimeMillis)) / 60_000
+			})
+			yield* errors.claimIssue(ORG, actor.id, issueId, 120 * 60_000)
+			const claimed = yield* remainingMinutes
+			yield* TestClock.adjust("10 minutes")
+			yield* workflow.heartbeatIssue(ORG, actor.id, issueId)
+			assert.deepStrictEqual([claimed, yield* remainingMinutes], [120, 120])
+
+			// Proposing a fix renews the claim, it does not replace it with a default one.
+			yield* TestClock.adjust("10 minutes")
+			yield* errors.proposeFix(ORG, actor.id, issueId, { patchSummary: "guard the null" })
+			assert.strictEqual(yield* remainingMinutes, 120)
+
+			// A second proposal finds the issue in review: no move follows it to renew the claim.
+			yield* TestClock.adjust("110 minutes")
+			yield* errors.proposeFix(ORG, actor.id, issueId, { patchSummary: "guard the caller too" })
+			assert.strictEqual(yield* remainingMinutes, 120)
+
+			// A claim made before its length was recorded keeps the deadline it has.
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(
+					PG.update(ErrorIssueEvents)
+						.set({ payloadJson: {} })
+						.where(($) => [$.issueId.eq(issueId)]),
+				),
+			)
+			yield* workflow.heartbeatIssue(ORG, actor.id, issueId)
+			assert.strictEqual(yield* remainingMinutes, 120)
+		}).pipe(Effect.provide(makeErrorsLayer())),
+	)
+
+	it.effect("a renewal does not extend a claim that replaced the one it read", () => {
+		const layer = makeErrorsLayer()
+		const testDb = createdDbs[createdDbs.length - 1]
+		assert.isDefined(testDb)
+		return Effect.gen(function* () {
+			const errors = yield* ErrorsService
+			const actorService = yield* ErrorActorsService
+			const workflow = yield* ErrorIssueWorkflowService
+			yield* TestClock.setTime(TICK_MS)
+			const actor = yield* actorService.ensureUserActor(ORG, USER)
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(issueId, { workflowState: "in_review" })
+			yield* errors.claimIssue(ORG, actor.id, issueId, 120 * 60_000)
+			yield* TestClock.adjust("110 minutes")
+			// The same actor claims again, for an hour, right after the renewal's first write.
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`CREATE FUNCTION replace_claim() RETURNS trigger AS $$
+					 BEGIN
+					   UPDATE error_issues SET claimed_at = NEW.updated_at + interval '1 second',
+					     lease_expires_at = NEW.updated_at + interval '60 minutes' WHERE id = NEW.id;
+					   RETURN NULL;
+					 END $$ LANGUAGE plpgsql`,
+					[],
+				),
+			)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`CREATE TRIGGER replace_claim AFTER UPDATE OF lease_expires_at ON error_issues
+					 FOR EACH ROW WHEN (pg_trigger_depth() = 0 AND NEW.updated_at <> OLD.updated_at)
+					 EXECUTE FUNCTION replace_claim()`,
+					[],
+				),
+			)
+			yield* errors.proposeFix(ORG, actor.id, issueId, { patchSummary: "guard the null" })
+			const { leaseExpiresAt } = yield* workflow.requireIssue(ORG, issueId)
+			assert.strictEqual(leaseExpiresAt, TICK_MS + 170 * 60_000)
+		}).pipe(Effect.provide(layer))
+	})
+
 	for (const scenario of [
 		{ name: "picks up an unowned issue", holder: null, renewed: false },
 		{ name: "renews its own lease", holder: "self", renewed: true },

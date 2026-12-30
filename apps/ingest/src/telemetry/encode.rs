@@ -1399,6 +1399,55 @@ fn row_stamp(row: &[u8]) -> Option<u16> {
         .and_then(|row| row.retention_days)
 }
 
+/// The column a row's day is read from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DayField {
+    StartTime,
+    Timestamp,
+    OccurredAt,
+}
+
+/// The first ten characters of a row's time, its date. Any other spelling of a time only
+/// splits finer. Zeros when the row has none.
+pub(super) type RowDay = [u8; 10];
+
+#[derive(serde::Deserialize)]
+struct DatedRow<'a> {
+    start_time: Option<&'a str>,
+    timestamp: Option<&'a str>,
+    #[serde(rename = "OccurredAt")]
+    occurred_at: Option<&'a str>,
+}
+
+pub(super) fn row_day(row: &[u8], field: DayField) -> RowDay {
+    let date = |time: &str| {
+        let mut day = RowDay::default();
+        for (slot, byte) in day.iter_mut().zip(time.bytes()) {
+            *slot = byte;
+        }
+        day
+    };
+    if let Ok(row) = serde_json::from_slice::<DatedRow>(row) {
+        let time = match field {
+            DayField::StartTime => row.start_time,
+            DayField::Timestamp => row.timestamp,
+            DayField::OccurredAt => row.occurred_at,
+        };
+        return time.map(date).unwrap_or_default();
+    }
+    // A sender's own row may hold a time as a number or with escapes.
+    let key = match field {
+        DayField::StartTime => "start_time",
+        DayField::Timestamp => "timestamp",
+        DayField::OccurredAt => "OccurredAt",
+    };
+    match serde_json::from_slice::<Value>(row).ok().and_then(|mut row| row.get_mut(key).map(Value::take)) {
+        Some(Value::String(time)) => date(&time),
+        Some(time) => date(&time.to_string()),
+        None => RowDay::default(),
+    }
+}
+
 /// The stamp of a frame read back from the WAL, whose head carries none: its first
 /// row's. Rows without one (written by an older build) take the signal's default.
 pub(super) fn replayed_stamp(signal: TelemetrySignal, payload: &[u8]) -> Option<u16> {
