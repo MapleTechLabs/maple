@@ -62,8 +62,8 @@ const sparklineBuckets = (state: WidgetDataState | null | undefined): ReadonlyAr
 			)
 		: []
 
-/** The sparkline's values: the first finite numeric column (not `bucket`) of the series rows. */
-export const sparklineValues = (state: WidgetDataState | null | undefined): ReadonlyArray<number> => {
+/** The sparkline's values: the first finite numeric column (not `bucket`), `null` where a row has none. */
+export const sparklineValues = (state: WidgetDataState | null | undefined): ReadonlyArray<number | null> => {
 	const rows =
 		state?._tag === "Ready" && state.data !== null && state.data._tag === "Rows" ? state.data.rows : []
 	const valueKey = Arr.map(
@@ -81,7 +81,7 @@ export const sparklineValues = (state: WidgetDataState | null | undefined): Read
 	if (valueKey === undefined) return []
 	return Arr.map(rows, (row) => {
 		const value = isRecord(row) ? row[valueKey] : undefined
-		return typeof value === "number" && Number.isFinite(value) ? value : 0
+		return typeof value === "number" && Number.isFinite(value) ? value : null
 	})
 }
 

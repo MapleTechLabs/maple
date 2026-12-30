@@ -8,7 +8,8 @@ import { Message, type Model } from "./chart"
 
 export interface SparklineInputs {
 	readonly chartId: string
-	readonly values: ReadonlyArray<number>
+	/** `null` is a bucket with no value: a gap in the line. */
+	readonly values: ReadonlyArray<number | null>
 	/** Any CSS colour; a resolved literal or a `var()`. */
 	readonly color: string
 	readonly className?: string
@@ -24,7 +25,7 @@ export interface SparklineInputs {
 export const SPARKLINE_ATTRIBUTE = "data-sparkline"
 
 const SparkData = Schema.Struct({
-	values: Schema.Array(Schema.Number),
+	values: Schema.Array(Schema.NullOr(Schema.Number)),
 	color: Schema.String,
 	curve: Schema.Literals(["linear", "monotone"]),
 	fillStart: Schema.Number,
@@ -109,7 +110,7 @@ export const sparklineStream = (element: Element): Stream.Stream<SparklineMountM
 	)
 
 // A row re-rendered over the same values (a hover elsewhere) keeps its text: per values array, by the rest.
-const sparkDataByValues = new WeakMap<ReadonlyArray<number>, Readonly<{ key: string; data: string }>>()
+const sparkDataByValues = new WeakMap<SparklineInputs["values"], Readonly<{ key: string; data: string }>>()
 
 /** What the Mount draws, as the `data-sparkline` attribute's text. */
 export const sparklineData = (inputs: SparklineInputs): string => {
