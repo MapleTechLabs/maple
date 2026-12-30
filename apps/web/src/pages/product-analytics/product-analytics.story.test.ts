@@ -262,6 +262,10 @@ it("product analytics answers", async () => {
 				const capped = yield* page({})
 				capped.loaded("events", names(201))
 				capped.expect(text("across the top 200 names")).toExist()
+				const note = Locator.text("Filters the top 200 names only.", { exact: false })
+				capped.expect(note).toBeAbsent()
+				capped.type(HtmlLocator.label("Filter events"), "checkout")
+				capped.expect(note).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()

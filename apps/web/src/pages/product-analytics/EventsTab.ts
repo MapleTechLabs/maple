@@ -134,6 +134,14 @@ const visibleRows = (state: ViewState, rows: ReadonlyArray<EventRow>): ReadonlyA
 	return Arr.sort(matching, mostReachedFirst)
 }
 
+const isFiltered = (state: ViewState) => Str.trim(state.eventsQuery) !== "" || state.eventsKind !== "all"
+
+/** The filter runs over the names the page holds, so an empty answer is not proof. */
+const CappedFilterNote = (h: H) =>
+	Typography(h, { size: "xs", tone: "muted", as: "p", className: "border-t px-4 py-2.5" }).children(
+		`Filters the top ${EVENTS_LIMIT} names only. Narrow the time range or add a filter to reach the rest.`,
+	)
+
 const RowActions = (h: H, row: EventRow) =>
 	HStack(h, { gap: "1", justify: "end" }).children(
 		Button(h, { variant: "ghost", size: "xs" }, [Icon(h, "FilterIcon"), "Funnel"])
@@ -268,6 +276,7 @@ export const EventsTab = (h: H, state: ViewState) =>
 								),
 							}),
 							EventsTable(h, state, rows),
+							isCapped && isFiltered(state) ? CappedFilterNote(h) : null,
 							SendYourOwn(h),
 						),
 					)
