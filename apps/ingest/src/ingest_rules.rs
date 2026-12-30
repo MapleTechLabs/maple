@@ -1192,15 +1192,67 @@ fn lowercase_key(key: &str) -> Cow<'_, str> {
     }
 }
 
+/// What a rule changed under one key.
+#[derive(Default)]
+struct Found {
+    count: u64,
+    /// The text of each detector and pattern match; a hit on a key has none.
+    texts: Vec<String>,
+    /// The key itself was hit, so nothing of its value is left.
+    whole: bool,
+}
+
+/// Past this many matches with no equal in the copy, the copy is masked rather than searched.
+const MAX_WIDER_MATCHES: usize = 16;
+
+/// Whether `matched`, what a rule matched in a copy, holds each text it `found` in the source: one
+/// match each, equal to it or around it, as written or escaped for JSON.
+fn covers(found: &[String], matched: &[String]) -> bool {
+    let escape = |text: &str| {
+        let quoted = serde_json::Value::from(text).to_string();
+        quoted[1..quoted.len() - 1].to_owned()
+    };
+    let mut left: HashMap<&str, usize> = HashMap::new();
+    for text in matched {
+        *left.entry(text.as_str()).or_default() += 1;
+    }
+    let mut wider = Vec::new();
+    for text in found {
+        let escaped = escape(text);
+        let equal = [text.as_str(), escaped.as_str()]
+            .into_iter()
+            .find(|text| left.get(*text).is_some_and(|count| *count > 0));
+        match equal.and_then(|text| left.get_mut(text)) {
+            Some(count) => *count -= 1,
+            None => wider.push((text, escaped)),
+        }
+    }
+    wider.len() <= MAX_WIDER_MATCHES
+        && wider.iter().all(|(text, escaped)| {
+            let holder = left.iter_mut().find(|(held, count)| {
+                **count > 0 && (held.contains(text.as_str()) || held.contains(escaped.as_str()))
+            });
+            match holder {
+                Some((_, count)) => {
+                    *count -= 1;
+                    true
+                }
+                None => false,
+            }
+        })
+}
+
 /// One redact rule applied to the values of one record.
 struct Redactor<'a> {
     redaction: &'a Redaction,
     /// The span's own keys that copy a value under a key the rule names, with that key's glob.
     copies: Vec<(&'static str, &'a KeyGlob)>,
     /// What the rule changed under each attribute key, noted while `counts_hits`.
-    hits: Vec<(String, u64)>,
+    hits: Vec<(String, Found)>,
     /// Attribute keys whose text runs past the scanned bytes, noted while `counts_hits`.
     cut: Vec<String>,
+    /// The matches since this was last taken, noted while `counts_hits`.
+    texts: Vec<String>,
     counts_hits: bool,
     salt: &'a [u8],
     /// The payload's; once spent, no more text is scanned.
@@ -1241,32 +1293,64 @@ impl<'a> Redactor<'a> {
 
     /// `redact_entry` on a record's own attribute, noting what it changed.
     fn redact_own(&mut self, kv: &mut KeyValue) -> bool {
+        self.note_hits(kv, true)
+    }
+
+    /// `redact_own` for a rule whose scopes leave the attribute's own key out.
+    fn scan_own(&mut self, kv: &mut KeyValue) {
+        self.note_hits(kv, false);
+    }
+
+    fn note_hits(&mut self, kv: &mut KeyValue, by_key: bool) -> bool {
         let before = self.count;
+        self.texts.clear();
         let text = kv.value.as_ref().and_then(|value| value.value.as_ref());
         let is_cut =
             matches!(text, Some(any_value::Value::StringValue(text)) if text.len() > SCAN_BYTES);
         if self.counts_hits && is_cut {
             self.cut.push(kv.key.clone());
         }
-        let keep = self.redact_entry(kv, true, true);
+        let keep = if by_key {
+            self.redact_entry(kv, true, true)
+        } else {
+            if let Some(value) = kv.value.as_mut() {
+                self.redact_value(value);
+            }
+            true
+        };
         if self.counts_hits && self.count > before {
-            self.hits.push((kv.key.clone(), self.count - before));
+            let found = Found {
+                count: self.count - before,
+                texts: std::mem::take(&mut self.texts),
+                whole: by_key && (self.key_matches(&kv.key) || self.copy_glob(&kv.key).is_some()),
+            };
+            self.hits.push((kv.key.clone(), found));
         }
         keep
     }
 
-    fn hits_under(&self, key: &str) -> u64 {
-        self.hits.iter().filter(|(hit, _)| hit == key).map(|(_, count)| count).sum()
+    /// What the rule changed under any of the `keys`.
+    fn found_under(&self, keys: &[&str]) -> Found {
+        let mut all = Found::default();
+        for (_, found) in self.hits.iter().filter(|(hit, _)| keys.contains(&hit.as_str())) {
+            all.count += found.count;
+            all.texts.extend_from_slice(&found.texts);
+            all.whole |= found.whole;
+        }
+        all
     }
 
-    /// Masks a copy whole when its own scan changed less than the `found` in its source, or did
-    /// not reach its end: the rest is still in it, split by an escape or past the scanned bytes.
-    fn mask_missed(&mut self, attributes: &mut [KeyValue], copy: &str, found: u64) {
+    /// Masks a copy whole unless its own scan took out every text `found` in its source and reached
+    /// its end: what is left can be split by an escape, wrapped past an anchor or cut off.
+    fn mask_missed(&mut self, attributes: &mut [KeyValue], copy: &str, found: &Found) {
+        if self.copy_glob(copy).is_some() || found.count == 0 {
+            return;
+        }
+        let own = self.found_under(&[copy]);
+        // A hit without a text was on a key, whose value the copy's matches say nothing about.
+        let has_texts = u64::try_from(found.texts.len()).is_ok_and(|texts| texts == found.count);
         let is_cut = self.cut.iter().any(|key| key == copy);
-        if self.copy_glob(copy).is_some()
-            || found == 0
-            || (!is_cut && self.hits_under(copy) >= found)
-        {
+        if own.whole || (has_texts && !is_cut && covers(&found.texts, &own.texts)) {
             return;
         }
         for kv in attributes.iter_mut().filter(|kv| kv.key == copy) {
@@ -1279,17 +1363,19 @@ impl<'a> Redactor<'a> {
     /// removed each attribute, never the key itself: a key name the sender wrote can be private
     /// (`user.a@b.co`), while the pattern is text the customer wrote in the rule.
     fn redact_attributes_noting(&mut self, attributes: &mut Vec<KeyValue>, removed: &mut Vec<String>) {
-        attributes.retain_mut(|kv| {
-            let pattern = self
-                .matching_glob(&kv.key)
-                .or_else(|| self.copy_glob(&kv.key))
-                .map(|glob| glob.pattern.clone());
-            let keep = self.redact_own(kv);
-            if let (false, Some(pattern)) = (keep, pattern) {
-                removed.push(pattern);
-            }
-            keep
-        });
+        attributes.retain_mut(|kv| self.redact_own_noting(kv, removed));
+    }
+
+    fn redact_own_noting(&mut self, kv: &mut KeyValue, removed: &mut Vec<String>) -> bool {
+        let pattern = self
+            .matching_glob(&kv.key)
+            .or_else(|| self.copy_glob(&kv.key))
+            .map(|glob| glob.pattern.clone());
+        let keep = self.redact_own(kv);
+        if let (false, Some(pattern)) = (keep, pattern) {
+            removed.push(pattern);
+        }
+        keep
     }
 
     /// Returns false when the entry is to be removed. Protected keys only route and bill at the
@@ -1404,6 +1490,13 @@ impl<'a> Redactor<'a> {
         }
     }
 
+    fn note_match(&mut self, text: &str) {
+        self.count += 1;
+        if self.counts_hits {
+            self.texts.push(text.to_owned());
+        }
+    }
+
     /// Replaces accepted detector candidates; a rejected one resumes the search one byte later.
     fn replace_detector(&mut self, detector: Detector, text: &str) -> Option<String> {
         let regex = detector_regex(detector);
@@ -1422,7 +1515,7 @@ impl<'a> Redactor<'a> {
                 let buffer = out.get_or_insert_with(|| String::with_capacity(text.len()));
                 buffer.push_str(&text[copied..start]);
                 buffer.push_str(&self.replacement(detector.mask(), &text[start..end]));
-                self.count += 1;
+                self.note_match(&text[start..end]);
                 copied = end;
                 position = end;
             } else {
@@ -1455,7 +1548,7 @@ impl<'a> Redactor<'a> {
             let buffer = out.get_or_insert_with(|| String::with_capacity(text.len()));
             buffer.push_str(&text[copied..found.start()]);
             buffer.push_str(&self.replacement(MASK, &text[found.range()]));
-            self.count += 1;
+            self.note_match(&text[found.range()]);
             copied = found.end();
         }
         out.map(|mut buffer| {
@@ -1566,6 +1659,9 @@ struct Pass<'a> {
 struct FailedExecution {
     rules: Vec<usize>,
     attributes: Vec<KeyValue>,
+    /// By rule, what it finds in each `FAILURE_COPIES` source: scanned once, however many calls
+    /// share the id.
+    found: HashMap<usize, Vec<Found>>,
 }
 
 /// The bytes `added` inside a container of `len` encoded bytes put on its own length prefix.
@@ -1634,6 +1730,7 @@ impl<'a> Pass<'a> {
         let failure = self.failures.entry(id).or_insert_with(|| FailedExecution {
             rules: Vec::new(),
             attributes: Vec::new(),
+            found: HashMap::new(),
         });
         failure.rules.extend(matched);
         failure.rules.sort_unstable();
@@ -1644,9 +1741,10 @@ impl<'a> Pass<'a> {
     /// Applies the rules a call's failed execution span matched to the error copied from it.
     fn redact_failure_copies(&mut self, id: &str, attributes: &mut Vec<KeyValue>) {
         let rules = self.rules;
-        let Some(failure) = self.failures.get(id) else {
+        let Some(failure) = self.failures.get_mut(id) else {
             return;
         };
+        let mut removed = Vec::new();
         for &index in &failure.rules {
             let CompiledAction::Redact(redaction) = &rules.rules[index].action else {
                 continue;
@@ -1659,30 +1757,50 @@ impl<'a> Pass<'a> {
                     .collect(),
                 hits: Vec::new(),
                 cut: Vec::new(),
+                texts: Vec::new(),
                 counts_hits: true,
                 salt: rules.hash_salt.as_bytes(),
                 budget: &mut self.budget,
                 count: 0,
             };
             // What the rule finds in the sources, to compare with what it finds in the copies.
-            let mut sources = failure.attributes.clone();
-            sources.retain_mut(|kv| redactor.redact_own(kv));
-            let found: Vec<u64> = ai_session::FAILURE_COPIES
-                .iter()
-                .map(|(_, source)| redactor.hits_under(source))
-                .collect();
-            redactor.hits.clear();
-            redactor.cut.clear();
-            redactor.count = 0;
+            let found = failure.found.entry(index).or_insert_with(|| {
+                let mut sources = failure.attributes.clone();
+                sources.retain_mut(|kv| redactor.redact_own(kv));
+                let found = ai_session::FAILURE_COPIES
+                    .iter()
+                    .map(|(_, source)| redactor.found_under(&[*source]))
+                    .collect();
+                redactor.hits.clear();
+                redactor.cut.clear();
+                redactor.count = 0;
+                found
+            });
             attributes.retain_mut(|kv| {
                 !ai_session::FAILURE_COPIES.iter().any(|(copy, _)| *copy == kv.key)
-                    || redactor.redact_own(kv)
+                    || redactor.redact_own_noting(kv, &mut removed)
             });
-            for ((copy, _), found) in ai_session::FAILURE_COPIES.iter().zip(found) {
+            for ((copy, _), found) in ai_session::FAILURE_COPIES.iter().zip(found.iter()) {
                 redactor.mask_missed(attributes, copy, found);
             }
             self.stats.per_rule[index].redacted_values += redactor.count;
         }
+        self.note_removed(attributes, removed);
+    }
+
+    /// Lists the patterns that `removed` a record's attributes in its `maple.redacted.keys`.
+    fn note_removed(&mut self, attributes: &mut Vec<KeyValue>, mut removed: Vec<String>) {
+        if removed.is_empty() {
+            return;
+        }
+        // Sorted, so the list never depends on the order attributes arrive in.
+        removed.sort_unstable();
+        removed.dedup();
+        let before = attributes_len(attributes);
+        note_removed_keys(attributes, removed);
+        // The note is Maple's, not the sender's: metering takes its bytes back out.
+        let added = attributes_len(attributes) - before;
+        self.stats.parse_size_change = self.stats.parse_size_change.saturating_add(added);
     }
 
     /// Takes the weights' share of a kept scope's length prefix back out of the bill, like the
@@ -1840,6 +1958,7 @@ impl<'a> Pass<'a> {
                 copies: Vec::new(),
                 hits: Vec::new(),
                 cut: Vec::new(),
+                texts: Vec::new(),
                 counts_hits: false,
                 salt: rules.hash_salt.as_bytes(),
                 budget: &mut self.budget,
@@ -1865,8 +1984,16 @@ impl<'a> Pass<'a> {
                         .flat_map(|glob| event_copies.iter().map(move |copy| (*copy, glob))),
                 );
                 if redaction.scopes & SCOPE_ATTRIBUTES == 0 {
+                    // The attribute's own key is out of this rule's scope: only the event's counts.
                     targets.attributes.retain_mut(|kv| {
-                        !event_copies.contains(&kv.key.as_str()) || redactor.redact_own(kv)
+                        if !event_copies.contains(&kv.key.as_str()) {
+                            return true;
+                        }
+                        if redactor.copy_glob(&kv.key).is_some() {
+                            return redactor.redact_own_noting(kv, &mut removed);
+                        }
+                        redactor.scan_own(kv);
+                        true
                     });
                 }
             }
@@ -1887,8 +2014,8 @@ impl<'a> Pass<'a> {
                     redactor.redact_attributes(targets.attributes);
                 }
                 for (copy, sources) in &restated {
-                    let found = sources.iter().map(|key| redactor.hits_under(key)).sum();
-                    redactor.mask_missed(targets.attributes, copy, found);
+                    let found = redactor.found_under(sources);
+                    redactor.mask_missed(targets.attributes, copy, &found);
                 }
                 // Links and exemplars hold no copy: the same key there is the sender's own value.
                 let copies = std::mem::take(&mut redactor.copies);
@@ -1907,18 +2034,20 @@ impl<'a> Pass<'a> {
             }
             if redaction.scopes & SCOPE_EVENTS != 0 {
                 let copies = std::mem::take(&mut redactor.copies);
-                let mut found = 0;
+                let mut found = Found::default();
                 for (index, event) in targets.events.iter_mut().enumerate() {
                     let before = redactor.count;
+                    redactor.texts.clear();
                     redactor.redact_attributes(&mut event.attributes);
                     if output_event == Some(index) {
-                        found = redactor.count - before;
+                        found.count = redactor.count - before;
+                        found.texts = std::mem::take(&mut redactor.texts);
                     }
                 }
                 redactor.copies = copies;
                 if redactor.counts_hits {
                     for copy in event_copies {
-                        redactor.mask_missed(targets.attributes, copy, found);
+                        redactor.mask_missed(targets.attributes, copy, &found);
                     }
                 }
             }
@@ -1936,16 +2065,7 @@ impl<'a> Pass<'a> {
             }
             self.stats.per_rule[index].redacted_values += redactor.count;
         }
-        if !removed.is_empty() {
-            // Sorted, so the list never depends on the order attributes arrive in.
-            removed.sort_unstable();
-            removed.dedup();
-            let before = attributes_len(targets.attributes);
-            note_removed_keys(targets.attributes, removed);
-            // The note is Maple's, not the sender's: metering takes its bytes back out.
-            let added = attributes_len(targets.attributes) - before;
-            self.stats.parse_size_change = self.stats.parse_size_change.saturating_add(added);
-        }
+        self.note_removed(targets.attributes, removed);
     }
 
     /// Whether a matched redact rule covers attributes or the body, and so the keys parsing writes.
@@ -1980,6 +2100,7 @@ impl<'a> Pass<'a> {
                 copies: Vec::new(),
                 hits: Vec::new(),
                 cut: Vec::new(),
+                texts: Vec::new(),
                 counts_hits: false,
                 salt: rules.hash_salt.as_bytes(),
                 budget: total,
@@ -2016,6 +2137,7 @@ impl<'a> Pass<'a> {
                 copies: Vec::new(),
                 hits: Vec::new(),
                 cut: Vec::new(),
+                texts: Vec::new(),
                 counts_hits: false,
                 salt: rules.hash_salt.as_bytes(),
                 budget: &mut self.budget,
@@ -2043,6 +2165,7 @@ impl<'a> Pass<'a> {
                 copies: Vec::new(),
                 hits: Vec::new(),
                 cut: Vec::new(),
+                texts: Vec::new(),
                 counts_hits: false,
                 salt: rules.hash_salt.as_bytes(),
                 budget: &mut self.budget,
@@ -2761,6 +2884,7 @@ pub fn redact_profiles(
             copies: Vec::new(),
             hits: Vec::new(),
             cut: Vec::new(),
+            texts: Vec::new(),
             counts_hits: false,
             salt: rules.hash_salt.as_bytes(),
             budget: &mut budget,
@@ -3152,10 +3276,59 @@ mod tests {
             assert_eq!(span_text(&masked, "gen_ai.tool.name").as_deref(), Some("Bash"));
             let removed = apply(redact(&["error"], &["attributes"], "remove"));
             assert_eq!(span_text(&removed, "maple_ai.tool.error_result"), None);
+            assert_eq!(span_text(&removed, REDACTED_KEYS).as_deref(), Some(r#"["error"]"#));
             let scanned = apply(emails.clone());
             let result = span_text(&scanned, "maple_ai.tool.error_result").unwrap();
             assert!(result.contains("no user"), "only the email goes: {result}");
         }
+    }
+
+    #[test]
+    fn a_copy_stays_only_when_every_text_its_source_lost_is_out_of_it() {
+        let scan = |prompt: &str, pattern: &str| {
+            let mut action = redact(&[], &["attributes"], "mask");
+            action["patterns"] = json!([pattern]);
+            let span = redact_stamped("claude_code.interaction", &[("user_prompt", prompt)], None, action);
+            span["gen_ai.input.messages"].clone()
+        };
+        // As many matches as in the source, but on the wrapper's own text.
+        assert_eq!(scan("SECRET", "^SECRET$|role"), MASK);
+        assert_eq!(scan("SECRET", "^SECRET$"), MASK);
+        let kept = scan("mail SECRET and SECRET", "SECRET");
+        assert!(kept.contains("mail") && !kept.contains("SECRET"), "{kept}");
+        let escaped = scan("say \"hi\" twice", r#"\\?"hi\\?""#);
+        assert!(escaped.contains("twice") && !escaped.contains("hi"), "{escaped}");
+    }
+
+    #[test]
+    fn a_rule_on_the_prompt_leaves_messages_the_sender_wrote() {
+        let own = r#"[{"role":"user","parts":[]}]"#;
+        let span = redact_stamped(
+            "claude_code.interaction",
+            &[("user_prompt", "my prompt"), ("gen_ai.input.messages", own)],
+            None,
+            redact(&["user_prompt"], &["attributes"], "mask"),
+        );
+        assert_eq!(span["user_prompt"], MASK);
+        assert_eq!(span["gen_ai.input.messages"], own);
+    }
+
+    #[test]
+    fn an_events_rule_reaches_the_output_copy_by_the_events_key_only() {
+        let apply = |key: &str| {
+            redact_stamped(
+                "claude_code.tool",
+                &[("tool_name", "Bash")],
+                Some(("output", "hello")),
+                redact(&[key], &["events"], "remove"),
+            )
+        };
+        let own = apply("gen_ai.tool.call.result");
+        assert_eq!(own["gen_ai.tool.call.result"], r#"{"output":"hello"}"#);
+        assert!(!own.contains_key(REDACTED_KEYS));
+        let named = apply("output");
+        assert!(!named.contains_key("gen_ai.tool.call.result"));
+        assert_eq!(named[REDACTED_KEYS], r#"["output"]"#);
     }
 
     #[test]

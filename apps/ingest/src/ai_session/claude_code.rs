@@ -114,18 +114,7 @@ pub(super) fn normalize(span: &mut Span) {
         match span.name.as_str() {
             INTERACTION => {
                 add("gen_ai.operation.name", Some("invoke_agent".to_owned()));
-                add(
-                    "gen_ai.input.messages",
-                    text(attrs, "user_prompt")
-                        .filter(|prompt| prompt != REDACTED)
-                        .map(|prompt| {
-                            serde_json::json!([{
-                                "role": "user",
-                                "parts": [{ "type": "text", "content": prompt }],
-                            }])
-                            .to_string()
-                        }),
-                );
+                add("gen_ai.input.messages", prompt_messages(attrs));
             }
             LLM_REQUEST => {
                 add("gen_ai.operation.name", Some("chat".to_owned()));
@@ -168,6 +157,27 @@ pub(super) fn normalize(span: &mut Span) {
         }
     }
     span.attributes.extend(added);
+}
+
+/// The user's prompt as a `gen_ai.input.messages` list.
+fn prompt_messages(attrs: &[KeyValue]) -> Option<String> {
+    let prompt = text(attrs, "user_prompt").filter(|prompt| prompt != REDACTED)?;
+    let messages = serde_json::json!([{
+        "role": "user",
+        "parts": [{ "type": "text", "content": prompt }],
+    }]);
+    Some(messages.to_string())
+}
+
+/// Whether `normalize` wrote the value under `copy`: a sender that set the key itself keeps its own.
+pub(super) fn is_restated(copy: &str, attrs: &[KeyValue]) -> bool {
+    let restate: fn(&[KeyValue]) -> Option<String> = match copy {
+        "gen_ai.input.messages" => prompt_messages,
+        "gen_ai.tool.call.arguments" => tool_arguments,
+        "gen_ai.tool.name" => |attrs| text(attrs, "tool_name"),
+        _ => return true,
+    };
+    text(attrs, copy).is_some_and(|value| restate(attrs) == Some(value))
 }
 
 /// The call's input as far as the span records it: the Bash command and the

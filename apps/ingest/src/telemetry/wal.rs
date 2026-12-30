@@ -983,8 +983,11 @@ impl WalLane {
     fn seal(&self, state: &mut LaneAppend) -> Result<(), String> {
         let sealed = state.seq;
         let next = sealed + 1;
+        // Read before the next segment exists: a length guessed too short would hide frames.
+        let metadata = state.file.metadata();
+        let on_disk = metadata.map_err(|error| format!("stat sealed WAL segment {sealed}: {error}"))?;
+        let sealed_len = on_disk.len().max(state.len);
         let file = open_segment(&self.dir, next)?;
-        let sealed_len = file_len(&segment_path(&self.dir, sealed)).max(state.len);
         if let Ok(mut lens) = self.sealed_lens.lock() {
             lens.insert(sealed, sealed_len);
         }

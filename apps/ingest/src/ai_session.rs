@@ -233,11 +233,13 @@ pub(crate) fn copies_of_matched<R>(
         cloudflare_ai_gateway::VENDOR_ID => cloudflare_ai_gateway::COPIES,
         _ => &[],
     };
+    let is_restated =
+        |copy: &str| vendor != claude_code::VENDOR_ID || claude_code::is_restated(copy, span_attrs);
     let present = |key: &str| span_attrs.iter().any(|attr| attr.key == key);
     let value = |key: &str| span_attrs.iter().find(|attr| attr.key == key)?.value.as_ref();
     let mut copies: Vec<(&'static str, R)> = facts::COPIES
         .iter()
-        .chain(restated)
+        .chain(restated.iter().filter(|(copy, _)| is_restated(copy)))
         .filter_map(|(copy, sources)| {
             let sources: Vec<&str> = sources.iter().copied().flatten().copied().collect();
             // A copy equal to one source came from it: a rule on a source that lost changes nothing here.
@@ -291,10 +293,11 @@ pub(crate) fn restated_copies(span_attrs: &[KeyValue]) -> Vec<(&'static str, Vec
         Some(claude_code::VENDOR_ID) => claude_code::COPIES,
         Some(_) => &[],
     };
+    let is_restated = |copy: &str| claude_code::is_restated(copy, span_attrs);
     let value = |key: &str| span_attrs.iter().find(|attr| attr.key == key)?.value.as_ref();
     facts::COPIES
         .iter()
-        .chain(restated)
+        .chain(restated.iter().filter(|(copy, _)| is_restated(copy)))
         .filter_map(|(copy, sources)| {
             let copied = value(copy)?;
             let sources = sources.iter().copied().flatten().copied();
