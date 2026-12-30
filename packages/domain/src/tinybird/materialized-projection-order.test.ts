@@ -170,7 +170,8 @@ describe("materialized projection order", () => {
 			["span_links", "span_links_mv"],
 			["trace_facets_hourly", "trace_facets_hourly_mv"],
 			["logs_aggregates_hourly", "logs_aggregates_hourly_mv"],
-			["error_events_by_time", "error_events_by_time_mv"],
+			["error_events_by_time", "error_events_by_time_cascade_mv"],
+			["error_fingerprint_lineage", "error_fingerprint_lineage_cascade_mv"],
 			["error_fingerprints_minutely", "error_fingerprints_minutely_mv"],
 		] as const
 

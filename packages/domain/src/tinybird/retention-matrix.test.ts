@@ -224,11 +224,16 @@ it("Tinybird retention matrix", () => {
 	 * fingerprint fixes in #2071 sat undeployable behind this refusal.
 	 */
 	// applies error-events view changes by ALTER, never by rebuild
-	for (const name of ["error_events_mv", "error_events_by_time_mv"]) {
-		const pipe = Option.getOrUndefined(
-			Arr.findFirst(tinybirdProjectManifest.pipes, (candidate) => candidate.name === name),
+	const errorEventsView = Option.getOrUndefined(
+		Arr.findFirst(tinybirdProjectManifest.pipes, (candidate) => candidate.name === "error_events_mv"),
+	)
+	expect(errorEventsView?.content).toContain("DEPLOYMENT_METHOD alter")
+
+	// copies the tables its cascades fill from the live rows, never by replaying error_events
+	for (const name of ["error_events_by_time", "error_fingerprint_lineage"]) {
+		const datasource = Option.getOrUndefined(
+			Arr.findFirst(tinybirdProjectManifest.datasources, (candidate) => candidate.name === name),
 		)
-		expect(pipe, name).toBeDefined()
-		expect(pipe?.content, name).toContain("DEPLOYMENT_METHOD alter")
+		expect(datasource?.content, name).toMatch(/FORWARD_QUERY >\n\s+SELECT \*/)
 	}
 })

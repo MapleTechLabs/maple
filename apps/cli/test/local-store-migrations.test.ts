@@ -129,11 +129,11 @@ describe("current local schema identity", () => {
 		const timeOrderedErrors = Option.getOrUndefined(
 			Arr.findFirst(
 				LOCAL_SCHEMA_MANIFEST.objects,
-				(object) => object.name === "error_events_by_time_mv",
+				(object) => object.name === "error_events_by_time_cascade_mv",
 			),
 		)
-		expect(timeOrderedErrors?.definition).toContain("FROM traces")
-		expect(timeOrderedErrors?.definition).not.toContain("FROM error_events")
+		expect(timeOrderedErrors?.definition).toContain("FROM error_events")
+		expect(timeOrderedErrors?.definition).not.toContain("FROM traces")
 		const v2TimeOrderedErrors = Option.getOrUndefined(
 			Arr.findFirst(
 				localSchemaSnapshot(2).manifest.objects,
@@ -207,6 +207,7 @@ describe("current local schema identity", () => {
 		// relaxed check, so a future edge still cannot add or drop an object
 		// unnoticed.
 		expect(Arr.filter([...v5Names], (name) => !currentNames.has(name))).toEqual([
+			"error_events_by_time_mv",
 			"error_spans",
 			"error_spans_mv",
 			"trace_detail_spans",
@@ -232,8 +233,9 @@ describe("current local schema identity", () => {
 			"ci_runs",
 			"ci_runs_mv",
 			"cost_daily",
+			"error_events_by_time_cascade_mv",
 			"error_fingerprint_lineage",
-			"error_fingerprint_lineage_mv",
+			"error_fingerprint_lineage_cascade_mv",
 			"gcp_metrics_hourly",
 			"gcp_metrics_hourly_gauge_mv",
 			"gcp_metrics_hourly_sum_mv",
@@ -301,19 +303,13 @@ describe("current local schema identity", () => {
 		const errorEventsView = Option.getOrUndefined(
 			Arr.findFirst(LOCAL_SCHEMA_MANIFEST.objects, (object) => object.name === "error_events_mv"),
 		)
-		const errorEventsByTimeView = Option.getOrUndefined(
-			Arr.findFirst(
-				LOCAL_SCHEMA_MANIFEST.objects,
-				(object) => object.name === "error_events_by_time_mv",
-			),
-		)
 		// Exception-less 4xx client spans (Cloudflare marks every non-2xx fetch
 		// span Error) no longer materialize, and ids in the top stack line are
 		// redacted out of the fingerprint frames.
-		for (const view of [errorEventsView, errorEventsByTimeView]) {
-			expect(view?.definition).toContain("_httpStatus >= 400 AND _httpStatus < 500")
-			expect(view?.definition).toContain(":[0-9]+|line [0-9]+|0x[0-9a-fA-F]+|[0-9a-fA-F]{8,}|[0-9]{6,}")
-		}
+		expect(errorEventsView?.definition).toContain("_httpStatus >= 400 AND _httpStatus < 500")
+		expect(errorEventsView?.definition).toContain(
+			":[0-9]+|line [0-9]+|0x[0-9a-fA-F]+|[0-9a-fA-F]{8,}|[0-9]{6,}",
+		)
 		const v5ErrorEventsView = Option.getOrUndefined(
 			Arr.findFirst(
 				localSchemaSnapshot(5).manifest.objects,
@@ -442,8 +438,9 @@ describe("current local schema identity", () => {
 			"ci_runs",
 			"ci_runs_mv",
 			"cost_daily",
+			"error_events_by_time_cascade_mv",
 			"error_fingerprint_lineage",
-			"error_fingerprint_lineage_mv",
+			"error_fingerprint_lineage_cascade_mv",
 			"gcp_metrics_hourly",
 			"gcp_metrics_hourly_gauge_mv",
 			"gcp_metrics_hourly_sum_mv",
@@ -505,6 +502,7 @@ describe("current local schema identity", () => {
 			"user_activity_hourly_traces_mv",
 		])
 		expect(Arr.filter([...v13Names], (name) => !currentSchemaNames.has(name))).toEqual([
+			"error_events_by_time_mv",
 			"trace_detail_spans",
 			"trace_detail_spans_mv",
 		])
@@ -524,12 +522,10 @@ describe("current local schema identity", () => {
 
 	it("recognises Apple crash frames at v8 but not before", () => {
 		const applePattern = "^[0-9]+ +\\\\S.* +0x[0-9a-fA-F]+"
-		for (const name of ["error_events_mv", "error_events_by_time_mv"]) {
-			const view = Option.getOrUndefined(
-				Arr.findFirst(LOCAL_SCHEMA_MANIFEST.objects, (object) => object.name === name),
-			)
-			expect(view?.definition).toContain(applePattern)
-		}
+		const view = Option.getOrUndefined(
+			Arr.findFirst(LOCAL_SCHEMA_MANIFEST.objects, (object) => object.name === "error_events_mv"),
+		)
+		expect(view?.definition).toContain(applePattern)
 		// v7 matched no Apple frame at all, so every iOS crash fell through to the
 		// message hash and collapsed into one issue per exception type.
 		const v7View = Option.getOrUndefined(

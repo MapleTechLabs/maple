@@ -4434,3 +4434,29 @@
 +              AND NOT match(line, '^[ \\t]*at ([^(]* \\()?(<anonymous>\\)?$|native(:|\\)|$)|node:|ext:)'),
 +            splitByChar('\n', _exStack)
 +          ) AS _prevFrameLines
+-- === v84 ===
+-- @@ 2,1
++-- projectRevision: f00cc98b64e87bed5cbadfa055ec098ba5195339ecff5657873b038d25bea2af
+-- @@ 1731,1
++CREATE MATERIALIZED VIEW IF NOT EXISTS error_events_by_time_cascade_mv TO error_events_by_time AS
+-- @@ 1734,19
+-- @@ 1758,0
++          DeploymentEnv,
++          ExceptionType,
++          ExceptionMessage,
++          ExceptionStacktrace,
++          TopFrame,
++          FingerprintHash,
+-- @@ 1760,201
++          ErrorLabel,
++          ServiceVersion,
++          UserId
++        FROM error_events;
+-- @@ 2231,1
++CREATE MATERIALIZED VIEW IF NOT EXISTS error_fingerprint_lineage_cascade_mv TO error_fingerprint_lineage AS
+-- @@ 2234,181
++          toStartOfMinute(Timestamp) AS Minute,
++          FingerprintHash,
++          PreviousFingerprintHash
++        FROM error_events
++        WHERE PreviousFingerprintHash != 0 AND PreviousFingerprintHash != FingerprintHash;
