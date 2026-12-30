@@ -11,7 +11,7 @@ import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Array as Arr, Number as Num } from "effect"
 import type { AsyncResult } from "effect/reactivity"
 import { FLEET_INSIGHTS_LIMIT } from "../model/supabase/data"
 import { logSourceLabel, severityOf } from "../model/supabase/health"
@@ -138,6 +138,9 @@ const FindingsBody = <M>(
 ) => {
 	const findings = advisorFindings(fleet, names)
 	const notes = [
+		...(findings.length > MAX_ROWS
+			? [`${countLabel(Num.subtract(findings.length, MAX_ROWS), "more finding")} not shown.`]
+			: []),
 		...(fleet.failedRefs.length > 0
 			? [`Advisors could not be read for ${countLabel(fleet.failedRefs.length, "project")}.`]
 			: []),
