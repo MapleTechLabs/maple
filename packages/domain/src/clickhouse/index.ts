@@ -18,8 +18,8 @@ export {
 	latestMigrationVersion,
 	clickHouseSchemaVersion,
 	migrationFailureIsSkippable,
-	retiredViews,
-	dropRetiredViewSql,
+	replacementViews,
+	withoutSupersededViews,
 	type ClickHouseMigration,
 	type MigrationStatement,
 } from "./migrations"

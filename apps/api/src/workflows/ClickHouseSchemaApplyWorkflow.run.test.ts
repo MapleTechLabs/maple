@@ -349,65 +349,51 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 		}),
 	)
 
-	it.effect(
-		"drops a doubling old view right after its replacement exists, and every old view at the end",
-		() =>
-			Effect.gen(function* () {
-				const testDb = createTestDb(trackedDbs)
-				yield* seedQueuedRun(testDb, "org_wf_retired")
-				yield* seedSettings(testDb, "org_wf_retired", "http://clickhouse.example.test:8123", "maple")
-				// 0092 is still pending, so only the snapshot diff can create the new views.
-				const applied = Arr.join(
-					Arr.map(
-						Arr.filter(migrations, (m) => m.version < 92),
-						(m) => `{"version":${m.version}}`,
-					),
-					"\n",
+	it.effect("creates a view that replaces another only as it drops the old one", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(trackedDbs)
+			yield* seedQueuedRun(testDb, "org_wf_retired")
+			yield* seedSettings(testDb, "org_wf_retired", "http://clickhouse.example.test:8123", "maple")
+			// 0092 is still pending, so only the snapshot diff can create the new views.
+			const applied = Arr.join(
+				Arr.map(
+					Arr.filter(migrations, (m) => m.version < 92),
+					(m) => `{"version":${m.version}}`,
+				),
+				"\n",
+			)
+			const ran: string[] = []
+			const decoder = new TextDecoder()
+			const fetchImpl: typeof fetch = async (_input, init) => {
+				const body = init?.body
+				const sql =
+					typeof body === "string" ? body : body instanceof Uint8Array ? decoder.decode(body) : ""
+				ran.push(sql)
+				return new Response(Str.startsWith("SELECT version FROM")(sql) ? `${applied}\n` : "", {
+					status: 200,
+				})
+			}
+			yield* runClickHouseSchemaApply({ orgId: "org_wf_retired", runId: "run-1" }).pipe(
+				Effect.provide([
+					testDb.layer,
+					Layer.succeed(Cloudflare.WorkflowStep, inlineStep),
+					workerEnvLayer({ MAPLE_INGEST_KEY_ENCRYPTION_KEY: ENCRYPTION_KEY }),
+					FetchHttpClient.layer,
+					EdgeCacheServiceLive,
+				]),
+				Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
+				Effect.scoped,
+			)
+			const positions = (kind: string, view: string) =>
+				Arr.flatMap(ran, (sql, index) =>
+					Str.startsWith(kind)(sql) && new RegExp(`^[^(]*\\b${view}\\b`).test(sql) ? [index] : [],
 				)
-				const ran: string[] = []
-				const decoder = new TextDecoder()
-				const fetchImpl: typeof fetch = async (_input, init) => {
-					const body = init?.body
-					const sql =
-						typeof body === "string"
-							? body
-							: body instanceof Uint8Array
-								? decoder.decode(body)
-								: ""
-					ran.push(sql)
-					return new Response(Str.startsWith("SELECT version FROM")(sql) ? `${applied}\n` : "", {
-						status: 200,
-					})
-				}
-				yield* runClickHouseSchemaApply({ orgId: "org_wf_retired", runId: "run-1" }).pipe(
-					Effect.provide([
-						testDb.layer,
-						Layer.succeed(Cloudflare.WorkflowStep, inlineStep),
-						workerEnvLayer({ MAPLE_INGEST_KEY_ENCRYPTION_KEY: ENCRYPTION_KEY }),
-						FetchHttpClient.layer,
-						EdgeCacheServiceLive,
-					]),
-					Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
-					Effect.scoped,
-				)
-				const positions = (kind: string, view: string) =>
-					Arr.flatMap(ran, (sql, index) =>
-						Str.startsWith(kind)(sql) && new RegExp(`^[^(]*\\b${view}\\b`).test(sql)
-							? [index]
-							: [],
-					)
-				const created = positions("CREATE MATERIALIZED VIEW", "error_events_by_time_cascade_mv")
-				const dropped = positions("DROP VIEW", "error_events_by_time_mv")
-				// The diff creates and drops, then 0092 does both again, then the closing drop.
-				assert.deepStrictEqual([created.length, dropped.length], [2, 3])
-				const between = Arr.filter(ran.slice(created[0], dropped[0]), Str.startsWith("INSERT"))
-				assert.deepStrictEqual(between, [])
-				assert.isBelow(dropped[0] ?? Infinity, created[1] ?? -1)
-				// The old lineage view stays until 0092: before 0091 nothing else records lineage.
-				const lineage = positions("DROP VIEW", "error_fingerprint_lineage_mv")
-				assert.strictEqual(lineage.length, 2)
-				assert.isAbove(lineage[0] ?? -1, dropped[0] ?? Infinity)
-			}),
+			const created = positions("CREATE MATERIALIZED VIEW", "error_events_by_time_cascade_mv")
+			const dropped = positions("DROP VIEW", "error_events_by_time_mv")
+			// The snapshot diff leaves the replacement to 0092, which creates it and drops the old one.
+			assert.deepStrictEqual([created.length, dropped.length], [1, 1])
+			assert.strictEqual(dropped[0], (created[0] ?? -1) + 1)
+		}),
 	)
 
 	it.effect("leaves the run status untouched when interrupted (DO reset replay)", () =>
@@ -520,6 +506,7 @@ describe("snapshotDiffStatements", () => {
 			Arr.map(tables, (table) => table.desired),
 			new Map(Arr.map(tables, (table) => [table.actual.name, table.actual])),
 			"maple",
+			new Set(),
 		)
 		assert.deepStrictEqual(statements, [
 			"ALTER TABLE `maple`.`service_map_spans` ADD COLUMN IF NOT EXISTS RetentionDays UInt16 DEFAULT 30",

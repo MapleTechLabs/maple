@@ -13,8 +13,7 @@ import {
 	featureSupportedByVersion,
 	migrations as clickHouseMigrations,
 	migrationFailureIsSkippable,
-	dropRetiredViewSql,
-	retiredViews,
+	withoutSupersededViews,
 	renderStatementFull,
 	createSchemaFeaturesTableSql,
 	createSchemaMigrationsTableSql,
@@ -283,7 +282,11 @@ export const applyMigrations = (
 				// Expand backfills into day-window chunks so a single huge INSERT…SELECT
 				// never holds one connection for minutes (which also trips port-forward /
 				// proxy idle timeouts). Structural DDL stays 1:1.
-				return expandMigrationToSteps(migration, config.database, execute).pipe(
+				return expandMigrationToSteps(
+					withoutSupersededViews(migration, appliedVersions),
+					config.database,
+					execute,
+				).pipe(
 					Effect.flatMap((steps) => applyMigrationSteps(steps, execute)),
 					Effect.andThen(
 						exec(config, recordMigrationSql(migration.version, migration.description)),
@@ -300,8 +303,6 @@ export const applyMigrations = (
 				)
 			},
 		)
-
-		yield* Effect.forEach(retiredViews, (view) => execute(dropRetiredViewSql(view)), { discard: true })
 
 		const { appliedFeatures, skippedFeatures } = yield* reconcileSchemaFeatures({
 			ensureBookkeeping: exec(config, createSchemaFeaturesTableSql).pipe(Effect.asVoid),

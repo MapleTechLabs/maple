@@ -1,4 +1,4 @@
-import { Option, Predicate, String as Str, Array as Arr } from "effect"
+import { Array as Arr, Option, Predicate, Record as Rec, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { type BackfillSpec, isBackfill, renderStatementFull } from "../backfill"
 import { migration_0004_service_namespace_projections } from "./0004_service_namespace_projections"
@@ -29,8 +29,7 @@ import { DEPLOYMENT_ENV_SQL } from "../../tinybird/semconv-renames"
 import { migration_0086_ai_trace_index_provider_operation } from "./0086_ai_trace_index_provider_operation"
 import { gatewaySelfManagedOmittedColumns } from "../../tinybird/ingest-token"
 import { latestSnapshotStatements } from "../../generated/clickhouse-schema"
-import { migration_0092_error_views_cascade } from "./0092_error_views_cascade"
-import { dropRetiredViewSql, migrationFailureIsSkippable, migrations, retiredViews } from "./index"
+import { migrationFailureIsSkippable, migrations, replacementViews, withoutSupersededViews } from "./index"
 
 const indexWhere = <A>(xs: ReadonlyArray<A>, predicate: (a: A) => boolean): number =>
 	Option.getOrElse(Arr.findFirstIndex(xs, predicate), () => -1)
@@ -608,18 +607,44 @@ describe("a migration that drops a view feeding an older table", () => {
 	})
 })
 
-describe("retired views", () => {
-	it("lists what 0092 drops, and nothing the schema still creates", () => {
-		const names = Arr.map(retiredViews, (view) => view.name)
-		const drops = Arr.filter(migration_0092_error_views_cascade.statements, Str.startsWith("DROP VIEW"))
-		expect(Arr.map(retiredViews, dropRetiredViewSql)).toEqual(expect.arrayContaining(drops))
-		expect(
-			Arr.filter(latestSnapshotStatements, (sql) =>
-				Arr.some(names, (name) =>
-					Str.startsWith(`CREATE MATERIALIZED VIEW IF NOT EXISTS ${name} `)(sql),
-				),
+describe("withoutSupersededViews", () => {
+	const at = (version: number) =>
+		Option.getOrThrow(Arr.findFirst(migrations, (migration) => migration.version === version))
+	const upTo = (version: number) =>
+		new Set(
+			Arr.map(
+				Arr.filter(migrations, (m) => m.version <= version),
+				(m) => m.version,
 			),
-		).toEqual([])
+		)
+
+	it("keeps a late retry from putting an old or replaced error view back", () => {
+		const applied = upTo(92)
+		applied.delete(73)
+		expect(withoutSupersededViews(at(73), applied).statements).toEqual([])
+		applied.delete(87)
+		expect(withoutSupersededViews(at(87), applied).statements).toEqual([])
+
+		// changes nothing on the way up, where no newer migration has run
+		expect(withoutSupersededViews(at(73), upTo(72)).statements).toEqual(at(73).statements)
+		expect(withoutSupersededViews(at(92), upTo(91)).statements).toEqual(at(92).statements)
+	})
+
+	it("keeps a retried migration's columns, and all of one that swaps a table or must succeed", () => {
+		const kept = withoutSupersededViews(at(57), upTo(92)).statements
+		expect(kept).toEqual(Arr.take(at(57).statements, 3))
+		for (const version of [21, 77, 91])
+			expect(withoutSupersededViews(at(version), upTo(92))).toBe(at(version))
+	})
+
+	it("names as replacements exactly what 0092 creates", () => {
+		const created = Arr.filter(
+			Arr.filter(at(92).statements, Predicate.isString),
+			Str.startsWith("CREATE"),
+		)
+		const names = Rec.keys(replacementViews)
+		expect(created).toHaveLength(names.length)
+		expect(Arr.every(created, (sql) => Arr.some(names, (name) => Str.includes(name)(sql)))).toBe(true)
 	})
 })
 
