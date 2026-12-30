@@ -8,7 +8,7 @@ order: 3
 
 The root span is the one span in a trace with no parent. When it never reaches Maple, the rest of the trace still arrives, but:
 
-- the trace is missing from the trace list, its filters and trace search, which list traces by their root span;
+- the trace is missing from the default trace list, its filters and trace search, which list traces by their root span. The **Missing root span** filter on the Traces page lists these traces;
 - built-in alert rules on error rate, latency and throughput don't count the root span that never arrived. They read entry-point spans (server and consumer spans, and trace roots), so the server and consumer spans of the trace that did arrive still count;
 - its duration and its waterfall start at the first span that did arrive.
 
