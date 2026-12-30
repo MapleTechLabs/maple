@@ -72,8 +72,8 @@ const keepSectionLinksInLab = (container: HTMLElement, path: string, items: HubI
 		"click",
 		(event) => {
 			const link = event.target instanceof Element ? event.target.closest("a[href]") : null
-			if (!(link instanceof HTMLAnchorElement) || event.button !== 0 || event.metaKey || event.ctrlKey)
-				return
+			const isModified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+			if (!(link instanceof HTMLAnchorElement) || event.button !== 0 || isModified) return
 			Option.map(labHrefAt(link, path, items), (href) => {
 				event.preventDefault()
 				event.stopPropagation()
