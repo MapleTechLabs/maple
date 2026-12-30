@@ -42,6 +42,7 @@ const harness = (
 	configured = true,
 	storageUnavailable = false,
 	sendingUnavailable: boolean | "defect" = false,
+	settingsUnavailable = false,
 ) => {
 	const notified: string[] = []
 	const seen: string[] = []
@@ -78,6 +79,7 @@ const harness = (
 				if (sendingUnavailable) return yield* Effect.fail("private delivery details")
 				return { sent: 1, failed: 0, expired: 0 }
 			}),
+		(orgIds) => (settingsUnavailable ? Effect.fail("private storage details") : Effect.succeed(orgIds)),
 	)
 	const sendRaw = async (body: string, bearer = token) => {
 		const req = HttpServerRequest.fromWeb(
@@ -147,6 +149,7 @@ describe("internal shadow aggregates", () => {
 			() => Effect.fail(failure),
 			() => Effect.succeed({ stored: 0 }),
 			() => Effect.succeed({ sent: 0, failed: 0, expired: 0 }),
+			() => Effect.succeed([]),
 		)
 		const response = await handler(
 			HttpServerRequest.fromWeb(
@@ -213,7 +216,7 @@ describe("internal shadow aggregates", () => {
 			// rechecks every read, including after a successful discovery
 			const h = harness()
 			const page = await h.send({ kind: "discover", offset: 0 })
-			expect(await page.json()).toEqual({ orgs: ["org_a"], next: null })
+			expect(await page.json()).toEqual({ orgs: ["org_a"], next: null, notified: ["org_a"] })
 			expect((await h.send({ ...request, org: "org_b" })).status).toBe(403)
 			for (const kind of ["traces", "context"]) {
 				const response = await h.send({ ...request, kind })
@@ -238,6 +241,7 @@ describe("internal shadow aggregates", () => {
 					() => Effect.succeed({ rows: [] }),
 					() => Effect.succeed({ stored: 2 }),
 					() => Effect.andThen(Deferred.succeed(started, undefined), Effect.never),
+					() => Effect.succeed([]),
 				)
 				const pending = yield* Effect.forkChild(
 					handler(
@@ -276,6 +280,7 @@ describe("internal shadow aggregates", () => {
 					Effect.succeed({ sent: 1, failed: 0, expired: 0 }).pipe(
 						Effect.withSpan("SmartAlertsNotifier.notifyPending"),
 					),
+				() => Effect.succeed([]).pipe(Effect.withSpan("SmartAlertsShadowService.notifiedOrgs")),
 			)
 			const send = (body: unknown) =>
 				handler(
@@ -299,6 +304,12 @@ describe("internal shadow aggregates", () => {
 			)
 			expect(spans).toHaveLength(1)
 		}
+	})
+	it("answers discovery without the notified orgs when they cannot be read", async () => {
+		const h = harness(token, false, true, false, false, true)
+		const page = await h.send({ kind: "discover", offset: 0 })
+		expect(page.status).toBe(200)
+		expect(await page.json()).toEqual({ orgs: ["org_a"], next: null })
 	})
 	it("rejects caller SQL, arbitrary filters, invalid or unsettled windows", async () => {
 		{

@@ -100,7 +100,7 @@ const readFailure = (error: unknown) => {
 }
 
 export const shadowHandler =
-	<E, R, E2, R2, E3, R3>(
+	<E, R, E2, R2, E3, R3, E4, R4>(
 		token: string | undefined,
 		directory: ReturnType<typeof shadowDirectory>,
 		run: (input: ShadowInput) => Effect.Effect<{ readonly rows: unknown }, E, R>,
@@ -115,6 +115,7 @@ export const shadowHandler =
 			E3,
 			R3
 		>,
+		notified: (orgIds: ReadonlyArray<OrgId>) => Effect.Effect<ReadonlyArray<OrgId>, E4, R4>,
 	) =>
 	(req: HttpServerRequest.HttpServerRequest) =>
 		Effect.gen(function* () {
@@ -127,7 +128,23 @@ export const shadowHandler =
 			const input = decoded.value
 			if (input.kind === "discover") {
 				const page = yield* directory.page(input.offset).pipe(Effect.mapError(() => "discovery"))
-				return yield* HttpServerResponse.json(page, { headers })
+				// The worker reads every other org each few minutes, as nobody waits for a send there.
+				// Without the list it reads all of them every minute, so a failure costs reads, not alerts.
+				const reachable = yield* notified(Arr.map(page.orgs, (id) => OrgId.make(id))).pipe(
+					Effect.tapError(() =>
+						Effect.logWarning("Smart Alerts shadow request failed").pipe(
+							Effect.annotateLogs({ stage: "notified" }),
+						),
+					),
+					Effect.option,
+				)
+				return yield* HttpServerResponse.json(
+					Option.match(reachable, {
+						onNone: () => page,
+						onSome: (orgs) => ({ ...page, notified: orgs }),
+					}),
+					{ headers },
+				)
 			}
 			const millis = yield* Clock.currentTimeMillis
 			const now = Math.floor(Num.divideUnsafe(millis, 1000))
@@ -267,6 +284,7 @@ export const ShadowInternalRouter = HttpRouter.use((router) =>
 				(input) => query(input).pipe(Effect.provideService(AuditLogService, audit)),
 				shadow.recordReport,
 				notifier.notifyPending,
+				shadow.notifiedOrgs,
 			),
 		)
 	}),
