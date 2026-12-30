@@ -18,15 +18,15 @@ afterEach(() => {
 
 /** `open` as the browser takes it: the DOM types allow only a string or a URL, the browser any value. */
 type AnyUrl = string | URL | null | { toString(): string }
-interface AnyUrlOpen {
-	open(method: string, url: AnyUrl): void
-}
-const openAny = (xhr: AnyUrlOpen, url: AnyUrl): void => xhr.open("GET", url)
 type AnyBody = { toString(): string } | null | undefined
 interface AnyBodySend {
 	send(body?: AnyBody): void
 }
 const sendAny = (xhr: AnyBodySend, body: AnyBody): void => xhr.send(body)
+interface AnyUrlOpen {
+	open(method: string, url: AnyUrl): void
+}
+const openAny = (xhr: AnyUrlOpen, url: AnyUrl): void => xhr.open("GET", url)
 interface AnyUrlFetch {
 	fetch(input: AnyUrl): Promise<Response>
 }
@@ -380,6 +380,43 @@ describe("installNetworkCapture on a reused XMLHttpRequest", () => {
 		expect(() => xhr.open("BAD METHOD", textUrl("private"))).toThrow()
 		await finished
 		expect(recorded(events)).toEqual([[textUrl("allowed"), "allowed"]])
+	})
+
+	it("keeps the request a page opens while the arguments of a refused open are read", async () => {
+		const events: SessionEvent[] = []
+		capture(events)
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		let reads = 0
+		const url = {
+			toString: () => {
+				// The capture reads the URL first, the browser second.
+				if (++reads === 1) return textUrl("allowed")
+				xhr.open("GET", textUrl("private"))
+				throw new Error("unreadable")
+			},
+		}
+		expect(() => openAny(xhr, url)).toThrow("unreadable")
+		await request(xhr)
+		expect(recorded(events)).toEqual([[textUrl("private"), undefined]])
+	})
+
+	it("keeps the request a page opens while the capture reads the URL of a refused open", async () => {
+		const events: SessionEvent[] = []
+		capture(events)
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		let reads = 0
+		const url = {
+			toString: () => {
+				if (++reads > 1) throw new Error("unreadable")
+				xhr.open("GET", textUrl("private"))
+				return textUrl("allowed")
+			},
+		}
+		expect(() => openAny(xhr, url)).toThrow("unreadable")
+		await request(xhr)
+		expect(recorded(events)).toEqual([[textUrl("private"), undefined]])
 	})
 
 	it("records a request the page aborts, with status 0", () => {
