@@ -426,15 +426,21 @@ with error -34018, in fixture mode too:
 cd apps/ios && xcodegen generate && xcodebuild build -project Maple.xcodeproj -scheme Maple \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/fixtures \
   -skipPackagePluginValidation -skipMacroValidation \
-  CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
-xcrun simctl install booted .build/fixtures/Build/Products/Debug-iphonesimulator/Maple.app
+  CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO &&
+  xcrun simctl install booted .build/fixtures/Build/Products/Debug-iphonesimulator/Maple.app
 ```
 
 A tool that opens the app itself cannot pass `SIMCTL_CHILD_`. Set the variable on
-the simulator before it opens the app, and unset it after:
+the simulator first. Quit Maple if it is running, because it only reads the
+variable at launch, then let the tool open it:
 
 ```bash
 xcrun simctl spawn booted launchctl setenv MAPLE_FIXTURES 1
+```
+
+When you are done, unset it and quit Maple again:
+
+```bash
 xcrun simctl spawn booted launchctl unsetenv MAPLE_FIXTURES
 ```
 
