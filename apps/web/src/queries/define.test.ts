@@ -50,6 +50,15 @@ test("reads through the app's query cache", async () => {
 		}),
 	)
 
+	// an argument the query does not have is a type error: it would warm an entry no page reads
+	await run(
+		Effect.gen(function* () {
+			const { query } = yield* counting()
+			// @ts-expect-error `tab` is no argument of the query
+			yield* preloadQuery(query, { orgId: "org_a", tab: "gone" }).run
+		}),
+	)
+
 	// a refresh reads again, and every later reader sees the new answer
 	await run(
 		Effect.gen(function* () {

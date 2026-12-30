@@ -45,7 +45,8 @@ export const readQuery = <Self, Args, A, E, R>(
 /** The same read, warmed on link intent; a failure is left for the page to show. */
 export const preloadQuery = <Self, Args, A, E, R>(
 	query: QueryWithLayer<Self, Args, A, E, R>,
-	args: Args,
+	// `NoInfer`: the query alone decides the args, so a field it does not have is an error.
+	args: NoInfer<Args>,
 ): NativePreload<R | Query.Cache> => ({ query, args, run: Effect.ignore(readQuery(query, args)) })
 
 /** Runs reads together; a failed one is left for the page to show. */
