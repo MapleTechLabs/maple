@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { assert, describe, expect, it } from "@effect/vitest"
 import { Clock, Effect, Layer, Schema, Array as Arr } from "effect"
+import { TestClock } from "effect/testing"
 import { ErrorIssueId, ErrorIssuePullRequestId, OrgId, UserId } from "@maple/primitives"
 import { ErrorIssues, ErrorIssueEvents, ErrorIssuePullRequests } from "@maple/db/tables"
 
@@ -62,6 +63,41 @@ const seedIssue = (issueId: ErrorIssueId, overrides: Partial<PG.InsertRowOf<type
 	})
 
 describe("ErrorIssueWorkflowService", () => {
+	it.effect.each([
+		{ name: "the default length", claimedMinutes: undefined, minutes: 30 },
+		{ name: "the length its claim asked for", claimedMinutes: 120, minutes: 120 },
+	])("renews a lease for $name every time", ({ claimedMinutes, minutes }) =>
+		Effect.gen(function* () {
+			const workflow = yield* ErrorIssueWorkflowService
+			const actors = yield* ErrorActorsService
+			const holder = yield* actors.ensureUserActor(ORG, USER)
+			const issueId = asIssueId(randomUUID())
+			const now = yield* Clock.currentTimeMillis
+			yield* seedIssue(issueId, {
+				workflowState: "in_progress",
+				leaseHolderActorId: holder.id,
+				claimedAt: now,
+				leaseExpiresAt: now + minutes * 60_000,
+			})
+			if (claimedMinutes !== undefined)
+				yield* workflow.recordEvent(ORG, issueId, holder.id, "claim", {
+					payload: { leaseDurationMs: claimedMinutes * 60_000 },
+					timestamp: now,
+				})
+			const remaining = yield* Effect.forEach(Arr.range(1, 4), (round) =>
+				Effect.gen(function* () {
+					yield* TestClock.adjust("10 minutes")
+					yield* round % 2 === 0
+						? workflow.commentOnIssue(ORG, holder.id, issueId, "still on it")
+						: workflow.heartbeatIssue(ORG, holder.id, issueId)
+					const row = yield* workflow.requireIssue(ORG, issueId)
+					return ((row.leaseExpiresAt ?? 0) - (yield* Clock.currentTimeMillis)) / 60_000
+				}),
+			)
+			assert.deepStrictEqual(remaining, [minutes, minutes, minutes, minutes])
+		}).pipe(Effect.provide(makeLayer())),
+	)
+
 	it.effect("enforces lease ownership, heartbeats, and release transitions on Postgres", () =>
 		Effect.gen(function* () {
 			yield* Effect.gen(function* () {

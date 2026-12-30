@@ -131,6 +131,11 @@ const decodeDestinationIds = Schema.decodeUnknownEffect(Schema.Array(AlertDestin
 
 export const UpdatedStateRow = Schema.Struct({ monitor_id: Schema.String })
 
+/** Changes with what a probe reads, not with the monitor's name or alerting: a check in flight still counts then. */
+export const probeRevision = (
+	$: Pick<PG.ColumnAccessor<typeof UptimeMonitors.columns>, "configJson" | "headersCiphertext">,
+) => PG.sql(PG.int4)`hashtext(${$.configJson}::text || coalesce(${$.headersCiphertext}, ''))`
+
 /** recordChecks' read: decoded columns are typed scalars, the rest are decoded per row. */
 export const selectCheckStates = () =>
 	PG.from(UptimeMonitors, "m")
@@ -147,7 +152,7 @@ export const selectCheckStates = () =>
 			lastCheckJson: PG.undecoded($.s.lastCheckJson),
 			recentJson: PG.undecoded($.s.recentJson),
 			stateUpdatedAt: $.s.updatedAt,
-			configUpdatedAt: $.updatedAt,
+			targetRevision: probeRevision($),
 		}))
 
 const StoredCheckState = Schema.Struct({
@@ -171,8 +176,8 @@ export interface CheckStateRow {
 	readonly lastCheckJson: UptimeCheckDetail | null
 	readonly recentJson: ReadonlyArray<UptimeRecentCheck>
 	readonly stateUpdatedAt: number
-	/** When the monitor's settings last changed: a check that started before probed the old target. */
-	readonly configUpdatedAt: number
+	/** `probeRevision` of the current settings: a check that echoes another one probed an old target. */
+	readonly targetRevision: number
 }
 
 export interface FoldedChecks {
@@ -229,17 +234,16 @@ export const certificateOrigin = (config: UptimeMonitorConfig): string | null =>
 }
 
 /**
- * Whether a report's check ran against the monitor's current settings, by the revision it echoes.
- * A start time cannot tell: a check that starts after an edit can still run a target the scraper
- * cached before it. A report without a revision (a target from an API that predates it) is not
- * trusted with a certificate.
+ * Whether a report's check ran against settings edited since, by the revision it echoes. A start
+ * time cannot tell: the scraper may still run a target it cached before the edit. A report without
+ * a revision (from a scraper or API that predates it) counts, but sets no certificate.
  */
-export const probedCurrentTarget = (report: UptimeCheckReport, configUpdatedAt: number): boolean =>
-	report.targetRevision === configUpdatedAt
+export const probedReplacedTarget = (report: UptimeCheckReport, targetRevision: number): boolean =>
+	report.targetRevision !== undefined && report.targetRevision !== targetRevision
 
 /**
- * `detail` with the certificate `previous` held: a check that started before the monitor's last
- * edit probed the old target, so it neither sets nor clears the certificate.
+ * `detail` with the certificate `previous` held: a check that names no revision may have probed an
+ * old target, so it neither sets nor clears the certificate.
  */
 export const keepCertificate = (
 	detail: UptimeCheckDetail,

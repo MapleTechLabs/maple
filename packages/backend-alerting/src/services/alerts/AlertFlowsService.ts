@@ -663,7 +663,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 				const nowMs = yield* runtime.now
 				// Step 1: fence out any in-flight tick (`attempt + 1`) and persist the durable interrupt
 				// signal while keeping the run in its active status until incident cleanup completes so
-				// `AlertFlowRunner.selectDue` durably recovers cleanup on crash.
+				// the run's next wake (`AlertFlowRunner.advanceById`) recovers cleanup on crash.
 				const fenced = yield* dbExecute((db) => {
 					const fenceOnce = Effect.gen(function* () {
 						const before = yield* findRun(db, orgId, runId)

@@ -46,7 +46,7 @@ afterEach(async () => {
 	await cleanupTestDbs(createdDbs)
 })
 
-const makeRecordingDispatcher = () => {
+const makeRecordingDispatcher = (disabled: ReadonlySet<string> = new Set()) => {
 	const sent: Array<{
 		readonly destinationIds: ReadonlyArray<string>
 		readonly request: NotificationRequest
@@ -55,14 +55,15 @@ const makeRecordingDispatcher = () => {
 		dispatch: (_orgId, destinationIds, request) =>
 			Effect.sync(() => {
 				sent.push({ destinationIds, request })
+				const isOff = (destinationId: string) => disabled.has(destinationId)
 				return {
-					delivered: destinationIds.length,
+					delivered: Arr.filter(destinationIds, (id) => !isOff(id)).length,
 					failed: 0,
 					destinations: Arr.map(destinationIds, (destinationId) => ({
 						destinationId,
 						destinationName: destinationId,
-						status: "delivered" as const,
-						error: null,
+						status: isOff(destinationId) ? ("disabled" as const) : ("delivered" as const),
+						error: isOff(destinationId) ? "destination_disabled" : null,
 					})),
 				}
 			}),
@@ -520,6 +521,116 @@ describe("Error tick environment routing", () => {
 			)
 		},
 	)
+
+	it.effect(
+		"sends the auto-resolve to the destination that was paged, not where the policy routes now",
+		() => {
+			const { sent, dispatcher } = makeRecordingDispatcher()
+			let currentRows: Array<Record<string, unknown>> = [
+				scanRow({
+					fingerprintHash: SCAN_FINGERPRINT,
+					exceptionType: "TypeError",
+					serviceName: "checkout-api",
+					serviceVersions: ["v2"],
+					count: 2,
+				}),
+			]
+			tickEnvironments.rows = [
+				{ fingerprintHash: SCAN_FINGERPRINT, deploymentEnv: "qa", serviceVersions: ["v2"], count: 2 },
+			]
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedResolvedIssue(SCAN_FINGERPRINT)
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: true,
+							notifyOnFirstSeen: false,
+							notifyOnRegression: true,
+							notifyOnResolve: true,
+							destinationIdsJson: [DEST_FALLBACK],
+							environmentRoutesJson: [{ environments: ["qa"], destinationIds: [DEST_QA] }],
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+				yield* errors.runTick
+				expect(Arr.map(sent, (entry) => entry.destinationIds)).toEqual([[DEST_QA]])
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.update(ErrorNotificationPolicies)
+							.set({
+								environmentRoutesJson: [
+									{ environments: ["qa"], destinationIds: [DEST_ALERTS] },
+								],
+							})
+							.where(($) => [$.orgId.eq(ORG)]),
+					),
+				)
+				currentRows = []
+				yield* TestClock.setTime(TICK_MS + 35 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				const resolves = Arr.filter(sent, (entry) => entry.request.eventType === "resolve")
+				expect(Arr.map(resolves, (entry) => entry.destinationIds)).toEqual([[DEST_QA]])
+			}).pipe(
+				Effect.provide(
+					makeErrorsLayer(() => currentRows, undefined, undefined, undefined, dispatcher),
+				),
+			)
+		},
+	)
+
+	it.effect("sends no all-clear to a destination that was off when the page was due", () => {
+		const disabled = new Set<string>([DEST_FALLBACK])
+		const { sent, dispatcher } = makeRecordingDispatcher(disabled)
+		let currentRows: Array<Record<string, unknown>> = [
+			scanRow({
+				fingerprintHash: SCAN_FINGERPRINT,
+				exceptionType: "TypeError",
+				serviceName: "checkout-api",
+				serviceVersions: ["v2"],
+				count: 2,
+			}),
+		]
+		tickEnvironments.rows = []
+		return Effect.gen(function* () {
+			const errors = yield* ErrorsService
+			const database = yield* Database
+			yield* TestClock.setTime(TICK_MS)
+			yield* seedResolvedIssue(SCAN_FINGERPRINT)
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(ErrorNotificationPolicies).values({
+						orgId: ORG,
+						enabled: true,
+						notifyOnFirstSeen: false,
+						notifyOnRegression: true,
+						notifyOnResolve: true,
+						destinationIdsJson: [DEST_FALLBACK, DEST_ALERTS],
+						environmentRoutesJson: [],
+						updatedAt: TICK_MS,
+						updatedBy: "test",
+					}),
+				),
+			)
+			yield* errors.runTick
+			disabled.clear()
+			currentRows = []
+			yield* TestClock.setTime(TICK_MS + 35 * 60_000)
+			yield* runTicksUntilCaughtUp()
+
+			const resolves = Arr.filter(sent, (entry) => entry.request.eventType === "resolve")
+			expect(Arr.map(resolves, (entry) => entry.destinationIds)).toEqual([[DEST_ALERTS]])
+		}).pipe(
+			Effect.provide(makeErrorsLayer(() => currentRows, undefined, undefined, undefined, dispatcher)),
+		)
+	})
 
 	it.effect(
 		"records triggering environments even when notifications are disabled at open time so later resolve alerts route by env",

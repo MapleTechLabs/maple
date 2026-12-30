@@ -146,9 +146,8 @@ describe("AlertsService cost budgets", () => {
 	})
 
 	// A tick can start in one period and claim the rule in the next. The check and the incident's
-	// start must then name the same period, or the next period's breach would join an incident
-	// that looks like its own.
-	it.effect("a tick that straddles the period's end judges the period it claims the rule in", () => {
+	// start must then name the same period, or the next period's breach would join its incident.
+	it.effect("a tick that straddles the period's end judges the period it started in", () => {
 		const spend: Spend = { days: [{ day: "2026-11-15", cost: 400 }] }
 		// The scheduler's clock: `at` for the tick's two readings of its start (the tick's own,
 		// then the evaluation pass's), `claim` from the claim on.
@@ -177,21 +176,39 @@ describe("AlertsService cost budgets", () => {
 			yield* syncCostSource(testDb, at("2026-11-30T23:00:00Z"))
 			yield* moveTo(at("2026-11-30T23:59:55Z"), at("2026-12-01T00:00:05Z"))
 			yield* alerts.runSchedulerTick()
-			assert.lengthOf((yield* alerts.listIncidents(orgId)).incidents, 0)
+			const november = (yield* alerts.listIncidents(orgId)).incidents
+			assert.deepStrictEqual(
+				Arr.map(november, (incident) => [
+					incident.status,
+					incident.lastObservedValue,
+					at(incident.firstTriggeredAt),
+				]),
+				[["open", 110, at("2026-11-30T23:59:59.999Z")]],
+			)
 
-			// December then goes over on its own.
+			// December then goes over on its own: one check closes November's
+			// incident, the next opens its own.
 			spend.days = [{ day: "2026-12-02", cost: 1300 }]
 			yield* syncCostSource(testDb, at("2026-12-03T09:00:00Z"))
 			yield* moveTo(at("2026-12-03T10:00:00Z"))
 			yield* alerts.runSchedulerTick()
+			yield* moveTo(at("2026-12-03T11:01:00Z"))
+			yield* alerts.runSchedulerTick()
 			const incidents = (yield* alerts.listIncidents(orgId)).incidents
-			assert.lengthOf(incidents, 1)
-			assert.deepInclude(incidents[0], { severity: "critical", status: "open", lastObservedValue: 130 })
-			assert.deepStrictEqual(
-				Arr.map(bodies, (body) => decodeNotification(body).eventType),
-				["trigger"],
+			assert.sameDeepMembers(
+				Arr.map(incidents, (incident) => [incident.status, at(incident.firstTriggeredAt)]),
+				[
+					["resolved", at("2026-11-30T23:59:59.999Z")],
+					["open", at("2026-12-03T11:01:00Z")],
+				],
 			)
-			assert.match(decodeNotification(bodies[0] ?? "").observed.detail, /^Spent \$1,300\.00 of /u)
+			const sent = Arr.map(bodies, (body) => decodeNotification(body))
+			assert.deepStrictEqual(
+				Arr.map(sent, (notification) => notification.eventType),
+				["trigger", "resolve", "trigger"],
+			)
+			assert.match(sent[0]?.observed.detail ?? "", /^Spent \$1,100\.00 of /u)
+			assert.match(sent[2]?.observed.detail ?? "", /^Spent \$1,300\.00 of /u)
 		}).pipe(Effect.provide(layer))
 	})
 

@@ -331,6 +331,11 @@ export const makeErrorNotificationOutbox = (
 												}
 											: {
 													status: "failed",
+													// A destination that is off or gone was never sent to, and is owed
+													// no all-clear: `planResolves` reads this count.
+													attemptCount: retryable
+														? claimed.attemptCount
+														: Num.decrement(claimed.attemptCount),
 													attemptedAt: finishedAt,
 													errorMessage:
 														destination?.error ??

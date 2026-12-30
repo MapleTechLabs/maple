@@ -103,6 +103,13 @@ describe("isAlertRuleDue", () => {
 	const minute = (n: number) => n * 60_000
 	const base = { ruleId: "rule-a", intervalMinutes: 3, updatedAt: 0 }
 
+	it("does not run a rule twice for one window, or again for an older one", () => {
+		const claimed = { ...base, intervalMinutes: 1, lastClaimedAt: minute(1000) + 2_000 }
+		expect(isAlertRuleDue({ ...claimed, windowEndMs: minute(999) })).toBe(false)
+		expect(isAlertRuleDue({ ...claimed, windowEndMs: minute(1000) })).toBe(false)
+		expect(isAlertRuleDue({ ...claimed, windowEndMs: minute(1001) })).toBe(true)
+	})
+
 	it("runs a rule edited since its last claim on the next tick", () => {
 		const notDue = Option.getOrThrow(
 			Arr.findFirst(

@@ -31,6 +31,7 @@ import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend-testing/
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { AlertSilencesService } from "./AlertSilencesService"
 import { applyEscalationPlan, planEscalationWork, selectEscalationWork } from "./alert-escalation-runs"
+import type { AlertRuntimeApi } from "@maple/backend-notifications/AlertRuntime"
 import { EscalationChainsService } from "./EscalationChainsService"
 import {
 	type AlertServices,
@@ -66,22 +67,23 @@ const errorRateRows = (errorRate: number): ReadonlyArray<Record<string, unknown>
 ]
 
 /** `trigger https://example.com/slack` per webhook request, in send order. */
-const recordingFetch = (requests: Array<string>) =>
+const recordingFetch = (requests: Array<string>, refuses: (request: string) => boolean = () => false) =>
 	(async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = String(input instanceof Request ? input.url : input)
-		requests.push(
-			`${new Headers(init?.headers).get("x-maple-event-type")} ${Str.replace("https://example.com/", "")(url)}`,
-		)
-		return new Response("ok", { status: 200 })
+		const request = `${new Headers(init?.headers).get("x-maple-event-type")} ${Str.replace("https://example.com/", "")(url)}`
+		requests.push(request)
+		return new Response("ok", { status: refuses(request) ? 503 : 200 })
 	}) as typeof fetch
 
 const layerFor = (
 	testDb: TestDb,
 	state: { tracesAggregateRows: ReadonlyArray<Record<string, unknown>> },
 	requests: Array<string>,
+	refuses?: (request: string) => boolean,
+	runtime: Partial<AlertRuntimeApi> = {},
 ) =>
 	Layer.mergeAll(
-		makeLayer(testDb, makeWarehouseStub(state), { fetch: recordingFetch(requests) }),
+		makeLayer(testDb, makeWarehouseStub(state), { ...runtime, fetch: recordingFetch(requests, refuses) }),
 		Layer.effect(EscalationChainsService, EscalationChainsService.make).pipe(
 			Layer.provide(testDb.layer),
 			Layer.provide(Layer.succeed(OrgMembersService, stubOrgMembersService())),
@@ -438,6 +440,59 @@ describe("escalation chains", () => {
 		},
 	)
 
+	it.effect("counts one window once, however often the scheduler runs in its minute", () => {
+		const testDb = freshDb()
+		const state = { tracesAggregateRows: errorRateRows(30) }
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(Date.UTC(2026, 8, 7, 12, 1))
+			const { alerts } = yield* setup("org_one_window")
+			assert.strictEqual((yield* alerts.runSchedulerTick()).evaluatedCount, 1)
+			// Past the 30 s claim, still in the same minute.
+			yield* TestClock.adjust("35 seconds")
+			assert.strictEqual((yield* alerts.runSchedulerTick()).evaluatedCount, 0)
+			const breaches = yield* Effect.promise(() =>
+				testDb.pglite.query<{ n: number }>("select consecutive_breaches as n from alert_rule_states"),
+			)
+			assert.deepStrictEqual(breaches.rows, [{ n: 1 }])
+			yield* TestClock.adjust("25 seconds")
+			assert.strictEqual((yield* alerts.runSchedulerTick()).evaluatedCount, 1)
+		}).pipe(Effect.provide(layerFor(testDb, state, [])))
+	})
+
+	it.effect("checks every window when each tick claims its rules in the next minute", () => {
+		const testDb = freshDb()
+		const state = { tracesAggregateRows: errorRateRows(30) }
+		const lag = { ms: 0 }
+		const query = testDb.pglite.query.bind(testDb.pglite)
+		// Two seconds pass between reading the claims and taking them.
+		testDb.pglite.query = async (sql, ...args) => {
+			const result = await query<never>(sql, ...args)
+			if (/^\s*select[^]*from "alert_rule_claims"/i.test(sql)) lag.ms = 2_000
+			return result
+		}
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(Date.UTC(2026, 8, 7, 12, 1, 59))
+			const { alerts } = yield* setup("org_late_claims")
+			const evaluated = yield* Effect.forEach(Arr.range(1, 3), () =>
+				Effect.gen(function* () {
+					lag.ms = 0
+					const { evaluatedCount } = yield* alerts.runSchedulerTick()
+					assert.strictEqual(lag.ms, 2_000)
+					lag.ms = 0
+					yield* TestClock.adjust("1 minute")
+					return evaluatedCount
+				}),
+			)
+			assert.deepStrictEqual(evaluated, [1, 1, 1])
+		}).pipe(
+			Effect.provide(
+				layerFor(testDb, state, [], undefined, {
+					now: Effect.map(Clock.currentTimeMillis, (ms) => ms + lag.ms),
+				}),
+			),
+		)
+	})
+
 	it.effect("stops the critical tier's chain when the incident drops back to warning", () => {
 		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(30) }
@@ -478,6 +533,68 @@ describe("escalation chains", () => {
 			assert.strictEqual((yield* runRows(testDb, orgId))[0]?.status, "superseded")
 		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
 	})
+
+	it.effect.each([{ repeatCount: 0 }, { repeatCount: 3 }])(
+		"stops retrying a critical step once the incident drops back to warning (repeats $repeatCount)",
+		({ repeatCount }) => {
+			const testDb = freshDb()
+			const state = { tracesAggregateRows: errorRateRows(30) }
+			const requests: Array<string> = []
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const alerts = yield* alertServices
+				const chains = yield* EscalationChainsService
+				const orgId = asOrgId("org_esc_stale_step")
+				const userId = asUserId("user_esc_stale_step")
+				const team = yield* webhook(alerts, orgId, userId, "team")
+				const pager = yield* webhook(alerts, orgId, userId, "pager")
+				const chain = yield* chains.create(
+					orgId,
+					userId,
+					adminGrants,
+					new EscalationChainCreateRequest({
+						name: "Page chain",
+						steps: [
+							{ targets: [{ type: "destination", destinationId: pager.id }], waitMinutes: 10 },
+						],
+						repeatCount,
+					}),
+				)
+				yield* alerts.createRule(
+					orgId,
+					userId,
+					adminGrants,
+					ruleRequest([tier("critical", 20, [], chain.id), tier("warning", 5, [team.id], null)]),
+				)
+				yield* alerts.runSchedulerTick()
+				yield* tick(alerts)
+				state.tracesAggregateRows = errorRateRows(10)
+				const severity = Effect.promise(() =>
+					testDb.pglite.query<{ severity: string }>("select severity from alert_incidents"),
+				).pipe(Effect.map((result) => result.rows[0]?.severity))
+				yield* tick(alerts).pipe(
+					Effect.andThen(severity),
+					Effect.repeat({ until: (current) => current === "warning", times: 5 }),
+				)
+				assert.strictEqual(yield* severity, "warning")
+				const paged = Arr.filter(requests, (request) => request === "trigger pager").length
+				yield* ticks(alerts, 15)
+				assert.lengthOf(
+					Arr.filter(requests, (request) => request === "trigger pager"),
+					paged,
+				)
+				const steps = yield* Effect.promise(() =>
+					testDb.pglite.query<{ error_message: string }>(
+						"select error_message from alert_delivery_events where destination_id = $1 order by attempt_number desc limit 1",
+						[pager.id],
+					),
+				)
+				assert.include(steps.rows[0]?.error_message ?? "", "dropped to a lower severity")
+			}).pipe(
+				Effect.provide(layerFor(testDb, state, requests, (request) => request === "trigger pager")),
+			)
+		},
+	)
 
 	it.effect("holds a step that falls due under a silence, and sends it once the silence ends", () => {
 		const testDb = freshDb()

@@ -362,6 +362,7 @@ const statusPagesTick = Effect.gen(function* () {
 					statusPagesDue: result.due,
 					statusPagesWritten: result.written,
 					statusPagesUnchanged: result.unchanged,
+					statusPagesQueued: result.queued,
 					statusPageFailures: result.failed,
 					statusPagesCleaned: result.cleaned,
 					statusPageCleanupFailures: result.cleanupsFailed,

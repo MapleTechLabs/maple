@@ -22,6 +22,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
+	AlertEscalationRuns,
 	AlertIncidents,
 	AlertMemberNotifications,
 	ChatWorkspaces,
@@ -60,7 +61,7 @@ import {
 	truncate,
 } from "@maple/backend-notifications/alert-formatting"
 import { resolveSignalDisplay } from "@maple/backend-notifications/alert-signal-display"
-import { PUSH_CHANNEL } from "./alert-escalation-runs"
+import { isTierAbove, PUSH_CHANNEL } from "./alert-escalation-runs"
 import { decodeStoredAlertRuleMetadata, selectStoredAlertRules } from "./AlertRuleModel"
 import { makePersistenceError } from "@maple/backend-notifications/alert-persistence"
 import { AlertRuntime } from "@maple/backend-notifications/AlertRuntime"
@@ -331,20 +332,27 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 					)
 				})
 
-			/** Read after the claim, so an ack or resolve that landed during the drain still wins. */
+			/** Read after the claim, so an ack, resolve or lower severity that landed during the drain still wins. */
 			const incidentOf = (row: AlertMemberNotificationRow) =>
 				dbExecute((db) =>
 					db.run(
-						PG.from(AlertIncidents)
-							.select(
-								"status",
-								"ruleId",
-								"acknowledgedAt",
-								"firstTriggeredAt",
-								"severity",
-								"lastObservedValue",
-								"lastEvaluatedAt",
+						PG.from(AlertIncidents, "i")
+							.leftJoin(AlertEscalationRuns, "r", (i, r) =>
+								r.id.eq(row.runId).and(r.orgId.eq(i.orgId)),
 							)
+							.select(($) => ({
+								id: $.id,
+								orgId: $.orgId,
+								flowId: $.flowId,
+								status: $.status,
+								ruleId: $.ruleId,
+								acknowledgedAt: $.acknowledgedAt,
+								firstTriggeredAt: $.firstTriggeredAt,
+								severity: $.severity,
+								lastObservedValue: $.lastObservedValue,
+								lastEvaluatedAt: $.lastEvaluatedAt,
+								runSeverity: $.r.severity,
+							}))
 							.where(($) => [$.id.eq(row.incidentId), $.orgId.eq(row.orgId)])
 							.limit(1),
 					),
@@ -627,6 +635,17 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 							: acknowledged
 								? "Not sent: the incident was acknowledged before this page went out"
 								: "Not sent: the incident resolved before this page went out",
+					})
+					yield* annotateStatus("skipped")
+					return "skipped" as const
+				}
+				if (isTierAbove(incident.value.runSeverity, incident.value)) {
+					yield* settle(row, claimedAt, {
+						status: "skipped",
+						errorMessage:
+							row.attemptNumber > 0
+								? "Stopped retrying: the incident dropped to a lower severity"
+								: "Not sent: the incident dropped to a lower severity before this page went out",
 					})
 					yield* annotateStatus("skipped")
 					return "skipped" as const
