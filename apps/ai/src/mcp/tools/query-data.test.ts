@@ -5,6 +5,7 @@ import {
 	buildRawSpec,
 	engineAttributeFilters,
 	matchedNoRows,
+	misplacedFilter,
 	renderQueryData,
 	type ResolvedQuery,
 } from "./query-data"
@@ -148,6 +149,24 @@ it("buildRawSpec", () => {
 		})
 		expect(() => decode(logs)).not.toThrow()
 	}
+})
+
+it("names a filter the source does not read, instead of answering without it", () => {
+	const misplaced = (overrides: Partial<Params>) =>
+		Option.getOrUndefined(misplacedFilter(params(overrides)))
+	expect(misplaced({ source: "metrics", span_name: "GET /pay" })).toEqual({
+		name: "span_name",
+		sources: "traces",
+	})
+	expect(misplaced({ source: "product_events", environments: ["production"] })).toEqual({
+		name: "environments",
+		sources: "traces, logs, metrics",
+	})
+	expect(
+		misplaced({ source: "traces", span_name: "GET /pay", environments: ["production"] }),
+	).toBeUndefined()
+	// Spelled out but off is not a filter.
+	expect(misplaced({ source: "logs", root_spans_only: false, commit_shas: [] })).toBeUndefined()
 })
 
 it("product events", () => {
@@ -304,6 +323,15 @@ describe("renderQueryData", () => {
 		})
 		expect(traces).toContain("root_only=true")
 		expect(traces).toContain("attribute_filters=")
+	})
+
+	it("opens the failing traces of an error chart, and the logs of the top service", () => {
+		expect(chart({ metric: "error_rate", queryContext: { source: "traces" } })).toContain(
+			"has_error=true",
+		)
+		expect(chart({ queryContext: { source: "traces", errorsOnly: true } })).toContain("has_error=true")
+		expect(chart({ queryContext: { source: "traces" } })).not.toContain("has_error")
+		expect(chart({ groupBy: "service", queryContext: { source: "logs" } })).toContain('service="')
 	})
 
 	it("says when a breakdown stopped at its limit", () => {
