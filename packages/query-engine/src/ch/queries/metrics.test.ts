@@ -169,6 +169,11 @@ describe("metric rows decode buckets to DateTime.Utc", () => {
 			),
 		"rate timeseries": () =>
 			bucketOf(compile(metricsTimeseriesRateQuery({ metricName: "requests" }), baseParams), rateRow),
+		"rate timeseries from the span-metrics rollup": () =>
+			bucketOf(
+				compile(metricsTimeseriesRateQuery({ metricName: "calls", bucketSeconds: 3600 }), baseParams),
+				rateRow,
+			),
 		sparklines: () =>
 			bucketOf(compile(metricsSparklinesQuery({ metricType: "sum", metricNames: ["m"] }), baseParams), {
 				bucket: "2024-01-01 10:00:00",

@@ -1216,6 +1216,186 @@ export interface MetricsRateTimeseriesOpts {
 	seriesLimit?: number | undefined
 }
 
+// Must stay in sync with the WHERE clause of `span_metrics_calls_hourly_mv`.
+// `traces.span.metrics.calls` is what the collector emits in practice
+// (spanmetricsconnector output is namespaced by its pipeline); it was missing
+// from both sides, so the rollup held 0 rows and every read took the raw path.
+const SPAN_METRICS_CALLS_NAMES = new Set(["span.metrics.calls", "calls", "traces.span.metrics.calls"])
+
+// The value of a lone, plain `span.kind = X` filter, else undefined.
+function spanKindEqualsValue(filters: readonly AttributeFilter[] | undefined): string | undefined {
+	const [only, ...rest] = filters ?? []
+	if (only === undefined || rest.length > 0) return undefined
+	return only.key === "span.kind" &&
+		only.mode === "equals" &&
+		!only.negated &&
+		(only.or === undefined || only.or.length === 0)
+		? only.value
+		: undefined
+}
+
+function canUseSpanMetricsCallsHourly(opts: MetricsRateTimeseriesOpts): boolean {
+	return (
+		// Hour-grain rows cannot be cut to a sliding window.
+		!opts.wholeRange &&
+		// The hourly MV is keyed by a single MetricName; an `IN (...)` candidate set
+		// can't be served from it, so fall back to the raw path. The interactive UI
+		// (sub-hour buckets) never qualifies for this fast path anyway.
+		(opts.metricNames === undefined || opts.metricNames.length <= 1) &&
+		opts.metricName !== undefined &&
+		SPAN_METRICS_CALLS_NAMES.has(opts.metricName) &&
+		opts.bucketSeconds !== undefined &&
+		opts.bucketSeconds >= 3600 &&
+		Num.remainder(opts.bucketSeconds, 3600) === 0 &&
+		(opts.spaceAggregation === undefined || opts.spaceAggregation === "sum") &&
+		(opts.groupByAttributeKey === undefined || opts.groupByAttributeKey === "span.kind") &&
+		(opts.groupByAttributeKeys === undefined ||
+			(opts.groupByAttributeKeys.length <= 1 &&
+				(opts.groupByAttributeKeys[0] ?? "span.kind") === "span.kind")) &&
+		(opts.groupByResourceAttributeKeys === undefined || opts.groupByResourceAttributeKeys.length === 0) &&
+		// The hourly MV keeps only SpanKind of the datapoint labels.
+		(opts.attributeFilters === undefined ||
+			opts.attributeFilters.length === 0 ||
+			spanKindEqualsValue(opts.attributeFilters) !== undefined) &&
+		// The hourly MV folds ResourceAttributes into a fingerprint — it cannot
+		// serve resource-attribute filters or group-bys, and `deployment.environment`
+		// lives in that same map, so an environment filter also drops to the raw path.
+		opts.groupByResourceAttributeKey === undefined &&
+		(opts.resourceAttributeFilters === undefined || opts.resourceAttributeFilters.length === 0) &&
+		(opts.environments === undefined || opts.environments.length === 0)
+	)
+}
+
+function metricsTimeseriesRateFromSpanMetricsCallsHourly(
+	opts: MetricsRateTimeseriesOpts,
+): CHQuery<ColumnDefs, MetricsTimeseriesOutput> {
+	const bucket = CH.toStartOfInterval(
+		CH.toDateTime(utcSecondsParam("startTime")),
+		param.int("bucketSeconds"),
+	)
+	const previousBucket = CH.intervalSub(bucket, param.int("bucketSeconds"))
+	// Only hours that end by endTime: an hour's value is its last sample, which can lie past a
+	// mid-hour endTime. The read and the divisor below both stop here.
+	const rangeEnd = CH.toStartOfHour(CH.toDateTime(utcSecondsParam("endTime")))
+	// The same start bound for the CTE columns below, which decode as `DateTime.Utc`.
+	const bucketUtc = CH.toStartOfInterval(
+		CH.toDateTime(utcSecondsParam("startTime")),
+		param.int("bucketSeconds"),
+	)
+
+	const hourlyQuery = from(Datasources.spanMetricsCallsHourly)
+		.select(($) => ({
+			Hour: $.Hour,
+			ServiceName: $.ServiceName,
+			MetricName: $.MetricName,
+			SpanKind: $.SpanKind,
+			AttrFingerprint: $.AttrFingerprint,
+			ResourceFingerprint: $.ResourceFingerprint,
+			StartTimeUnix: $.StartTimeUnix,
+			// The merged state is a Float64 (`argMax, Float64`); the column type does not say so.
+			Value: CH.rawExpr("argMaxMerge(span_metrics_calls_hourly.LastValue)", T.float64),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.MetricName.eq(param.string("metricName")),
+			$.Hour.gte(previousBucket),
+			$.Hour.lt(rangeEnd),
+			CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
+			CH.when(spanKindEqualsValue(opts.attributeFilters), (v: string) => $.SpanKind.eq(v)),
+		])
+		.groupBy(
+			"Hour",
+			"ServiceName",
+			"MetricName",
+			"SpanKind",
+			"AttrFingerprint",
+			"ResourceFingerprint",
+			"StartTimeUnix",
+		)
+
+	// A subquery, not a CTE: a row-filtered warehouse token cannot resolve a CTE read
+	// from another CTE ("Unable to resolve resources in query").
+	const deltasQuery = fromQuery(hourlyQuery, "hourly_values").select(($) => {
+		const onePrecedingFrame = CH.windowSpec({
+			partitionBy: [
+				$.ServiceName,
+				$.MetricName,
+				$.SpanKind,
+				$.AttrFingerprint,
+				$.ResourceFingerprint,
+				$.StartTimeUnix,
+			],
+			orderBy: [[$.Hour, "asc"]],
+			frame: CH.rowsBetween(CH.preceding(1), CH.currentRow),
+		})
+
+		return {
+			Hour: $.Hour,
+			ServiceName: $.ServiceName,
+			SpanKind: $.SpanKind,
+			series: CH.cityHash64($.ServiceName, $.SpanKind, $.AttrFingerprint, $.ResourceFingerprint),
+			delta: $.Value.sub(CH.over(CH.lagInFrame($.Value, 1, $.Value), onePrecedingFrame)),
+		}
+	})
+	// No Hour filter here: WHERE runs before the window, and the previous bucket's
+	// rows must reach `lagInFrame`. The outer query drops them.
+
+	const deltas = table("with_deltas", {
+		external: true,
+		columns: {
+			Hour: T.dateTime,
+			ServiceName: T.string,
+			SpanKind: T.string,
+			series: T.uint64,
+			delta: T.float64,
+		},
+	})
+
+	const q = from(deltas)
+		// Passed as a query, not compiled SQL: `compile` then derives the CTE's scope
+		// (which confines the outer query) instead of taking a caller's word for it.
+		.withCTE("with_deltas", deltasQuery)
+		.select(($) => {
+			const parts: CH.Expr<string>[] = []
+			for (const dim of opts.groupBy ?? []) {
+				if (dim === "service") parts.push($.ServiceName)
+				else if (dim === "attribute") parts.push($.SpanKind)
+			}
+			const groupName =
+				parts.length === 0
+					? CH.lit("")
+					: parts.length === 1 && parts[0] !== undefined
+						? parts[0]
+						: CH.arrayStringConcat(
+								CH.arrayFilter("x -> x != ''", CH.arrayOf(...parts)),
+								" \u00b7 ",
+							)
+			const increase = CH.sumIf($.delta, $.delta.gte(0))
+			const bucketStart = CH.toStartOfInterval($.Hour, param.int("bucketSeconds"))
+			// Whole hours are read from the bucket start up to the last whole hour before
+			// endTime, so the last bucket covers only that: divide by it, not the full width.
+			const coveredSeconds = CH.least_(
+				CH.toUnixTimestamp(bucketStart).add(param.int("bucketSeconds")),
+				CH.toUnixTimestamp(rangeEnd),
+			).sub(CH.toUnixTimestamp(bucketStart))
+			return {
+				bucket: bucketStart,
+				groupName,
+				value:
+					(opts.metric ?? "rate") === "rate"
+						? finiteOrZero(increase.div(CH.min_(coveredSeconds)))
+						: increase,
+				dataPointCount: CH.count(),
+				seriesCount: CH.uniqExact($.series),
+			}
+		})
+		.where(($) => [$.Hour.gte(bucketUtc), $.Hour.lt(rangeEnd)])
+
+	const inner = q.groupBy("bucket", "groupName").orderBy(["bucket", "asc"])
+
+	return finalizeTimeseries(inner, metricsTimeseriesColumns, "value", opts)
+}
+
 /**
  * Per-sample increment of one counter series, given the previous sample of the
  * same series (`lagInFrame` defaults to the current row, so a series' first
@@ -1245,6 +1425,8 @@ export function metricDeltaExpr(args: {
 export function metricsTimeseriesRateQuery(
 	opts: MetricsRateTimeseriesOpts,
 ): CHQuery<ColumnDefs, MetricsTimeseriesOutput> {
+	if (canUseSpanMetricsCallsHourly(opts)) return metricsTimeseriesRateFromSpanMetricsCallsHourly(opts)
+
 	// Prometheus-style counters often land as gauges (or as sums flagged
 	// non-monotonic), so the source table follows `metricType` and IsMonotonic
 	// is not a filter: the reset-aware delta below is what makes it a counter.
