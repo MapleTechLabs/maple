@@ -88,6 +88,7 @@ const build = (
 ) =>
 	buildIncidentTimeline({
 		incident,
+		rule: null,
 		deliveries,
 		activity,
 		investigation: null,

@@ -4,7 +4,12 @@ import { breachSideFor } from "@maple/alerting-core/tiers"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { comparatorLabels, formatSignalValue, signalLabels } from "@maple/web-data/alerts/form-utils"
+import {
+	comparatorLabels,
+	formatSignalValue,
+	ruleDisplaySignal,
+	signalLabels,
+} from "@maple/web-data/alerts/form-utils"
 import { Badge } from "@maple/views/kit/Display"
 import { KeyValue, KeyValueList } from "@maple/views/kit/KeyValue"
 import { Panel, PanelBody, PanelHeader } from "@maple/views/kit/Panel"
@@ -20,7 +25,7 @@ import { AlertStatusBadge } from "../../../kit/AlertMarks"
 
 /** One tier's condition, e.g. "> 2.00% (recovers < 1.50%)". */
 const tierCondition = (rule: AlertRuleDocument, tier: AlertRuleDocument["thresholds"][number]): string => {
-	const value = (n: number) => formatSignalValue(rule.signalType, n)
+	const value = (n: number) => formatSignalValue(ruleDisplaySignal(rule), n)
 	const bound = tier.upper === null ? value(tier.value) : `${value(tier.value)} – ${value(tier.upper)}`
 	const healthy = breachSideFor(rule.comparator) === "above" ? "<" : ">"
 	const recovery = tier.recoveryValue === null ? "" : ` (recovers ${healthy} ${value(tier.recoveryValue)})`

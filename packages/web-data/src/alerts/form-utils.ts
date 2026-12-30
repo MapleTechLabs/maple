@@ -245,6 +245,25 @@ export function displaySignalType(subject: ThresholdSubject): AlertSignalType {
 	return "builder_query"
 }
 
+/** `displaySignalType` for a saved rule, whose draft may be null or unfinished. */
+export const ruleDisplaySignal = (
+	rule: Pick<AlertRuleDocument, "signalType" | "queryBuilderDraft">,
+): AlertSignalType =>
+	displaySignalType({
+		signalType: rule.signalType,
+		queryBuilderDraft: {
+			dataSource: rule.queryBuilderDraft?.dataSource ?? "",
+			aggregation: rule.queryBuilderDraft?.aggregation ?? "",
+		},
+	})
+
+/** The signal an incident's values read as: only its rule knows what a builder query aggregates. */
+export const incidentDisplaySignal = (
+	incident: Pick<AlertIncidentDocument, "signalType">,
+	rule: Pick<AlertRuleDocument, "signalType" | "queryBuilderDraft"> | null,
+): AlertSignalType =>
+	rule !== null && rule.signalType === incident.signalType ? ruleDisplaySignal(rule) : incident.signalType
+
 /** The suffix the threshold input shows: `%` for error rates, `ms` for latencies. */
 export function thresholdUnitLabel(subject: ThresholdSubject): string | null {
 	const display = displaySignalType(subject)

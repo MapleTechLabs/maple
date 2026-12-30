@@ -132,6 +132,7 @@ const Body = (
 		timeZone,
 		entries: buildIncidentTimeline({
 			incident,
+			rule,
 			deliveries: successOr(q.deliveries, []),
 			activity: successOr(q.activity, []),
 			investigation: successOr(q.investigation, null),

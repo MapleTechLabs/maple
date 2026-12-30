@@ -8,7 +8,7 @@ import { pluralize } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { formatSignalValue } from "@maple/web-data/alerts/form-utils"
+import { formatSignalValue, ruleDisplaySignal } from "@maple/web-data/alerts/form-utils"
 import { conditionPhrase, incidentGroup, signalTitle } from "@maple/web-data/alerts/incident-timeline"
 import type { AlertRuleStateRow } from "@maple/web-data/collections/alerts"
 import type { LoadFailure } from "@maple/views/data/load-failure"
@@ -88,7 +88,7 @@ const GroupsSection = <M>(
 									breached ? "text-severity-error" : "text-muted-foreground",
 								),
 							)
-							.children(formatSignalValue(rule.signalType, row.last_value)),
+							.children(formatSignalValue(ruleDisplaySignal(rule), row.last_value)),
 					)
 			}),
 		),
@@ -228,7 +228,7 @@ const RuleSection = <M>(
 		(part) => part != null,
 	)
 	const breaches = rule.consecutiveBreachesRequired
-	const summary = `${signalTitle(rule.signalType)} ${conditionPhrase(rule)} over ${rule.windowMinutes}m, ${breaches} ${breaches === 1 ? "check" : "checks in a row"} to open${scope.length > 0 ? `, ${Arr.join(scope, ", ")}` : ""}.`
+	const summary = `${signalTitle(rule.signalType)} ${conditionPhrase({ ...rule, signalType: ruleDisplaySignal(rule) })} over ${rule.windowMinutes}m, ${breaches} ${breaches === 1 ? "check" : "checks in a row"} to open${scope.length > 0 ? `, ${Arr.join(scope, ", ")}` : ""}.`
 	// A monitor's or SLO's rule is edited through its owner, so it keeps only the history.
 	const isSmartAlert = rule.signalType === "smart_alert"
 	const isManaged = isManagedSignalType(rule.signalType)

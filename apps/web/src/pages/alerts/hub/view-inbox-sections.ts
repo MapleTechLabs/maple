@@ -5,9 +5,9 @@ import { countLabel } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { cn } from "@maple/ui/lib/utils"
 import {
-	displaySignalType,
 	formatResolutionDuration,
 	formatSignalValue,
+	ruleDisplaySignal,
 } from "@maple/web-data/alerts/form-utils"
 import { type RuleHeadroom } from "@maple/web-data/alerts/headroom"
 import {
@@ -218,21 +218,8 @@ export const blindSpotRow = <M>(h: Html.H<M>, spot: BlindSpot) => {
 		)
 }
 
-export const ruleValue = (rule: AlertRuleDocument, value: number): string => {
-	const draft = rule.queryBuilderDraft
-	return formatSignalValue(
-		displaySignalType({
-			signalType: rule.signalType,
-			...(draft != null && {
-				queryBuilderDraft: {
-					dataSource: draft.dataSource ?? "",
-					aggregation: draft.aggregation ?? "",
-				},
-			}),
-		}),
-		value,
-	)
-}
+export const ruleValue = (rule: AlertRuleDocument, value: number): string =>
+	formatSignalValue(ruleDisplaySignal(rule), value)
 
 export const headroomList = <M>(
 	h: Html.H<M>,

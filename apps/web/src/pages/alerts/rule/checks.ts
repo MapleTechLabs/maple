@@ -5,7 +5,7 @@ import { countLabel, EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { cn } from "@maple/ui/lib/utils"
-import { formatSignalValue } from "@maple/web-data/alerts/form-utils"
+import { formatSignalValue, ruleDisplaySignal } from "@maple/web-data/alerts/form-utils"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { DocsLink } from "@maple/views/kit/DocsLink"
@@ -50,7 +50,7 @@ const CheckDelta = (
 	if (!Number.isFinite(delta) || delta === 0) return null
 	return Badge(h, { variant: isBreached ? "crit" : "muted", size: "xs", mono: true }).children(
 		delta > 0 ? "+" : "−",
-		formatSignalValue(rule.signalType, Math.abs(delta)),
+		formatSignalValue(ruleDisplaySignal(rule), Math.abs(delta)),
 	)
 }
 
@@ -74,11 +74,11 @@ const ValueCell = (h: H, rule: AlertRuleDocument, check: AlertCheckDocument) =>
 						weight: "medium",
 						numeric: true,
 						tone: check.status === "breached" ? "error" : undefined,
-					}).children(formatSignalValue(rule.signalType, check.observedValue)),
+					}).children(formatSignalValue(ruleDisplaySignal(rule), check.observedValue)),
 					Typography(h, { size: "xs", tone: "subtle", numeric: true }).children(
 						"/",
 						" ",
-						formatSignalValue(rule.signalType, check.threshold),
+						formatSignalValue(ruleDisplaySignal(rule), check.threshold),
 					),
 					CheckDelta(h, rule, check.observedValue, check.threshold, check.status === "breached"),
 				)

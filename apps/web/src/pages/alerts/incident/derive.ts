@@ -17,7 +17,12 @@ import type {
 import { isSloBudgetIncident } from "@maple/domain/slo"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { formatSignalValue, ruleToFormState, signalLabels } from "@maple/web-data/alerts/form-utils"
+import {
+	formatSignalValue,
+	incidentDisplaySignal,
+	ruleToFormState,
+	signalLabels,
+} from "@maple/web-data/alerts/form-utils"
 import { budgetUsedLabel, incidentGroup } from "@maple/web-data/alerts/incident-timeline"
 import {
 	type AlertIncidentRow,
@@ -216,14 +221,23 @@ const budgetFacts = (incident: AlertIncidentDocument) => [
 	{ label: "Observed", value: budgetUsedLabel(incident.lastObservedValue) },
 ]
 
-const thresholdFacts = (incident: AlertIncidentDocument) => [
+const thresholdFacts = (incident: AlertIncidentDocument, rule: AlertRuleDocument | null) => [
 	{ label: "Signal", value: signalLabels[incident.signalType] },
-	{ label: "Observed", value: formatSignalValue(incident.signalType, incident.lastObservedValue) },
-	{ label: "Threshold", value: formatSignalValue(incident.signalType, incident.threshold) },
+	{
+		label: "Observed",
+		value: formatSignalValue(incidentDisplaySignal(incident, rule), incident.lastObservedValue),
+	},
+	{
+		label: "Threshold",
+		value: formatSignalValue(incidentDisplaySignal(incident, rule), incident.threshold),
+	},
 ]
 
 /** The investigation to start for the incident, with its facts. */
-export const investigationPayload = (incident: AlertIncidentDocument): V2InvestigationCreateParams => ({
+export const investigationPayload = (
+	incident: AlertIncidentDocument,
+	rule: AlertRuleDocument | null,
+): V2InvestigationCreateParams => ({
 	subject:
 		incident.errorIssueId != null
 			? {
@@ -243,7 +257,7 @@ export const investigationPayload = (incident: AlertIncidentDocument): V2Investi
 				? []
 				: isSloBudgetIncident(incident)
 					? budgetFacts(incident)
-					: thresholdFacts(incident),
+					: thresholdFacts(incident, rule),
 		references: incident.errorIssueId
 			? [{ label: "Issue", url: `/errors/issues/${incident.errorIssueId}` }]
 			: [],

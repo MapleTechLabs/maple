@@ -3,7 +3,7 @@ import type { AlertRuleDocument } from "@maple/domain/http"
 import { Cause, Option, Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { SIGNAL_SOURCE_LABEL } from "@maple/web-data/alerts/chart-series"
-import { ruleToFormState, signalLabels } from "@maple/web-data/alerts/form-utils"
+import { ruleDisplaySignal, ruleToFormState, signalLabels } from "@maple/web-data/alerts/form-utils"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -105,7 +105,7 @@ const SignalSection = (h: ViewH, model: RuleModel, state: PageState, rule: Alert
 			thresholdUpper: rule.thresholdUpper,
 			criticalThreshold: rule.thresholds[1]?.value ?? null,
 			comparator: rule.comparator,
-			signalType: rule.signalType,
+			signalType: ruleDisplaySignal(rule),
 			window: timelineRangeOf(state.window),
 			source: model.signalSource,
 			railCoverage,

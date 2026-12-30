@@ -3,7 +3,7 @@ import { GridListRow } from "../../../kit/GridListRow"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import type { AlertDestinationDocument, AlertRuleDocument } from "@maple/domain/http"
 import { cn } from "@maple/ui/lib/utils"
-import { formatSignalValue } from "@maple/web-data/alerts/form-utils"
+import { formatSignalValue, ruleDisplaySignal } from "@maple/web-data/alerts/form-utils"
 import {
 	type RibbonCell,
 	headroomTone,
@@ -158,7 +158,7 @@ export const headroomMeter = (
 			numeric: true,
 			size: "2xs",
 			tone: meter.breached ? "error" : "muted",
-		}).children(formatSignalValue(rule.signalType, value), " · ", label),
+		}).children(formatSignalValue(ruleDisplaySignal(rule), value), " · ", label),
 	)
 }
 

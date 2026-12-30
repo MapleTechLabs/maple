@@ -3,6 +3,7 @@ import { DateTime, Schema, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 
 import { formatSignalValue } from "./form-utils"
+import { createQueryDraft } from "@maple/query-client/query-builder"
 import { blindSpots, fireLanes, incidentTitle, incidentValues, ruleHeadroom } from "./overview-derive"
 import { parseEpochMs } from "../lib/parse-epoch-ms"
 
@@ -111,6 +112,17 @@ it("labels AI alerts by severity regardless of notification delivery", () => {
 	expect(incidentValues({ ...incident, severity: "warning" }).now).toBe("Warning")
 	expect(incidentValues({ ...incident, status: "resolved" }).now).toBe("Resolved")
 	expect(formatSignalValue("smart_alert", 2)).toBe("Critical")
+})
+
+it("reads a builder query's values in the unit its rule measures", () => {
+	const rule = makeRule({
+		signalType: "builder_query",
+		queryBuilderDraft: { ...createQueryDraft(0), dataSource: "traces", aggregation: "error_rate" },
+	})
+	const incident = makeIncident({ signalType: "builder_query" })
+	expect(incidentValues(incident, rule)).toEqual({ now: "8.0%", threshold: "5.0%" })
+	// A deleted rule leaves nothing to say what the query measured.
+	expect(incidentValues(incident, null)).toEqual({ now: "0.08", threshold: "0.05" })
 })
 
 it("says a monitor is back up only when a check saw it", () => {
