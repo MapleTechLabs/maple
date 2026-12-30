@@ -126,7 +126,7 @@ export type AlertRule = Resource<
 		ruleId: string
 		name: string
 		enabled: boolean
-		/** Observed declared fields and ownership tags, used by Alchemy sync. */
+		/** Observed declared fields and ownership tags, used by `alchemy drift`. */
 		configuration?: Record<string, unknown>
 	},
 	never,

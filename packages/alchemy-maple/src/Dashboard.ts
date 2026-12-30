@@ -29,7 +29,7 @@ export type Dashboard = Resource<
 		/** The `dash_…` public ID. */
 		dashboardId: string
 		name: string
-		/** Observed declared fields, used by Alchemy sync to detect drift. */
+		/** Observed declared fields, used by `alchemy drift` to detect drift. */
 		configuration?: Record<string, unknown>
 	},
 	never,
