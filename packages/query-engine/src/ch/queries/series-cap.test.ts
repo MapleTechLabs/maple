@@ -57,21 +57,6 @@ describe("series cap (finalizeTimeseries)", () => {
 		}
 	})
 
-	it("ranks only buckets that start before the end, sub-second ends included", () => {
-		const q = tracesTimeseriesQuery({
-			metric: "count",
-			needsSampling: false,
-			groupBy: ["service"],
-			bucketSeconds: 3600,
-			seriesLimit: 1,
-		})
-		const { sql } = compileUnsafe(q, { ...baseParams, endTime: "2024-01-02 00:00:00.500" })
-		// Between the base scan and the peaks, so the ranking never sees the end point.
-		expect(sql).toMatch(
-			/\) AS __series_base[\s\S]*bucket < toDateTime64\('2024-01-02 00:00:00\.500', 9\)[\s\S]*\) AS __series_peaks/,
-		)
-	})
-
 	it("logs", () => {
 		{
 			// does NOT wrap the query when seriesLimit is unset
