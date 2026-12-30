@@ -88,6 +88,7 @@ const makeHarness = Effect.fnUntraced(function* (rowCount: number) {
 		Layer.provide(
 			Layer.succeed(OrgIngestKeysService, {
 				getOrCreate: die,
+				getCurrent: die,
 				getOrCreateMany: (orgIds) =>
 					Ref.update(keyBatches, (count) => count + 1).pipe(
 						Effect.as(

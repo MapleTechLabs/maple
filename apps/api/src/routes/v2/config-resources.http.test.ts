@@ -261,6 +261,15 @@ const makeHarness = (options?: {
 				return yield* service.create(otherOrg, USER, { name: "config-test-other-org" })
 			}),
 		)
+	/** Rolls both ingest keys in a service instance the handler does not share, like another isolate. */
+	const rollIngestKeysElsewhere = () =>
+		runtime.runPromise(
+			Effect.gen(function* () {
+				const service = yield* OrgIngestKeysService
+				yield* service.rerollPublic(ORG, USER)
+				return yield* service.rerollPrivate(ORG, USER)
+			}),
+		)
 	/** A key whose pinned roles make it a plain member rather than `root`. */
 	const bootstrapMemberKey = () =>
 		runtime.runPromise(
@@ -303,6 +312,7 @@ const makeHarness = (options?: {
 
 	return {
 		request,
+		rollIngestKeysElsewhere,
 		auditEntries: () => Effect.runPromise(audit.list(ORG, { limit: 100, offset: 0 })),
 		targets: () =>
 			runtime.runPromise(
@@ -689,6 +699,23 @@ describe("v2 ingest_keys over HTTP", () => {
 		expect(readEntry._tag === "Some" && readEntry.value.actorLabel).toBe("config-test")
 		expect(JSON.stringify(auditEntries)).not.toContain(initial.body.private_key)
 		expect(JSON.stringify(auditEntries)).not.toContain(rolledPrivate.body.private_key)
+		await harness.dispose()
+	})
+
+	it("answers with a key another isolate rolled", async () => {
+		const harness = makeHarness()
+		const key = await harness.bootstrapKey()
+		const read = (path: string) => harness.request("GET", path, { token: key.secret })
+		await read("/v2/ingest_keys")
+
+		const first = await harness.rollIngestKeysElsewhere()
+		expect((await read("/v2/ingest_keys/public")).body.public_key).toBe(first.publicKey)
+
+		const second = await harness.rollIngestKeysElsewhere()
+		expect((await read("/v2/ingest_keys")).body).toMatchObject({
+			public_key: second.publicKey,
+			private_key: second.privateKey,
+		})
 		await harness.dispose()
 	})
 
