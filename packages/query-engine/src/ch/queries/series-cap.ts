@@ -14,9 +14,8 @@
 import * as CH from "@maple-dev/effect-orm/expr"
 import { fromQuery, type CHQuery } from "@maple-dev/effect-orm/clickhouse"
 import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
-import { dateTime, param, uint64 } from "@maple-dev/effect-orm/clickhouse"
-import { Array as Arr, Record as Rec, type DateTime } from "effect"
-import { asDateTime64 } from "../tables"
+import { uint64 } from "@maple-dev/effect-orm/clickhouse"
+import { Array as Arr, Record as Rec } from "effect"
 
 function hasRealGroupBy(groupBy: readonly string[] | undefined): boolean {
 	return !!groupBy && Arr.some(groupBy, (key) => key !== "none")
@@ -31,8 +30,7 @@ export interface FinalizeTimeseriesParams {
 
 /**
  * Formats the inner timeseries query as JSON, capping it to the top-N series
- * when `seriesLimit` is set on a group-by query. A capped chart is half-open: a
- * bucket that starts at `endTime` is dropped before ranking, so it cannot win the cap.
+ * when `seriesLimit` is set on a group-by query.
  *
  * @param inner          the inner timeseries query, WITHOUT a trailing `.format()`
  * @param outputColumns  synthetic column defs matching the inner query's output
@@ -67,17 +65,13 @@ export function finalizeTimeseries<Output extends Record<string, unknown>>(
 	// Read back by name through `outputColumns`, so the inner query's own output
 	// type is not needed past this point.
 	const base: CHQuery<ColumnDefs, Record<string, unknown>, Record<string, ColumnDefs>> = inner.orderBy()
-	const peaks = fromQuery(base, "__series_base")
-		.select(() => ({
-			...passthrough,
-			__series_peak: CH.over(
-				CH.max_(CH.dynamicColumn<number>(rankColumn, outputColumns[rankColumn])),
-				CH.windowSpec({ partitionBy: [groupName] }),
-			),
-		}))
-		.where(() => [
-			CH.dynamicColumn<DateTime.Utc>("bucket", dateTime).lt(asDateTime64(param.dateTime("endTime"))),
-		])
+	const peaks = fromQuery(base, "__series_base").select(() => ({
+		...passthrough,
+		__series_peak: CH.over(
+			CH.max_(CH.dynamicColumn<number>(rankColumn, outputColumns[rankColumn])),
+			CH.windowSpec({ partitionBy: [groupName] }),
+		),
+	}))
 	const ranked = fromQuery(peaks, "__series_peaks").select(() => ({
 		...passthrough,
 		// All buckets of one group have the same rank. The group-name tie break
