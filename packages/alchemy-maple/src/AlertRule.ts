@@ -4,6 +4,7 @@ import { deepEqual, isResolved } from "alchemy/Diff"
 import { Unowned } from "alchemy/AdoptPolicy"
 import * as Provider from "alchemy/Provider"
 import { Resource } from "alchemy/Resource"
+import { clearDropped } from "./lifecycle"
 import { listAll, MapleApi } from "./MapleApi"
 import { MapleErrorTags } from "./errors"
 import type { Providers } from "./Providers"
@@ -32,18 +33,19 @@ export type AlertComparator = "gt" | "gte" | "lt" | "lte" | "eq" | "neq" | "betw
 interface RuleBaseProps {
 	/** Rule name — unique per organization. */
 	name: string
-	severity: "warning" | "critical"
-	/** Error rates are 0–1 ratios. */
-	threshold: number
 	window_minutes: number
-	/** `dest_…` IDs — pass `destination.destinationId` outputs from `Maple.AlertDestination`. */
-	destination_ids: string[]
+	/** Only evaluate these `deployment.environment` values. */
+	environments?: string[]
+	/** How often the rule runs: 1, 5, 10, 15, 30 or 60. Unset uses Maple's default schedule. */
+	evaluation_interval_minutes?: number | null
 	notes?: string | null
 	enabled?: boolean
 	/** Up to 19 user tags; `alchemy:` tags are reserved for stack ownership. */
 	tags?: string[]
 	minimum_sample_count?: number
 	consecutive_breaches_required?: number
+	/** Fire on `consecutive_breaches_required` breaches out of this many evaluations instead of in a row. */
+	breaches_out_of?: number | null
 	consecutive_healthy_required?: number
 	renotify_interval_minutes?: number
 	apdex_threshold_ms?: number | null
@@ -52,16 +54,36 @@ interface RuleBaseProps {
 	notification_template?: Record<string, unknown> | null
 }
 
-/**
- * The comparison: `between` and `not_between` need `threshold_upper`, which no
- * other comparator takes.
- */
-type Comparison =
+/** One severity of a rule that has its own threshold per severity. */
+export interface AlertThreshold {
+	severity: "warning" | "critical"
+	value: number
+	/** Upper bound, for `between` and `not_between`. */
+	upper?: number | null
+	/** The value to cross back over before this severity clears. */
+	recovery_value?: number | null
+	destination_ids: string[]
+	/** The `esc_…` chain an incident starts, from `Maple.EscalationChain`. */
+	escalation_chain_id?: string | null
+}
+
+/** One severity: `between` and `not_between` need `threshold_upper`, which no other comparator takes. */
+type SingleThreshold = {
+	severity: "warning" | "critical"
+	/** Error rates are 0–1 ratios. */
+	threshold: number
+	/** `dest_…` IDs — pass `destination.destinationId` outputs from `Maple.AlertDestination`. */
+	destination_ids: string[]
+} & (
 	| { comparator: "between" | "not_between"; threshold_upper: number }
 	| {
 			comparator: Exclude<AlertComparator, "between" | "not_between">
 			threshold_upper?: null
 	  }
+)
+
+/** The comparison: one severity, or `thresholds` with one entry per severity. */
+type Comparison = SingleThreshold | { comparator: AlertComparator; thresholds: AlertThreshold[] }
 
 /**
  * Which services a signal other than `builder_query` and `raw_query` reads:
@@ -114,7 +136,8 @@ type Measure =
  * `POST /v2/alerts/rules`. Discriminated so that a combination the API
  * rejects fails to type-check instead of failing the deploy: by `signal_type`
  * for the query fields, by scope for `service_names`, `group_by` and
- * `exclude_service_names`, and by `comparator` for `threshold_upper`.
+ * `exclude_service_names`, by `comparator` for `threshold_upper`, and by
+ * `thresholds` against the single-severity fields.
  */
 export type AlertRuleProps = ExclusiveVariant<RuleBaseProps & Comparison & Measure>
 
@@ -183,6 +206,39 @@ const desiredBody = (props: AlertRuleProps): Record<string, unknown> => ({
 	...scopeDefaults,
 	// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.toEntries would need a cast
 	...Rec.fromEntries(Arr.filter(Object.entries(props), ([, value]) => value !== undefined)),
+	// PATCH keeps the chain of a severity that leaves it out.
+	...Option.match(Option.fromUndefinedOr(props.thresholds), {
+		onNone: () => undefined,
+		onSome: (thresholds) => ({
+			thresholds: Arr.map(thresholds, (tier) => ({
+				...tier,
+				escalation_chain_id: tier.escalation_chain_id ?? null,
+			})),
+		}),
+	}),
+})
+
+/** What a PATCH needs on top of the body for props declared before and dropped since. */
+const droppedBody = (olds: AlertRuleProps | undefined, news: AlertRuleProps): Record<string, unknown> => ({
+	...clearDropped(olds, news, {
+		environments: [],
+		evaluation_interval_minutes: null,
+		breaches_out_of: null,
+	}),
+	// PATCH refuses the single-severity fields on a rule with two severities.
+	...(olds?.thresholds !== undefined && news.thresholds === undefined
+		? {
+				thresholds: [
+					{
+						severity: news.severity,
+						value: news.threshold,
+						upper: news.threshold_upper ?? null,
+						destination_ids: news.destination_ids,
+						escalation_chain_id: null,
+					},
+				],
+			}
+		: undefined),
 })
 
 /** Wire drift compare: declared fields vs the observed wire rule. */
@@ -232,7 +288,7 @@ export const AlertRuleProvider = () =>
 					}
 					return undefined
 				}),
-				reconcile: Effect.fn(function* ({ news, output, fqn }) {
+				reconcile: Effect.fn(function* ({ news, olds, output, fqn }) {
 					const owners = yield* ruleOwnerTags(fqn)
 					let observedRaw: unknown
 					if (output?.ruleId) {
@@ -254,6 +310,7 @@ export const AlertRuleProvider = () =>
 						if (!(yield* canAdoptRule(fqn))) return yield* ownershipError(fqn, current.name)
 					}
 					const body = {
+						...(current === undefined ? undefined : droppedBody(olds, news)),
 						...desiredBody(news),
 						tags: yield* ruleTags(news.tags, current?.tags ?? [], owners[0]),
 					}

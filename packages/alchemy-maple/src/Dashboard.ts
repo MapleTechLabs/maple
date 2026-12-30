@@ -15,7 +15,7 @@ import type { Providers } from "./Providers"
  */
 export interface DashboardProps extends DashboardData {
 	/**
-	 * Adopt this existing `dash_…` public ID instead of creating a dashboard.
+	 * Adopt this existing dashboard (`dash_…` or its UUID) instead of creating a dashboard.
 	 * It must exist, and cannot be changed after this resource is deployed.
 	 * Omit it to let Alchemy create and remember a new dashboard.
 	 */
@@ -145,18 +145,6 @@ export const DashboardProvider = () =>
 					return undefined
 				}),
 				reconcile: Effect.fn(function* ({ news, output }) {
-					if (
-						news.dashboardId !== undefined &&
-						output !== undefined &&
-						news.dashboardId !== output.dashboardId
-					) {
-						return yield* new MapleDashboardIdentityError({
-							message:
-								"A managed dashboard's ID cannot be changed; declare a separate resource.",
-							dashboardId: output.dashboardId,
-							requestedId: news.dashboardId,
-						})
-					}
 					let observed: typeof WireDashboard.Type | undefined
 					const dashboardId = news.dashboardId ?? output?.dashboardId
 					if (dashboardId !== undefined) {
@@ -168,6 +156,19 @@ export const DashboardProvider = () =>
 								),
 							)
 						if (fetched !== undefined) observed = yield* decodeWireDashboard(fetched)
+					}
+					// Compared by the ID the API answers with, since it also accepts raw UUIDs.
+					if (
+						observed !== undefined &&
+						output !== undefined &&
+						observed.id !== output.dashboardId
+					) {
+						return yield* new MapleDashboardIdentityError({
+							message:
+								"A managed dashboard's ID cannot be changed; declare a separate resource.",
+							dashboardId: output.dashboardId,
+							requestedId: observed.id,
+						})
 					}
 
 					if (observed === undefined) {
@@ -186,8 +187,9 @@ export const DashboardProvider = () =>
 						.pipe(Effect.catchTag(MapleErrorTags.dashboardNotFound, () => Effect.void))
 				}),
 				read: Effect.fn(function* ({ output, olds }) {
-					const dashboardId = olds.dashboardId ?? output?.dashboardId
-					if (dashboardId === undefined) return undefined
+					// Without an output nothing is owned yet: a failed adoption must not make a destroy delete the object.
+					if (output === undefined) return undefined
+					const dashboardId = olds.dashboardId ?? output.dashboardId
 					const fetched = yield* api
 						.get(`/v2/dashboards/${encodeURIComponent(dashboardId)}`)
 						.pipe(

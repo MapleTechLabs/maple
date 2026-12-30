@@ -57,6 +57,16 @@ export const accepts = Effect.gen(function* () {
 		threshold: 200,
 		threshold_upper: 800,
 	})
+	// A threshold per severity instead of one, with an escalation chain.
+	yield* AlertRule("tiers", {
+		name: "r",
+		window_minutes: 30,
+		signal_type: "error_rate",
+		comparator: "gt",
+		thresholds: [
+			{ severity: "critical", value: 0.05, destination_ids: [], escalation_chain_id: "esc_1" },
+		],
+	})
 	yield* AlertRule("raw", { ...raw, raw_query_reducer: "max" })
 	yield* AlertRule("builder", { ...builder, group_by: ["service.name"] })
 	yield* AlertRule("builder-no-data", { ...builder, alert_on_no_data: true })
@@ -99,4 +109,6 @@ export const rejects = Effect.gen(function* () {
 	yield* AlertRule("k", { ...errorRate, comparator: "between" })
 	// @ts-expect-error threshold_upper belongs to between and not_between
 	yield* AlertRule("l", { ...errorRate, threshold_upper: 1 })
+	// @ts-expect-error thresholds replace the single severity
+	yield* AlertRule("m", { ...errorRate, thresholds: [] })
 })

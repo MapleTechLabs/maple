@@ -11,13 +11,34 @@ import { ApiKey, ApiKeyProvider } from "../src/ApiKey"
 import { Dashboard, DashboardProvider } from "../src/Dashboard"
 import { AlertRule, AlertRuleProvider, type AlertRuleProps } from "../src/AlertRule"
 import { AlertDestination, AlertDestinationProvider } from "../src/AlertDestination"
+import { AttributeMapping, AttributeMappingProvider } from "../src/AttributeMapping"
+import { EscalationChain, EscalationChainProvider } from "../src/EscalationChain"
+import { IngestRule, IngestRuleProvider } from "../src/IngestRule"
+import { MaintenanceWindow, MaintenanceWindowProvider } from "../src/MaintenanceWindow"
+import { OnCallSchedule, OnCallScheduleProvider } from "../src/OnCallSchedule"
+import { ScrapeTarget, ScrapeTargetProvider } from "../src/ScrapeTarget"
+import { Slo, SloProvider } from "../src/Slo"
+import { Source, SourceProvider } from "../src/Source"
+import { UptimeMonitor, UptimeMonitorProvider } from "../src/UptimeMonitor"
 import { Providers } from "../src/Providers"
 import { MapleApi, type MapleApiContract } from "../src/MapleApi"
-import { makeMapleApiResponseError, MapleErrorTags } from "../src/errors"
+import { makeMapleApiResponseError, MapleErrorTags, type MapleHttpErrorTag } from "../src/errors"
 import { V2AlertRuleCreateParams } from "@maple/domain/http/v2"
 
 type Document = Record<string, unknown> & { id: string; name: string }
 const decodeBody = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))
+
+const otherNotFound = new Map<string, MapleHttpErrorTag>([
+	["/v2/alerts/escalation_chains", MapleErrorTags.escalationChainNotFound],
+	["/v2/alerts/maintenance_windows", MapleErrorTags.maintenanceWindowNotFound],
+	["/v2/alerts/oncall_schedules", MapleErrorTags.onCallScheduleNotFound],
+	["/v2/attribute_mappings", MapleErrorTags.attributeMappingNotFound],
+	["/v2/ingest_rules", MapleErrorTags.ingestRuleNotFound],
+	["/v2/slos", MapleErrorTags.sloNotFound],
+	["/v2/sources", MapleErrorTags.sourceNotFound],
+	["/v2/scrape_targets", MapleErrorTags.scrapeTargetNotFound],
+	["/v2/uptime_monitors", MapleErrorTags.uptimeMonitorNotFound],
+])
 
 const makeHarness = () => {
 	const documents = new Map<string, Document>()
@@ -36,7 +57,9 @@ const makeHarness = () => {
 					? MapleErrorTags.dashboardNotFound
 					: Str.startsWith("/v2/alerts/rules/")(path)
 						? MapleErrorTags.alertRuleNotFound
-						: MapleErrorTags.alertDestinationNotFound,
+						: Option.fromUndefinedOr(otherNotFound.get(collectionPath(path))).pipe(
+								Option.getOrElse(() => MapleErrorTags.alertDestinationNotFound),
+							),
 			type: "not_found_error",
 			code: "resource_missing",
 			title: "Not found",
@@ -124,7 +147,21 @@ const makeHarness = () => {
 	}
 	const providers = Layer.effect(
 		Providers,
-		Provider.collection([ApiKey, Dashboard, AlertRule, AlertDestination]),
+		Provider.collection([
+			ApiKey,
+			Dashboard,
+			AlertRule,
+			AlertDestination,
+			AttributeMapping,
+			EscalationChain,
+			IngestRule,
+			MaintenanceWindow,
+			OnCallSchedule,
+			ScrapeTarget,
+			Slo,
+			Source,
+			UptimeMonitor,
+		]),
 	).pipe(
 		Layer.provide(
 			Layer.mergeAll(
@@ -132,6 +169,15 @@ const makeHarness = () => {
 				DashboardProvider(),
 				AlertRuleProvider(),
 				AlertDestinationProvider(),
+				AttributeMappingProvider(),
+				EscalationChainProvider(),
+				IngestRuleProvider(),
+				MaintenanceWindowProvider(),
+				OnCallScheduleProvider(),
+				ScrapeTargetProvider(),
+				SloProvider(),
+				SourceProvider(),
+				UptimeMonitorProvider(),
 			),
 		),
 		Layer.provide(Layer.succeed(MapleApi, api)),
@@ -438,4 +484,372 @@ describe("Alchemy engine lifecycle", () => {
 			)
 		},
 	)
+
+	const writes = (h: ReturnType<typeof makeHarness>) => Arr.filter(h.calls, (call) => call.method !== "GET")
+
+	it.live("updates an SLO in place, clearing the props and destinations that were removed", () => {
+		const h = makeHarness()
+		const stack = h.stack("slo")
+		const props = {
+			name: "Checkout",
+			service_name: "checkout",
+			sli: { type: "availability" as const },
+			target_percent: 99.9,
+		}
+		const full = {
+			...props,
+			environments: ["production"],
+			alerting: { critical_destination_ids: ["dest_1"], warning_destination_ids: ["dest_2"] },
+		}
+		return h.run(
+			Effect.gen(function* () {
+				const { sloId } = yield* stack.deploy(Slo("checkout", full))
+				h.calls.length = 0
+				yield* stack.deploy(Slo("checkout", full))
+				expect(writes(h)).toEqual([])
+				yield* stack.deploy(
+					Slo("checkout", { ...props, alerting: { critical_destination_ids: ["dest_1"] } }),
+				)
+				expect(writes(h)).toEqual([
+					{
+						method: "PATCH",
+						path: `/v2/slos/${sloId}`,
+						body: {
+							...props,
+							environments: [],
+							alerting: { critical_destination_ids: ["dest_1"], warning_destination_ids: [] },
+						},
+					},
+				])
+				yield* stack.destroy()
+				expect(h.documents.size).toBe(0)
+			}),
+		)
+	})
+
+	it.live("keeps a source's token across updates and replaces the source for another platform", () => {
+		const h = makeHarness()
+		const stack = h.stack("source")
+		const props = {
+			name: "Checkout",
+			platform: "nodejs" as const,
+			expires_at: "2027-06-01T02:00:00+02:00",
+		}
+		return h.run(
+			Effect.gen(function* () {
+				const created = yield* stack.deploy(Source("checkout", props))
+				expect(created.secret).not.toBeNull()
+				// The API returns times in UTC with milliseconds; that is not drift.
+				const document = h.documents.get(`/v2/sources/${created.sourceId}`)
+				if (document) document.expires_at = "2027-06-01T00:00:00.000Z"
+				h.calls.length = 0
+				yield* h.sync(stack)
+				yield* stack.deploy(Source("checkout", props))
+				expect(writes(h)).toEqual([])
+				const updated = yield* stack.deploy(Source("checkout", { ...props, name: "Renamed" }))
+				expect(updated).toMatchObject({ sourceId: created.sourceId, secret: created.secret })
+				expect(updated.name).toBe("Renamed")
+				expect(Arr.map(writes(h), (call) => call.body)).toEqual([
+					{ name: "Renamed", expires_at: props.expires_at },
+				])
+				// A token rolled in Maple makes the stored one useless.
+				const rolled = h.documents.get(`/v2/sources/${created.sourceId}`)
+				if (rolled) rolled.key_prefix = "maple_src_rolled"
+				const after = yield* stack.deploy(Source("checkout", { ...props, name: "Again" }))
+				expect(after.secret).toBeNull()
+				const replaced = yield* stack.deploy(Source("checkout", { ...props, platform: "go" }))
+				expect(replaced.sourceId).not.toBe(created.sourceId)
+				expect(h.documents.size).toBe(1)
+			}),
+		)
+	})
+
+	it.live("sends scrape credentials when a prop changes, not on every deploy", () => {
+		const h = makeHarness()
+		const stack = h.stack("scrape")
+		const props = { name: "node", url: "https://example.com", auth_credentials: Redacted.make("t0ken") }
+		return h.run(
+			Effect.gen(function* () {
+				const created = yield* stack.deploy(ScrapeTarget("node", props))
+				const document = h.documents.get(`/v2/scrape_targets/${created.scrapeTargetId}`)
+				if (document) delete document.auth_credentials
+				h.calls.length = 0
+				yield* h.sync(stack)
+				expect(writes(h)).toEqual([])
+				yield* stack.deploy(ScrapeTarget("node", { ...props, name: "node-exporter" }))
+				expect(writes(h)[0]?.body).toMatchObject({ auth_credentials: "t0ken" })
+			}),
+		)
+	})
+
+	it.live("creates, clears a removed prop and deletes the paging and ingest resources", () => {
+		const h = makeHarness()
+		const stack = h.stack("documents")
+		const program = (full: boolean) =>
+			Effect.all([
+				AttributeMapping("tenant", {
+					name: "Tenant",
+					source_context: "span",
+					source_key: "tenant",
+					target_key: "tenant.id",
+					operation: "move",
+					...(full ? { enabled: false } : undefined),
+				}),
+				EscalationChain("chain", {
+					name: "Chain",
+					steps: [{ targets: [{ type: "user", user_id: "user_1" }], wait_minutes: 10 }],
+					...(full ? { repeat_count: 2 } : undefined),
+				}),
+				IngestRule("health", {
+					name: "Health checks",
+					signals: ["traces"],
+					action: { type: "drop", keep_percent: 0 },
+					...(full ? { enabled: false } : undefined),
+				}),
+				MaintenanceWindow("database", {
+					name: "Database",
+					matchers: { services: ["postgres"] },
+					schedule: {
+						type: "once",
+						starts_at: "2027-06-01T00:00:00Z",
+						ends_at: "2027-06-01T02:00:00Z",
+					},
+					...(full ? { reason: "Upgrade" } : undefined),
+				}),
+				OnCallSchedule("primary", {
+					name: "Primary",
+					time_zone: "Europe/Berlin",
+					layers: [
+						{
+							name: "Primary",
+							participants: ["user_1"],
+							rotation: { kind: "weekly", handoff_weekday: "mon", handoff_time: "09:00" },
+							starts_at: "2027-01-04T08:00:00Z",
+						},
+					],
+					...(full ? { description: "Weekdays" } : undefined),
+				}),
+			])
+		return h.run(
+			Effect.gen(function* () {
+				yield* stack.deploy(program(true))
+				expect(h.documents.size).toBe(5)
+				h.calls.length = 0
+				yield* stack.deploy(program(true))
+				expect(writes(h)).toEqual([])
+				yield* stack.deploy(program(false))
+				expect(Arr.map(writes(h), (call) => call.method)).toEqual(Arr.replicate("PATCH", 5))
+				const stored = (path: string) =>
+					Arr.findFirst([...h.documents], ([key]) => Str.startsWith(path)(key)).pipe(
+						Option.map(([, document]) => document),
+						Option.getOrThrow,
+					)
+				expect(stored("/v2/attribute_mappings").enabled).toBe(true)
+				expect(stored("/v2/alerts/escalation_chains").repeat_count).toBe(0)
+				expect(stored("/v2/ingest_rules").enabled).toBe(true)
+				expect(stored("/v2/alerts/maintenance_windows").reason).toBeNull()
+				expect(stored("/v2/alerts/oncall_schedules").description).toBeNull()
+				yield* stack.destroy()
+				expect(h.documents.size).toBe(0)
+			}),
+		)
+	})
+
+	it.live("keeps what an adopted object has and the props leave out", () => {
+		const h = makeHarness()
+		const stack = h.stack("undeclared")
+		const slo = h.insert("/v2/slos", { name: "Checkout" })
+		const target = h.insert("/v2/scrape_targets", { name: "Node", target_type: "prometheus" })
+		const chat = h.insert("/v2/alerts/destinations", {
+			name: "Chat",
+			type: "chat",
+			chat_workspace_id: "chatw_1",
+		})
+		const sloProps = {
+			name: "Checkout",
+			service_name: "checkout",
+			sli: { type: "availability" as const },
+			target_percent: 99,
+			alerting: { enabled: true },
+		}
+		return h.run(
+			Effect.gen(function* () {
+				yield* stack.deploy(
+					Effect.all([
+						Slo("slo", { ...sloProps, sloId: slo.id }),
+						ScrapeTarget("node", { name: "Nodes", scrapeTargetId: target.id }),
+					]),
+				)
+				expect(h.documents.get(`/v2/slos/${slo.id}`)?.alerting).toEqual({ enabled: true })
+				// Without the ID it stays the same managed target.
+				const { node } = yield* stack.deploy(
+					Effect.all({ slo: Slo("slo", sloProps), node: ScrapeTarget("node", { name: "Nodes" }) }),
+				)
+				expect(node.scrapeTargetId).toBe(target.id)
+				const planetscale = h.insert("/v2/scrape_targets", { name: "DB", target_type: "planetscale" })
+				const untyped = yield* Effect.exit(
+					h
+						.stack("planetscale")
+						.deploy(ScrapeTarget("db", { name: "Renamed", scrapeTargetId: planetscale.id })),
+				)
+				expect(Exit.isFailure(untyped)).toBe(true)
+				expect(h.documents.get(`/v2/scrape_targets/${planetscale.id}`)?.name).toBe("DB")
+				const adopted = yield* h.stack("chat").deploy(
+					AlertDestination("chat", {
+						destinationId: chat.id,
+						type: "chat",
+						name: "Ops",
+						workspace_id: "chatw_1",
+						channel_id: "C1",
+					}),
+				)
+				expect(adopted).toMatchObject({ destinationId: chat.id, name: "Ops" })
+				// The API answers with the public ID, so a raw UUID cannot be matched to it.
+				for (const workspace of ["chatw_2", "4f9d1a7e-0c1b-4a57-9a43-2f1f9ad0c111"]) {
+					const refused = h.stack(`chat-${workspace}`)
+					const moved = yield* Effect.exit(
+						refused.deploy(
+							AlertDestination("chat", {
+								destinationId: chat.id,
+								type: "chat",
+								name: "Chat",
+								workspace_id: workspace,
+								channel_id: "C1",
+							}),
+						),
+					)
+					expect(Exit.isFailure(moved)).toBe(true)
+					// Destroying the stack that failed to adopt it leaves it alone.
+					yield* refused.destroy()
+					expect(h.documents.has(`/v2/alerts/destinations/${chat.id}`)).toBe(true)
+				}
+			}),
+		)
+	})
+
+	it.live("adopts existing objects by ID and never replaces them", () => {
+		const h = makeHarness()
+		const stack = h.stack("adoption")
+		const monitor = h.insert("/v2/uptime_monitors", {
+			name: "Site",
+			kind: "http",
+			config: { type: "http", url: "https://example.com" },
+			interval_seconds: 60,
+			failures_to_down: 2,
+			service_name: null,
+			destination_ids: [],
+			heartbeat_url: null,
+			alert_rule_id: null,
+		})
+		const hook = h.insert("/v2/alerts/destinations", { name: "Hook", type: "webhook" })
+		const source = h.insert("/v2/sources", { name: "Checkout", platform: "nodejs" })
+		const program = (kind: "http" | "tcp", type: "webhook" | "discord", platform: "nodejs" | "go") => ({
+			monitor: UptimeMonitor("site", {
+				monitorId: monitor.id,
+				name: "Website",
+				config: { type: kind, url: "https://example.com" },
+			}),
+			hook:
+				type === "webhook"
+					? AlertDestination("hook", {
+							destinationId: hook.id,
+							type,
+							name: "Ops",
+							url: "https://x.dev",
+						})
+					: AlertDestination("hook", {
+							destinationId: hook.id,
+							type,
+							name: "Ops",
+							webhook_url: "https://x.dev",
+						}),
+			source: Source("checkout", { sourceId: source.id, name: "Shop", platform }),
+		})
+		return h.run(
+			Effect.gen(function* () {
+				const adopted = yield* stack.deploy(Effect.all(program("http", "webhook", "nodejs")))
+				expect(adopted.monitor.monitorId).toBe(monitor.id)
+				expect(adopted.hook.destinationId).toBe(hook.id)
+				expect(adopted.source).toMatchObject({ sourceId: source.id, secret: null })
+				expect(h.documents.get(`/v2/uptime_monitors/${monitor.id}`)?.name).toBe("Website")
+				expect(
+					Exit.isFailure(
+						yield* Effect.exit(stack.deploy(Effect.all(program("tcp", "discord", "go")))),
+					),
+				).toBe(true)
+				expect(Arr.map(writes(h), (call) => call.method)).toEqual(["PATCH", "PATCH", "PATCH"])
+				expect(h.documents.size).toBe(3)
+			}),
+		)
+	})
+
+	it.live("accepts a raw UUID as the ID to adopt, deploy after deploy", () => {
+		const h = makeHarness()
+		const stack = h.stack("uuid")
+		const { id } = h.insert("/v2/dashboards", { name: "Health" })
+		const document = h.documents.get(`/v2/dashboards/${id}`)
+		if (document) h.documents.set("/v2/dashboards/0b9c1f0e-uuid", document)
+		return h.run(
+			Effect.gen(function* () {
+				const deploy = (description: string) =>
+					stack.deploy(
+						Dashboard("health", { dashboardId: "0b9c1f0e-uuid", name: "Health", description }),
+					)
+				expect((yield* deploy("one")).dashboardId).toBe(id)
+				expect((yield* deploy("two")).dashboardId).toBe(id)
+			}),
+		)
+	})
+
+	it.live("moves an alert rule from a threshold per severity to one, clearing what was removed", () => {
+		const h = makeHarness()
+		const stack = h.stack("tiers")
+		const rest = {
+			name: "Checkout errors",
+			signal_type: "error_rate" as const,
+			comparator: "gt" as const,
+			window_minutes: 5,
+		}
+		return h.run(
+			Effect.gen(function* () {
+				yield* stack.deploy(
+					AlertRule("errors", {
+						...rest,
+						environments: ["production"],
+						thresholds: [
+							{ severity: "warning", value: 0.02, destination_ids: [] },
+							{
+								severity: "critical",
+								value: 0.05,
+								destination_ids: [],
+								escalation_chain_id: "esc_1",
+							},
+						],
+					}),
+				)
+				yield* stack.deploy(
+					AlertRule("errors", {
+						...rest,
+						severity: "critical",
+						threshold: 0.05,
+						destination_ids: ["dest_1"],
+					}),
+				)
+				expect(
+					Arr.findLast(h.calls, (call) => call.method === "PATCH").pipe(Option.getOrThrow).body,
+				).toMatchObject({
+					environments: [],
+					thresholds: [
+						{
+							severity: "critical",
+							value: 0.05,
+							upper: null,
+							destination_ids: ["dest_1"],
+							escalation_chain_id: null,
+						},
+					],
+				})
+			}),
+		)
+	})
 })
