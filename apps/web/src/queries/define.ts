@@ -61,7 +61,7 @@ export const runPreloads = <R>(preloads: ReadonlyArray<NativePreload<R>>): Effec
  */
 export const preloadThen = <Self, Args, A, E, R, R2>(
 	query: QueryWithLayer<Self, Args, A, E, R>,
-	args: Args,
+	args: ExactArgs<Args>,
 	next: (value: A) => ReadonlyArray<NativePreload<R2>>,
 ): NativePreload<R | R2 | Query.Cache> => ({
 	query,

@@ -6,7 +6,7 @@ import { DESKTOP_MEDIA, toNativeContext } from "../context"
 import { page as recommendationPage } from "../pages/recommendations"
 import type { PageContext } from "../page-context"
 import { AppRoute } from "../route"
-import { preloadQuery, readQuery } from "./define"
+import { preloadQuery, preloadThen, readQuery } from "./define"
 import { LoadChartRuntime } from "./chart-env"
 import { ListRecommendations } from "./recommendations"
 
@@ -63,6 +63,8 @@ test("reads through the app's query cache", async () => {
 	preloadQuery(LoadChartRuntime, {})
 	// @ts-expect-error the query takes no arguments
 	preloadQuery(LoadChartRuntime, { tab: "gone" })
+	// @ts-expect-error and for a read whose answer gives the next ones
+	preloadThen(LoadChartRuntime, { tab: "gone" }, () => [])
 
 	// a refresh reads again, and every later reader sees the new answer
 	await run(
