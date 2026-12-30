@@ -251,6 +251,7 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 		return batch
 	}
 	let warnedAboutName = false
+	let warnedAboutOverflow = false
 	let warnedAboutTimestamp = false
 	let warnedAboutClosed = false
 	let warnedAboutKey = false
@@ -289,6 +290,13 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 		if (warnedAboutName) return
 		warnedAboutName = true
 		console.warn("[MapleEvents] track() needs a non-empty event name; the call was ignored.")
+	}
+	const warnOverflow = (): void => {
+		if (warnedAboutOverflow) return
+		warnedAboutOverflow = true
+		console.warn(
+			`[MapleEvents] more than ${MAX_BUFFERED_EVENTS} events are waiting to be sent; the oldest are dropped. In a backfill, wait for a flush after every few hundred events.`,
+		)
 	}
 	const warnTimestamp = (): void => {
 		if (warnedAboutTimestamp) return
@@ -472,8 +480,10 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 					onSome: (groupUnset) => ({ group_unset: groupUnset }),
 				}),
 			})
-			if (buffer.length > MAX_BUFFERED_EVENTS)
+			if (buffer.length > MAX_BUFFERED_EVENTS) {
 				buffer.splice(0, Num.subtract(buffer.length, MAX_BUFFERED_EVENTS))
+				warnOverflow()
+			}
 			return buffer.length >= maxBatchSize
 		}).pipe(
 			// Not awaited, so `track` returns at once.
