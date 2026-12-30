@@ -31,6 +31,7 @@ const die = () => Effect.die(new Error("not used by the uptime routes"))
 
 const ingestKeysStub = Layer.succeed(OrgIngestKeysService, {
 	getOrCreate: die,
+	getCurrent: die,
 	getOrCreateMany: (orgIds) =>
 		Effect.succeed(
 			new Map(
