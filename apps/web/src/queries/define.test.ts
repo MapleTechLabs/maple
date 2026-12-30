@@ -7,6 +7,7 @@ import { page as recommendationPage } from "../pages/recommendations"
 import type { PageContext } from "../page-context"
 import { AppRoute } from "../route"
 import { preloadQuery, readQuery } from "./define"
+import { LoadChartRuntime } from "./chart-env"
 import { ListRecommendations } from "./recommendations"
 
 const Count = Schema.Struct({ count: Schema.Number })
@@ -58,6 +59,10 @@ test("reads through the app's query cache", async () => {
 			yield* preloadQuery(query, { orgId: "org_a", tab: "gone" }).run
 		}),
 	)
+	// so it is for a query that takes none
+	preloadQuery(LoadChartRuntime, {})
+	// @ts-expect-error the query takes no arguments
+	preloadQuery(LoadChartRuntime, { tab: "gone" })
 
 	// a refresh reads again, and every later reader sees the new answer
 	await run(

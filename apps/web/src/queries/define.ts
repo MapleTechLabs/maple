@@ -42,11 +42,13 @@ export const readQuery = <Self, Args, A, E, R>(
 		),
 	)
 
+/** `Args` from the query alone, so a field it does not have is an error; `{}` would otherwise take any. */
+type ExactArgs<Args> = NoInfer<Args> & (keyof Args extends never ? Record<string, never> : unknown)
+
 /** The same read, warmed on link intent; a failure is left for the page to show. */
 export const preloadQuery = <Self, Args, A, E, R>(
 	query: QueryWithLayer<Self, Args, A, E, R>,
-	// `NoInfer`: the query alone decides the args, so a field it does not have is an error.
-	args: NoInfer<Args>,
+	args: ExactArgs<Args>,
 ): NativePreload<R | Query.Cache> => ({ query, args, run: Effect.ignore(readQuery(query, args)) })
 
 /** Runs reads together; a failed one is left for the page to show. */
