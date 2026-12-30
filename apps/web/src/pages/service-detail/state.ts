@@ -2,6 +2,7 @@
  * The service page's Model (what the user did), its read inputs, and `Detail`: the props, the Model
  * and the query results as one value the views read, the way the Foldkit page's Model held them.
  */
+import { ErrorIssueId } from "@maple/domain/http"
 import type { V2Deployment, V2DeploymentDetail, V2UptimeMonitor } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { parseWarehouseDateTime } from "@maple/query-client"
@@ -31,6 +32,7 @@ import type { CommitData, DetailPoint } from "../../kit/service-metrics/points"
 import { mergeExactThroughput } from "@maple/web-data/warehouse/custom-charts"
 import { latestRelease, type ServiceSourceMaps } from "../../kit/source-maps"
 import { SortState } from "../../kit/table-sort"
+import { shownTimeSearch } from "../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../route"
 import { ServiceSearch } from "../../route/search"
 import { nativePageProps } from "../../context"
@@ -673,6 +675,17 @@ export const serviceIssuesHref = (serviceName: string, search: Search) => {
 		}),
 	)
 }
+
+const decodeIssueId = Schema.decodeOption(ErrorIssueId)
+
+/** One issue's page over this page's window, so its hits match the row that links it. */
+export const serviceIssueHref = (issueId: string, search: Search): string =>
+	Option.match(decodeIssueId(issueId), {
+		// A throw here would blank the whole page over one link.
+		onNone: () => `/errors/issues/${encodeURIComponent(issueId)}`,
+		onSome: (id) =>
+			hrefOf(AppRoute.ErrorIssue({ issueId: id, search: shownTimeSearch(search, DEFAULT_PRESET) })),
+	})
 
 /** "ingest · production · last 12 hours": what the drawer's numbers are scoped to. */
 export const scopeLabel = (serviceName: string, search: Search): string => {

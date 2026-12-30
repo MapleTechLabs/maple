@@ -45,7 +45,7 @@ import {
 } from "./derive-deploys"
 import { ServiceDetailMessage as Message } from "./messages"
 import { PANEL_ROW_CLASS } from "./panels"
-import { type Detail, deployPeekOf } from "./state"
+import { type Detail, deployPeekOf, type Search, serviceIssueHref } from "./state"
 import { verdictBadge } from "./Verdict"
 
 // The deploy drawer over the Overview (`?deploy=`): one deploy's before and after, the operations it
@@ -227,7 +227,7 @@ const operationsSection = (h: H, model: Detail, check: DeployCheck, dataEndMs: n
 		}),
 	)
 
-const issuesSection = (h: H, issues: ReadonlyArray<Issue>) =>
+const issuesSection = (h: H, issues: ReadonlyArray<Issue>, search: Search) =>
 	issues.length === 0
 		? null
 		: VStack(h, { gap: "2" }).children(
@@ -237,7 +237,7 @@ const issuesSection = (h: H, issues: ReadonlyArray<Issue>) =>
 						ListRow(h, {
 							density: "compact",
 							className: PANEL_ROW_CLASS,
-							href: `/errors/issues/${issue.id}`,
+							href: serviceIssueHref(issue.id, search),
 							title: TruncatedText(h, { text: issue.title, className: "font-normal" }),
 							trailing: Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
 								formatNumber(issue.occurrenceCount),
@@ -346,7 +346,7 @@ const content = (
 		DialogPanel(h, "sheet", DIALOG_ID, { className: vstackClass({ gap: "6" }) }).children(
 			comparison(h, check, dataEndMs),
 			operationsSection(h, model, check, dataEndMs),
-			issuesSection(h, deployIssues(model, deploys, check)),
+			issuesSection(h, deployIssues(model, deploys, check), model.search),
 			shippedSection(h, model, check, dataEndMs),
 		),
 		footer(h, model.serviceName, check, dataEndMs),
