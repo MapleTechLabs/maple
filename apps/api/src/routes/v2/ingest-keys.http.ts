@@ -27,7 +27,7 @@ export const HttpV2IngestKeysLive = HttpApiBuilder.group(MapleApiV2, "ingestKeys
 					yield* Policy.check(tenant.permissions, "ingest_keys:view", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
-					// Uncached: an IaC deploy reads this right after a roll.
+					// Uncached, here and below: a deploy or a setup prompt may read this right after a roll.
 					const keys = yield* ingestKeys.getCurrent(tenant.orgId, tenant.userId)
 					yield* recordHttpAudit("ingest_key.private_read")
 
@@ -40,7 +40,7 @@ export const HttpV2IngestKeysLive = HttpApiBuilder.group(MapleApiV2, "ingestKeys
 					yield* Policy.check(tenant.permissions, "ingest_keys:view_public", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
-					const keys = yield* ingestKeys.getOrCreate(tenant.orgId, tenant.userId)
+					const keys = yield* ingestKeys.getCurrent(tenant.orgId, tenant.userId)
 
 					return {
 						object: "public_ingest_key",
