@@ -1115,6 +1115,8 @@ export const errorEvents = defineDatasource("error_events", {
 		ServiceVersion: t.string().lowCardinality(),
 		// The end user (`user.id`, else `enduser.id`), '' when the span named none. Not hashed.
 		UserId: t.string().default(""),
+		// The hash the previous FINGERPRINT_VERSION gave, for the lineage view; 0 before the column.
+		PreviousFingerprintHash: t.uint64().default(0),
 	},
 	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.mergeTree({

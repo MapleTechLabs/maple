@@ -521,7 +521,6 @@ describe("SQL parity", () => {
 	// from the same constants — it used to carry hand-copied duplicates, which
 	// nothing could see drift. Assert the rendered SQL really does contain them.
 	const sql = ERROR_EVENTS_MV_SQL
-	// The previous version's rules are only in the lineage view: nothing else reads them.
 	const lineageSql = ERROR_FINGERPRINT_LINEAGE_MV_SQL
 
 	it("escapes every quote and backslash when embedding a pattern in a string literal", () => {
@@ -530,7 +529,6 @@ describe("SQL parity", () => {
 		// renders the frame matcher and every redaction from the shared constants
 		expect.soft(sql).toContain(`match(line, ${chPattern(FRAME_LINE_PATTERN)})`)
 		expect.soft(lineageSql).toContain(`match(line, ${chPattern(PREVIOUS_FRAME_LINE_PATTERN)})`)
-		expect.soft(sql).not.toContain("_prev")
 		expect.soft(sql).toContain(`position(line, ${chPattern(EFFECT_SPAN_FRAME_MARKER)}) = 0`)
 		expect.soft(sql).toContain(`NOT match(line, ${chPattern(SCHEMA_PATH_LINE_PATTERN)})`)
 		expect.soft(sql).toContain(`NOT match(line, ${chPattern(SPAN_NAME_FRAME_PATTERN)})`)
