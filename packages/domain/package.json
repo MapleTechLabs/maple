@@ -27,6 +27,7 @@
 		"./compliance": "./src/compliance/index.ts",
 		"./gcp": "./src/gcp.ts",
 		"./gcp-infra": "./src/gcp-infra.ts",
+		"./span-calls": "./src/span-calls.ts",
 		"./runtime-advisories": "./src/runtime-advisories.ts",
 		"./package-advisories": "./src/package-advisories.ts",
 		"./runtime-metrics": "./src/runtime-metrics.ts",

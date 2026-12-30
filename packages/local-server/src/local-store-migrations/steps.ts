@@ -188,6 +188,12 @@ const GCP_METRICS_HOURLY_BACKFILL = [
 	"INSERT INTO gcp_metrics_hourly (OrgId, MetricType, MetricName, Hour, ServiceName, Resource, Attributes, Total, Samples, DatabaseMinutes, RetentionDays) SELECT OrgId, 'gauge' AS MetricType, MetricName, toStartOfHour(toDateTime(TimeUnix)) AS Hour, ServiceName, mapFilter((k, v) -> has(['service.name', 'cloud.account.id', 'cloud.region', 'k8s.container.name', 'k8s.namespace.name', 'k8s.cluster.name', 'gcp.resource.labels.location', 'host.name', 'cloud.availability_zone', 'gcp.resource.labels.database_id', 'gcp.resource.labels.subscription_id', 'gcp.resource.labels.url_map_name', 'gcp.resource.labels.backend_target_name'], k), ResourceAttributes) AS Resource, Attributes, sum(Value) AS Total, count() AS Samples, uniqIfState(toDateTime(TimeUnix), Attributes['gcp.metric.labels.database'] != '') AS DatabaseMinutes, RetentionDays FROM metrics_gauge WHERE startsWith(MetricName, 'gcp.') AND NOT startsWith(MetricName, 'gcp.cloud_sql.query.statement.') GROUP BY OrgId, MetricType, MetricName, Hour, ServiceName, Resource, Attributes, RetentionDays",
 ] as const
 
+/** Rebuilds the span-metrics calls rollup from every retained point; the truncate makes a resumed step converge. */
+const SPAN_CALLS_HOURLY_BACKFILL = [
+	"TRUNCATE TABLE IF EXISTS span_calls_hourly",
+	"INSERT INTO span_calls_hourly (OrgId, MetricName, Hour, ServiceName, SpanKind, ScopeHash, AttributesHash, ResourceHash, IsDelta, CounterStart, FirstValue, LastValue, Peak, Total, Samples, FirstSeen, LastSeen, RetentionDays) SELECT OrgId, MetricName, toStartOfHour(toDateTime(TimeUnix)) AS Hour, ServiceName, Attributes['span.kind'] AS SpanKind, cityHash64(ScopeName, ScopeVersion) AS ScopeHash, cityHash64(mapKeys(Attributes), mapValues(Attributes)) AS AttributesHash, cityHash64(mapKeys(ResourceAttributes), mapValues(ResourceAttributes)) AS ResourceHash, toUInt8(AggregationTemporality = 1) AS IsDelta, if(AggregationTemporality = 1, toDateTime64(0, 9), StartTimeUnix) AS CounterStart, argMinState(Value, TimeUnix) AS FirstValue, argMaxState(Value, TimeUnix) AS LastValue, max(Value) AS Peak, sum(Value) AS Total, count() AS Samples, min(TimeUnix) AS FirstSeen, max(TimeUnix) AS LastSeen, RetentionDays FROM metrics_sum WHERE MetricName IN ('traces.span.metrics.calls', 'span.metrics.calls', 'calls') AND bitAnd(Flags, 1) = 0 GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 18",
+] as const
+
 /** Rebuilds the infra series rollup from every retained infra point; the truncate makes a resumed step converge. */
 const INFRA_METRICS_HOURLY_BACKFILL = [
 	"TRUNCATE TABLE IF EXISTS infra_metrics_hourly",
@@ -3042,6 +3048,32 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 				preservationInterval: "error retention horizon",
 				sourceRetentionDays: 90,
 				targetRetentionDays: 30,
+			},
+		],
+	},
+	{
+		slug: "span-calls-hourly",
+		description:
+			"span_calls_hourly and its view: hourly span-metrics calls that count restarts, new series and delta points",
+		clonedBefore: "any DDL runs",
+		beforeBootstrap: [],
+		afterBootstrap: [backfill(...SPAN_CALLS_HOURLY_BACKFILL)],
+		plan: [
+			[
+				"create-span-calls-hourly",
+				"Create span_calls_hourly and its view via the v85 bootstrap and backfill it from retained span-metrics calls points",
+			],
+		],
+		dispositions: [
+			{
+				name: "span_calls_hourly",
+				classification: "derived",
+				disposition: "rebuild-within-retention-horizon",
+				guarantee:
+					"Rebuilt from every span-metrics calls point metrics_sum retains, then filled forward by its view.",
+				preservationInterval: "source retention horizon",
+				sourceRetentionDays: 90,
+				targetRetentionDays: 90,
 			},
 		],
 	},

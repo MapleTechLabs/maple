@@ -124,6 +124,10 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"Sum `Total` and `Samples`: a counter reads as `sum(Total)`, a gauge as the mean `sum(Total) / sum(Samples)`. `gcp.cloud_sql.postgresql.connection.count` is one series per database (`Attributes['gcp.metric.labels.database']`): over all of them its mean is `sum(Total) / uniqIfMerge(DatabaseMinutes)`.",
 		"Keeps 90 days at hour grain: snap range bounds with `toStartOfHour`. Sorting key: `(OrgId, MetricType, MetricName, Hour, ServiceName, Resource, Attributes)`.",
 	],
+	span_calls_hourly: [
+		"One row per series and `Hour` of the span-metrics calls counter (`traces.span.metrics.calls`, `span.metrics.calls`, `calls`). `IsDelta = 1`: `sum(Total)` is the hour's calls. `IsDelta = 0` is a running total: never add its values, take `argMaxMerge(LastValue) - argMinMerge(FirstValue)` per series (the hash columns and `CounterStart`).",
+		"That difference leaves out what arrived between two hours; for exact calls over a few hours read `metrics_sum`. Keeps 90 days at hour grain: snap range bounds with `toStartOfHour`. Sorting key: `(OrgId, MetricName, Hour, ServiceName, SpanKind)`.",
+	],
 	aws_metrics_hourly: [
 		"One row per AWS series (`MetricType` 'sum' or 'gauge', `MetricName`, `ServiceName`, `Attributes`, `CloudRegion`, `CloudAccountId`) and `Hour` of the CloudWatch stream's `aws.*` metrics. ALWAYS prefer this over `metrics_sum` / `metrics_gauge` for `aws.*` metrics over more than a few hours.",
 		"Sum `Total` and `Samples` (a gauge's mean is `sum(Total) / sum(Samples)`), `max(Peak)`, `max(LastSeen)`.",

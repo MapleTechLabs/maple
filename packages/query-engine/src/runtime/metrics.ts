@@ -8,7 +8,9 @@ import {
 import { QueryEngineValidationError } from "@maple/domain/http/query-engine"
 import { ENGINE_UNGROUPED_GROUP_KEY } from "@maple/query-client"
 import { Number as Num, Array as Arr, DateTime, Effect } from "effect"
+import * as Datasources from "@maple/domain/tinybird/datasources"
 import * as CH from "../ch"
+import { isMissingWarehouseTable } from "../capabilities"
 import { computeBucketSeconds, parseWarehouseDateTime } from "../datetime"
 import type { QueryContext, QueryEngineWarehouse, QueryTenant } from "./ports"
 import { type BucketFillOptions, groupTimeSeriesRows } from "./timeseries"
@@ -90,18 +92,32 @@ export const executeMetricsTimeseriesRows = Effect.fnUntraced(function* <T exten
 	}
 
 	if (query.metric === "rate" || query.metric === "increase") {
-		return yield* executeCHQuery(
-			warehouse,
-			tenant,
-			CH.metricsTimeseriesRateQuery({
-				...options,
-				metric: query.metric,
-				metricName: filters.metricName,
-				metricNames: filters.metricNames,
-				bucketSeconds: range.bucketSeconds,
-			}),
-			params,
-			contexts.rate,
+		const { metric } = query
+		const run = (rawOnly: boolean) =>
+			executeCHQuery(
+				warehouse,
+				tenant,
+				CH.metricsTimeseriesRateQuery({
+					...options,
+					metric,
+					metricName: filters.metricName,
+					metricNames: filters.metricNames,
+					bucketSeconds: range.bucketSeconds,
+					rawOnly,
+				}),
+				params,
+				contexts.rate,
+			)
+		return yield* run(false).pipe(
+			Effect.catchIf(isMissingWarehouseTable(Datasources.spanCallsHourly), () =>
+				Effect.gen(function* () {
+					yield* Effect.logWarning(
+						"span_calls_hourly is absent on this cluster; reading raw metric points. Apply ClickHouse schema to restore the fast path.",
+					).pipe(Effect.annotateLogs({ orgId: tenant.orgId }))
+					yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
+					return yield* run(true)
+				}),
+			),
 		)
 	}
 

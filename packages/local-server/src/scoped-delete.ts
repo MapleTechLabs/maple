@@ -139,6 +139,7 @@ export const TABLE_DELETE_PLAN = {
 	audit_trail_events: { strategy: "excluded", reason: NOT_TELEMETRY },
 	aws_metrics_hourly: derived("Hour", { env: null }),
 	gcp_metrics_hourly: derived("Hour", { env: null }),
+	span_calls_hourly: derived("Hour", { env: null }),
 	ci_jobs: unkeyed("Timestamp"),
 	ci_runs: unkeyed("Timestamp"),
 	error_events: derived("Timestamp"),

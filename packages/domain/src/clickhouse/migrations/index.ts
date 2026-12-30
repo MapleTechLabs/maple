@@ -92,6 +92,7 @@ import { migration_0089_logs_deployment_env } from "./0089_logs_deployment_env"
 import { migration_0090_gcp_metrics_hourly } from "./0090_gcp_metrics_hourly"
 import { migration_0091_error_previous_fingerprint } from "./0091_error_previous_fingerprint"
 import { migration_0092_error_views_cascade } from "./0092_error_views_cascade"
+import { migration_0093_span_calls_hourly } from "./0093_span_calls_hourly"
 import { Array as Arr, Number as Num, Option, Predicate, Record as Rec } from "effect"
 
 /**
@@ -268,6 +269,7 @@ export const migrations: ReadonlyArray<ClickHouseMigration> = [
 	migration_0090_gcp_metrics_hourly,
 	migration_0091_error_previous_fingerprint,
 	migration_0092_error_views_cascade,
+	migration_0093_span_calls_hourly,
 ] as const
 
 /** Highest migration `version` bundled — i.e. the schema level a fully-applied

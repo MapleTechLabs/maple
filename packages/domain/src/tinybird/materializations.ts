@@ -99,6 +99,7 @@ import {
 	gcpMetricsHourly,
 	infraMetricsHourly,
 	spanMetricsCallsHourly,
+	spanCallsHourly,
 	serviceOperationsMinutely,
 	serviceOperationsHourly,
 	serviceEndpointDetailsHourly,
@@ -134,6 +135,7 @@ import {
 import { DEPLOYMENT_ENV_SQL } from "./semconv-renames"
 import { ATTRIBUTE_SCOPES, PER_INSTANCE_RESOURCE_KEYS } from "./attribute-scopes"
 import { METRIC_TEMPORALITIES_SQL } from "./metric-temporality"
+import { SPAN_CALLS_KEY_SQL, SPAN_CALLS_METRICS_SQL } from "../span-calls"
 import { evaluationColumnsSql } from "./gen-ai-evaluation-sql"
 import { GEN_AI_EVALUATION_EVENT } from "../gen-ai-evaluation"
 import {
@@ -2436,6 +2438,43 @@ export const spanMetricsCallsHourlyMv = defineMaterializedView("span_metrics_cal
         -- SPAN_METRICS_CALLS_NAMES on the read side.
         WHERE MetricName IN ('span.metrics.calls', 'calls', 'traces.span.metrics.calls') AND IsMonotonic
         GROUP BY OrgId, Hour, ServiceName, MetricName, SpanKind, AttrFingerprint, ResourceFingerprint, StartTimeUnix
+      `,
+		}),
+	],
+})
+
+/** Read by `metricsTimeseriesRateQuery` for whole-hour buckets of the span-metrics calls counter. */
+export const spanCallsHourlyMv = defineMaterializedView("span_calls_hourly_mv", {
+	description: "Rolls up the span-metrics calls counter hourly per series into span_calls_hourly.",
+	datasource: spanCallsHourly,
+	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
+	// before changing it, so a change does not replay metrics_sum.
+	nodes: [
+		node({
+			name: "span_calls_hourly_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          MetricName,
+          toStartOfHour(toDateTime(TimeUnix)) AS Hour,
+          ServiceName,
+          ${SPAN_CALLS_KEY_SQL.SpanKind} AS SpanKind,
+          ${SPAN_CALLS_KEY_SQL.ScopeHash} AS ScopeHash,
+          ${SPAN_CALLS_KEY_SQL.AttributesHash} AS AttributesHash,
+          ${SPAN_CALLS_KEY_SQL.ResourceHash} AS ResourceHash,
+          ${SPAN_CALLS_KEY_SQL.IsDelta} AS IsDelta,
+          ${SPAN_CALLS_KEY_SQL.CounterStart} AS CounterStart,
+          argMinState(Value, TimeUnix) AS FirstValue,
+          argMaxState(Value, TimeUnix) AS LastValue,
+          max(Value) AS Peak,
+          sum(Value) AS Total,
+          count() AS Samples,
+          min(TimeUnix) AS FirstSeen,
+          max(TimeUnix) AS LastSeen,
+          RetentionDays
+        FROM metrics_sum
+        WHERE MetricName IN (${SPAN_CALLS_METRICS_SQL}) AND bitAnd(Flags, 1) = 0
+        GROUP BY OrgId, MetricName, Hour, ServiceName, SpanKind, ScopeHash, AttributesHash, ResourceHash, IsDelta, CounterStart, RetentionDays
       `,
 		}),
 	],
