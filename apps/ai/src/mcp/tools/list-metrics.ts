@@ -3,7 +3,7 @@ import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { queryWarehouse, withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_DISCOVERY_MAX_HOURS } from "../lib/time"
-import { formatNumber, truncate, untrustedText } from "../lib/format"
+import { formatNumber, truncate, untrustedName, untrustedText } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
@@ -203,7 +203,7 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 										"Description",
 									],
 									Arr.map(output.metrics, (m) => [
-										truncate(m.metricName, 40),
+										untrustedName(m.metricName, 200),
 										m.promqlNames.length === 0
 											? "-"
 											: truncate(Arr.join(m.promqlNames, ", "), 90),
