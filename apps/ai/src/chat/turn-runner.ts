@@ -244,9 +244,9 @@ export const recordReviewCost = (
 	)
 }
 
-/** Whether an earlier attempt of the turn ran: it was resumed, or given up after a restart. */
-const ranEarlier = (input: Pick<RunChatSessionTurnInput, "resume" | "abandoned">): boolean =>
-	input.resume !== undefined || (input.abandoned?.attempts ?? 0) > 1
+/** Whether an earlier attempt of the turn ran. One given up held its slot until it went stale, so it did. */
+export const ranEarlier = (input: Pick<RunChatSessionTurnInput, "resume" | "abandoned">): boolean =>
+	input.resume !== undefined || input.abandoned !== undefined
 
 /** Gives back the daily slot of a review stopped before its agent ran; one not superseded is left alone. */
 export const returnUnusedReview = (
