@@ -38,6 +38,8 @@ import {
 	sortingKeyMigrationColumns,
 	createSchemaFeaturesTableSql,
 	defaultRestored,
+	dropRetiredViewSql,
+	retiredViews,
 	runZeroKeyRepair,
 	createSchemaMigrationsTableSql,
 	type ActualTable,
@@ -524,7 +526,12 @@ const reconcileSchemaSnapshot = (
 	Effect.gen(function* () {
 		const actual = yield* fetchActualSchema(cfg)
 		const statements = snapshotDiffStatements(parseDesiredTables(), actual, cfg.database)
-		yield* Effect.forEach(statements, (statement) => execClickHouse(cfg, statement), {
+		// The diff creates a replacement view long before the migration that drops the old one runs.
+		const doubled = Arr.map(
+			Arr.filter(retiredViews, (view) => view.storesTwice),
+			dropRetiredViewSql,
+		)
+		yield* Effect.forEach([...statements, ...doubled], (statement) => execClickHouse(cfg, statement), {
 			discard: true,
 		})
 	})
@@ -881,6 +888,17 @@ const applySchema = (fence: RunFence) =>
 						),
 					)
 				}),
+			{ discard: true },
+		)
+
+		yield* Effect.forEach(
+			retiredViews,
+			(view) =>
+				durableStep(
+					`drop-retired-${view.name}`,
+					fencedExec(fence, cfg, { phase: "dropping replaced views" }, dropRetiredViewSql(view)),
+					STEP,
+				),
 			{ discard: true },
 		)
 

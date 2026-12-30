@@ -29,7 +29,8 @@ import { DEPLOYMENT_ENV_SQL } from "../../tinybird/semconv-renames"
 import { migration_0086_ai_trace_index_provider_operation } from "./0086_ai_trace_index_provider_operation"
 import { gatewaySelfManagedOmittedColumns } from "../../tinybird/ingest-token"
 import { latestSnapshotStatements } from "../../generated/clickhouse-schema"
-import { migrationFailureIsSkippable, migrations } from "./index"
+import { migration_0092_error_views_cascade } from "./0092_error_views_cascade"
+import { dropRetiredViewSql, migrationFailureIsSkippable, migrations, retiredViews } from "./index"
 
 const indexWhere = <A>(xs: ReadonlyArray<A>, predicate: (a: A) => boolean): number =>
 	Option.getOrElse(Arr.findFirstIndex(xs, predicate), () => -1)
@@ -604,6 +605,21 @@ describe("a migration that drops a view feeding an older table", () => {
 			.soft(droppedFeeders(migration_0082_trace_index_span_count_and_links))
 			.toEqual(["trace_index_mv"])
 		expect.soft(migrationFailureIsSkippable(migration_0068_service_usage_profiles)).toBe(true)
+	})
+})
+
+describe("retired views", () => {
+	it("lists what 0092 drops, and nothing the schema still creates", () => {
+		const names = Arr.map(retiredViews, (view) => view.name)
+		const drops = Arr.filter(migration_0092_error_views_cascade.statements, Str.startsWith("DROP VIEW"))
+		expect(Arr.map(retiredViews, dropRetiredViewSql)).toEqual(expect.arrayContaining(drops))
+		expect(
+			Arr.filter(latestSnapshotStatements, (sql) =>
+				Arr.some(names, (name) =>
+					Str.startsWith(`CREATE MATERIALIZED VIEW IF NOT EXISTS ${name} `)(sql),
+				),
+			),
+		).toEqual([])
 	})
 })
 

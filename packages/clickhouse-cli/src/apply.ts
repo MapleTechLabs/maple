@@ -13,6 +13,8 @@ import {
 	featureSupportedByVersion,
 	migrations as clickHouseMigrations,
 	migrationFailureIsSkippable,
+	dropRetiredViewSql,
+	retiredViews,
 	renderStatementFull,
 	createSchemaFeaturesTableSql,
 	createSchemaMigrationsTableSql,
@@ -298,6 +300,8 @@ export const applyMigrations = (
 				)
 			},
 		)
+
+		yield* Effect.forEach(retiredViews, (view) => execute(dropRetiredViewSql(view)), { discard: true })
 
 		const { appliedFeatures, skippedFeatures } = yield* reconcileSchemaFeatures({
 			ensureBookkeeping: exec(config, createSchemaFeaturesTableSql).pipe(Effect.asVoid),
