@@ -6,7 +6,8 @@ import { DESKTOP_MEDIA, toNativeContext } from "../context"
 import { page as recommendationPage } from "../pages/recommendations"
 import type { PageContext } from "../page-context"
 import { AppRoute } from "../route"
-import { preloadQuery, readQuery } from "./define"
+import { preloadQuery, preloadThen, readQuery } from "./define"
+import { LoadChartRuntime } from "./chart-env"
 import { ListRecommendations } from "./recommendations"
 
 const Count = Schema.Struct({ count: Schema.Number })
@@ -49,6 +50,21 @@ test("reads through the app's query cache", async () => {
 			expect(yield* Ref.get(runs)).toBe(1)
 		}),
 	)
+
+	// an argument the query does not have is a type error: it would warm an entry no page reads
+	await run(
+		Effect.gen(function* () {
+			const { query } = yield* counting()
+			// @ts-expect-error `tab` is no argument of the query
+			yield* preloadQuery(query, { orgId: "org_a", tab: "gone" }).run
+		}),
+	)
+	// so it is for a query that takes none
+	preloadQuery(LoadChartRuntime, {})
+	// @ts-expect-error the query takes no arguments
+	preloadQuery(LoadChartRuntime, { tab: "gone" })
+	// @ts-expect-error and for a read whose answer gives the next ones
+	preloadThen(LoadChartRuntime, { tab: "gone" }, () => [])
 
 	// a refresh reads again, and every later reader sees the new answer
 	await run(
