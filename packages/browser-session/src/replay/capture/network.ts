@@ -265,16 +265,20 @@ function wrapXhrOpen(
 	return function (this: XMLHttpRequest, method: string, url: string | URL, ...rest: unknown[]) {
 		const call = (): void => original.apply(this, [method, url, ...rest] as never)
 		const meta = xhrMeta(this)
-		const before = meta.opened
-		const restore = meta.reopen?.()
+		let before = meta.opened
+		let own = before
+		let restore = meta.reopen?.()
 		const live = hooks()
 		const open = (): void => {
 			try {
 				call()
 			} catch (error) {
 				// Refused arguments leave the request before them as it was, so its capture stays too.
-				meta.opened = before
-				restore?.()
+				// Unless converting them opened another request, which has its own.
+				if (meta.opened === own && meta.reopen === undefined) {
+					meta.opened = before
+					restore?.()
+				}
 				throw error
 			}
 		}
@@ -286,7 +290,13 @@ function wrapXhrOpen(
 			traceId: undefined,
 			current: startedUnder(live, hooks),
 		}
+		// Reading the URL may have opened another request, which this one now replaces.
+		if (meta.opened !== before) {
+			before = meta.opened
+			restore = undefined
+		}
 		meta.opened = opened
+		own = opened
 		// Some XHR instrumentations start their span in `open`, not `send`.
 		const started = withStartedTraceId(open)
 		opened.traceId = started.traceId
