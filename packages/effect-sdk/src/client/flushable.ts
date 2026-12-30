@@ -17,7 +17,13 @@ import {
 	warnIfKeylessMapleIngest,
 } from "@maple/browser-session"
 import { isCommitSha } from "@maple/browser-session/commit-sha"
-import { claimPageSignal, markReported, notifyErrorRecorded, wasReported } from "@maple/sdk-core"
+import {
+	claimPageSignal,
+	type ErrorSource,
+	markReported,
+	notifyErrorRecorded,
+	wasReported,
+} from "@maple/sdk-core"
 import { Duration, Layer, Number as Num, Redacted, String as Str, Option } from "effect"
 import {
 	buildResolved,
@@ -44,7 +50,7 @@ import type { MapleSpanOptions, SpanFilterInput } from "../shared/span-options.j
 import { nowMillis } from "../shared/time.js"
 import { SDK_VERSION } from "../version.js"
 import { browserDocument, browserNavigator, browserResourceAttributes } from "./browser-globals.js"
-import { isBrowserNoise } from "./error-noise.js"
+import { type ClientErrorOptions, makeNoiseFilter } from "./error-noise.js"
 import { integrationOf } from "./flushable-integration.js"
 import { type ClientReplayConfig, startClientSession } from "./replay-loader.js"
 import { withSessionLink } from "./session-link.js"
@@ -133,6 +139,12 @@ export interface MapleClientFlushableConfig extends MapleSpanOptions, DropOption
 	 * bypass Effect entirely and would otherwise never reach Maple.
 	 */
 	readonly captureGlobalErrors?: boolean | undefined
+	/**
+	 * Which captured errors to drop, from the page's global handlers and from
+	 * `captureException`. Errors that fail an Effect span are not filtered here;
+	 * see `isAnticipatedError`.
+	 */
+	readonly errors?: ClientErrorOptions | undefined
 	/**
 	 * Consent gating, persistent-visitor-id storage, and whether `identify()`'s
 	 * email reaches the warehouse. Defaults capture everything except where a
@@ -241,6 +253,7 @@ export const makeWith = (
 		serviceVersion: config.serviceVersion,
 		replay: config.replay,
 		emitSessionMeta: config.emitSessionMeta,
+		errors: config.errors,
 		privacy: config.privacy,
 	})
 
@@ -404,14 +417,21 @@ export const makeWith = (
 		;(timer as { unref?: () => void }).unref?.()
 	}
 
+	const isNoise = makeNoiseFilter(config.errors)
+
 	/**
 	 * One error reaching two paths must still be one issue. React rethrows a
 	 * boundary-caught error in development, so a boundary that reports it *and*
 	 * `window.onerror` would otherwise fingerprint the same crash twice. The
 	 * claim is page-wide, so `@maple-dev/browser` on the same page skips it too.
 	 */
-	const captureException = (error: unknown, options: CaptureExceptionOptions = {}): void => {
-		if (wasReported(error)) return
+	const record = (
+		error: unknown,
+		options: CaptureExceptionOptions,
+		source: ErrorSource,
+		filename?: string,
+	): void => {
+		if (wasReported(error) || isNoise(error, source, filename)) return
 		const page = globalThis.location?.href
 		const span = spans.captureException(error, {
 			...options,
@@ -430,6 +450,9 @@ export const makeWith = (
 		notifyErrorRecorded({ ...span, traceFlags: 1 })
 	}
 
+	const captureException = (error: unknown, options: CaptureExceptionOptions = {}): void =>
+		record(error, options, "captureException")
+
 	const onWindowError = (event: ErrorEvent): void => {
 		// A cross-origin script reports as a bare "Script error." with no error
 		// object, no usable frames and no filename. It fingerprints to a single
@@ -438,27 +461,35 @@ export const makeWith = (
 		// louder error tracker.
 		const error: unknown =
 			event.error ?? (event.message && event.filename ? new Error(event.message) : undefined)
-		if (error === undefined || isBrowserNoise(error, "window.onerror", event.filename)) return
-		captureException(error, {
-			name: "browser.uncaught_error",
-			attributes: {
-				"maple.exception.source": "window.onerror",
-				// `code.file.path` / `code.line.number` since semconv v1.34.0. Nothing
-				// reads the names they replaced, so they are dropped rather than
-				// dual-emitted — carrying both would put four near-identical rows on
-				// every uncaught error in the attribute list.
-				...(event.filename ? { "code.file.path": scrubUrl(event.filename) } : undefined),
-				...(event.lineno > 0 ? { "code.line.number": event.lineno } : undefined),
+		if (error === undefined) return
+		record(
+			error,
+			{
+				name: "browser.uncaught_error",
+				attributes: {
+					"maple.exception.source": "window.onerror",
+					// `code.file.path` / `code.line.number` since semconv v1.34.0. Nothing
+					// reads the names they replaced, so they are dropped rather than
+					// dual-emitted — carrying both would put four near-identical rows on
+					// every uncaught error in the attribute list.
+					...(event.filename ? { "code.file.path": scrubUrl(event.filename) } : undefined),
+					...(event.lineno > 0 ? { "code.line.number": event.lineno } : undefined),
+				},
 			},
-		})
+			"window.onerror",
+			event.filename,
+		)
 	}
 
 	const onUnhandledRejection = (event: PromiseRejectionEvent): void => {
-		if (isBrowserNoise(event.reason, "unhandledrejection")) return
-		captureException(event.reason, {
-			name: "browser.unhandled_rejection",
-			attributes: { "maple.exception.source": "unhandledrejection" },
-		})
+		record(
+			event.reason,
+			{
+				name: "browser.unhandled_rejection",
+				attributes: { "maple.exception.source": "unhandledrejection" },
+			},
+			"unhandledrejection",
+		)
 	}
 
 	const canCaptureGlobals =

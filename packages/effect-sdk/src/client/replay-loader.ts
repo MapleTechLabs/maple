@@ -22,7 +22,7 @@ import {
 import { Number as Num, String as Str } from "effect"
 import { CLIENT_SDK_HINT } from "../version.js"
 import { browserNavigator } from "./browser-globals.js"
-import { isBrowserNoise } from "./error-noise.js"
+import { type ClientErrorOptions, defaultNoiseFilter } from "./error-noise.js"
 import { setupStandaloneSession } from "./standalone-session.js"
 import { getCurrentIdentity } from "./user.js"
 
@@ -50,6 +50,8 @@ export interface ClientSessionConfig {
 	readonly serviceVersion?: string | undefined
 	readonly replay?: ClientReplayConfig | undefined
 	readonly emitSessionMeta?: boolean | undefined
+	/** The page's error filters. Only `defaultFilters` applies to the session. */
+	readonly errors?: ClientErrorOptions | undefined
 	/** Consent, visitor-id persistence, and email capture. See `PrivacyOptions`. */
 	readonly privacy?: PrivacyOptions | undefined
 }
@@ -98,7 +100,7 @@ export const startClientSession = (config: ClientSessionConfig): ClientSessionHa
 		maskAllText: config.replay?.maskAllText ?? false,
 		getIdentity: getCurrentIdentity,
 		// The session's error count leaves out what the issue list leaves out.
-		isErrorNoise: isBrowserNoise,
+		isErrorNoise: defaultNoiseFilter(config.errors),
 	}
 	// Crawlers keep their session row and events but record no replay. See `isLikelyBot`.
 	const replayEnabled =

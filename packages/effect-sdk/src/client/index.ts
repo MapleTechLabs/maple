@@ -2,6 +2,7 @@ export type { FlushableTelemetry, MapleClientFlushableConfig } from "./flushable
 export * as MapleFlush from "./flushable.js"
 export type { MapleClientConfig } from "./layer.js"
 export * as Maple from "./layer.js"
+export type { ClientErrorOptions } from "./error-noise.js"
 export type { ClientReplayConfig } from "./replay-loader.js"
 export type { FinishedSpan, MapleSpanOptions } from "../shared/span-options.js"
 export type { ExportDrop } from "../shared/otlp-layer.js"

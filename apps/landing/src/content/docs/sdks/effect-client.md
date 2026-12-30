@@ -136,12 +136,40 @@ It has these options of its own:
 | `autoFlushInterval`   | `5000`        | Background flush cadence in ms. `0` or `false` flushes only on demand; the buffer holds up to 10,000 items. |
 | `flushOnUnload`       | `true`        | Flush on `pagehide` and when the tab becomes hidden.                                                        |
 | `captureGlobalErrors` | `true`        | Record uncaught errors and unhandled promise rejections from the page as error spans.                       |
+| `errors`              |               | Which captured errors to drop. See [Filter captured errors](#filter-captured-errors).                       |
 | `webVitals`           | `false`       | Report LCP, CLS, INP, FCP and TTFB as `browser.web_vital` log events, loaded in a code-split chunk.         |
 | `tracesPath`          | `/v1/traces`  | OTLP traces path appended to `endpoint`.                                                                    |
 | `logsPath`            | `/v1/logs`    | OTLP logs path appended to `endpoint`.                                                                      |
 | `metricsPath`         | `/v1/metrics` | OTLP metrics path appended to `endpoint`.                                                                   |
 
 The returned object has `layer`, `flush()`, `dispose()` (removes the unload listeners, stops the timer and flushes once more) and `captureException(error)` for errors thrown outside an Effect span, such as in a React error boundary.
+
+## Filter captured errors
+
+`errors` drops captured errors before they become issues. It applies to uncaught errors, unhandled rejections and `captureException`:
+
+```ts
+const telemetry = MapleFlush.make({
+	serviceName: "my-frontend",
+	ingestKey: "maple_pk_...",
+	errors: {
+		ignore: ["AbortError", /^NetworkError/],
+		denyUrls: ["https://widget.example.com"],
+		beforeCapture: (error, { source }) =>
+			source !== "unhandledrejection" || error.name !== "TimeoutError",
+	},
+})
+```
+
+| Option           | Drops                                                                                                                                               |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ignore`         | Errors whose `Name: message` contains a string or matches a RegExp.                                                                                 |
+| `denyUrls`       | Errors whose top frame is in a script at one of these URLs.                                                                                         |
+| `allowUrls`      | Errors whose top frame is in any other script. Errors without a stack are kept.                                                                     |
+| `beforeCapture`  | Errors for which it returns `false`. It runs after the lists.                                                                                       |
+| `defaultFilters` | On by default: errors from browser extensions and other [known noise](/docs/session-replay/browser-sdk#filtering-errors). Set `false` to keep them. |
+
+An error that fails an Effect span is not filtered here. Use `anticipatedErrorIdentifiers` or `isAnticipatedError` for those.
 
 ## Use the public ingest key
 

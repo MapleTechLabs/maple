@@ -521,6 +521,55 @@ describe("MapleFlush.make (client)", () => {
 		await telemetry.dispose()
 	})
 
+	it("drops the errors its filters name, from the page and from captureException", async () => {
+		const { calls, restore: rf } = setupFetch()
+		const dom = setupDom()
+		restore = () => {
+			rf()
+			dom.restore()
+		}
+		const sources: Array<string> = []
+		const telemetry = make({
+			...baseConfig,
+			errors: {
+				ignore: [/^AbortError/],
+				denyUrls: ["https://widget.test"],
+				beforeCapture: (error, hint) => {
+					sources.push(hint.source)
+					return error.message !== "handled elsewhere"
+				},
+			},
+		})
+		const abort = new Error("the user left")
+		abort.name = "AbortError"
+
+		dom.dispatch("unhandledrejection", { reason: abort })
+		dom.dispatch("error", { error: new Error("third party"), filename: "https://widget.test/w.js" })
+		telemetry.captureException(new Error("handled elsewhere"))
+		dom.dispatch("error", { error: new Error("app bug"), filename: "https://app.test/app.js" })
+		await telemetry.flush()
+
+		expect(spanNames(calls)).toEqual(["browser.uncaught_error"])
+		expect(sources).toEqual(["captureException", "window.onerror"])
+		await telemetry.dispose()
+	})
+
+	it("reports what the default filters drop once they are off", async () => {
+		const { calls, restore: rf } = setupFetch()
+		const dom = setupDom()
+		restore = () => {
+			rf()
+			dom.restore()
+		}
+		const telemetry = make({ ...baseConfig, errors: { defaultFilters: false } })
+
+		dom.dispatch("error", { error: new Error("inpage"), filename: "chrome-extension://abc/inpage.js" })
+		await telemetry.flush()
+
+		expect(spanNames(calls)).toEqual(["browser.uncaught_error"])
+		await telemetry.dispose()
+	})
+
 	it("claims an error it records page-wide and tells the page's error listeners", async () => {
 		const { calls, restore: rf } = setupFetch()
 		const dom = setupDom()
