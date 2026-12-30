@@ -3,7 +3,7 @@
  * write-once bucket, then go on to the warehouse queue. Archived first, so nothing reaches the
  * warehouse without a locked copy. A retry writes a new object; readers dedupe on the entry `id`.
  */
-import { Cause, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Cause, DateTime, Effect, Number as Num, Schema, Array as Arr, String as Str } from "effect"
 import { AUDIT_ARCHIVE_PREFIX } from "@maple/infra/cloudflare"
 
 /** The slice of a queue message the archive uses. */
@@ -12,7 +12,7 @@ export interface ArchiveMessage {
 	readonly body: unknown
 	readonly attempts: number
 	readonly ack: () => void
-	readonly retry: () => void
+	readonly retry: (options?: { readonly delaySeconds?: number }) => void
 }
 
 export class AuditArchiveWriteError extends Schema.TaggedError<AuditArchiveWriteError>()(
@@ -60,6 +60,9 @@ export const toNdjson = (messages: ReadonlyArray<ArchiveMessage>) =>
 		encodeLine({ messageId: message.id, body: message.body ?? null }),
 	).pipe(Effect.map((lines) => Arr.join(lines, "\n") + "\n"))
 
+/** 1 minute, then double: five retries span half an hour, so a short storage outage reaches no DLQ. */
+const retryDelaySeconds = (attempts: number) => Num.multiply(60, 2 ** Num.decrement(attempts))
+
 /** Past `maxRetries` the retry hands the message to the DLQ; the log makes that hand-off visible. */
 const retryOrExhaust = (message: ArchiveMessage, orgId: string, error: string, maxRetries: number) =>
 	(message.attempts > maxRetries
@@ -67,7 +70,9 @@ const retryOrExhaust = (message: ArchiveMessage, orgId: string, error: string, m
 		: Effect.logWarning("Audit archive write failed; retrying")
 	).pipe(
 		Effect.annotateLogs({ attempt: message.attempts, orgId, error }),
-		Effect.andThen(Effect.sync(() => message.retry())),
+		Effect.andThen(
+			Effect.sync(() => message.retry({ delaySeconds: retryDelaySeconds(message.attempts) })),
+		),
 	)
 
 const groupByOrg = (messages: ReadonlyArray<ArchiveMessage>) =>
