@@ -126,7 +126,7 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 	],
 	span_calls_hourly: [
 		"One row per series and `Hour` of the span-metrics calls counter (`traces.span.metrics.calls`, `span.metrics.calls`, `calls`). `IsDelta = 1`: `sum(Total)` is the hour's calls. `IsDelta = 0` is a running total: never add its values, take `argMaxMerge(LastValue) - argMinMerge(FirstValue)` per series (the hash columns and `CounterStart`).",
-		"That difference leaves out what arrived between two hours; for exact calls over a few hours read `metrics_sum`. Keeps 90 days at hour grain: snap range bounds with `toStartOfHour`. Sorting key: `(OrgId, MetricName, Hour, ServiceName, SpanKind)`.",
+		"That difference leaves out what arrived between two hours; for exact calls over a few hours read `metrics_sum`. Keeps 90 days at hour grain: snap range bounds with `toStartOfHour`. Sorting key: `(OrgId, MetricName, Hour, ServiceName, ServiceNamespace, SpanKind, ScopeHash, AttributesHash, ResourceHash, IsDelta, CounterStart, RetentionDays)`.",
 	],
 	aws_metrics_hourly: [
 		"One row per AWS series (`MetricType` 'sum' or 'gauge', `MetricName`, `ServiceName`, `Attributes`, `CloudRegion`, `CloudAccountId`) and `Hour` of the CloudWatch stream's `aws.*` metrics. ALWAYS prefer this over `metrics_sum` / `metrics_gauge` for `aws.*` metrics over more than a few hours.",
