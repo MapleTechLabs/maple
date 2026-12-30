@@ -1355,11 +1355,7 @@ const ERROR_SPAN_COLUMNS = [
 	"EventsAttributes",
 ]
 
-const errorEventsSelectSql = steppedSelectSql({
-	table: "traces",
-	tableColumns: ERROR_SPAN_COLUMNS,
-	steps: ERROR_SPAN_STEPS,
-	select: `
+const ERROR_OCCURRENCE_SELECT = `
           OrgId,
           toDateTime(Timestamp) AS Timestamp,
           TraceId,
@@ -1376,7 +1372,21 @@ const errorEventsSelectSql = steppedSelectSql({
           Duration,
           _errorLabel AS ErrorLabel,
           ResourceAttributes['service.version'] AS ServiceVersion,
-          ${SPAN_USER_ID_SQL} AS UserId`,
+          ${SPAN_USER_ID_SQL} AS UserId`
+
+const errorEventsSelectSql = steppedSelectSql({
+	table: "traces",
+	tableColumns: ERROR_SPAN_COLUMNS,
+	steps: ERROR_SPAN_STEPS,
+	select: `${ERROR_OCCURRENCE_SELECT},
+          _prevHash AS PreviousFingerprintHash`,
+})
+
+const errorEventsByTimeSelectSql = steppedSelectSql({
+	table: "traces",
+	tableColumns: ERROR_SPAN_COLUMNS,
+	steps: ERROR_SPAN_STEPS,
+	select: ERROR_OCCURRENCE_SELECT,
 })
 
 const errorFingerprintLineageSelectSql = steppedSelectSql({
@@ -1424,7 +1434,7 @@ export const errorEventsByTimeMv = defineMaterializedView("error_events_by_time_
 	nodes: [
 		node({
 			name: "error_events_by_time_mv_node",
-			sql: errorEventsSelectSql,
+			sql: errorEventsByTimeSelectSql,
 		}),
 	],
 })
