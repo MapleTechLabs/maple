@@ -22,6 +22,9 @@ bun dev api web                # subset
 bun --filter=@maple/web dev   # single app, raw port
 bun run test                   # each package's test script via turbo: Vitest, except apps/cli and
                                # packages/local-server, which use Bun's runner (vitest fails there)
+bun run --cwd packages/domain test src/x.test.ts  # one package or file. Never `vitest --root` from the repo
+                               # root: it caches another vitest copy, and later runs fail with "no tests" or
+                               # "failed to find the current suite" until you delete node_modules/.vitest-cache
 bun typecheck
 bun run audit:effect --score --json        # architecture score, action signal and stopping rule
 bun run audit:effect --graph split --json  # ranked services near split thresholds
