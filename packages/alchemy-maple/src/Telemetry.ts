@@ -52,9 +52,9 @@ export type ResourceInput<T, Req = unknown> = T | Effect.Effect<T, never, Req>
 /** The SDK options the layer forwards unchanged; the bound ones are declared on {@link TelemetryProps}. */
 export type TelemetrySdkOptions = Omit<MapleCloudflareSDK.Config, "ingestKey" | "endpoint" | "environment">
 
-export interface TelemetryProps<Req = unknown> extends TelemetrySdkOptions {
+export interface TelemetryProps<Req = unknown, LocalReq = unknown> extends TelemetrySdkOptions {
 	/** Shared Maple Local resource used only during `alchemy dev`; hosted settings remain deploy-only. */
-	readonly local?: ResourceInput<Local, Req> | undefined
+	readonly local?: ResourceInput<Local, LocalReq> | undefined
 	/**
 	 * Bound onto the host as the `MAPLE_INGEST_KEY` secret: the org's
 	 * {@link IngestKeys} resource (its private key is used), or a key in hand.
@@ -114,7 +114,9 @@ const sdkRequestLayer = (telemetry: MapleCloudflareSDK.Telemetry) =>
 		),
 	)
 
-export const Telemetry = <Req = never>(props: TelemetryProps<Req>): Layer.Layer<never> => {
+export const Telemetry = <Req = never, LocalReq = never>(
+	props: TelemetryProps<Req, LocalReq>,
+): Layer.Layer<never> => {
 	const { local, ingestKey, endpoint, environment, ...config } = props
 	const telemetry = MapleCloudflareSDK.make(config)
 	const bind = Layer.effectDiscard(
