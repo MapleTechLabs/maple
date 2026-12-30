@@ -53,10 +53,11 @@ export type LensBodyInputs<M> = Readonly<{
 
 /** The picked service: its verdict over the strips, its pods and the nodes they ran on. */
 export const LensBody = <M>(h: Html.H<M>, inputs: LensBodyInputs<M>) => {
-	const overviewFailure = failureOf(inputs.overview)
-	if (overviewFailure !== null)
+	// Without the workload lookup the page would claim there is none.
+	const failure = failureOf(inputs.overview) ?? failureOf(inputs.linked)
+	if (failure !== null)
 		return ErrorState(h, {
-			failure: overviewFailure,
+			failure,
 			title: "Couldn't load this service",
 			onRetry: inputs.onRetryOverview,
 		})
