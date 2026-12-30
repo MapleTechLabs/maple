@@ -2458,6 +2458,7 @@ export const spanCallsHourlyMv = defineMaterializedView("span_calls_hourly_mv", 
           MetricName,
           toStartOfHour(toDateTime(TimeUnix)) AS Hour,
           ServiceName,
+          ResourceAttributes['service.namespace'] AS ServiceNamespace,
           ${SPAN_CALLS_KEY_SQL.SpanKind} AS SpanKind,
           ${SPAN_CALLS_KEY_SQL.ScopeHash} AS ScopeHash,
           ${SPAN_CALLS_KEY_SQL.AttributesHash} AS AttributesHash,
@@ -2474,7 +2475,7 @@ export const spanCallsHourlyMv = defineMaterializedView("span_calls_hourly_mv", 
           RetentionDays
         FROM metrics_sum
         WHERE MetricName IN (${SPAN_CALLS_METRICS_SQL}) AND bitAnd(Flags, 1) = 0
-        GROUP BY OrgId, MetricName, Hour, ServiceName, SpanKind, ScopeHash, AttributesHash, ResourceHash, IsDelta, CounterStart, RetentionDays
+        GROUP BY OrgId, MetricName, Hour, ServiceName, ServiceNamespace, SpanKind, ScopeHash, AttributesHash, ResourceHash, IsDelta, CounterStart, RetentionDays
       `,
 		}),
 	],

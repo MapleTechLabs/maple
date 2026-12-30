@@ -1286,11 +1286,10 @@ const isPlainSpanKindFilter = (filter: AttributeFilter): boolean =>
  * series' previous sample across both tables.
  */
 function spanCallsHourlyDeltas(opts: MetricsRateTimeseriesOpts) {
+	const lookbackSeconds = opts.lookbackSeconds ?? param.int("bucketSeconds")
+	const lookbackStart = CH.intervalSub(param.dateTime("startTime"), lookbackSeconds)
 	const lookbackHour = CH.toStartOfHour(
-		CH.intervalSub(
-			CH.toDateTime(utcSecondsParam("startTime")),
-			opts.lookbackSeconds ?? param.int("bucketSeconds"),
-		),
+		CH.intervalSub(CH.toDateTime(utcSecondsParam("startTime")), lookbackSeconds),
 	)
 	const names = rateMetricNames(opts)
 	const spanKinds = Arr.map(opts.attributeFilters ?? [], (filter) => filter.value)
@@ -1326,6 +1325,8 @@ function spanCallsHourlyDeltas(opts: MetricsRateTimeseriesOpts) {
 			...Arr.map(spanKinds, (kind) => CH.when(kind, (v: string) => $.SpanKind.eq(v))),
 		])
 		.groupBy(...SPAN_CALLS_SERIES, "hour", "inWindow")
+		// The first hour can end before the lookback starts: its sample is no baseline then.
+		.having(() => [CH.rawExpr("max(LastSeen)", T.dateTime64).gte(lookbackStart)])
 
 	const cutHours = from(Datasources.metricsSum)
 		.select(($) => ({
@@ -1355,6 +1356,7 @@ function spanCallsHourlyDeltas(opts: MetricsRateTimeseriesOpts) {
 			$.OrgId.eq(orgIdParam),
 			$.MetricName.in_(...names),
 			CH.rawCond(`TimeUnix >= ${hourGrain.startFloor}`),
+			$.TimeUnix.gte(lookbackStart),
 			$.TimeUnix.lte(param.dateTime("endTime")),
 			edgeCondition("TimeUnix"),
 			CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),

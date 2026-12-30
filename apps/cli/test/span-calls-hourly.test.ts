@@ -4,13 +4,21 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { isBackfill, migrations, renderBackfillFull } from "@maple/domain/clickhouse"
+import { migrations, renderBackfillFull } from "@maple/domain/clickhouse"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
-import { Array as Arr, DateTime, Number as Num, Record as Rec, Schema, String as Str } from "effect"
+import {
+	Array as Arr,
+	DateTime,
+	Number as Num,
+	Predicate,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_span_calls"
@@ -73,6 +81,14 @@ const SERIES: ReadonlyArray<Series> = [
 		service: "delta",
 		points: Arr.map(MINUTES, (minute) => ({ minute, start: minute - 7, value: 11 })),
 		delta: true,
+	},
+	// The sample before a window that starts at 01:35 is older than its one-hour lookback.
+	{
+		service: "sparse",
+		points: [
+			{ minute: 5, start: 0, value: 100 },
+			{ minute: 100, start: 0, value: 160 },
+		],
 	},
 	// Drops to zero but keeps reporting its first start time.
 	{
@@ -198,16 +214,15 @@ describeWithChdb("span_calls_hourly", () => {
 		expect(total("delta")).toBe(17 * 11)
 	})
 
-	test("the backfill writes the rows the view writes", () => {
+	test("migration 0093 rebuilds the rows the view writes", () => {
 		const dump = () =>
 			db.query(
 				"SELECT * EXCEPT (FirstValue, LastValue, Peak, Total, Samples, FirstSeen, LastSeen), argMinMerge(FirstValue) AS f, argMaxMerge(LastValue) AS l, max(Peak) AS p, sum(Total) AS t, sum(Samples) AS n, min(FirstSeen) AS fs, max(LastSeen) AS ls FROM span_calls_hourly GROUP BY ALL ORDER BY ALL FORMAT JSONEachRow",
 			)
 		const written = dump()
 		expect(written.length).toBeGreaterThan(0)
-		db.exec("TRUNCATE TABLE span_calls_hourly")
 		for (const statement of Arr.flatMap(migrations, (m) => (m.version === 93 ? m.statements : [])))
-			if (isBackfill(statement)) db.exec(renderBackfillFull(statement, "default"))
+			db.exec(Predicate.isString(statement) ? statement : renderBackfillFull(statement, "default"))
 		expect(dump()).toBe(written)
 	})
 })

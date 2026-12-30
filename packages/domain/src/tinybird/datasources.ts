@@ -3039,6 +3039,8 @@ export const spanCallsHourly = defineDatasource("span_calls_hourly", {
 		MetricName: t.string().lowCardinality(),
 		Hour: utcDateTime(),
 		ServiceName: t.string().lowCardinality(),
+		// `service.namespace`, which a namespace-limited role is kept to.
+		ServiceNamespace: t.string().lowCardinality(),
 		SpanKind: t.string().lowCardinality(),
 		// The series: hashes of the instrumentation scope, the labels and the resource attributes.
 		ScopeHash: t.uint64(),
@@ -3066,6 +3068,7 @@ export const spanCallsHourly = defineDatasource("span_calls_hourly", {
 			"MetricName",
 			"Hour",
 			"ServiceName",
+			"ServiceNamespace",
 			"SpanKind",
 			"ScopeHash",
 			"AttributesHash",

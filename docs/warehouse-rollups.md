@@ -425,6 +425,10 @@ function runs over both. The view and that fold share `SPAN_CALLS_KEY_SQL`
 (`packages/domain/src/span-calls.ts`). One case is approximate: a counter that drops without a new start
 time and climbs past its old peak within the same hour. `apps/cli/test/span-calls-hourly.test.ts` compares the tiers.
 
+The migration fills a staging table and renames it, so a read never meets a half-filled rollup: until then the
+table is missing and charts read raw points. Delta points that arrive while the last chunk is read are missed on a
+self-hosted cluster; a running total makes up for it at its next point.
+
 It replaces `span_metrics_calls_hourly`, which kept the last value only and so lost restarts, a new
 series' first hour and delta points. Nothing reads that table now; drop it in a later migration.
 

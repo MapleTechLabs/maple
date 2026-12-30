@@ -4462,13 +4462,14 @@
 +        WHERE PreviousFingerprintHash != 0 AND PreviousFingerprintHash != FingerprintHash;
 -- === v85 ===
 -- @@ 2,1
-+-- projectRevision: 39ab7d188a64a5326f4ca7aed9f537302a62cbf698c4c00ac30980399b67e3c5
++-- projectRevision: 7d5fba4cac6bccd416dd422719275462623d41c869a56a710a65b17942d95a20
 -- @@ 1293,0
 +CREATE TABLE IF NOT EXISTS span_calls_hourly (
 +    OrgId LowCardinality(String),
 +    MetricName LowCardinality(String),
 +    Hour DateTime,
 +    ServiceName LowCardinality(String),
++    ServiceNamespace LowCardinality(String),
 +    SpanKind LowCardinality(String),
 +    ScopeHash UInt64,
 +    AttributesHash UInt64,
@@ -4486,7 +4487,7 @@
 +)
 +ENGINE = AggregatingMergeTree
 +PARTITION BY toDate(Hour)
-+ORDER BY (OrgId, MetricName, Hour, ServiceName, SpanKind, ScopeHash, AttributesHash, ResourceHash, IsDelta, CounterStart, RetentionDays)
++ORDER BY (OrgId, MetricName, Hour, ServiceName, ServiceNamespace, SpanKind, ScopeHash, AttributesHash, ResourceHash, IsDelta, CounterStart, RetentionDays)
 +TTL toDate(Hour) + INTERVAL 90 DAY;
 +
 -- @@ 3306,0
@@ -4497,6 +4498,7 @@
 +          MetricName,
 +          toStartOfHour(toDateTime(TimeUnix)) AS Hour,
 +          ServiceName,
++          ResourceAttributes['service.namespace'] AS ServiceNamespace,
 +          Attributes['span.kind'] AS SpanKind,
 +          cityHash64(ScopeName, ScopeVersion) AS ScopeHash,
 +          cityHash64(mapKeys(Attributes), mapValues(Attributes)) AS AttributesHash,
@@ -4513,4 +4515,4 @@
 +          RetentionDays
 +        FROM metrics_sum
 +        WHERE MetricName IN ('traces.span.metrics.calls', 'span.metrics.calls', 'calls') AND bitAnd(Flags, 1) = 0
-+        GROUP BY OrgId, MetricName, Hour, ServiceName, SpanKind, ScopeHash, AttributesHash, ResourceHash, IsDelta, CounterStart, RetentionDays;
++        GROUP BY OrgId, MetricName, Hour, ServiceName, ServiceNamespace, SpanKind, ScopeHash, AttributesHash, ResourceHash, IsDelta, CounterStart, RetentionDays;
