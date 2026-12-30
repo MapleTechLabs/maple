@@ -298,7 +298,7 @@ jobs:
               env:
                   CHANGED_FILES: ${{ steps.filter.outputs.base == 'false' && fromJSON(steps.filter.outputs.changed_count || '0') <= 1000 && steps.filter.outputs.changed_files || '' }}
               run: |
-                  bun test scripts/ci/plan-tests.test.ts scripts/lib/pr-state.test.ts scripts/lib/preview-handoff.test.ts scripts/lib/prd-deploy-guard.test.ts
+                  bun test scripts/ci/plan-tests.test.ts scripts/lib/pr-state.test.ts scripts/lib/preview-handoff.test.ts scripts/lib/preview-rollout.test.ts scripts/lib/prd-deploy-guard.test.ts
                   planned="$(bun scripts/ci/plan-tests.ts --with-targets)"
                   matrix="$(jq -c '{include}' <<< "$planned")"
                   echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
