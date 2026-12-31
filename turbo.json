@@ -123,6 +123,42 @@
 				"$TURBO_ROOT$/packages/domain/src/http/v2/integrations-chat.ts"
 			]
 		},
+		// Their browser test configs import the shared frame lookup.
+		"@maple/landing#test": {
+			"dependsOn": ["^build"],
+			"outputs": [],
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/current-test-frame.mjs"]
+		},
+		"@maple-dev/browser#test": {
+			"dependsOn": ["^build"],
+			"outputs": [],
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/current-test-frame.mjs"]
+		},
+		"@maple/browser-session#test": {
+			"dependsOn": ["^build"],
+			"outputs": [],
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/current-test-frame.mjs"]
+		},
+		"@maple/sdk-core#test": {
+			"dependsOn": ["^build"],
+			"outputs": [],
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/current-test-frame.mjs"]
+		},
+		"@maple/status-page#test": {
+			"dependsOn": ["^build"],
+			"outputs": [],
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/current-test-frame.mjs"]
+		},
+		"@maple/ui#test": {
+			"dependsOn": ["^build"],
+			"outputs": [],
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/current-test-frame.mjs"]
+		},
+		"@maple/views#test": {
+			"dependsOn": ["^build"],
+			"outputs": [],
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/current-test-frame.mjs"]
+		},
 		// No `dev` task: `bun dev` is one `alchemy dev` stack (scripts/dev.ts).
 		"eval": {
 			"dependsOn": ["^build"],

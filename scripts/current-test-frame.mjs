@@ -12,7 +12,9 @@ export function currentTestFrame(provider) {
 				// Assigned in place: `iframe` is a getter, which a spread would call.
 				context.frame = async () => {
 					const element = await context.iframe.owner().elementHandle()
-					return (await element?.contentFrame()) ?? byName()
+					const frame = await element?.contentFrame()
+					await element?.dispose()
+					return frame ?? byName()
 				}
 				return context
 			}
