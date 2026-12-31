@@ -119,9 +119,13 @@ describe("MapleBrowser.logger", () => {
 
 	it("keeps records logged before init and exports them once it runs", async () => {
 		MapleBrowser.logger.info("early")
+		MapleBrowser.identify({ id: "user_1" })
 		handle = MapleBrowser.init(BASE)
 		await stop()
 		expect(exportedLogs.map((log) => log.body)).toEqual(["early"])
+		// It belongs to the session it was logged in, though that had no id yet.
+		expect(exportedLogs[0]?.attributes["session.id"]).toBeTypeOf("string")
+		expect(exportedLogs[0]?.attributes["user.id"]).toBe("user_1")
 	})
 
 	it("flushes queued records when the page is left, without waiting for the batch timer", async () => {

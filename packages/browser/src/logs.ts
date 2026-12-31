@@ -23,19 +23,22 @@ let queue: QueuedLogRecord[] = []
 let sink: LogSink | undefined
 let getUserId: () => string | undefined = () => undefined
 
-export function emitLog(record: SignalLogRecord): void {
-	const grant = currentConsentGrant()
-	if (!grant) return
+/** The session and user as they are now; empty before `init()`. */
+function sessionAttributes(): Record<string, string> {
 	const sessionId = readSessionSink()?.sessionId
 	const userId = getUserId()
-	const attributes = {
-		...record.attributes,
+	return {
 		...(sessionId !== undefined ? { "session.id": sessionId } : undefined),
 		...(userId !== undefined ? { "user.id": userId } : undefined),
 	}
+}
+
+export function emitLog(record: SignalLogRecord): void {
+	const grant = currentConsentGrant()
+	if (!grant) return
 	const queued: QueuedLogRecord = {
 		...record,
-		attributes,
+		attributes: { ...record.attributes, ...sessionAttributes() },
 		timestamp: record.timestamp ?? Date.now(),
 		link: record.link ?? trace.getSpanContext(context.active()),
 	}
@@ -48,9 +51,14 @@ export function emitLog(record: SignalLogRecord): void {
 	if (queue.length > MAX_QUEUED) queue.shift()
 }
 
-/** Called by `init()`: where `user.id` comes from. */
+/**
+ * Called by `init()` once the session is known: where `user.id` comes from. Records already queued were
+ * logged before there was a session, so they get this one (in place: the consent grant holds the objects).
+ */
 export function setLogIdentity(read: () => string | undefined): void {
 	getUserId = read
+	const known = sessionAttributes()
+	for (const record of queue) Object.assign(record.attributes, { ...known, ...record.attributes })
 }
 
 /** Called by the deferred chunk: drains the queue into `next`, then sends straight to it. */
