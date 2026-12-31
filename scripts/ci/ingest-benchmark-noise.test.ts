@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { fmtHalf, middleHalf, overlap } from "./ingest-benchmark-noise.ts"
+import { fmtHalf, judge, middleHalf } from "./ingest-benchmark-noise.ts"
 
 test("the middle half drops a quarter of the runs from each end", () => {
 	expect(middleHalf([])).toBeUndefined()
@@ -8,13 +8,18 @@ test("the middle half drops a quarter of the runs from each end", () => {
 	expect(middleHalf([12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1])).toEqual([4, 9])
 })
 
-test("halves overlap when they share a value, in either order", () => {
-	expect(overlap([1, 3], [3, 5])).toBe(true)
-	expect(overlap([3, 5], [1, 3])).toBe(true)
-	expect(overlap([1, 9], [4, 5])).toBe(true)
-	expect(overlap([1, 3], [4, 5])).toBe(false)
-	expect(overlap([4, 5], [1, 3])).toBe(false)
-	expect(overlap(undefined, [1, 3])).toBe(false)
+test("a delta is within noise when the halves share a value, in either order", () => {
+	expect(judge("-2.0% worse", [1, 3], [3, 5])).toBe("-2.0% (within noise)")
+	expect(judge("+2.0% better", [3, 5], [1, 3])).toBe("+2.0% (within noise)")
+	expect(judge("+2.0% better", [1, 9], [4, 5])).toBe("+2.0% (within noise)")
+	expect(judge("baseline 0", [0, 0], [0, 1])).toBe("baseline 0 (within noise)")
+})
+
+test("a delta keeps its verdict when the halves are apart, equal or missing", () => {
+	expect(judge("+9.0% worse", [1, 3], [4, 5])).toBe("+9.0% worse")
+	expect(judge("-9.0% better", [4, 5], [1, 3])).toBe("-9.0% better")
+	expect(judge("same", [0, 0], [0, 0])).toBe("same")
+	expect(judge("n/a", undefined, [1, 3])).toBe("n/a")
 })
 
 test("a half is printed with its unit, and a side with no runs as n/a", () => {

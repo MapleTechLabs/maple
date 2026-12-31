@@ -3,7 +3,7 @@
 // mean median + min/max), CRITERION_OUTPUT, COMMENT_OUTPUT, GITHUB_SHA.
 // The first line is a stable marker so the workflow updates its comment in place.
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
-import { fmtHalf, middleHalf, overlap } from "./ingest-benchmark-noise.ts"
+import { fmtHalf, judge, middleHalf } from "./ingest-benchmark-noise.ts"
 
 const MARKER = "<!-- ingest-bench-comment -->"
 // oxlint-disable-next-line no-control-regex
@@ -93,8 +93,7 @@ const comparisonTable = (base: ReadonlyArray<Run>, head: ReadonlyArray<Run>): Ar
 		const b = numeric(base, key)
 		const h = numeric(head, key)
 		const [bHalf, hHalf] = [middleHalf(b), middleHalf(h)]
-		const change = delta(median(h), median(b), lower)
-		const shown = overlap(bHalf, hHalf) ? change.replace(/ (better|worse)$/, " (within noise)") : change
+		const shown = judge(delta(median(h), median(b), lower), bHalf, hHalf)
 		return `| ${label} | ${fmt(median(b), suffix, precision)} | ${fmt(median(h), suffix, precision)} | ${shown} | ${fmtHalf(bHalf, suffix, precision)} | ${fmtHalf(hHalf, suffix, precision)} |`
 	}),
 ]

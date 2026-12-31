@@ -13,5 +13,11 @@ export const fmtHalf = (half: Half, suffix: string, precision: number): string =
 	half === undefined ? "n/a" : `${half[0].toFixed(precision)} to ${half[1].toFixed(precision)}${suffix}`
 
 /** Whether two halves share a value, so a delta between their medians is within noise. */
-export const overlap = (a: Half, b: Half): boolean =>
+const overlap = (a: Half, b: Half): boolean =>
 	a !== undefined && b !== undefined && a[0] <= b[1] && b[0] <= a[1]
+
+/** A delta that is within noise says so instead of "better" or "worse". */
+export const judge = (delta: string, base: Half, head: Half): string =>
+	overlap(base, head) && delta !== "same"
+		? `${delta.replace(/ (better|worse)$/, "")} (within noise)`
+		: delta

@@ -164,6 +164,8 @@ jobs:
                     code="${PIPESTATUS[0]}"
                     if [ "$code" != "0" ]; then
                       echo "$code" > "$RUNNER_TEMP/ingest-$side-load.exit"
+                      # A load test that fails early leaves its ingest running, which would slow the next run.
+                      pkill -KILL -f "$binary" || true
                     fi
                     rm -rf "$RUNNER_TEMP/$side-wal-$round"
                   }
