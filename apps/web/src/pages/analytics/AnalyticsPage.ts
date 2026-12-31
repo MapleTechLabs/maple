@@ -73,8 +73,6 @@ const AnalyticsModel = Schema.Struct({
 	searchSorts: Schema.Record(Schema.String, SearchSort),
 	/** The Search tab's picked tile; `null` until someone picks. */
 	searchMetric: Schema.NullOr(SearchConsoleSortKey),
-	/** The tile picked in the strip; `null` until someone picks. */
-	pickedMetric: Schema.NullOr(Schema.String),
 	panels: Schema.Record(Schema.String, PanelState),
 	/** The card whose table is open in the expand dialog. */
 	expandedPanel: Schema.NullOr(Schema.String),
@@ -346,13 +344,14 @@ const rowClick = (
 	}
 }
 
-/** The window, the tab and the property stay; the filters go. */
+/** The window, the tab, the property and the charted metric stay; the filters go. */
 const clearedFilters = (search: Search): Search => ({
 	startTime: search.startTime,
 	endTime: search.endTime,
 	timePreset: search.timePreset,
 	tab: search.tab,
 	site: search.site,
+	metric: search.metric,
 })
 
 const withPanel = (model: Model, panel: string, patch: Partial<PanelState>): Partial<Model> => ({
@@ -380,7 +379,6 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 		$.set({
 			searchSorts: {},
 			searchMetric: null,
-			pickedMetric: null,
 			panels: {},
 			expandedPanel: null,
 			failedFavicons: [],
@@ -470,7 +468,9 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 				),
 			),
 		ClickedClearFilters: ($) => $.run(navigate(clearedFilters($.props.search))),
-		PickedMetric: ($, { metric }) => $.evolve({ pickedMetric: metric }),
+		// Another way to look at the same page: Back leaves it instead of stepping through the tiles.
+		PickedMetric: ($, { metric }) =>
+			$.run(Navigate.make({ url: searchHref({ ...$.props.search, metric }), isReplace: true })),
 		PickedPanelTab: ($, { panel, index }) =>
 			$.evolve(withPanel($.model, panel, { pickedTab: index, query: "" })),
 		ChangedPanelQuery: ($, { panel, value }) => $.evolve(withPanel($.model, panel, { query: value })),

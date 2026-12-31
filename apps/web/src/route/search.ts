@@ -671,6 +671,8 @@ export const AnalyticsSearch = Schema.Struct({
 	...analyticsFilterSearchFields,
 	...TimeRangeSearchFields,
 	tab: StringParam,
+	/** The Overview tile whose trend is charted; the first available one when absent. */
+	metric: StringParam,
 	/** The Search tab's Search Console property, when more than one is enabled. */
 	site: StringParam,
 })

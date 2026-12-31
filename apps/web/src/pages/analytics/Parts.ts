@@ -67,7 +67,6 @@ export type Model = Readonly<{
 	searchSorts: Readonly<Record<string, SearchSort>>
 	searchMetric: SearchConsoleSortKey | null
 	presence: SignalPresenceData
-	pickedMetric: string | null
 	panels: Readonly<Record<string, PanelState>>
 	expandedPanel: string | null
 	failedFavicons: ReadonlyArray<string>

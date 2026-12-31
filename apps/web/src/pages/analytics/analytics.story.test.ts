@@ -241,19 +241,36 @@ describe("web analytics while page views are out", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("says they failed, and picking them offers a retry of that read alone", () =>
+	it("says they failed, and their chart offers a retry of that read alone", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
-					const s = yield* page({})
+					const s = yield* page({ metric: "pageViews" })
 					answered(s.loaded("summary", SUMMARY), "summary")
 					answered(s.loaded("timeseries", []), "timeseries")
 					answered(s.loadFailed("pageviews", failure), "pageviews")
 					s.expect(Locator.inside(pageViewsTile, text("Couldn't load"))).toExist()
-					s.click(pageViewsTile)
 					s.expect(text("Couldn't load the trend")).toExist()
 					s.click(HtmlLocator.role("button", { name: "Try again" }))
 					expect(refetched(s)).toEqual(["pageviews"])
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("charts the metric the URL names, and a picked tile replaces it there", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({ metric: "pageViews", country: "DE" })
+					answered(s.loaded("summary", SUMMARY), "summary")
+					answered(s.loaded("timeseries", []), "timeseries")
+					answered(s.loadFailed("pageviews", failure), "pageviews")
+					s.expect(text("Couldn't load the trend")).toExist()
+					s.click(HtmlLocator.role("button", { name: /^Sessions/ }))
+					s.expectExact(
+						Navigate.make({ url: "/analytics?country=DE&metric=sessions", isReplace: true }),
+					)
+					s.resolve(Navigate, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined())
