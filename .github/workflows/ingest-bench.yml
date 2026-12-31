@@ -9,6 +9,7 @@ on:
         paths:
             - "apps/ingest/**"
             - "scripts/ci/format-ingest-benchmark-comment.ts"
+            - "scripts/ci/ingest-benchmark-noise.ts"
             - ".github/workflows/ingest-bench.yml"
     workflow_dispatch:
 

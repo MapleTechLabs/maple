@@ -3,6 +3,7 @@
 // mean median + min/max), CRITERION_OUTPUT, COMMENT_OUTPUT, GITHUB_SHA.
 // The first line is a stable marker so the workflow updates its comment in place.
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { fmtHalf, middleHalf, overlap } from "./ingest-benchmark-noise.ts"
 
 const MARKER = "<!-- ingest-bench-comment -->"
 // oxlint-disable-next-line no-control-regex
@@ -43,15 +44,6 @@ const median = (values: ReadonlyArray<number>): number | undefined => {
 	return sorted.length % 2 === 1 ? sorted[mid] : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2
 }
 
-/** The middle half of the runs, which one slow or fast run cannot stretch. */
-const middleHalf = (values: ReadonlyArray<number>): readonly [number, number] | undefined => {
-	const sorted = values.toSorted((a, b) => a - b)
-	const cut = Math.floor(sorted.length / 4)
-	const low = sorted[cut]
-	const high = sorted[sorted.length - 1 - cut]
-	return low === undefined || high === undefined ? undefined : [low, high]
-}
-
 const fmt = (value: number | undefined, suffix = "", precision = 2): string => {
 	if (value === undefined) return "n/a"
 	if (Number.isInteger(value) && !suffix.endsWith("ms") && suffix !== " MiB" && suffix !== "%")
@@ -63,14 +55,6 @@ const fmtRange = (values: ReadonlyArray<number>, suffix: string, precision: numb
 	values.length === 0
 		? ""
 		: `(min ${Math.min(...values).toFixed(precision)}, max ${Math.max(...values).toFixed(precision)}${suffix})`
-
-type Half = ReturnType<typeof middleHalf>
-
-const fmtHalf = (half: Half, suffix: string, precision: number): string =>
-	half === undefined ? "n/a" : `${half[0].toFixed(precision)} to ${half[1].toFixed(precision)}${suffix}`
-
-const overlap = (a: Half, b: Half): boolean =>
-	a !== undefined && b !== undefined && a[0] <= b[1] && b[0] <= a[1]
 
 const delta = (current: number | undefined, base: number | undefined, lowerIsBetter: boolean): string => {
 	if (current === undefined || base === undefined) return "n/a"
