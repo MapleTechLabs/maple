@@ -10,8 +10,8 @@ export type ConsoleLevel = "debug" | "log" | "info" | "warn" | "error"
 export interface TracingSignalOptions {
 	/**
 	 * Fraction of sessions whose traces are exported, 0–1. Default 1. Decided
-	 * once per session, so a sampled session keeps every trace. Error spans are
-	 * always exported.
+	 * once per session, so a sampled session keeps every trace. Reported errors
+	 * are always exported; a failed request follows its session.
 	 */
 	readonly sampleRate?: number
 	/**
