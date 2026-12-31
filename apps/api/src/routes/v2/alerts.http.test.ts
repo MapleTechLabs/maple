@@ -1301,6 +1301,22 @@ describe("v2 alerts over HTTP", () => {
 		end_time: "2026-01-01T00:30:00.000Z",
 	}
 
+	it("names the field of a query builder draft it cannot read", async () => {
+		const harness = makeHarness()
+		const key = await harness.bootstrapKey(["alerts:write", "logs:read"])
+		const response = await harness.request("POST", "/v2/alerts/rules/preview", key.secret, {
+			...logsBuilderPreview,
+			rule: {
+				...logsBuilderPreview.rule,
+				query_builder_draft: { ...logsBuilderPreview.rule.query_builder_draft, enabled: "yes" },
+			},
+		})
+		expect(response.status).toBe(400)
+		expect(response.body.error.param).toBe("query_builder_draft.enabled")
+		expect(response.body.error.message).toContain("query_builder_draft.enabled: Expected boolean")
+		await harness.dispose()
+	})
+
 	it("refuses both preview and test of a logs rule to a key that reads only traces", async () => {
 		let warehouseCalls = 0
 		const harness = makeHarness(
