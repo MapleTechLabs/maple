@@ -137,6 +137,8 @@ jobs:
                     LOAD_TEST_QUEUE_DIR="$probe_dir" \
                     LOAD_TEST_REPORT_PATH="$RUNNER_TEMP/base-probe.json" \
                     timeout 60 "$RUNNER_TEMP/head/load_test" >/dev/null 2>&1
+                  # A probe that fails or times out leaves its ingest running.
+                  pkill -KILL -f "$RUNNER_TEMP/base-bin/maple-ingest" || true
                   if [ -s "$RUNNER_TEMP/base-probe.json" ]; then
                     echo "1" > "$RUNNER_TEMP/base-supports-mode"
                   fi
