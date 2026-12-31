@@ -2086,8 +2086,11 @@ const makeFetch =
 						handleScopedDelete(db, options.dataDir, gate, context.status, maintenanceToken, req),
 					),
 				)
-			if (url.pathname === "/local/retention/retire")
+			if (url.pathname === "/local/retention/retire") {
+				// Silent while it verifies every shard, like the checkpoint above.
+				if (hasMaintenanceToken(maintenanceToken, req)) server.timeout(req, 0)
 				return respond(await runSpan(handleRetirement(db, authority, gate, maintenanceToken, req)))
+			}
 		}
 		if (req.method === "GET" && Str.startsWith("/local/eventing/")(url.pathname))
 			return respond(await runSpan(handleEventingRead(maintenanceToken, req, url)))
