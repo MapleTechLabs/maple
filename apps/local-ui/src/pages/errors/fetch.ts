@@ -82,12 +82,19 @@ export const fetchErrorsSummary = (filters: ErrorsFilters, bounds: TimeBounds, a
 			}),
 	)
 
+/** Error types the list reads; past it the page says the list is cut. */
+export const ERROR_TYPES_LIMIT = 50
+
 /** Fingerprint-grouped error types, most frequent first. */
 export const fetchErrorsByType = (filters: ErrorsFilters, bounds: TimeBounds, apiBase: string) =>
 	Effect.map(
 		queryRows(
 			CH.compile(
-				CH.errorsByTypeQuery({ ...sharedFilters(filters), rootOnly: filters.rootOnly, limit: 50 }),
+				CH.errorsByTypeQuery({
+					...sharedFilters(filters),
+					rootOnly: filters.rootOnly,
+					limit: ERROR_TYPES_LIMIT,
+				}),
 				localParams(bounds),
 			),
 			apiBase,
