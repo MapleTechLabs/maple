@@ -155,16 +155,25 @@ export class RecommendationIssueService extends Context.Service<
 			}))
 		})
 
-		// The top keys miss a rare canonical key, so rename targets are checked by exact key.
+		// The top keys miss a rare key, so rename targets and the keys of open issues are checked by exact
+		// key: an issue whose key only fell out of the top is not fixed.
 		const fetchSpanKeys = Effect.fn("RecommendationIssueService.fetchSpanKeys")(function* (
 			tenant: TenantContext,
 			mappingSourceKeys: ReadonlyArray<string>,
+			openSourceKeys: ReadonlyArray<string>,
 		) {
 			const topKeys = yield* querySpanKeys(tenant, undefined)
-			const probe = canonicalKeysToProbe(topKeys, mappingSourceKeys)
+			const top = new Set(Arr.map(topKeys, (row) => row.attributeKey))
+			const missingOpen = Arr.filter(openSourceKeys, (key) => !top.has(key))
+			const probe = Arr.dedupe([
+				...missingOpen,
+				...canonicalKeysToProbe(
+					[...topKeys, ...Arr.map(missingOpen, (attributeKey) => ({ attributeKey }))],
+					mappingSourceKeys,
+				),
+			])
 			if (probe.length === 0) return topKeys
-			const canonicalKeys = yield* querySpanKeys(tenant, probe)
-			return [...topKeys, ...canonicalKeys]
+			return [...topKeys, ...(yield* querySpanKeys(tenant, probe))]
 		})
 
 		const listReconciled = Effect.fn("RecommendationIssueService.listReconciled")(function* (
@@ -183,8 +192,15 @@ export class RecommendationIssueService extends Context.Service<
 				),
 			)
 			const mappingSourceKeys = Arr.map(mappingRows, (row) => row.sourceKey)
+			const existing = yield* selectAll(orgId)
+			const openSourceKeys = Arr.map(
+				Arr.filter(existing, (row) => row.status === "open"),
+				(row) => row.sourceKey,
+			)
 
-			const spanKeysOpt = yield* fetchSpanKeys(tenant, mappingSourceKeys).pipe(Effect.option)
+			const spanKeysOpt = yield* fetchSpanKeys(tenant, mappingSourceKeys, openSourceKeys).pipe(
+				Effect.option,
+			)
 			if (Option.isNone(spanKeysOpt)) {
 				yield* Effect.logWarning(
 					"Recommendation reconcile skipped: warehouse unavailable, returning stored issues",
@@ -194,7 +210,6 @@ export class RecommendationIssueService extends Context.Service<
 			const spanKeys = spanKeysOpt.value
 
 			const detected = detectAttributeRecommendations(spanKeys, mappingSourceKeys)
-			const existing = yield* selectAll(orgId)
 			const existingLike = Arr.map(existing, (row) => ({
 				id: row.id,
 				number: row.number,
