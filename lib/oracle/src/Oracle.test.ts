@@ -61,7 +61,7 @@ const plain = <H, P, X, O, E>(law: Oracle.Law<H, P, X, O, E>, options: Oracle.Te
 // The registration path itself, on a law that holds.
 Oracle.test(doubling)
 
-it.effect("Oracle runner", () =>
+it.effect("Oracle runner", ({ task }) =>
 	Effect.gen(function* () {
 		{
 			// a replay token reproduces the shrunk failure
@@ -73,9 +73,14 @@ it.effect("Oracle runner", () =>
 			)
 			assert.include(viaOption, "replay")
 			assert.include(viaOption, "Shrunk input: 11")
-			// the printed filter matches the full name Vitest gives the fixed-seed test
+			// the printed filter selects only the fixed-seed test `Oracle.test(doubling)` registered above
 			const filter = Option.getOrThrow(Option.fromNullishOr(/with -t '([^']+)'/.exec(message)?.[1]))
-			assert.match("meta > generated: seed 1", new RegExp(filter))
+			const registered = Arr.flatMap(task.file.tasks, (t) => (t.type === "suite" ? t.tasks : [t]))
+			const selected = Arr.filter(registered, (t) => new RegExp(filter).test(t.fullTestName ?? ""))
+			assert.deepStrictEqual(
+				Arr.map(selected, (t) => t.name),
+				["generated: seed 1"],
+			)
 			const viaEnv = yield* failing(plain(throwing), "generated: seed 1", { ORACLE_REPLAY: token })
 			assert.include(viaEnv, "Shrunk input: 11")
 		}
