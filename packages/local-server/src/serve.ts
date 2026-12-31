@@ -396,24 +396,31 @@ class OtlpDecodeFailed extends Schema.TaggedError<OtlpDecodeFailed>()("@maple/cl
 
 const isBufferTooLarge = Schema.is(Schema.Struct({ code: Schema.Literal("ERR_BUFFER_TOO_LARGE") }))
 
-/** The body as sent, or gunzipped when the content-encoding says gzip. */
+/** The body as sent, or gunzipped when the content-encoding says gzip. Any other compression is refused by name. */
 const inflateBody = (
 	raw: Uint8Array,
 	contentEncoding: string | null,
 	maximumBytes: number,
-): Result.Result<Uint8Array, OtlpBodyTooLarge | OtlpDecodeFailed> =>
-	contentEncoding && Str.includes("gzip")(contentEncoding)
-		? Result.try({
-				try: (): Uint8Array => gunzipSync(raw, { maxOutputLength: maximumBytes }),
-				catch: (error) =>
-					isBufferTooLarge(error)
-						? new OtlpBodyTooLarge({
-								message: `decompressed body exceeds ${maximumBytes} bytes`,
-								maximumBytes,
-							})
-						: new OtlpDecodeFailed({ message: describeThrown(error) }),
-			})
-		: Result.succeed(raw)
+): Result.Result<Uint8Array, OtlpBodyTooLarge | OtlpDecodeFailed> => {
+	const encoding = Str.toLowerCase(Str.trim(contentEncoding ?? ""))
+	if (encoding === "" || encoding === "identity") return Result.succeed(raw)
+	if (!Str.includes("gzip")(encoding))
+		return Result.fail(
+			new OtlpDecodeFailed({
+				message: `unsupported content-encoding "${encoding}"; send gzip or no compression`,
+			}),
+		)
+	return Result.try({
+		try: (): Uint8Array => gunzipSync(raw, { maxOutputLength: maximumBytes }),
+		catch: (error) =>
+			isBufferTooLarge(error)
+				? new OtlpBodyTooLarge({
+						message: `decompressed body exceeds ${maximumBytes} bytes`,
+						maximumBytes,
+					})
+				: new OtlpDecodeFailed({ message: describeThrown(error) }),
+	})
+}
 
 const parseJsonBody = (bytes: Uint8Array): Result.Result<unknown, OtlpDecodeFailed> =>
 	Result.try({

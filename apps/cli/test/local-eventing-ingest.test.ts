@@ -795,6 +795,11 @@ describe("Local eventing ingest seam", () => {
 		const accepted = __testables.decodeOtlp("logs", gzipSync("{}"), "application/json", "gzip", 1024)
 		ok(Result.isSuccess(accepted))
 
+		// names a compression it cannot read instead of calling the payload corrupt
+		const zstd = __testables.decodeOtlp("logs", bomb, "application/x-protobuf", "zstd", 1024)
+		ok(Result.isFailure(zstd))
+		strictEqual(zstd.failure.message, 'unsupported content-encoding "zstd"; send gzip or no compression')
+
 		// reports a concurrent activation as a retryable 409
 		const request = new Request("http://127.0.0.1/local/eventing/projections", {
 			method: "POST",
