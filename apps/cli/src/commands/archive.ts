@@ -362,6 +362,10 @@ export const archiveVerify = Command.make("verify", {
 			if (signalOpt !== undefined && !isArchiveSignalName(signalOpt))
 				return yield* unknownSignal(signalOpt)
 			const result = yield* verifyActiveGenerations(archiveDir, signalOpt)
+			if (result.generationCount === 0)
+				return yield* new ArchiveError({
+					message: `nothing to verify: no active ${signalOpt === undefined ? "" : `${signalOpt} `}archives in ${prettyPath(archiveDir)}. Check --archive-dir`,
+				})
 			if (jsonFormatRequested()) return yield* writeJson(result)
 			yield* Effect.sync(() =>
 				process.stdout.write(
