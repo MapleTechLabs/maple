@@ -562,7 +562,9 @@ export const archiveExpire = Command.make("expire", {
 	rangeDate: rangeDateArgument,
 	apply: applyFlag,
 }).pipe(
-	Command.withDescription("Expire one complete active archived UTC day across all six signals"),
+	Command.withDescription(
+		"Expire one archived UTC day across all six signals, once retire-live has deleted its live rows",
+	),
 	Command.withHandler(
 		Effect.fnUntraced(function* (a) {
 			if (!a.apply)

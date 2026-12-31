@@ -371,7 +371,7 @@ it("archive expiration", async () => {
 		await seedCompleteDay(archiveDir, date)
 		await rejects(
 			Effect.runPromise(expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date })),
-			/is not retired/,
+			/is not retired\. Delete its live rows first with 'maple archive retire-live/,
 		)
 		strictEqual(existsSync(rangeRoot(archiveDir, "logs", date)), true)
 	})
