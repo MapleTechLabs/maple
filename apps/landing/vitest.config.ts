@@ -1,4 +1,5 @@
 import { playwright } from "@vitest/browser-playwright"
+import { currentTestFrame } from "../../scripts/current-test-frame.mjs"
 import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
 import { configDefaults, defineConfig } from "vitest/config"
@@ -33,7 +34,7 @@ export default defineConfig({
 					browser: {
 						enabled: true,
 						headless: true,
-						provider: playwright(),
+						provider: currentTestFrame(playwright()),
 						instances: [{ browser: "chromium" }],
 					},
 				},
