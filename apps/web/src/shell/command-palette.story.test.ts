@@ -158,6 +158,28 @@ describe("CommandPalette: inspect trace for last API request", () => {
 			}),
 		))
 
+	it("says the dashboards were not searched when their list failed to load", () =>
+		expectPalette(
+			Effect.gen(function* () {
+				const props = { ...BASE_PROPS, dashboards: [], initialQuery: "zzzz" }
+				const loading = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...props,
+					dashboardsUnread: "loading",
+				})
+				loading.expectMount(MeasureCommandList()).loaded("services", CUSTOMER_SERVICES)
+				loading.loaded("resources", NO_RESOURCES).expect(Locator.text("Searching…")).toExist()
+				const failed = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...props,
+					dashboardsUnread: "failed",
+				})
+				failed.expectMount(MeasureCommandList()).loaded("services", CUSTOMER_SERVICES)
+				failed
+					.loaded("resources", NO_RESOURCES)
+					.expect(Locator.text("Couldn't load dashboards, so they are not searched."))
+					.toExist()
+			}),
+		))
+
 	it("finds an alert rule, a monitor, an SLO and a status page by name, once something is typed", () =>
 		expectPalette(
 			Effect.gen(function* () {

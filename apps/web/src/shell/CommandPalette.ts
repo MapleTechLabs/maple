@@ -82,6 +82,8 @@ export const PaletteEvents = UiSchema.TaggedEnum({
 export const PaletteProps = Schema.Struct({
 	orgId: Schema.String,
 	dashboards: Schema.Array(PinnedDashboardRow),
+	/** Set while the shell has no dashboards list to search. */
+	dashboardsUnread: Schema.optional(Schema.Literals(["loading", "failed"])),
 	favorites: Schema.Array(Schema.String),
 	theme: Schema.Literals(["light", "dark"]),
 	/** The flagged nav rows the org shows (`FLAGGED_HREFS`). */
@@ -252,9 +254,13 @@ const serviceNamesOf = (services: Queries["services"]): ReadonlyArray<string> =>
 const isReading = <A, E>(read: AsyncResult.AsyncResult<A, E>): boolean =>
 	AsyncResult.isInitial(read) || read.waiting
 
-const readsOf = ({ services, resources }: Queries, query: string): Reads => ({
-	isLoading: isReading(services) || (isNameQuery(query) && isReading(resources)),
+const readsOf = (props: PaletteProps, { services, resources }: Queries, query: string): Reads => ({
+	isLoading:
+		props.dashboardsUnread === "loading" ||
+		isReading(services) ||
+		(isNameQuery(query) && isReading(resources)),
 	unread: [
+		...(props.dashboardsUnread === "failed" ? ["dashboards"] : []),
 		...(AsyncResult.isFailure(services) ? ["services"] : []),
 		...(AsyncResult.isSuccess(resources) ? resources.value.unread : []),
 	],
@@ -350,7 +356,8 @@ export const CommandPaletteNoDeps = PaletteDef.make({
 					PaletteBody(h, palette, groups, {
 						isSearch: shown.isSearch,
 						query: model.query,
-						reads: h.props.audience === "operator" ? readsOf(h.queries, model.query) : READ,
+						reads:
+							h.props.audience === "operator" ? readsOf(h.props, h.queries, model.query) : READ,
 						onClickItem: (id) => PaletteMessage.ClickedEntry({ id }),
 					}),
 				),

@@ -332,6 +332,11 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 				props: {
 					orgId,
 					dashboards: Option.getOrElse(AsyncData.getData(shell.dashboards), () => []),
+					dashboardsUnread: AsyncData.isFailure(shell.dashboards)
+						? "failed"
+						: AsyncData.isLoading(shell.dashboards)
+							? "loading"
+							: undefined,
 					favorites: shell.dashboardFavorites,
 					theme: shell.theme,
 					visibleFlagged: Arr.flatMap(shellNavGroups(clerk), (group) =>
