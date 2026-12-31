@@ -53,9 +53,9 @@ const startCards = (findings: LiveFindings | null): ReadonlyArray<StartCard> => 
 		glyph: "nodes-3",
 		title: "Service map",
 		finding:
-			findings === null || findings.serviceCount === 0
+			findings === null || findings.ownServiceCount === 0
 				? "Draws itself from your first traces: which services call which."
-				: `${findings.serviceCount} ${findings.serviceCount === 1 ? "service" : "services"} reporting so far.`,
+				: `${findings.ownServiceCount} ${findings.ownServiceCount === 1 ? "service" : "services"} reporting so far.`,
 		action: "Open the map",
 		href: hrefOf(AppRoute.ServiceMap({ search: {} })),
 	},
@@ -180,7 +180,7 @@ const StartCardLink = (h: H, card: StartCard) =>
 	)
 
 const MapleAiLiveBanner = (h: H, findings: LiveFindings | null, isLive: boolean) => {
-	const serviceCount = findings?.serviceCount ?? 0
+	const serviceCount = findings?.ownServiceCount ?? 0
 	const description =
 		serviceCount > 0
 			? `Watches your ${serviceCount} ${serviceCount === 1 ? "service" : "services"} and alerts you when something breaks. No rules to configure.`

@@ -334,7 +334,12 @@ const atLive: QuickStartState = {
 }
 
 /** The live screen after one poll: `present` signals arriving, `connected` providers read. */
-const polled = (s: Steps, present: ReadonlyArray<string>, connected: Readonly<Record<string, boolean>>) =>
+const polled = (
+	s: Steps,
+	present: ReadonlyArray<string>,
+	connected: Readonly<Record<string, boolean>>,
+	services = { serviceCount: 0, ownServiceCount: 0 },
+) =>
 	s
 		.loaded("keys", KEYS)
 		.subscription('connect-poll:"cloudflare,aws"', QuickStartMessage.ElapsedConnectPoll())
@@ -351,8 +356,7 @@ const polled = (s: Steps, present: ReadonlyArray<string>, connected: Readonly<Re
 			LoadLiveFindings,
 			QuickStartMessage.LoadedLiveFindings({
 				result: Result.succeed({
-					serviceCount: 0,
-					ownServiceCount: 0,
+					...services,
 					slowest: null,
 					mostErrors: null,
 				}),
@@ -360,6 +364,19 @@ const polled = (s: Steps, present: ReadonlyArray<string>, connected: Readonly<Re
 		)
 
 describe("you're live step", () => {
+	it("counts the org's own services, not the test trace's", () =>
+		expect(
+			scene(
+				entered(PROPS, atLive, (s) =>
+					polled(s, ["traces"], {}, { serviceCount: 2, ownServiceCount: 1 })
+						.expect(Locator.text("1 service reporting so far."))
+						.toExist()
+						.expect(Locator.text("2 services reporting so far."))
+						.toBeAbsent(),
+				),
+			),
+		).resolves.toBeUndefined())
+
 	const ON_TRIAL = { ...PROPS, trialEndsAt: Date.UTC(2027, 0, 5, 12) }
 	const ADD_CARD = HtmlLocator.role("button", { name: "Add a card" })
 
