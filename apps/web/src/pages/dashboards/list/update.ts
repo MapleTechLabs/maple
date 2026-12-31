@@ -108,11 +108,14 @@ const importSucceeded = ($: $, created: CreatedDashboard) => {
  */
 const failedWrite = ($: $, failure: WriteFailure, settled: Partial<ListModel> = {}) => {
 	if (failure.isRejected)
-		return $.evolve({ ...settled, isCreating: false }).run(errorToast(failure.message))
+		return $.evolve({ ...settled, isCreating: false, duplicatingId: null }).run(
+			errorToast(failure.message),
+		)
 	return $.evolve({
 		...settled,
 		persistenceError: failure.message,
 		isCreating: false,
+		duplicatingId: null,
 		isSnapshotRequested: $.model.isSnapshotRequested || liveOf($.queries) === null,
 	})
 }
@@ -130,7 +133,11 @@ const rowAction = ($: $, rowId: string, value: string) =>
 			if (isReadOnly($.model, $.queries) || !canEdit($.props, $.queries)) return $.model
 			switch (value) {
 				case "duplicate":
-					return $.run(DuplicateDashboard.make({ orgId, id: rowId }))
+					return $.model.duplicatingId === rowId
+						? $.model
+						: $.evolve({ duplicatingId: rowId }).run(
+								DuplicateDashboard.make({ orgId, id: rowId }),
+							)
 				case "tags":
 					return $.evolve({
 						pendingTags: dashboard,
@@ -265,7 +272,9 @@ export const update: Update = {
 	ExportedDashboard: ($) => $.model,
 	FailedExport: ($, { message }) => $.run(errorToast(message)),
 	SucceededDuplicate: ($, { created }) =>
-		$.run(openWithToast(dashboardHref(created.id), `Duplicated as "${created.name}"`)),
+		$.evolve({ duplicatingId: null }).run(
+			openWithToast(dashboardHref(created.id), `Duplicated as "${created.name}"`),
+		),
 	RequestedCloseDeleteDialog: ($) => ($.model.isDeleting ? $.model : $.evolve({ isDeleteOpen: false })),
 	ClickedConfirmDelete: ($) => {
 		const pending = $.model.pendingDelete

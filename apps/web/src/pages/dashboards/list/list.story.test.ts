@@ -2,9 +2,9 @@ import { HtmlCommand } from "effect/ui/html"
 import { Effect } from "effect"
 import { assert, describe, it } from "vitest"
 
-import { entered, run } from "./story-kit"
+import { entered, run, toasted } from "./story-kit"
 import { ListMessage } from "./messages"
-import { DeleteListedDashboard } from "./writes"
+import { DeleteListedDashboard, DuplicateDashboard } from "./writes"
 
 const FAILED = { message: "Dashboard persistence is temporarily unavailable", isRejected: false }
 
@@ -27,6 +27,29 @@ describe("dashboards list", () => {
 				assert.isFalse(s.model.isDeleting)
 				assert.isFalse(s.model.isDeleteOpen)
 				s.send(ListMessage.ClickedCreate()).expectNone()
+			}),
+		))
+
+	it("a second Duplicate of the same dashboard waits for the first copy", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				const duplicate = ListMessage.PickedRowAction({ rowId: "dash_platform", value: "duplicate" })
+				s.send(duplicate).expectExact(DuplicateDashboard)
+				s.keepPending(DuplicateDashboard).send(duplicate).expectExact(DuplicateDashboard)
+				s.resolve(
+					DuplicateDashboard,
+					ListMessage.FailedWrite({ failure: { message: "Name taken", isRejected: true } }),
+				)
+				toasted(s)
+				s.send(duplicate).expectExact(DuplicateDashboard)
+				assert.strictEqual(s.model.duplicatingId, "dash_platform")
+				s.resolve(
+					DuplicateDashboard,
+					ListMessage.FailedWrite({ failure: { message: "Name taken", isRejected: true } }),
+				)
+				toasted(s)
+				assert.isNull(s.model.duplicatingId)
 			}),
 		))
 })

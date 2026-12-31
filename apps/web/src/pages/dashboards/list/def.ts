@@ -36,6 +36,8 @@ export const ListModel = Schema.Struct({
 	/** A failed write turns the list read-only with this reason. */
 	persistenceError: Schema.NullOr(Schema.String),
 	isCreating: Schema.Boolean,
+	/** The dashboard being duplicated: a second pick of it waits for the first copy. */
+	duplicatingId: Schema.NullOr(Schema.String),
 	/** The dashboard the delete dialog names; it stays while the dialog closes. */
 	pendingDelete: Schema.NullOr(ListDashboard),
 	isDeleteOpen: Schema.Boolean,
@@ -69,6 +71,7 @@ export const entryModel = (search: Search): ListModel => ({
 	hasLiveAnswered: false,
 	persistenceError: null,
 	isCreating: false,
+	duplicatingId: null,
 	pendingDelete: null,
 	isDeleteOpen: false,
 	isDeleting: false,
