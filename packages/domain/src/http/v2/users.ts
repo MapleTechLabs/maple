@@ -302,7 +302,7 @@ const UsersWindow = {
 	namespace: Schema.optional(
 		Schema.String.annotate({
 			description:
-				"Only these service namespaces, comma-separated (`storefront,billing`). Omit for every namespace.",
+				"Only these service namespaces, comma-separated (`storefront,billing`), at most 50. Omit for every namespace.",
 		}),
 	),
 } as const
@@ -319,7 +319,9 @@ export const V2UserListQuery = Schema.Struct({
 		Schema.Literal("true").annotate({ description: "Only users with errors in the window." }),
 	),
 	group: Schema.optional(
-		Schema.String.annotate({ description: "Only users in these group ids, comma-separated." }),
+		Schema.String.annotate({
+			description: "Only users in these group ids, comma-separated, at most 50.",
+		}),
 	),
 }).annotate({ identifier: "UserListQuery", title: "User list query" })
 export type V2UserListQuery = typeof V2UserListQuery.Type
