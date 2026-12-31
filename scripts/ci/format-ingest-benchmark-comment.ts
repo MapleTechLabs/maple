@@ -43,6 +43,15 @@ const median = (values: ReadonlyArray<number>): number | undefined => {
 	return sorted.length % 2 === 1 ? sorted[mid] : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2
 }
 
+/** The middle half of the runs, which one slow or fast run cannot stretch. */
+const middleHalf = (values: ReadonlyArray<number>): readonly [number, number] | undefined => {
+	const sorted = values.toSorted((a, b) => a - b)
+	const cut = Math.floor(sorted.length / 4)
+	const low = sorted[cut]
+	const high = sorted[sorted.length - 1 - cut]
+	return low === undefined || high === undefined ? undefined : [low, high]
+}
+
 const fmt = (value: number | undefined, suffix = "", precision = 2): string => {
 	if (value === undefined) return "n/a"
 	if (Number.isInteger(value) && !suffix.endsWith("ms") && suffix !== " MiB" && suffix !== "%")
@@ -54,6 +63,14 @@ const fmtRange = (values: ReadonlyArray<number>, suffix: string, precision: numb
 	values.length === 0
 		? ""
 		: `(min ${Math.min(...values).toFixed(precision)}, max ${Math.max(...values).toFixed(precision)}${suffix})`
+
+type Half = ReturnType<typeof middleHalf>
+
+const fmtHalf = (half: Half, suffix: string, precision: number): string =>
+	half === undefined ? "n/a" : `${half[0].toFixed(precision)} to ${half[1].toFixed(precision)}${suffix}`
+
+const overlap = (a: Half, b: Half): boolean =>
+	a !== undefined && b !== undefined && a[0] <= b[1] && b[0] <= a[1]
 
 const delta = (current: number | undefined, base: number | undefined, lowerIsBetter: boolean): string => {
 	if (current === undefined || base === undefined) return "n/a"
@@ -86,12 +103,15 @@ const METRICS = [
 ] as const
 
 const comparisonTable = (base: ReadonlyArray<Run>, head: ReadonlyArray<Run>): Array<string> => [
-	"| Metric | main (median) | PR (median) | Delta |",
-	"| --- | ---: | ---: | ---: |",
+	"| Metric | main (median) | PR (median) | Delta | main (middle half) | PR (middle half) |",
+	"| --- | ---: | ---: | ---: | ---: | ---: |",
 	...METRICS.map(([label, key, suffix, precision, lower]) => {
-		const b = median(numeric(base, key))
-		const h = median(numeric(head, key))
-		return `| ${label} | ${fmt(b, suffix, precision)} | ${fmt(h, suffix, precision)} | ${delta(h, b, lower)} |`
+		const b = numeric(base, key)
+		const h = numeric(head, key)
+		const [bHalf, hHalf] = [middleHalf(b), middleHalf(h)]
+		const change = delta(median(h), median(b), lower)
+		const shown = overlap(bHalf, hHalf) ? change.replace(/ (better|worse)$/, " (within noise)") : change
+		return `| ${label} | ${fmt(median(b), suffix, precision)} | ${fmt(median(h), suffix, precision)} | ${shown} | ${fmtHalf(bHalf, suffix, precision)} | ${fmtHalf(hHalf, suffix, precision)} |`
 	}),
 ]
 
@@ -144,7 +164,7 @@ if (sameMode) {
 		"",
 		...comparisonTable(baseRuns, headRuns),
 		"",
-		"Same code path on both sides (same `LOAD_TEST_INGEST_MODE`), so the delta column is meaningful. Numbers come from `ubuntu-latest`, which is noisy — treat single-digit-percent deltas as noise.",
+		"Both sides ran on one `ubuntu-latest` runner, alternating each round. A delta is marked within noise when the middle halves of the two sides' runs overlap.",
 		"",
 	)
 } else {
