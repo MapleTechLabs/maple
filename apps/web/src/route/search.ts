@@ -718,6 +718,8 @@ export const CostSearch = Schema.Struct({
 	currency: Schema.optional(CostCurrency),
 	groupBy: Schema.optional(Schema.Literals(COST_GROUP_BYS)),
 	sort: Schema.optional(Schema.Literals(["cost", "change"])),
+	/** The chart's bars per day (absent) or its running total. */
+	chart: Schema.optional(Schema.Literals(["daily", "cumulative"])),
 	cloud_service: OptionalStringArrayParam,
 	provider: OptionalStringArrayParam,
 	service_category: OptionalStringArrayParam,
