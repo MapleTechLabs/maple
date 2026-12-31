@@ -73,6 +73,9 @@ it.effect("Oracle runner", () =>
 			)
 			assert.include(viaOption, "replay")
 			assert.include(viaOption, "Shrunk input: 11")
+			// the printed filter matches the full name Vitest gives the fixed-seed test
+			const filter = Option.getOrThrow(Option.fromNullishOr(/with -t '([^']+)'/.exec(message)?.[1]))
+			assert.match("meta > generated: seed 1", new RegExp(filter))
 			const viaEnv = yield* failing(plain(throwing), "generated: seed 1", { ORACLE_REPLAY: token })
 			assert.include(viaEnv, "Shrunk input: 11")
 		}
