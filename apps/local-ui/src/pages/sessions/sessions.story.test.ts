@@ -2,15 +2,17 @@
 // the clock, presence on an empty list, the hash each filter writes, search debounce and Refresh.
 import { Component } from "effect/ui"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Story } from "effect/ui/testing"
-import { Effect, type Scope } from "effect"
-import { assert, it } from "vitest"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
+import { toLoadFailure } from "@maple/views/data/load-failure"
+import { Array as Arr, Effect, type Scope } from "effect"
+import { assert, expect, it } from "vitest"
 import { boundsForRange, snapToMinute } from "../../lib/time"
 import { RequestPresence } from "../../requests"
 import { TEST_NOW_MS } from "../../testing/context"
 
 import { LocalSessionsPageNoDeps } from "./LocalSessionsPage"
-import { FIXTURE_SESSIONS, sessionsProps } from "./sessions-fixtures"
+import { FIXTURE_SESSIONS, sessionRow, sessionsProps } from "./sessions-fixtures"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -52,3 +54,22 @@ it("local sessions", async () => {
 		}),
 	)
 })
+
+it("a failed Load more says so and can be tried again", () =>
+	expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(LocalSessionsPageNoDeps, sessionsProps(""))
+				s.resolve(ReadRememberedFilterSections, {})
+				s.loaded("window", {
+					window: boundsForRange("1h", ANCHOR_MS),
+					anchorMs: ANCHOR_MS,
+					nowMs: TEST_NOW_MS,
+				}).keepPending("facets")
+				s.loaded("list", [Arr.makeBy(50, (index) => sessionRow(index))])
+				s.click(HtmlLocator.role("button", { name: "Load more" }))
+				s.loadMoreFailed("list", toLoadFailure(new Error("down")))
+				s.expect(Locator.text("Couldn't load more sessions")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined())
