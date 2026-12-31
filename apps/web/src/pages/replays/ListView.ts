@@ -153,10 +153,16 @@ export const ReplaysToolbar = (h: H, query: string, search: Search, queries: Rep
 	})
 }
 
-/** The banner over the list while a user, visitor or group filter is set. */
+/** The banner over the list while a user, visitor or group filter is set; no count until the list is read. */
 export const ActiveUserFilter = (
 	h: H,
-	config: Readonly<{ userId: string; count: number; label: string; clearLabel: string; onClear: Msg }>,
+	config: Readonly<{
+		userId: string
+		count: number | null
+		label: string
+		clearLabel: string
+		onClear: Msg
+	}>,
 ) =>
 	HStack(h, {
 		gap: "3",
@@ -178,10 +184,12 @@ export const ActiveUserFilter = (
 					className: typographyClass({ size: "sm", weight: "medium" }),
 				}),
 			),
-			Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
-				countLabel(config.count, "session"),
-				" loaded",
-			),
+			config.count === null
+				? null
+				: Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
+						countLabel(config.count, "session"),
+						" loaded",
+					),
 		),
 		IconButton(h, { shape: "pill", variant: "ghost-muted", label: config.clearLabel }, [
 			Icon(h, "XmarkIcon"),
