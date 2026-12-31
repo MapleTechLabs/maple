@@ -63,12 +63,12 @@ export class RetryViewer extends Command.Service<RetryViewer>()("statusPages/Ret
 }
 
 const NOTE = {
-	public: "Built from Maple's current data. Visitors read the published copy at its address.",
+	public: "Built from Maple's current data. Once published, visitors read the published copy at its address.",
 	password: "Built from Maple's current data. Visitors enter the page password to see it.",
 	internal: "Only members of this organization can read this page.",
 } as const
 
-const EXAMPLE_NOTE = "Showing an example state. Visitors still see the live page."
+const EXAMPLE_NOTE = "Showing an example state. The page itself is unchanged."
 
 const ViewerDef = Html.component({
 	name: "StatusPageViewer",

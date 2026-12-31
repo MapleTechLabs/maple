@@ -65,7 +65,7 @@ export const PreviewControls = <M>(h: Html.H<M>, options: PreviewControlsOptions
 export const PreviewExampleNote = <M>(h: Html.H<M>, state: PreviewState) =>
 	state !== "live" &&
 	Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-		"Showing an example state. Visitors still see the live page.",
+		"Showing an example state. The page itself is unchanged.",
 	)
 
 export type PreviewFrameOptions = Readonly<{
