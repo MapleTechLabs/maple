@@ -149,6 +149,20 @@ describe("users tabs", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("the charted stat is kept in the URL, the default left out", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const s = yield* directory({ metric: "new" })
+					s.send(UsersListMessage.PickedMetric({ metric: "new" })).expectNone()
+					s.send(UsersListMessage.PickedMetric({ metric: "retained" })).expectExact(Navigate)
+					assert.strictEqual(navigated(s).get("metric"), "retained")
+					s.send(UsersListMessage.PickedMetric({ metric: "active" })).expectExact(Navigate)
+					assert.isFalse(navigated(s).has("metric"))
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("one interval drives the overview and leaves the URL at its default", () =>
 		expect(
 			story(

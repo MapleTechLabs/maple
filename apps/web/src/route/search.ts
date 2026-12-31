@@ -864,6 +864,8 @@ export const UsersSearch = Schema.Struct({
 	view: Schema.optional(Schema.Literals(["overview", "people", "groups", "analytics"])),
 	/** The overview's bucket, for its stats, its chart and its cohorts; absent is `week`. */
 	interval: Schema.optional(Schema.Literals(["day", "week", "month"])),
+	/** The overview's charted stat; absent is `active`. */
+	metric: Schema.optional(Schema.Literals(["active", "new", "retained", "stickiness"])),
 	...TimeRangeSearchFields,
 })
 
