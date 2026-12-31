@@ -128,6 +128,29 @@ describe("connect step holds until data arrives", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("a failed check does not say it is waiting for data", () =>
+		expect(
+			scene(
+				entered(PROPS, atConnect, (s) =>
+					s
+						.loaded("keys", KEYS)
+						.subscription('connect-poll:""', QuickStartMessage.ElapsedConnectPoll())
+						.resolve(
+							LoadConnectPresence,
+							QuickStartMessage.LoadedPresence({
+								result: Result.fail(toLoadFailure(new globalThis.Error("network"))),
+							}),
+						)
+						.expect(Locator.text("Couldn't check for your data"))
+						.toExist()
+						.expect(Locator.text("Couldn't check, trying again"))
+						.toExist()
+						.expect(Locator.text("Waiting for your first data"))
+						.toBeAbsent(),
+				),
+			),
+		).resolves.toBeUndefined())
+
 	it("with only the test trace arriving the services are read again every sixth poll, not every poll", () => {
 		const poll = (s: Steps) =>
 			s
