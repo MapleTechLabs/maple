@@ -27,8 +27,6 @@ import { summarizePage } from "./model/shared/derive"
 // The status page reads and writes, as Effects the pages' Commands wrap, and their links.
 
 const LIST_LIMIT = 100
-/** Recent incidents the editor lists, besides every open one. */
-const INCIDENT_LIMIT = 50
 
 const listPages = Effect.gen(function* () {
 	const client = yield* MapleApiV2Client
@@ -112,22 +110,24 @@ const newestFirst = Order.combine(
 	Order.mapInput(Order.flip(Order.String), (incident: V2StatusPageIncident) => incident.id),
 )
 
-/** The page's incidents and maintenance, newest first: the latest of any state, and every older open one. */
+/** The page's incidents and maintenance, newest first. The open read keeps one the page cap would leave out. */
 export const listPageIncidents = (id: StatusPageId) =>
 	Effect.gen(function* () {
 		const client = yield* MapleApiV2Client
-		const [latest, open] = yield* Effect.all(
+		const [all, open] = yield* Effect.all(
 			[
-				client.statusPageIncidents.list({
-					query: { page_id: id, state: "all", limit: INCIDENT_LIMIT },
-				}),
+				readAll((cursor) =>
+					client.statusPageIncidents.list({
+						query: { page_id: id, state: "all", limit: LIST_LIMIT, cursor },
+					}),
+				),
 				listOpenIncidents(id),
 			],
 			{ concurrency: "unbounded" },
 		)
 		// Rows can shift between the reads, so a row may come twice or out of order.
 		return Arr.sort(
-			Arr.dedupeWith([...latest.data, ...open], (a, b) => a.id === b.id),
+			Arr.dedupeWith([...all, ...open], (a, b) => a.id === b.id),
 			newestFirst,
 		)
 	}).pipe(Effect.mapError(toLoadFailure))
