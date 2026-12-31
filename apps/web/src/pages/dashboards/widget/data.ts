@@ -125,14 +125,18 @@ export const applyPermission = (model: Model, grants: ReadonlyArray<Policy.Permi
 		? "query:sql"
 		: "dashboards:edit"
 
-/** The dashboard in edit mode, with the controls the editor carried. */
-export const backHref = (props: WidgetEditorProps): string =>
+/** The dashboard with the controls the editor carried, in edit mode or as it reads. */
+const dashboardHrefOf = (props: WidgetEditorProps, mode?: "edit"): string =>
 	hrefOf(
 		AppRoute.Dashboard({
 			dashboardId: props.dashboardId,
-			search: { ...pickDashboardControlParams(props.search), mode: "edit" },
+			search: { ...pickDashboardControlParams(props.search), mode },
 		}),
 	)
+
+export const backHref = (props: WidgetEditorProps): string => dashboardHrefOf(props, "edit")
+
+export const boardHref = (props: WidgetEditorProps): string => dashboardHrefOf(props)
 
 /** A Raw SQL or PromQL draft the editor writes instead of the builder's query set. */
 export type EditedSource =
