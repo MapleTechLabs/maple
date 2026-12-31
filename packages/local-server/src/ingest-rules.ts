@@ -94,9 +94,9 @@ export const parseLocalIngestRules = (body: string): LocalIngestRules => {
 const isMissingFile = (error: unknown): boolean =>
 	typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT"
 
-/** Re-reads the file only when its mtime changes, so edits apply without a restart. */
+/** Re-reads the file only when its ctime changes, so edits and permission fixes apply without a restart. */
 export const makeLocalIngestRulesSource = (file: string) => {
-	let cached: { readonly mtimeMs: number; readonly rules: LocalIngestRules } | null = null
+	let cached: { readonly ctimeMs: number; readonly rules: LocalIngestRules } | null = null
 	let statError: string | null = null
 	/** `reloaded` is true the first time a file version is read, so its problems log once. */
 	return (): { readonly rules: LocalIngestRules; readonly reloaded: boolean } => {
@@ -114,14 +114,14 @@ export const makeLocalIngestRulesSource = (file: string) => {
 			}
 		}
 		statError = null
-		if (cached !== null && cached.mtimeMs === stat.success.mtimeMs)
+		if (cached !== null && cached.ctimeMs === stat.success.ctimeMs)
 			return { rules: cached.rules, reloaded: false }
 		const body = Result.try(() => fs.readFileSync(file, "utf8"))
 		// An unreadable file runs no rules, but says so: silence here would store what a rule redacts.
 		const rules = Result.isFailure(body)
 			? { ...EMPTY, problems: [`ingest rules file ${file} could not be read: ${String(body.failure)}`] }
 			: parseLocalIngestRules(body.success)
-		cached = { mtimeMs: stat.success.mtimeMs, rules }
+		cached = { ctimeMs: stat.success.ctimeMs, rules }
 		return { rules, reloaded: true }
 	}
 }

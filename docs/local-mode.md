@@ -529,8 +529,8 @@ with an optional `name` and `enabled`:
 ```
 
 Rules run on the decoded request before event projection and encoding, so dropped or redacted
-data never reaches chDB or the event outbox. The file is re-read when its modification time
-changes; an invalid rule is logged and skipped. There is no billing locally, and hashes use a
+data never reaches chDB or the event outbox. The file is re-read when its contents or
+permissions change; an invalid rule is logged and skipped. There is no billing locally, and hashes use a
 fixed local key.
 
 ## External event projectors
