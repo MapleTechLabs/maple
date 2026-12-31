@@ -664,6 +664,19 @@ describe("web analytics lists that are not the whole story", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("an assistant's card claims no crawler fetches only once they are read", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({ tab: "ai" })
+					answered(s.loaded("aiReferrals", []), "aiReferrals")
+					s.expect(text("No crawler fetches")).toBeAbsent()
+					answered(s.loaded("aiCrawlers", AI_CRAWLERS), "aiCrawlers")
+					s.expect(text("No crawler fetches")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("a list cut at its limit says it is the top of a longer one", () =>
 		expect(
 			run(
