@@ -333,9 +333,10 @@ export const TopQueries = <M>(
 							Panel(h, { className: "px-2.5 py-2" }).children(
 								HStack(h, { gap: "2", align: "start", justify: "between" }).children(
 									h.p
-										.class(
-											"min-w-0 flex-1 truncate font-mono text-2xs font-medium text-foreground",
-										)
+										.attrs({
+											class: "min-w-0 flex-1 truncate font-mono text-2xs font-medium text-foreground",
+											title: query.sampleStatement || query.queryLabel,
+										})
 										.children(formatQueryLabel(query.queryLabel)),
 									ErrorRateValue(h, {
 										rate: query.errorRate,

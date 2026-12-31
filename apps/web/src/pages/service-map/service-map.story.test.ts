@@ -16,12 +16,12 @@ import { NO_INPUTS, scopedRows, serviceHrefOf, sourceGraphOf, tracesHrefOf } fro
 import { AttachFlowCanvas } from "@maple/views/kit/flow/FlowCanvas"
 import { TrackResizeDrag } from "@maple/views/kit/Resizable"
 import { RunElkLayout, WaitLayoutGrace } from "@maple/views/kit/service-map/MapCommands"
-import { CloudflareStatsBox, MapBundleBox, PlanetScaleStatsBox } from "./data"
+import { CloudflareStatsBox, DbSummaryBox, MapBundleBox, PlanetScaleStatsBox } from "./data"
 import { FIXTURE_STORED, serviceMapFixtureProps } from "./fixtures"
 import { ServiceMapMessage as Msg } from "./messages"
 import { ServiceMapPageNoDeps } from "./ServiceMapPage"
 import { ALL_ENVIRONMENTS } from "./derive"
-import { DB_NODE, MAP_AT_LIMIT_BUNDLE, MAP_FACETS_WINDOW, MAP_NOW, MAP_WINDOW } from "./states"
+import { DB_NODE, DB_SUMMARY, MAP_AT_LIMIT_BUNDLE, MAP_FACETS_WINDOW, MAP_NOW, MAP_WINDOW } from "./states"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -185,7 +185,7 @@ it("service map reads", async () => {
 	).resolves.toBeUndefined()
 })
 
-it("a database's callers link to their services in the map's environment", async () => {
+it("a database's callers link to their services in the map's environment, its queries to their statement", async () => {
 	await expect(
 		run(
 			Effect.gen(function* () {
@@ -201,7 +201,8 @@ it("a database's callers link to their services in the map's environment", async
 					"bundle",
 					new MapBundleBox(MAP_RUNTIMES_BUNDLE, { ...MAP_WINDOW, deploymentEnv: "production" }),
 				)
-				Arr.forEach([...READS, "dbSummary"] as const, (name) => s.keepPending(name))
+				Arr.forEach(READS, (name) => s.keepPending(name))
+				s.loaded("dbSummary", new DbSummaryBox(DB_SUMMARY))
 				s.expectMount(TrackResizeDrag({ orientation: "horizontal" }))
 				s.expectMount(
 					AttachFlowCanvas({
@@ -215,6 +216,11 @@ it("a database's callers link to their services in the map's environment", async
 							translateExtent: null,
 						},
 					}),
+				)
+				// A list cut to one line still names its whole statement.
+				s.expect(Locator.text("UPDATE positions")).toHaveAttribute(
+					"title",
+					"UPDATE positions SET lat = $1, lon = $2 WHERE vehicle_id = $3",
 				)
 				const callers = Arr.filter(
 					MAP_RUNTIMES_BUNDLE.dbEdges,
