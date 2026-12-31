@@ -63,7 +63,6 @@ import { type Model as ViewModel, panelOf, SEARCH_DATA_SLOTS } from "./Parts"
 import { filtersOf, readsOf, type Search, searchSiteOf, searchSortOf, tabOf } from "./reads"
 import { PanelState, SearchSort, type SearchSortKey } from "./rows"
 import { TRAFFIC_TOKENS } from "./TrafficChart"
-import { SearchConsoleSortKey } from "@maple/domain/http"
 
 export const AnalyticsProps = nativePageProps({ search: AnalyticsSearch })
 type AnalyticsProps = typeof AnalyticsProps.Type
@@ -71,8 +70,6 @@ type AnalyticsProps = typeof AnalyticsProps.Type
 const AnalyticsModel = Schema.Struct({
 	/** The Search tab's table sorts; a metric sort is part of its read's request. */
 	searchSorts: Schema.Record(Schema.String, SearchSort),
-	/** The Search tab's picked tile; `null` until someone picks. */
-	searchMetric: Schema.NullOr(SearchConsoleSortKey),
 	panels: Schema.Record(Schema.String, PanelState),
 	/** The card whose table is open in the expand dialog. */
 	expandedPanel: Schema.NullOr(Schema.String),
@@ -352,6 +349,7 @@ const clearedFilters = (search: Search): Search => ({
 	tab: search.tab,
 	site: search.site,
 	metric: search.metric,
+	searchMetric: search.searchMetric,
 })
 
 const withPanel = (model: Model, panel: string, patch: Partial<PanelState>): Partial<Model> => ({
@@ -378,7 +376,6 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 	init: ($) =>
 		$.set({
 			searchSorts: {},
-			searchMetric: null,
 			panels: {},
 			expandedPanel: null,
 			failedFavicons: [],
@@ -451,7 +448,13 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 			const sort: SearchSort = { key: next.key ?? "clicks", dir: next.dir }
 			return $.evolve({ searchSorts: { ...$.model.searchSorts, [table]: sort } })
 		},
-		PickedSearchMetric: ($, { metric }) => $.evolve({ searchMetric: metric }),
+		PickedSearchMetric: ($, { metric }) =>
+			$.run(
+				Navigate.make({
+					url: searchHref({ ...$.props.search, searchMetric: metric }),
+					isReplace: true,
+				}),
+			),
 		ToggledFilter: ($, row) => {
 			const { request, rowPick } = rowClick($, row)
 			return $.evolve({ rowPick }).run(request)

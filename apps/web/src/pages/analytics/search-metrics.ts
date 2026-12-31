@@ -61,7 +61,7 @@ export const SEARCH_METRICS: Arr.NonEmptyReadonlyArray<SearchMetricDescriptor> =
 	},
 ]
 
-export const searchMetricOf = (key: SearchConsoleSortKey | null): SearchMetricDescriptor =>
+export const searchMetricOf = (key: string | undefined): SearchMetricDescriptor =>
 	Option.getOrElse(
 		Arr.findFirst(SEARCH_METRICS, (metric) => metric.key === key),
 		() => SEARCH_METRICS[0],

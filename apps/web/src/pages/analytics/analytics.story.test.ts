@@ -33,6 +33,7 @@ import { analyticsFixtureProps } from "./fixtures"
 import { AnalyticsMessage, RefetchAnalytics } from "./messages"
 import { rankReferrals } from "./ai-traffic-model"
 import type { Search } from "./reads"
+import { searchMetricOf } from "./search-metrics"
 
 /** A Search Console status as the page holds it, decoded from the wire fixture. */
 const decodeStatus = Schema.decodeUnknownSync(GetSearchConsoleStatus.success)
@@ -193,6 +194,21 @@ describe("web analytics reads", () => {
 })
 
 describe("web analytics retries and refreshes", () => {
+	it("the Search tab charts the metric the URL names", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ tab: "search", searchMetric: "position" })
+					s.send(AnalyticsMessage.PickedSearchMetric({ metric: "ctr" })).expectExact(
+						Navigate.make({ url: "/analytics?tab=search&searchMetric=ctr", isReplace: true }),
+					)
+					s.resolve(Navigate, Component.noop)
+					expect(searchMetricOf("position").label).toBe("Avg position")
+					expect(searchMetricOf("nonsense").label).toBe("Clicks")
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("every Search read failing the same way is one failure, and its retry asks for them all", () =>
 		expect(
 			run(
