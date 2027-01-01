@@ -13,7 +13,7 @@ import {
 	type IncidentTimelineEntry,
 	signalTitle,
 } from "@maple/web-data/alerts/incident-timeline"
-import { incidentDisplaySignal } from "@maple/web-data/alerts/form-utils"
+import { recordedDisplaySignal } from "@maple/web-data/alerts/form-utils"
 import type * as Chart from "@maple/views/charts/chart"
 import { LinkButton } from "@maple/views/kit/Button"
 import type { ThemeColors } from "@maple/views/kit/charts/ChartEnv"
@@ -141,7 +141,7 @@ const SignalContent = <M>(h: Html.H<M>, inputs: IncidentBodyInputs<M>) => {
 						threshold: incident.threshold,
 						thresholdUpper: incident.thresholdUpper,
 						comparator: incident.comparator,
-						signalType: incidentDisplaySignal(incident, rule),
+						signalType: recordedDisplaySignal(incident, rule),
 						window: { min: inputs.range.start, max: inputs.range.end },
 						source: "preview",
 						isLoading: inputs.isPreviewLoading,

@@ -5,7 +5,7 @@ import { countLabel, EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { cn } from "@maple/ui/lib/utils"
-import { formatSignalValue, ruleDisplaySignal } from "@maple/web-data/alerts/form-utils"
+import { formatSignalValue, recordedDisplaySignal } from "@maple/web-data/alerts/form-utils"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { DocsLink } from "@maple/views/kit/DocsLink"
@@ -39,19 +39,14 @@ const formatBucketRange = (bucket: Readonly<{ start: number; end: number }>, tim
 	return `${time(bucket.start)}–${time(bucket.end)}`
 }
 
-const CheckDelta = (
-	h: H,
-	rule: AlertRuleDocument,
-	observed: number,
-	threshold: number,
-	isBreached: boolean,
-) => {
-	const delta = Num.subtract(observed, threshold)
+const CheckDelta = (h: H, rule: AlertRuleDocument, check: AlertCheckDocument, observed: number) => {
+	const delta = Num.subtract(observed, check.threshold)
 	if (!Number.isFinite(delta) || delta === 0) return null
-	return Badge(h, { variant: isBreached ? "crit" : "muted", size: "xs", mono: true }).children(
-		delta > 0 ? "+" : "−",
-		formatSignalValue(ruleDisplaySignal(rule), Math.abs(delta)),
-	)
+	return Badge(h, {
+		variant: check.status === "breached" ? "crit" : "muted",
+		size: "xs",
+		mono: true,
+	}).children(delta > 0 ? "+" : "−", formatSignalValue(recordedDisplaySignal(check, rule), Math.abs(delta)))
 }
 
 const LABEL = { breached: "Breached", healthy: "Healthy", error: "Failed", skipped: "Skipped" } as const
@@ -74,13 +69,13 @@ const ValueCell = (h: H, rule: AlertRuleDocument, check: AlertCheckDocument) =>
 						weight: "medium",
 						numeric: true,
 						tone: check.status === "breached" ? "error" : undefined,
-					}).children(formatSignalValue(ruleDisplaySignal(rule), check.observedValue)),
+					}).children(formatSignalValue(recordedDisplaySignal(check, rule), check.observedValue)),
 					Typography(h, { size: "xs", tone: "subtle", numeric: true }).children(
 						"/",
 						" ",
-						formatSignalValue(ruleDisplaySignal(rule), check.threshold),
+						formatSignalValue(recordedDisplaySignal(check, rule), check.threshold),
 					),
-					CheckDelta(h, rule, check.observedValue, check.threshold, check.status === "breached"),
+					CheckDelta(h, rule, check, check.observedValue),
 				)
 
 const CheckRow = (

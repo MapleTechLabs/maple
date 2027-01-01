@@ -6,7 +6,7 @@ import { isUptimeCertificateIncident } from "@maple/domain/uptime"
 import {
 	comparatorLabels,
 	formatSignalValue,
-	incidentDisplaySignal,
+	recordedDisplaySignal,
 	isRangeComparator,
 	ruleDisplaySignal,
 	signalLabels,
@@ -164,7 +164,7 @@ export function incidentValues(
 						: "Warning",
 			threshold: null,
 		}
-	const signalType = incidentDisplaySignal(incident, rule)
+	const signalType = recordedDisplaySignal(incident, rule)
 	return {
 		now: formatSignalValue(signalType, incident.lastObservedValue),
 		threshold: formatSignalValue(signalType, incident.threshold),

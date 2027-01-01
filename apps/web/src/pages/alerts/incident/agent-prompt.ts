@@ -1,6 +1,6 @@
 /** The prompt an incident hands a coding agent: what alerted, since when, and the Maple tools to use. */
 import { type AlertIncidentDocument, type AlertRuleDocument, isManagedSignalType } from "@maple/domain/http"
-import { formatSignalValue, incidentDisplaySignal, signalLabels } from "@maple/web-data/alerts/form-utils"
+import { formatSignalValue, recordedDisplaySignal, signalLabels } from "@maple/web-data/alerts/form-utils"
 import { conditionPhrase, incidentGroup } from "@maple/web-data/alerts/incident-timeline"
 import { incidentTitle, isQueryIncident } from "@maple/web-data/alerts/overview-derive"
 import { Number as Num, Array as Arr, String as Str } from "effect"
@@ -21,7 +21,7 @@ export const incidentAgentPrompt = (
 	const isNamedByRule = incident.signalType === "audit" || incident.signalType === "cost_budget"
 	// A flow's incident carries the flow's name and the id of the rule that started it.
 	const ruleName = isFromFlow ? (rule?.name ?? null) : incident.ruleName
-	const signalType = incidentDisplaySignal(incident, rule)
+	const signalType = recordedDisplaySignal(incident, rule)
 	const measured = isQueryIncident(incident) ? "Value" : signalLabels[incident.signalType]
 	const services = rule?.serviceNames ?? []
 	const environments = rule?.environments ?? []

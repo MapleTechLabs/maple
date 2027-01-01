@@ -123,6 +123,11 @@ it("reads a builder query's values in the unit its rule measures", () => {
 	expect(incidentValues(incident, rule)).toEqual({ now: "8.0%", threshold: "5.0%" })
 	// A deleted rule leaves nothing to say what the query measured.
 	expect(incidentValues(incident, null)).toEqual({ now: "0.08", threshold: "0.05" })
+	// Nor does a rule edited since: this incident counted 12 against 10.
+	expect(incidentValues({ ...incident, lastObservedValue: 12, threshold: 10 }, rule)).toEqual({
+		now: "12",
+		threshold: "10",
+	})
 })
 
 it("says a monitor is back up only when a check saw it", () => {

@@ -257,12 +257,19 @@ export const ruleDisplaySignal = (
 		},
 	})
 
-/** The signal an incident's values read as: only its rule knows what a builder query aggregates. */
-export const incidentDisplaySignal = (
-	incident: Pick<AlertIncidentDocument, "signalType">,
-	rule: Pick<AlertRuleDocument, "signalType" | "queryBuilderDraft"> | null,
+/**
+ * The signal a stored incident's or check's values read as. Only its rule knows what a builder query
+ * aggregates, and only while it has the recorded threshold: an edited rule may measure something else.
+ */
+export const recordedDisplaySignal = (
+	recorded: Pick<AlertIncidentDocument, "signalType" | "threshold">,
+	rule: Pick<AlertRuleDocument, "signalType" | "queryBuilderDraft" | "thresholds"> | null,
 ): AlertSignalType =>
-	rule !== null && rule.signalType === incident.signalType ? ruleDisplaySignal(rule) : incident.signalType
+	rule !== null &&
+	rule.signalType === recorded.signalType &&
+	Arr.some(rule.thresholds, (tier) => tier.value === recorded.threshold)
+		? ruleDisplaySignal(rule)
+		: recorded.signalType
 
 /** The suffix the threshold input shows: `%` for error rates, `ms` for latencies. */
 export function thresholdUnitLabel(subject: ThresholdSubject): string | null {
