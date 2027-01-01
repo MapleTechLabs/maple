@@ -254,17 +254,32 @@ const serviceNamesOf = (services: Queries["services"]): ReadonlyArray<string> =>
 const isReading = <A, E>(read: AsyncResult.AsyncResult<A, E>): boolean =>
 	AsyncResult.isInitial(read) || read.waiting
 
-const readsOf = (props: PaletteProps, { services, resources }: Queries, query: string): Reads => ({
-	isLoading:
-		props.dashboardsUnread === "loading" ||
-		isReading(services) ||
-		(isNameQuery(query) && isReading(resources)),
-	unread: [
-		...(props.dashboardsUnread === "failed" ? ["dashboards"] : []),
-		...(AsyncResult.isFailure(services) ? ["services"] : []),
-		...(AsyncResult.isSuccess(resources) ? resources.value.unread : []),
-	],
+/** The dashboards list, which operators and analysts search. */
+const dashboardReads = ({ dashboardsUnread }: PaletteProps): Reads => ({
+	isLoading: dashboardsUnread === "loading",
+	unread: dashboardsUnread === "failed" ? ["dashboards"] : [],
 })
+
+const operatorReads = (props: PaletteProps, { services, resources }: Queries, query: string): Reads => {
+	const dashboards = dashboardReads(props)
+	return {
+		isLoading:
+			dashboards.isLoading || isReading(services) || (isNameQuery(query) && isReading(resources)),
+		unread: [
+			...dashboards.unread,
+			...(AsyncResult.isFailure(services) ? ["services"] : []),
+			...(AsyncResult.isSuccess(resources) ? resources.value.unread : []),
+		],
+	}
+}
+
+/** What the viewer's search covers and has not read: a role limited to namespaces lists none of it. */
+const readsOf = (props: PaletteProps, queries: Queries, query: string): Reads =>
+	props.audience === "operator"
+		? operatorReads(props, queries, query)
+		: props.audience === "analyst"
+			? dashboardReads(props)
+			: READ
 
 const contextOf = (props: PaletteProps): Context => ({
 	dashboards: props.dashboards,
@@ -356,8 +371,7 @@ export const CommandPaletteNoDeps = PaletteDef.make({
 					PaletteBody(h, palette, groups, {
 						isSearch: shown.isSearch,
 						query: model.query,
-						reads:
-							h.props.audience === "operator" ? readsOf(h.props, h.queries, model.query) : READ,
+						reads: readsOf(h.props, h.queries, model.query),
 						onClickItem: (id) => PaletteMessage.ClickedEntry({ id }),
 					}),
 				),

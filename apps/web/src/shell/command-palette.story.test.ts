@@ -177,6 +177,14 @@ describe("CommandPalette: inspect trace for last API request", () => {
 					.loaded("resources", NO_RESOURCES)
 					.expect(Locator.text("Couldn't load dashboards, so they are not searched."))
 					.toExist()
+				// An analyst searches dashboards too, but no services.
+				const analyst = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...props,
+					audience: "analyst",
+					dashboardsUnread: "failed",
+				})
+				analyst.expectMount(MeasureCommandList()).loaded("services", CUSTOMER_SERVICES)
+				analyst.expect(Locator.text("Couldn't load dashboards, so they are not searched.")).toExist()
 			}),
 		))
 
