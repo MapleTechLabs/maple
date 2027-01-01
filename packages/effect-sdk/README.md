@@ -247,6 +247,11 @@ server-side errors rather than in a silo.
 Turn it off with `captureGlobalErrors: false` when another tracker already owns
 the page's global handlers.
 
+To drop some of them, pass `errors` with `ignore`, `allowUrls`, `denyUrls` or
+`beforeCapture`, the options `@maple-dev/browser` takes. It covers
+`captureException` too. Failures of Effect spans are filtered by
+`anticipatedErrorIdentifiers` and `isAnticipatedError` instead.
+
 An error your app _catches_ never reaches those handlers — catching it is what
 stops it. Report those explicitly; a React error boundary is the usual caller,
 and without this a boundary-caught crash is invisible in production:

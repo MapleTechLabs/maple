@@ -200,7 +200,7 @@ describe("settings", () => {
 				Option.flatMap((node) => Option.fromNullishOr(node.attrs?.srcdoc)),
 				Option.getOrElse(() => ""),
 			)
-		const note = text("Showing an example state. Visitors still see the live page.")
+		const note = text("Showing an example state. The page itself is unchanged.")
 		const pick = (s: Drawn, name: string) =>
 			s.click(inside(role("group", { name: "Preview state" }), role("button", { name })))
 		return expect(

@@ -62,6 +62,21 @@ export const commaList = (value: string | undefined): ReadonlyArray<string> =>
 				Str.isNonEmpty,
 			)
 
+const MAX_LIST_VALUES = 50
+
+/** `commaList`, refused past what one read takes, naming the parameter. */
+const boundedList = (param: "group" | "namespace", value: string | undefined) => {
+	const entries = commaList(value)
+	return entries.length <= MAX_LIST_VALUES
+		? Effect.succeed(entries)
+		: Effect.fail(
+				V2ParameterInvalid.make(
+					`${param} accepts at most ${MAX_LIST_VALUES} values; got ${entries.length}.`,
+					{ param },
+				),
+			)
+}
+
 /** The request's window and namespaces as the users reads take them. */
 export const resolveUsersWindow = (query: WindowQuery) =>
 	Effect.gen(function* () {
@@ -79,7 +94,7 @@ export const resolveUsersWindow = (query: WindowQuery) =>
 				{ param: "start_time" },
 			)
 		}
-		const namespaces = commaList(query.namespace)
+		const namespaces = yield* boundedList("namespace", query.namespace)
 		return {
 			startTime: formatWarehouseDateTime(startMs),
 			endTime: formatWarehouseDateTime(endMs),
@@ -216,7 +231,7 @@ export const HttpV2UsersLive = HttpApiBuilder.group(MapleApiV2, "users", (handle
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
 					const window = yield* resolveUsersWindow(query)
-					const groups = commaList(query.group)
+					const groups = yield* boundedList("group", query.group)
 					// Keyset over (lastSeen, userId), not offset: a paged user's lastSeen keeps rising,
 					// so an offset re-slices a reordered list and skips or repeats users.
 					const cursor = yield* decodeKeysetCursor(query.cursor, "usr", 2)

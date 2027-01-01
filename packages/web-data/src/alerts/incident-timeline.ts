@@ -5,6 +5,7 @@ import type {
 	AlertDestinationType,
 	AlertIncidentDocument,
 	AlertIncidentHoldReason,
+	AlertRuleDocument,
 	AlertSignalType,
 	InvestigationId,
 } from "@maple/domain/http"
@@ -13,7 +14,7 @@ import { isUptimeCertificateIncident } from "@maple/domain/uptime"
 import type { V2AlertIncidentEvent, V2Investigation } from "@maple/domain/http/v2"
 import type { Tone } from "@maple/ui/lib/tone"
 import { UNGROUPED_GROUP_KEY } from "@maple/domain/http"
-import { formatAlertDuration, formatSignalValue, signalLabels } from "./form-utils"
+import { formatAlertDuration, formatSignalValue, incidentDisplaySignal, signalLabels } from "./form-utils"
 import { parseEpochMs } from "../lib/parse-epoch-ms"
 import { Number as Num, Array as Arr, Option, Order } from "effect"
 
@@ -400,6 +401,8 @@ function investigationEntries(investigation: V2Investigation): ReadonlyArray<Inc
  */
 export function buildIncidentTimeline(input: {
 	incident: AlertIncidentDocument
+	/** Its rule, `null` once deleted: what a builder query's values are measured in. */
+	rule: AlertRuleDocument | null
 	deliveries: ReadonlyArray<AlertDeliveryEventDocument>
 	/** Acknowledgement history, oldest first. */
 	activity: ReadonlyArray<V2AlertIncidentEvent>
@@ -408,6 +411,7 @@ export function buildIncidentTimeline(input: {
 	destinationTypeLabel: (type: AlertDestinationType) => string
 }): ReadonlyArray<IncidentTimelineEntry> {
 	const { incident } = input
+	const signalType = incidentDisplaySignal(incident, input.rule)
 	const group = incidentGroup(incident)
 	const isBudget = isSloBudgetIncident(incident)
 	// An uptime rule has no threshold to read out; an SLO's reads its tier factor, not today's burn.
@@ -424,7 +428,7 @@ export function buildIncidentTimeline(input: {
 						? "Maple detected an anomaly"
 						: incident.signalType === "smart_alert"
 							? "Maple AI Alerts detected an issue"
-							: `${signalTitle(incident.signalType)} ${conditionPhrase(incident)}`
+							: `${signalTitle(incident.signalType)} ${conditionPhrase({ ...incident, signalType })}`
 
 	const opened: IncidentTimelineEntry = {
 		key: "opened",
@@ -502,7 +506,7 @@ export function buildIncidentTimeline(input: {
 							? budgetUsedLabel(incident.lastObservedValue)
 							: isSmartAlert
 								? "Monitoring baseline continuously"
-								: `Last value ${formatSignalValue(incident.signalType, incident.lastObservedValue)}`,
+								: `Last value ${formatSignalValue(signalType, incident.lastObservedValue)}`,
 						reminder,
 					],
 					(part) => part != null,

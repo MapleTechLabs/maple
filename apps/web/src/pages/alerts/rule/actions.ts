@@ -2,7 +2,7 @@
 import * as Num from "effect/Number"
 import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
 import type { V2InvestigationCreateParams } from "@maple/domain/http/v2"
-import { formatSignalValue, signalLabels } from "@maple/web-data/alerts/form-utils"
+import { formatSignalValue, incidentDisplaySignal, signalLabels } from "@maple/web-data/alerts/form-utils"
 import { matchersForRule } from "../model/shared/silences"
 import type { FixedScope } from "../incident/derive"
 
@@ -30,8 +30,14 @@ export const investigationPayload = (
 		severity: incident.severity === "critical" ? "critical" : "medium",
 		facts: [
 			{ label: "Signal", value: signalLabels[rule.signalType] },
-			{ label: "Observed", value: formatSignalValue(rule.signalType, incident.lastObservedValue) },
-			{ label: "Threshold", value: formatSignalValue(rule.signalType, incident.threshold) },
+			{
+				label: "Observed",
+				value: formatSignalValue(incidentDisplaySignal(incident, rule), incident.lastObservedValue),
+			},
+			{
+				label: "Threshold",
+				value: formatSignalValue(incidentDisplaySignal(incident, rule), incident.threshold),
+			},
 		],
 		references: incident.errorIssueId
 			? [{ label: "Issue", url: `/errors/issues/${incident.errorIssueId}` }]

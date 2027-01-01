@@ -363,6 +363,8 @@ export const ConnectPreview = (h: H, orgName: string, connect: ConnectData, stat
 		presence: presenceOf(connect.presence, entry.signal),
 	}))
 	const arriving = Arr.filter(rows, (row) => row.presence.status === "present").length
+	// A failed check is not an answer: nothing is known about what has arrived.
+	const isUnchecked = Arr.every(rows, (row) => row.presence.status === "unknown")
 	return VStack(h, { gap: "4" })
 		.attr("aria-live", "polite")
 		.children(
@@ -370,9 +372,11 @@ export const ConnectPreview = (h: H, orgName: string, connect: ConnectData, stat
 				VStack(h, { gap: "1" }).children(
 					Eyebrow(h, { variant: "label" }, [`Arriving in ${orgName}`]),
 					PreviewHeadline(h).children(
-						arriving === 0
-							? "Waiting for your first data"
-							: `${arriving} of ${rows.length} signals arriving`,
+						isUnchecked
+							? "Couldn't check for your data"
+							: arriving === 0
+								? "Waiting for your first data"
+								: `${arriving} of ${rows.length} signals arriving`,
 					),
 				),
 				Badge(h, { variant: "meta", size: "dense", className: "gap-1.5 px-2" }).children(
@@ -391,7 +395,9 @@ export const ConnectPreview = (h: H, orgName: string, connect: ConnectData, stat
 								? "Receiving"
 								: row.presence.status === "loading"
 									? "Checking"
-									: row.waiting,
+									: row.presence.status === "unknown"
+										? "Couldn't check, trying again"
+										: row.waiting,
 						),
 					),
 				),

@@ -23,19 +23,22 @@ let queue: QueuedLogRecord[] = []
 let sink: LogSink | undefined
 let getUserId: () => string | undefined = () => undefined
 
-export function emitLog(record: SignalLogRecord): void {
-	const grant = currentConsentGrant()
-	if (!grant) return
+/** The session and user as they are now; empty before `init()`. */
+function sessionAttributes(): Record<string, string> {
 	const sessionId = readSessionSink()?.sessionId
 	const userId = getUserId()
-	const attributes = {
-		...record.attributes,
+	return {
 		...(sessionId !== undefined ? { "session.id": sessionId } : undefined),
 		...(userId !== undefined ? { "user.id": userId } : undefined),
 	}
+}
+
+export function emitLog(record: SignalLogRecord): void {
+	const grant = currentConsentGrant()
+	if (!grant) return
 	const queued: QueuedLogRecord = {
 		...record,
-		attributes,
+		attributes: { ...record.attributes, ...sessionAttributes() },
 		timestamp: record.timestamp ?? Date.now(),
 		link: record.link ?? trace.getSpanContext(context.active()),
 	}
@@ -48,9 +51,30 @@ export function emitLog(record: SignalLogRecord): void {
 	if (queue.length > MAX_QUEUED) queue.shift()
 }
 
-/** Called by `init()`: where `user.id` comes from. */
+/** Queued records whose user is settled, signed out included: a later `identify()` is not theirs. */
+const claimed = new WeakSet<QueuedLogRecord>()
+
+/** Called when a second `identify()` lands before `init()`: what is queued belongs to the user before it. */
+export function claimQueuedLogs(userId: string | undefined): void {
+	for (const record of queue) {
+		if (claimed.has(record)) continue
+		claimed.add(record)
+		if (userId !== undefined)
+			Object.assign(record.attributes, { "user.id": userId, ...record.attributes })
+	}
+}
+
+/**
+ * Called by `init()` once the session is known: where `user.id` comes from. Records already queued were
+ * logged before there was a session, so they get this one (in place: the consent grant holds the objects).
+ */
 export function setLogIdentity(read: () => string | undefined): void {
 	getUserId = read
+	claimQueuedLogs(read())
+	const sessionId = readSessionSink()?.sessionId
+	if (sessionId === undefined) return
+	for (const record of queue)
+		Object.assign(record.attributes, { "session.id": sessionId, ...record.attributes })
 }
 
 /** Called by the deferred chunk: drains the queue into `next`, then sends straight to it. */

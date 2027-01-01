@@ -41,6 +41,13 @@ describe("store commands that refuse", () => {
 		expect(stderr).not.toContain("local query failed")
 	})
 
+	test("archive verify with nothing archived fails instead of passing", async () => {
+		const { stderr, exitCode } = await maple("archive", "verify", "--archive-dir", join(home, "typo"))
+		expect(exitCode).toBe(1)
+		expect(stderr).toContain("nothing to verify")
+		expect(stderr).toContain("--archive-dir")
+	})
+
 	test("schema abandon without --yes exits 1", async () => {
 		const { stderr, exitCode } = await maple("schema", "abandon", "--data-dir", join(home, "data"))
 		expect(exitCode).toBe(1)

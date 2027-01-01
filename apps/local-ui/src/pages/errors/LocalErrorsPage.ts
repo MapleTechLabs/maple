@@ -47,7 +47,7 @@ import {
 	searchParamsOf,
 } from "./def"
 import { ErrorTypeCard } from "./ErrorTypeCard"
-import { errorsFiltersOf } from "./fetch"
+import { ERROR_TYPES_LIMIT, errorsFiltersOf } from "./fetch"
 import { replaceHash as replace } from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalErrorsDef.view>[0]>[0]["queries"]
@@ -161,6 +161,10 @@ const Content = (h: H, props: NativePageProps, queries: Queries, activeFilterCou
 				},
 			}),
 		),
+		rows.length >= ERROR_TYPES_LIMIT &&
+			Typography(h, { size: "xs", tone: "muted", className: "px-1 pt-1" }).children(
+				`Showing the ${ERROR_TYPES_LIMIT} most frequent error types. Filter the list or narrow the time range to see others.`,
+			),
 	)
 }
 

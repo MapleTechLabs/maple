@@ -2,7 +2,8 @@
 // (`page/infra/kubernetes/service/lens.scene.test.ts`) and the page's own update branches.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
-import { Story } from "effect/ui/testing"
+import { Locator, Story } from "effect/ui/testing"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, expect, it } from "vitest"
 
@@ -89,6 +90,26 @@ it("service lens", async () => {
 					`/services/${SERVICE_NAME}?timePreset=${DEFAULT_PRESET}`,
 				)
 				Arr.forEach(["names", "overview", "pods", "cpu"] as const, (name) => s.keepPending(name))
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// a failed workload lookup is a failure to retry, not a service without a workload
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(
+					ServiceLensPageNoDeps,
+					serviceLensFixtureProps("org_acme", { serviceName: SERVICE_NAME }),
+				)
+				s.loaded("chartRuntime", {})
+				s.loaded("themeColors", {})
+				s.loaded("window", { window: WINDOW, nowMs: NOW, locale: "en-US" })
+				s.loaded("overview", OVERVIEW)
+				s.loadFailed("linked", toLoadFailure(new Error("down")))
+				s.expect(Locator.text("Couldn't load this service")).toExist()
+				s.expect(Locator.text("No Kubernetes workload", { exact: false })).toBeAbsent()
+				Arr.forEach(["names", "pods"] as const, (name) => s.keepPending(name))
 			}),
 		),
 	).resolves.toBeUndefined()

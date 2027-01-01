@@ -96,6 +96,13 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 			return {
 				title: `Log Patterns (${output.patterns.length} templates from ${formatNumber(output.totalSampled)} sampled logs)`,
 				scope,
+				...(output.sampleSize !== undefined && output.totalSampled >= output.sampleSize
+					? {
+							notices: [
+								`The sample is full: only the newest ${formatNumber(output.totalSampled)} matching logs were read, so older ones in the range may be missing, and the counts are of that sample. Narrow the range or raise sample_size to cover more.`,
+							],
+						}
+					: undefined),
 				...(output.patternCount !== undefined && output.patternCount > output.patterns.length
 					? {
 							truncation: {

@@ -3,7 +3,8 @@ import { GridListRow } from "../../../kit/GridListRow"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import type { AlertDestinationDocument, AlertRuleDocument } from "@maple/domain/http"
 import { cn } from "@maple/ui/lib/utils"
-import { formatSignalValue } from "@maple/web-data/alerts/form-utils"
+import type { AlertRuleStateRow } from "@maple/web-data/collections/alerts"
+import { formatSignalValue, stateDisplaySignal } from "@maple/web-data/alerts/form-utils"
 import {
 	type RibbonCell,
 	headroomTone,
@@ -48,7 +49,7 @@ export type RowInputs = Readonly<{
 	rule: AlertRuleDocument
 	derived: DerivedRuleStatus | undefined
 	bucket: RuleBucket
-	lastValue: number | null
+	lastState: AlertRuleStateRow | null
 	ribbon: ReadonlyArray<RibbonCell>
 	destinations: ReadonlyArray<AlertDestinationDocument>
 	fired: number
@@ -89,7 +90,7 @@ export const ruleRow = (h: H, row: RowInputs) => {
 		),
 		h.div
 			.class("col-start-2 min-w-0 @min-[900px]/rules:col-start-auto")
-			.children(headroomMeter(h, rule, row.derived, row.lastValue)),
+			.children(headroomMeter(h, rule, row.derived, row.lastState)),
 		h.div.class(WIDE_ONLY).children(stateRibbon(h, row.ribbon)),
 		h.div.class(WIDE_ONLY).children(routesTo(h, row.destinations, rule.enabled)),
 		h.span
@@ -124,15 +125,16 @@ export const headroomMeter = (
 	h: H,
 	rule: AlertRuleDocument,
 	derived: DerivedRuleStatus | undefined,
-	value: number | null,
+	state: AlertRuleStateRow | null,
 ) => {
 	if (!rule.enabled) return Typography(h, { size: "xs", tone: "muted" }).children("Not evaluating")
 	if (derived?.status === "error")
 		return Typography(h, { size: "xs", tone: "error" }).children("Query fails to run")
 	if (derived?.status === "few-samples")
 		return Typography(h, { size: "xs", tone: "muted" }).children("Too few samples to check")
-	if (value === null) return Typography(h, { size: "xs", tone: "muted" }).children("Waiting on data")
-	const meter = ruleHeadroom(rule, value)
+	if (state === null || state.last_value === null)
+		return Typography(h, { size: "xs", tone: "muted" }).children("Waiting on data")
+	const meter = ruleHeadroom(rule, state.last_value)
 	const tone = headroomTone(meter)
 	const label = meter.breached
 		? "over threshold"
@@ -158,7 +160,7 @@ export const headroomMeter = (
 			numeric: true,
 			size: "2xs",
 			tone: meter.breached ? "error" : "muted",
-		}).children(formatSignalValue(rule.signalType, value), " · ", label),
+		}).children(formatSignalValue(stateDisplaySignal(state, rule), state.last_value), " · ", label),
 	)
 }
 

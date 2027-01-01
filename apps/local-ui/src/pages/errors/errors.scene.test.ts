@@ -57,6 +57,21 @@ describe("local errors", () => {
 			}),
 		))
 
+	it("says the list is cut once it holds as many types as it reads", () =>
+		scene(
+			Effect.gen(function* () {
+				const note = Locator.text("Showing the 50 most frequent error types.")
+				const types = Arr.makeBy(50, (index) => ({ ...ROW, fingerprintHash: String(index) }))
+				const s = yield* opened()
+				s.keepPending("summary").keepPending("facets").loaded("byType", types)
+				s.expect(note).toExist()
+				const t = yield* opened()
+				t.keepPending("summary").keepPending("facets").loaded("byType", Arr.take(types, 49))
+				t.expect(note).toBeAbsent()
+				assert.isEmpty(t.pending)
+			}),
+		))
+
 	it("surfaces summary and facets failures instead of rendering 0 errors", () =>
 		scene(
 			Effect.gen(function* () {

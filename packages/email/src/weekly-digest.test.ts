@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import { multiEnvDigestProps } from "./samples"
 import { renderWeeklyDigest } from "./weekly-digest"
 import type { Delta } from "./weekly-digest-core"
@@ -43,4 +43,17 @@ it("a week without requests shows no change beside its empty P95", () => {
 			},
 		})
 	expect(render({ kind: "gone" })).toBe(render({ kind: "none" }))
+})
+
+it("View all errors opens on the one environment the digest covers", () => {
+	const errorsHref = (environments: ReadonlyArray<string>) =>
+		Option.getOrUndefined(
+			Str.match(/href="[^"]*(\/errors(?:\?[^"]*)?)"/)(
+				renderWeeklyDigest({ ...multiEnvDigestProps, scope: { environments, namespaces: [] } }),
+			),
+		)?.[1]
+	expect(errorsHref(["production"])).toBe("/errors?env=production")
+	expect(errorsHref([""])).toBe("/errors?env=unknown")
+	expect(errorsHref(["production", "staging"])).toBe("/errors")
+	expect(errorsHref([])).toBe("/errors")
 })

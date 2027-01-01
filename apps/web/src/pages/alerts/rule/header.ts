@@ -3,7 +3,12 @@ import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/htt
 import type { V2AlertSilence } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
 import type { Html } from "effect/ui/html"
-import { comparatorLabels, formatSignalValue, signalLabels } from "@maple/web-data/alerts/form-utils"
+import {
+	comparatorLabels,
+	formatSignalValue,
+	ruleDisplaySignal,
+	signalLabels,
+} from "@maple/web-data/alerts/form-utils"
 import { incidentGroup } from "@maple/web-data/alerts/incident-timeline"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
@@ -31,8 +36,8 @@ export const ruleSubtitle = (rule: AlertRuleDocument): string => {
 	const tiers = Arr.join(
 		Arr.map(rule.thresholds, (tier) =>
 			rule.thresholds.length > 1
-				? `${tier.severity} ${formatSignalValue(rule.signalType, tier.value)}`
-				: formatSignalValue(rule.signalType, tier.value),
+				? `${tier.severity} ${formatSignalValue(ruleDisplaySignal(rule), tier.value)}`
+				: formatSignalValue(ruleDisplaySignal(rule), tier.value),
 		),
 		", ",
 	)

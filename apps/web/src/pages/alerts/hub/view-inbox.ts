@@ -1,4 +1,4 @@
-import type { AlertIncidentDocument, AlertIncidentId } from "@maple/domain/http"
+import type { AlertIncidentDocument, AlertIncidentId, AlertRuleDocument } from "@maple/domain/http"
 import { acknowledgedSummary } from "@maple/web-data/alerts/incident-timeline"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
@@ -20,7 +20,7 @@ import { GridListRow } from "../../../kit/GridListRow"
 import { AlertSeverityBadge } from "../../../kit/AlertMarks"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { Html } from "effect/ui/html"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Button } from "@maple/views/kit/Button"
@@ -136,7 +136,7 @@ export const inboxTab = <M>(
 								)
 							: sections,
 					]
-				: [openIncidentsList(h, sorted, now, acknowledge, focusedId), sections],
+				: [openIncidentsList(h, sorted, rules, now, acknowledge, focusedId), sections],
 		)
 }
 
@@ -151,6 +151,7 @@ const quietStreak = <M>(h: Html.H<M>, incidents: ReadonlyArray<AlertIncidentDocu
 const openIncidentsList = <M>(
 	h: Html.H<M>,
 	incidents: ReadonlyArray<AlertIncidentDocument>,
+	rules: ReadonlyArray<AlertRuleDocument>,
 	now: number,
 	acknowledge: InboxAcknowledge<M>,
 	focusedId: string | null,
@@ -172,7 +173,19 @@ const openIncidentsList = <M>(
 				),
 			DividedList(h, { as: "ul", bordered: false }).children(
 				Arr.map(incidents, (incident) =>
-					openIncidentRow(h, incident, now, acknowledge, incident.id === focusedId),
+					openIncidentRow(
+						h,
+						incident,
+						incidentValues(
+							incident,
+							Arr.findFirst(rules, (rule) => rule.id === incident.ruleId).pipe(
+								Option.getOrNull,
+							),
+						),
+						now,
+						acknowledge,
+						incident.id === focusedId,
+					),
 				),
 			),
 		),
@@ -181,6 +194,7 @@ const openIncidentsList = <M>(
 const openIncidentRow = <M>(
 	h: Html.H<M>,
 	incident: AlertIncidentDocument,
+	values: ReturnType<typeof incidentValues>,
 	now: number,
 	acknowledge: InboxAcknowledge<M>,
 	isFocused: boolean,
@@ -228,10 +242,10 @@ const openIncidentRow = <M>(
 		}).children(
 			isHeld
 				? Typography(h, { tone: "muted" }).children("no data")
-				: Typography(h, { tone }).children(incidentValues(incident).now),
-			incidentValues(incident).threshold === null
+				: Typography(h, { tone }).children(values.now),
+			values.threshold === null
 				? []
-				: [Typography(h, { tone: "muted" }).children(" / ", incidentValues(incident).threshold)],
+				: [Typography(h, { tone: "muted" }).children(" / ", values.threshold)],
 		),
 		Typography(h, { size: "xs", numeric: true, className: INCIDENT_FIGURE }).children(
 			Typography(h, { tone: "muted", className: "@min-[680px]/inbox:hidden" }).children("open "),

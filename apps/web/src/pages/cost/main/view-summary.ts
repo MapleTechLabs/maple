@@ -35,7 +35,7 @@ import {
 } from "../shared/derive"
 import { AppRoute, hrefOf } from "../../../route"
 import { keyMark } from "../shared/marks"
-import { failureOf, valueOf } from "./def"
+import { chartModeOf, failureOf, valueOf } from "./def"
 import { CostMessage as Msg } from "./messages"
 import type { CostView, H } from "./view-state"
 
@@ -164,7 +164,7 @@ const marksOf = (
 const descriptionOf = (v: CostView): string => {
 	const totals = valueOf(v.totals)
 	const response = valueOf(v.timeseries)
-	const isCumulative = v.model.chartMode === "cumulative"
+	const isCumulative = chartModeOf(v.search) === "cumulative"
 	const unit =
 		totals === null || totals.currency === ""
 			? isCumulative
@@ -182,7 +182,7 @@ const descriptionOf = (v: CostView): string => {
 }
 
 const Plot = (h: H, v: CostView, response: CostTimeseriesResponse, title: string) => {
-	const isCumulative = v.model.chartMode === "cumulative"
+	const isCumulative = chartModeOf(v.search) === "cumulative"
 	if (v.theme === null)
 		return ChartLoading(h, { variant: isCumulative ? "area" : "bar", height: CHART_HEIGHT })
 	const dimension = groupByOf(v.search)
@@ -252,7 +252,7 @@ const Plot = (h: H, v: CostView, response: CostTimeseriesResponse, title: string
 export const DailyChart = (h: H, v: CostView) => {
 	const response = valueOf(v.timeseries)
 	const failure = failureOf(v.timeseries)
-	const isCumulative = v.model.chartMode === "cumulative"
+	const isCumulative = chartModeOf(v.search) === "cumulative"
 	const title = `${isCumulative ? "Cumulative" : "Daily"} cost by ${DIMENSIONS[groupByOf(v.search)].noun}`
 	return ChartCard(
 		h,
@@ -262,7 +262,7 @@ export const DailyChart = (h: H, v: CostView) => {
 			legend: SegmentedSelect(h, {
 				size: "sm",
 				ariaLabel: "Cost chart view",
-				value: v.model.chartMode,
+				value: chartModeOf(v.search),
 				onChange: (mode) => Msg.PickedChartMode({ mode }),
 				options: CHART_MODE_OPTIONS,
 			}),

@@ -63,7 +63,6 @@ import { type Model as ViewModel, panelOf, SEARCH_DATA_SLOTS } from "./Parts"
 import { filtersOf, readsOf, type Search, searchSiteOf, searchSortOf, tabOf } from "./reads"
 import { PanelState, SearchSort, type SearchSortKey } from "./rows"
 import { TRAFFIC_TOKENS } from "./TrafficChart"
-import { SearchConsoleSortKey } from "@maple/domain/http"
 
 export const AnalyticsProps = nativePageProps({ search: AnalyticsSearch })
 type AnalyticsProps = typeof AnalyticsProps.Type
@@ -71,10 +70,6 @@ type AnalyticsProps = typeof AnalyticsProps.Type
 const AnalyticsModel = Schema.Struct({
 	/** The Search tab's table sorts; a metric sort is part of its read's request. */
 	searchSorts: Schema.Record(Schema.String, SearchSort),
-	/** The Search tab's picked tile; `null` until someone picks. */
-	searchMetric: Schema.NullOr(SearchConsoleSortKey),
-	/** The tile picked in the strip; `null` until someone picks. */
-	pickedMetric: Schema.NullOr(Schema.String),
 	panels: Schema.Record(Schema.String, PanelState),
 	/** The card whose table is open in the expand dialog. */
 	expandedPanel: Schema.NullOr(Schema.String),
@@ -346,13 +341,15 @@ const rowClick = (
 	}
 }
 
-/** The window, the tab and the property stay; the filters go. */
+/** The window, the tab, the property and the charted metric stay; the filters go. */
 const clearedFilters = (search: Search): Search => ({
 	startTime: search.startTime,
 	endTime: search.endTime,
 	timePreset: search.timePreset,
 	tab: search.tab,
 	site: search.site,
+	metric: search.metric,
+	searchMetric: search.searchMetric,
 })
 
 const withPanel = (model: Model, panel: string, patch: Partial<PanelState>): Partial<Model> => ({
@@ -379,8 +376,6 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 	init: ($) =>
 		$.set({
 			searchSorts: {},
-			searchMetric: null,
-			pickedMetric: null,
 			panels: {},
 			expandedPanel: null,
 			failedFavicons: [],
@@ -453,7 +448,13 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 			const sort: SearchSort = { key: next.key ?? "clicks", dir: next.dir }
 			return $.evolve({ searchSorts: { ...$.model.searchSorts, [table]: sort } })
 		},
-		PickedSearchMetric: ($, { metric }) => $.evolve({ searchMetric: metric }),
+		PickedSearchMetric: ($, { metric }) =>
+			$.run(
+				Navigate.make({
+					url: searchHref({ ...$.props.search, searchMetric: metric }),
+					isReplace: true,
+				}),
+			),
 		ToggledFilter: ($, row) => {
 			const { request, rowPick } = rowClick($, row)
 			return $.evolve({ rowPick }).run(request)
@@ -470,7 +471,9 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 				),
 			),
 		ClickedClearFilters: ($) => $.run(navigate(clearedFilters($.props.search))),
-		PickedMetric: ($, { metric }) => $.evolve({ pickedMetric: metric }),
+		// Another way to look at the same page: Back leaves it instead of stepping through the tiles.
+		PickedMetric: ($, { metric }) =>
+			$.run(Navigate.make({ url: searchHref({ ...$.props.search, metric }), isReplace: true })),
 		PickedPanelTab: ($, { panel, index }) =>
 			$.evolve(withPanel($.model, panel, { pickedTab: index, query: "" })),
 		ChangedPanelQuery: ($, { panel, value }) => $.evolve(withPanel($.model, panel, { query: value })),

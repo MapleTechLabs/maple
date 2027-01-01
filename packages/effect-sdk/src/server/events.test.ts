@@ -211,6 +211,28 @@ describe("MapleEvents (server)", () => {
 		}),
 	)
 
+	it.effect("says so once when events pile up past the buffer", () =>
+		Effect.gen(function* () {
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+			yield* Effect.addFinalizer(() => Effect.sync(() => warn.mockRestore()))
+			const { posts, layer } = stubClient()
+			yield* withEvents({ ...config, maxBatchSize: 5_000 }, layer, (events) =>
+				Effect.gen(function* () {
+					yield* Effect.forEach(Arr.range(1, 1_000), () => events.track("backfill"), {
+						discard: true,
+					})
+					expect(warn).not.toHaveBeenCalled()
+					yield* events.track("newest")
+					yield* events.track("newest")
+					yield* events.flush
+				}),
+			)
+			expect(posts[0]?.lines).toHaveLength(1_000)
+			expect(warn).toHaveBeenCalledTimes(1)
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining("the oldest are dropped"))
+		}),
+	)
+
 	it.effect("drains the buffer when the scope closes", () =>
 		Effect.gen(function* () {
 			const { posts, layer } = stubClient()

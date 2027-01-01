@@ -128,6 +128,29 @@ describe("connect step holds until data arrives", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("a failed check does not say it is waiting for data", () =>
+		expect(
+			scene(
+				entered(PROPS, atConnect, (s) =>
+					s
+						.loaded("keys", KEYS)
+						.subscription('connect-poll:""', QuickStartMessage.ElapsedConnectPoll())
+						.resolve(
+							LoadConnectPresence,
+							QuickStartMessage.LoadedPresence({
+								result: Result.fail(toLoadFailure(new globalThis.Error("network"))),
+							}),
+						)
+						.expect(Locator.text("Couldn't check for your data"))
+						.toExist()
+						.expect(Locator.text("Couldn't check, trying again"))
+						.toExist()
+						.expect(Locator.text("Waiting for your first data"))
+						.toBeAbsent(),
+				),
+			),
+		).resolves.toBeUndefined())
+
 	it("with only the test trace arriving the services are read again every sixth poll, not every poll", () => {
 		const poll = (s: Steps) =>
 			s
@@ -311,7 +334,12 @@ const atLive: QuickStartState = {
 }
 
 /** The live screen after one poll: `present` signals arriving, `connected` providers read. */
-const polled = (s: Steps, present: ReadonlyArray<string>, connected: Readonly<Record<string, boolean>>) =>
+const polled = (
+	s: Steps,
+	present: ReadonlyArray<string>,
+	connected: Readonly<Record<string, boolean>>,
+	services = { serviceCount: 0, ownServiceCount: 0 },
+) =>
 	s
 		.loaded("keys", KEYS)
 		.subscription('connect-poll:"cloudflare,aws"', QuickStartMessage.ElapsedConnectPoll())
@@ -328,8 +356,7 @@ const polled = (s: Steps, present: ReadonlyArray<string>, connected: Readonly<Re
 			LoadLiveFindings,
 			QuickStartMessage.LoadedLiveFindings({
 				result: Result.succeed({
-					serviceCount: 0,
-					ownServiceCount: 0,
+					...services,
 					slowest: null,
 					mostErrors: null,
 				}),
@@ -337,6 +364,19 @@ const polled = (s: Steps, present: ReadonlyArray<string>, connected: Readonly<Re
 		)
 
 describe("you're live step", () => {
+	it("counts the org's own services, not the test trace's", () =>
+		expect(
+			scene(
+				entered(PROPS, atLive, (s) =>
+					polled(s, ["traces"], {}, { serviceCount: 2, ownServiceCount: 1 })
+						.expect(Locator.text("1 service reporting so far."))
+						.toExist()
+						.expect(Locator.text("2 services reporting so far."))
+						.toBeAbsent(),
+				),
+			),
+		).resolves.toBeUndefined())
+
 	const ON_TRIAL = { ...PROPS, trialEndsAt: Date.UTC(2027, 0, 5, 12) }
 	const ADD_CARD = HtmlLocator.role("button", { name: "Add a card" })
 

@@ -63,7 +63,9 @@ const main = (
 ): Effect.Effect<number, ApplyFailure | Config.ConfigError, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const [command, ...rest] = argv
-		if (!command || command === "help" || command === "--help" || command === "-h") {
+		const { flags, wantsHelp, stray, bare } = parseFlags(rest)
+		const valueless = Arr.findFirst(bare, (name) => Arr.contains(FLAG_NAMES, name))
+		if (!command || command === "help" || isHelpFlag(command) || wantsHelp) {
 			yield* stdout(HELP)
 			return 0
 		}
@@ -81,7 +83,25 @@ const main = (
 			return 0
 		}
 
-		const flags = parseFlags(rest)
+		// `-url=…` or a bare word would otherwise run against whatever the environment names.
+		if (stray !== null) {
+			// Its value stays out of the output: it can be a password.
+			yield* stderr(`unexpected argument: ${Str.split("=")(stray)[0]}\n\n`)
+			yield* stderr(HELP)
+			return 2
+		}
+		// Before unknown flags: what follows may be the value, and a password must not be printed.
+		if (Option.isSome(valueless)) {
+			yield* stderr(`--${valueless.value} needs a value; write --${valueless.value}=<value>\n\n`)
+			yield* stderr(HELP)
+			return 2
+		}
+		const unknown = Arr.findFirst(Record.keys(flags), (name) => !Arr.contains(FLAG_NAMES, name))
+		if (Option.isSome(unknown)) {
+			yield* stderr(`unknown flag: --${unknown.value}\n\n`)
+			yield* stderr(HELP)
+			return 2
+		}
 		const config: ClickHouseConfig = yield* Config.all({
 			url: setting(flags.url, "MAPLE_CH_URL", ""),
 			user: setting(flags.user, "MAPLE_CH_USER", "default"),
@@ -189,40 +209,50 @@ const reportError = (error: ApplyFailure): Effect.Effect<number> => {
 	return stderr(`error: ${error.message}\n`).pipe(Effect.as(1))
 }
 
-interface Flags {
-	readonly url?: string
-	readonly user?: string
-	readonly password?: string
-	readonly database?: string
+const FLAG_NAMES: ReadonlyArray<string> = ["url", "user", "password", "database"]
+
+const isHelpFlag = (arg: string) => arg === "--help" || arg === "-h"
+
+interface ParsedFlags {
+	readonly flags: Record.ReadonlyRecord<string, string>
+	readonly wantsHelp: boolean
+	/** The first argument that is neither a flag nor a flag's value. */
+	readonly stray: string | null
+	/** Flags written without a value. */
+	readonly bare: ReadonlyArray<string>
 }
 
-/** `--name=value`, `--name value`, or a bare `--name` (read as "true"); anything else is ignored. */
-const parseFlags = (args: ReadonlyArray<string>): Flags => {
-	const parsed = Arr.reduce(
-		args,
-		{ flags: Record.empty<string, string>(), consumed: false },
-		(state, arg, index) => {
-			if (state.consumed) return { ...state, consumed: false }
-			if (!Str.startsWith("--")(arg)) return state
-			const eq = Str.indexOf("=")(arg)
-			if (Option.isSome(eq))
-				return {
-					...state,
-					flags: Record.set(
-						state.flags,
-						Str.slice(2, eq.value)(arg),
-						Str.slice(Num.increment(eq.value))(arg),
-					),
-				}
-			const next = args[Num.increment(index)]
-			const name = Str.slice(2)(arg)
-			return next !== undefined && !Str.startsWith("--")(next)
-				? { flags: Record.set(state.flags, name, next), consumed: true }
-				: { ...state, flags: Record.set(state.flags, name, "true") }
-		},
-	)
-	return parsed.flags
+const NO_FLAGS: ParsedFlags & { readonly consumed: boolean } = {
+	flags: Record.empty(),
+	wantsHelp: false,
+	stray: null,
+	bare: [],
+	consumed: false,
 }
+
+/** `--name=value`, `--name value`, or a bare `--name` (read as "true"); anything else is stray. */
+const parseFlags = (args: ReadonlyArray<string>): ParsedFlags =>
+	Arr.reduce(args, NO_FLAGS, (state, arg, index): typeof NO_FLAGS => {
+		// The value of the flag before it, even when it reads as one: a password can be `-h`.
+		if (state.consumed) return { ...state, consumed: false }
+		if (isHelpFlag(arg)) return { ...state, wantsHelp: true }
+		if (!Str.startsWith("--")(arg)) return { ...state, stray: state.stray ?? arg }
+		const eq = Str.indexOf("=")(arg)
+		if (Option.isSome(eq))
+			return {
+				...state,
+				flags: Record.set(
+					state.flags,
+					Str.slice(2, eq.value)(arg),
+					Str.slice(Num.increment(eq.value))(arg),
+				),
+			}
+		const next = args[Num.increment(index)]
+		const name = Str.slice(2)(arg)
+		return next !== undefined && !Str.startsWith("--")(next)
+			? { ...state, flags: Record.set(state.flags, name, next), consumed: true }
+			: { ...state, flags: Record.set(state.flags, name, "true"), bare: [...state.bare, name] }
+	})
 
 /** The command's own exit code; anything it did not handle prints as unexpected and exits 1. */
 export const run = (argv: ReadonlyArray<string>) =>

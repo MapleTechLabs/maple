@@ -93,6 +93,7 @@ const crawlLine = (
 	h: H,
 	product: AiProduct,
 	crawl: AiCrawlSummary | undefined,
+	isCrawlsRead: boolean,
 	clock: Readonly<{ nowMs: number; timeZone: string }>,
 ): { text: ReadonlyArray<View.Content<Message> | string>; title?: string } => {
 	const top = crawl?.purposes[0]
@@ -120,6 +121,7 @@ const crawlLine = (
 			text: [`Reads pages as ${product.crawlsAs}`],
 			title: `${product.label} fetches pages with ${product.crawlsAs}, so its reads cannot be told apart from search indexing.`,
 		}
+	if (!isCrawlsRead) return { text: [EMPTY_VALUE], title: "Crawler fetches have not loaded" }
 	return { text: ["No crawler fetches"] }
 }
 
@@ -130,11 +132,12 @@ export const aiProductCard = (
 	product: AiProduct,
 	referrals: AiReferralSummary | undefined,
 	crawl: AiCrawlSummary | undefined,
+	isCrawlsRead: boolean,
 	clock: Readonly<{ nowMs: number; timeZone: string }>,
 ) => {
 	const visits = referrals?.visits ?? 0
 	const served = crawl === undefined ? 0 : Num.subtract(crawl.requests, crawl.failedRequests)
-	const line = crawlLine(h, product, crawl, clock)
+	const line = crawlLine(h, product, crawl, isCrawlsRead, clock)
 	return Panel(h, { className: "px-4 py-3.5" }).children(
 		HStack(h, { gap: "3", justify: "between" }).children(
 			HStack(h, { gap: "2", shrink: true }).children(

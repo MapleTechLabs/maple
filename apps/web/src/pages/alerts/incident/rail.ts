@@ -1,5 +1,11 @@
 /** The incident's right column: its escalation, its rule's groups, where to look next and the rule. */
-import { type AlertIncidentDocument, type AlertRuleDocument, isManagedSignalType } from "@maple/domain/http"
+import { breachSideFor } from "@maple/alerting-core/tiers"
+import {
+	type AlertComparator,
+	type AlertIncidentDocument,
+	type AlertRuleDocument,
+	isManagedSignalType,
+} from "@maple/domain/http"
 import type { V2AlertIncidentEscalation } from "@maple/domain/http/v2"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -8,7 +14,7 @@ import { pluralize } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { formatSignalValue } from "@maple/web-data/alerts/form-utils"
+import { formatSignalValue, ruleDisplaySignal, stateDisplaySignal } from "@maple/web-data/alerts/form-utils"
 import { conditionPhrase, incidentGroup, signalTitle } from "@maple/web-data/alerts/incident-timeline"
 import type { AlertRuleStateRow } from "@maple/web-data/collections/alerts"
 import type { LoadFailure } from "@maple/views/data/load-failure"
@@ -35,10 +41,17 @@ const RailSection = <M>(
 	children: View.Children<M, never>,
 ) => DetailRailGroup(h, title).children(children, action)
 
-const byBreachThenValue = Order.combine(
-	Order.mapInput(Order.Number, (row: AlertRuleStateRow) => Number(row.last_status !== "breached")),
-	Order.mapInput(Order.flip(Order.Number), (row: AlertRuleStateRow) => row.last_value ?? 0),
-)
+/** Breaching groups first, then the value furthest past the limit; a group with no value is last. */
+export const byBreachThenValue = (comparator: AlertComparator): Order.Order<AlertRuleStateRow> => {
+	const isBelow = breachSideFor(comparator) === "below"
+	return Order.combine(
+		Order.mapInput(Order.Number, (row: AlertRuleStateRow) => Number(row.last_status !== "breached")),
+		Order.mapInput(
+			isBelow ? Order.Number : Order.flip(Order.Number),
+			(row: AlertRuleStateRow) => row.last_value ?? (isBelow ? Infinity : -Infinity),
+		),
+	)
+}
 
 const GroupsSection = <M>(
 	h: Html.H<M>,
@@ -47,7 +60,7 @@ const GroupsSection = <M>(
 	states: ReadonlyArray<AlertRuleStateRow>,
 	openIncidents: ReadonlyArray<AlertIncidentDocument>,
 ) => {
-	const rows = Arr.sort(states, byBreachThenValue)
+	const rows = Arr.sort(states, byBreachThenValue(rule.comparator))
 	const breaching = Arr.filter(rows, (row) => row.last_status === "breached").length
 	const openByGroup = new Map(Arr.map(openIncidents, (open) => [open.groupKey, open]))
 	// A past anomaly's group key is an incident id; people see the stored label instead.
@@ -88,7 +101,7 @@ const GroupsSection = <M>(
 									breached ? "text-severity-error" : "text-muted-foreground",
 								),
 							)
-							.children(formatSignalValue(rule.signalType, row.last_value)),
+							.children(formatSignalValue(stateDisplaySignal(row, rule), row.last_value)),
 					)
 			}),
 		),
@@ -228,7 +241,7 @@ const RuleSection = <M>(
 		(part) => part != null,
 	)
 	const breaches = rule.consecutiveBreachesRequired
-	const summary = `${signalTitle(rule.signalType)} ${conditionPhrase(rule)} over ${rule.windowMinutes}m, ${breaches} ${breaches === 1 ? "check" : "checks in a row"} to open${scope.length > 0 ? `, ${Arr.join(scope, ", ")}` : ""}.`
+	const summary = `${signalTitle(rule.signalType)} ${conditionPhrase({ ...rule, signalType: ruleDisplaySignal(rule) })} over ${rule.windowMinutes}m, ${breaches} ${breaches === 1 ? "check" : "checks in a row"} to open${scope.length > 0 ? `, ${Arr.join(scope, ", ")}` : ""}.`
 	// A monitor's or SLO's rule is edited through its owner, so it keeps only the history.
 	const isSmartAlert = rule.signalType === "smart_alert"
 	const isManaged = isManagedSignalType(rule.signalType)

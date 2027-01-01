@@ -407,6 +407,7 @@ autoInstrumentation:
         name: maple-default
         # Namespaces listed here get the namespace annotation auto-applied at
         # install/upgrade time (creates Namespace objects if they don't exist).
+        # Uninstalling the chart keeps the namespaces and what runs in them.
         # Useful for GitOps setups where namespace manifests are managed elsewhere
         # but you still want one-shot opt-in. Example:
         #   autoInstrument:

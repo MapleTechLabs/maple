@@ -323,6 +323,8 @@ export const QueryDataQueryContextSchema = Schema.Struct({
 	valueAttribute: Schema.optionalKey(Schema.String),
 	spanName: Schema.optionalKey(Schema.String),
 	rootSpansOnly: Schema.optionalKey(Schema.Boolean),
+	/** traces: only spans with status Error were counted. */
+	errorsOnly: Schema.optionalKey(Schema.Boolean),
 	environments: Schema.optionalKey(Schema.Array(Schema.String)),
 	commitShas: Schema.optionalKey(Schema.Array(Schema.String)),
 	severity: Schema.optionalKey(Schema.String),

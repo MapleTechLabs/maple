@@ -8,6 +8,7 @@ import {
 	formatAlertDateTimeFull,
 	formatAlertDuration,
 	formatSignalValue,
+	incidentDisplaySignal,
 } from "@maple/web-data/alerts/form-utils"
 import { timeToAcknowledge } from "@maple/web-data/alerts/incident-timeline"
 import { Button } from "@maple/views/kit/Button"
@@ -79,12 +80,12 @@ const IncidentRow = (
 					Str.replace("_", " ")(rule.signalType),
 					":",
 					" ",
-					formatSignalValue(rule.signalType, incident.lastObservedValue),
+					formatSignalValue(incidentDisplaySignal(incident, rule), incident.lastObservedValue),
 				),
 				Badge(h, { variant: "secondary", textSize: "xs", mono: true }).children(
 					"threshold:",
 					" ",
-					formatSignalValue(rule.signalType, incident.threshold),
+					formatSignalValue(incidentDisplaySignal(incident, rule), incident.threshold),
 				),
 			),
 		),

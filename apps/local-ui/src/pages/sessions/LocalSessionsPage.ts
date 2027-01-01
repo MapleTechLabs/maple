@@ -111,9 +111,11 @@ const Content = (h: H, props: NativePageProps, queries: Queries) => {
 			),
 		),
 		ListFooter(h, {
-			hasMore: more === "Available" || more === "Loading",
+			hasMore: more !== "End",
+			isFailed: more === "Failed",
 			isLoading: more === "Loading",
 			onLoadMore: LocalSessionsMessage.ClickedLoadMore(),
+			children: more === "Failed" ? [h.span.children("Couldn't load more sessions")] : [],
 			className: "pb-0",
 		}),
 	)

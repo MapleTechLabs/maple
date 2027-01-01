@@ -1,13 +1,13 @@
 /** The Inbox's sections below the open incidents: what fired, the blind spots and each rule's headroom. */
 import { RelativeTime } from "../../../kit/RelativeTime"
-import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
+import type { AlertIncidentDocument } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { cn } from "@maple/ui/lib/utils"
 import {
-	displaySignalType,
 	formatResolutionDuration,
 	formatSignalValue,
+	ruleDisplaySignal,
 } from "@maple/web-data/alerts/form-utils"
 import { type RuleHeadroom } from "@maple/web-data/alerts/headroom"
 import {
@@ -218,22 +218,6 @@ export const blindSpotRow = <M>(h: Html.H<M>, spot: BlindSpot) => {
 		)
 }
 
-export const ruleValue = (rule: AlertRuleDocument, value: number): string => {
-	const draft = rule.queryBuilderDraft
-	return formatSignalValue(
-		displaySignalType({
-			signalType: rule.signalType,
-			...(draft != null && {
-				queryBuilderDraft: {
-					dataSource: draft.dataSource ?? "",
-					aggregation: draft.aggregation ?? "",
-				},
-			}),
-		}),
-		value,
-	)
-}
-
 export const headroomList = <M>(
 	h: Html.H<M>,
 	rows: ReadonlyArray<RuleHeadroom>,
@@ -313,10 +297,10 @@ export const headroomRow = <M>(h: Html.H<M>, row: RuleHeadroom, now: number, tim
 			h.span
 				.class("truncate text-right text-xs tabular-nums")
 				.children(
-					h.span.class(valueTone).children(ruleValue(rule, row.value)),
+					h.span.class(valueTone).children(formatSignalValue(row.valueSignal, row.value)),
 					Typography(h, { tone: "muted" }).children(
 						isFloor ? " / min " : " / ",
-						ruleValue(rule, rule.threshold),
+						formatSignalValue(ruleDisplaySignal(rule), rule.threshold),
 					),
 				),
 			h.span

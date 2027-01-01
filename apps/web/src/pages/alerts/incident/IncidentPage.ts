@@ -350,9 +350,9 @@ export const incidentPageImpl: Parameters<typeof IncidentDef.make>[0] = {
 			if ($.model.isStartingInvestigation) return $.model
 			return Option.match(viewOf($), {
 				onNone: () => $.model,
-				onSome: ({ incident }) =>
+				onSome: ({ incident, rule }) =>
 					$.evolve({ isStartingInvestigation: true }).run(
-						CreateInvestigation.make({ payload: investigationPayload(incident) }),
+						CreateInvestigation.make({ payload: investigationPayload(incident, rule) }),
 					),
 			})
 		},

@@ -94,6 +94,18 @@ it("logs list", async () => {
 		}),
 	)
 
+	// dragging over the volume chart is a step Back undoes
+	await story(
+		Effect.gen(function* () {
+			const s = yield* entered({ timePreset: "7d" })
+			s.send(LogsListMessage.ChoseVolumeRange(FIXTURE_WINDOW))
+			const { params, isReplace } = navigated(s)
+			assert.isFalse(isReplace)
+			assert.isNull(params.get("timePreset"))
+			assert.strictEqual(params.get("startTime"), FIXTURE_WINDOW.startTime)
+		}),
+	)
+
 	// the pinned-namespace notice lifts the app-wide pin
 	await story(
 		Effect.gen(function* () {

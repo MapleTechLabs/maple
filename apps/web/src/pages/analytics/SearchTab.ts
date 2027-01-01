@@ -214,7 +214,7 @@ const kpis = (
 	isComparable: boolean,
 ) => {
 	const hasDeltas = overview.impressions > 0 && isComparable
-	const picked = searchMetricOf(model.searchMetric)
+	const picked = searchMetricOf(model.search.searchMetric)
 	return MetricGrid(h, {}).children(
 		Arr.map(SEARCH_METRICS, (metric) => {
 			const previous = overview.previous[metric.key]
@@ -237,7 +237,7 @@ const kpis = (
 
 /** The picked metric's chart; a failed read shows its error and retry, not an empty window. */
 const trend = (h: H, model: Model, points: SearchTrendInputs["points"], isNarrow: boolean) => {
-	const heading = searchTrendHeading(model.searchMetric)
+	const heading = searchTrendHeading(model.search.searchMetric)
 	return AsyncData.matchData(model.searchTimeseries.data, {
 		onEmpty: () => ChartCard(h, heading, [Skeleton(h, { className: "m-4 h-40" })]),
 		onFailure: (failure) =>
@@ -256,7 +256,7 @@ const trend = (h: H, model: Model, points: SearchTrendInputs["points"], isNarrow
 						h,
 						model.chart,
 						{
-							metric: searchMetricOf(model.searchMetric).key,
+							metric: searchMetricOf(model.search.searchMetric).key,
 							points,
 							theme: model.themeColors,
 							isNarrow,

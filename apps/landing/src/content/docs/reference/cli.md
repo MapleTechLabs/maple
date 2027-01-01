@@ -212,7 +212,7 @@ Local mode only. Export whole UTC days of the six raw telemetry tables from a ch
 | `archive create <YYYY-MM-DD> <signal>`                           | Export one day of one signal. `--checkpoint-id` picks the checkpoint. Refuses days past retention, and refuses to replace an archived day with fewer rows unless you pass `--allow-shrink` |
 | `archive list [--output summary\|paths\|json] [--signal <name>]` | List archived days. `paths` prints Parquet file paths for DuckDB and needs `--signal`                                                                                                      |
 | `archive verify [--signal <name>]`                               | Re-check the SHA-256 of every archived file                                                                                                                                                |
-| `archive expire <YYYY-MM-DD> --apply`                            | Delete one archived day across all six signals                                                                                                                                             |
+| `archive expire <YYYY-MM-DD> --apply`                            | Delete one archived day across all six signals. The day must already be retired with `archive retire-live`                                                                                 |
 | `archive retire-live <YYYY-MM-DD> --apply`                       | Delete a day from the live store once all six signals are archived and verified. The day must be at least `--sealing-lag-hours` (default `24`) past UTC midnight                           |
 | `archive gc [--keep <n>] [--apply]`                              | Delete replaced copies of re-exported days, keeping the newest `n` per signal and day (default `1`). Without `--apply` it only prints the plan                                             |
 | `archive reconcile`                                              | Finish an interrupted `create` or `gc` without exporting again                                                                                                                             |
@@ -291,13 +291,14 @@ Top operations (span names) for a service, ranked by a metric.
 
 Search traces and spans.
 
-| Flag                      | Description                                       |
-| ------------------------- | ------------------------------------------------- |
-| `--span-name <substr>`    | Filter by span name (substring, case-insensitive) |
-| `--errors`                | Only traces with errors                           |
-| `--min-duration-ms <int>` | Minimum duration in milliseconds                  |
-| `--max-duration-ms <int>` | Maximum duration in milliseconds                  |
-| `--http-method <method>`  | Filter by HTTP method (`GET`, `POST`, …)          |
+| Flag                      | Description                                                                                                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--span-name <substr>`    | Filter by span name (substring, case-insensitive)                                                                                                                                           |
+| `--errors`                | Only traces with errors                                                                                                                                                                     |
+| `--min-duration-ms <int>` | Minimum duration in milliseconds                                                                                                                                                            |
+| `--max-duration-ms <int>` | Maximum duration in milliseconds                                                                                                                                                            |
+| `--http-method <method>`  | Filter by HTTP method (`GET`, `POST`, …)                                                                                                                                                    |
+| `--attr <key[=value]>`    | Filter by span attribute: `key=value` for an exact match, a bare `key` for spans that have it. Repeatable against a local store with `--span-name`; Maple Cloud takes one. Not with `--env` |
 
 Plus `--since` / `--start` / `--end`, `--service`, `--env`, `--limit`, `--offset`.
 
@@ -310,7 +311,7 @@ maple traces --service api --min-duration-ms 500 --errors --since 1h
 Inspect one trace: the full span tree plus correlated logs.
 
 - **`<trace-id>`**: the trace to inspect, 32 hex characters
-- Flags: `--since` / `--start` / `--end`. With none set, the command looks back 24 hours, then up to 30 days
+- Flags: `--since` / `--start` / `--end`. With none set, the command looks back 24 hours, then up to 30 days. Maple Cloud finds a trace by its id alone, so they only matter against a local store
 
 ### `maple span <trace-id> <span-id>`
 
@@ -640,11 +641,11 @@ maple deployments show depl_0123456789abcdef --all
 
 Time-bucketed trace metrics: count, latency quantiles and error rate per bucket. Local mode also returns apdex.
 
-| Flag                                                              | Default | Description                     |
-| ----------------------------------------------------------------- | ------- | ------------------------------- |
-| `--group-by <none\|service\|span_name\|status_code\|http_method>` | `none`  | Split the series by a dimension |
-| `--span-name <substr>`                                            |         | Filter by span name             |
-| `--errors`                                                        | `false` | Only errored spans              |
+| Flag                                                              | Default | Description                                                                              |
+| ----------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------- |
+| `--group-by <none\|service\|span_name\|status_code\|http_method>` | `none`  | Split the series by a dimension                                                          |
+| `--span-name <substr>`                                            |         | Filter by span name                                                                      |
+| `--errors`                                                        | `false` | Only errored spans                                                                       |
 | `--bucket <seconds>`                                              | `60`    | Bucket size. In remote mode the default follows the window, aiming for about 100 buckets |
 
 Plus `--since` / `--start` / `--end`, `--service`, `--env`.
@@ -791,7 +792,7 @@ maple api delete /v2/dashboards/dash_…
 | Method    | Path                                                                                                          | Auth                 | Purpose                                                                                 |
 | --------- | ------------------------------------------------------------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------- |
 | `GET`     | `/health`                                                                                                     | None                 | Liveness probe, returns `OK`                                                            |
-| `POST`    | `/v1/traces`                                                                                                  | Ingest key           | OTLP traces ingest, answers with an OTLP export response                               |
+| `POST`    | `/v1/traces`                                                                                                  | Ingest key           | OTLP traces ingest, answers with an OTLP export response                                |
 | `POST`    | `/v1/logs`                                                                                                    | Ingest key           | OTLP logs ingest                                                                        |
 | `POST`    | `/v1/metrics`                                                                                                 | Ingest key           | OTLP metrics ingest                                                                     |
 | `POST`    | `/local/query`                                                                                                | Access token         | Run SQL: `{ "sql": "..." }` in, a bare JSON array of rows out                           |
@@ -859,12 +860,12 @@ When `MAPLE_LOCAL_URL` is https on another host and `MAPLE_LOCAL_HEADERS` carrie
 
 **CLI telemetry.** The CLI sends its own traces and metrics (service `maple-cli`) to Maple by default. See [What connects to the internet](/docs/local-mode#what-connects-to-the-internet) for what is recorded.
 
-| Variable            | Default                                                                           | Purpose                                                                                                                                                                                                                                                             |
-| ------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MAPLE_TELEMETRY`   | on                                                                                | `off` disables the CLI's own telemetry entirely. Any other value leaves it on                                                                                                                                                                                       |
-| `MAPLE_INGEST_KEY`  | a key built into the binary                                                       | Ingest key used for the CLI's own telemetry                                                                                                                                                                                                                         |
+| Variable            | Default                                                                           | Purpose                                                                                                                                                    |
+| ------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MAPLE_TELEMETRY`   | on                                                                                | `off` disables the CLI's own telemetry entirely. Any other value leaves it on                                                                              |
+| `MAPLE_INGEST_KEY`  | a key built into the binary                                                       | Ingest key used for the CLI's own telemetry                                                                                                                |
 | `MAPLE_ENDPOINT`    | `https://ingest.maple.dev` (`https://ingest.eu.maple.dev` with `MAPLE_REGION=eu`) | Where the CLI's own telemetry is sent. `OTEL_EXPORTER_OTLP_ENDPOINT` is not read, so exporting it for your app in the same shell does not redirect the CLI |
-| `MAPLE_ENVIRONMENT` | `ci` when `CI` is set, otherwise `cli`                                            | `deployment.environment` reported on the CLI's own telemetry                                                                                                                                                                                                        |
+| `MAPLE_ENVIRONMENT` | `ci` when `CI` is set, otherwise `cli`                                            | `deployment.environment` reported on the CLI's own telemetry                                                                                               |
 
 **Install script** (`scripts/install.sh`):
 

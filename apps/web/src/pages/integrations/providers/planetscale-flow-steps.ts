@@ -15,7 +15,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Number as Num, String as Str } from "effect"
 import type { PlanetscaleMetricsMethod } from "../../infra-integrations/model/planetscale/integration/planetscale"
 import { metricsAuthOf } from "../../infra-integrations/model/planetscale/setup-steps"
 import { catalogEntry } from "../model/catalog"
@@ -239,19 +239,23 @@ const MetricsPart = (h: H, model: PlanetscaleCardModel, status: V2PlanetScaleInt
 	)
 }
 
+/** Databases shown as chips; the rest are counted. */
+const MAX_DATABASE_CHIPS = 8
+
 /** The databases the inventory found, as chips under the status row. */
 const DatabaseChips = (h: H, databases: V2PlanetScaleDatabaseList | null) => {
 	const list = databases?.databases ?? []
+	const hidden = Num.ReducerMax.combine(0, Num.subtract(list.length, MAX_DATABASE_CHIPS))
 	return list.length === 0
 		? []
 		: [
-				FoundChips(
-					h,
-					Arr.map(list.slice(0, 8), (db) => ({
+				FoundChips(h, [
+					...Arr.map(Arr.take(list, MAX_DATABASE_CHIPS), (db) => ({
 						label: db.name,
 						detail: countLabel(db.branches.length, "branch", "branches"),
 					})),
-				),
+					...(hidden > 0 ? [{ label: `+${hidden} more` }] : []),
+				]),
 			]
 }
 

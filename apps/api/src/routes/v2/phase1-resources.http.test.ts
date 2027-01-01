@@ -1786,6 +1786,19 @@ describe("v2 users over HTTP", () => {
 		expect(list.status).toBe(200)
 		expect(list.body).toEqual({ object: "list", data: [], has_more: false, next_cursor: null })
 
+		const groups = Arr.join(
+			Arr.makeBy(51, (index) => `g${index}`),
+			",",
+		)
+		const crowded = await harness.request("GET", `/v2/users?${WINDOW}&group=${groups}`, {
+			token: key.secret,
+		})
+		expect(crowded.status).toBe(400)
+		expect(crowded.body.error).toMatchObject({
+			param: "group",
+			message: "group accepts at most 50 values; got 51.",
+		})
+
 		const missing = await harness.request("GET", `/v2/users/${encodeURIComponent("user 42")}?${WINDOW}`, {
 			token: key.secret,
 		})

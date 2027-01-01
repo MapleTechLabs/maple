@@ -43,6 +43,7 @@ import { AlertsService } from "@maple/backend-alerting/AlertsService"
 import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
 import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
 import { recoveryValueFits } from "@maple/backend-alerting/alert-thresholds"
+import { describeSchemaIssue } from "@maple/backend-platform/http/schema-error-detail"
 import { timestampMs } from "@maple/backend-platform/time"
 import { toCamelKeys, toSnakeKeys } from "./wire-keys"
 
@@ -136,11 +137,14 @@ const toV2Check = (check: AlertCheckDocument): V2AlertCheck => ({
  */
 const decodeDraft = (draft: Record<string, unknown>) =>
 	Schema.decodeUnknownEffect(QueryBuilderQueryDraftSchema)(draft).pipe(
-		Effect.mapError(() =>
-			V2ParameterInvalid.make("query_builder_draft is not a valid query-builder draft document.", {
-				param: "query_builder_draft",
-			}),
-		),
+		Effect.mapError((error) => {
+			const first = describeSchemaIssue(error.issue)[0]
+			const at = first === undefined || first.path === "" ? "" : `.${first.path}`
+			return V2ParameterInvalid.make(
+				`query_builder_draft is not a valid query-builder draft document. query_builder_draft${at}: ${first?.message ?? "Invalid value"}`,
+				{ param: `query_builder_draft${at}` },
+			)
+		}),
 	)
 
 const toUpsertRequest = (

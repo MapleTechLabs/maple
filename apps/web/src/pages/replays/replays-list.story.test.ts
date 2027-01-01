@@ -122,3 +122,36 @@ it("a session's row is a link to its replay, at the time it started", () =>
 			}),
 		),
 	).resolves.toBeUndefined())
+
+it("clearing the user boxes also drops text that was never submitted", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered({})
+				s.send(Msg.ChangedUserText({ value: "ada" })).send(Msg.ChangedUserIdText({ value: "u_1" }))
+				s.send(Msg.ClickedClearUser())
+				navigated(s)
+				s.send(Msg.ClickedClearUserId())
+				navigated(s)
+				assert.strictEqual(s.model.userText, "")
+				assert.strictEqual(s.model.userIdText, "")
+			}),
+		),
+	).resolves.toBeUndefined())
+
+it("the user banner counts no sessions until the list is read", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(
+					ReplaysListPageNoDeps,
+					replaysListFixtureProps({ userId: "ada" }),
+				)
+				s.expectExact(ReadRememberedFilterSections).resolve(ReadRememberedFilterSections, {})
+				s.keepPending("presence").loaded("window", { window: LIST_WINDOW, nowMs: LIST_NOW })
+				s.keepPending("facets").keepPending("list")
+				s.expect(Locator.text("Sessions from", { exact: false })).toExist()
+				s.expect(Locator.text("0 sessions loaded")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined())

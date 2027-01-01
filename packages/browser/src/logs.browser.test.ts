@@ -119,9 +119,40 @@ describe("MapleBrowser.logger", () => {
 
 	it("keeps records logged before init and exports them once it runs", async () => {
 		MapleBrowser.logger.info("early")
+		// As an app does while its login is still loading.
+		MapleBrowser.identify(undefined)
+		MapleBrowser.identify({ id: "user_1" })
 		handle = MapleBrowser.init(BASE)
+		const { sessionId } = handle
 		await stop()
 		expect(exportedLogs.map((log) => log.body)).toEqual(["early"])
+		// It belongs to the session it was logged in, though that had no id yet.
+		expect(exportedLogs[0]?.attributes["session.id"]).toBe(sessionId)
+		expect(exportedLogs[0]?.attributes["user.id"]).toBe("user_1")
+	})
+
+	it("keeps the user a record was logged under when another signs in before init", async () => {
+		MapleBrowser.identify({ id: "user_1" })
+		MapleBrowser.logger.info("first")
+		MapleBrowser.identify({ id: "user_2" })
+		MapleBrowser.logger.info("second")
+		handle = MapleBrowser.init(BASE)
+		await stop()
+		expect(exportedLogs.map((log) => log.attributes["user.id"])).toEqual(["user_1", "user_2"])
+	})
+
+	it("keeps a record logged while signed out without a user when another signs in before init", async () => {
+		MapleBrowser.identify({ id: "user_1" })
+		MapleBrowser.logger.info("first")
+		MapleBrowser.identify(undefined)
+		MapleBrowser.logger.info("signed out")
+		MapleBrowser.identify({ id: "user_2" })
+		MapleBrowser.logger.info("second")
+		handle = MapleBrowser.init(BASE)
+		const { sessionId } = handle
+		await stop()
+		expect(exportedLogs.map((log) => log.attributes["user.id"])).toEqual(["user_1", undefined, "user_2"])
+		expect(exportedLogs.map((log) => log.attributes["session.id"])).toEqual(Array(3).fill(sessionId))
 	})
 
 	it("flushes queued records when the page is left, without waiting for the batch timer", async () => {

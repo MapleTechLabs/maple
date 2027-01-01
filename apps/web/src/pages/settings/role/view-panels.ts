@@ -272,6 +272,7 @@ const MembersBody = (h: H, ctx: Ctx, role: RoleEntry) => {
 			variant: "row",
 			failure: Option.getOrElse(AsyncResult.error(members), () => toLoadFailure(members.cause)),
 			title: "Couldn't load who holds it",
+			onRetry: Msg.ClickedRetry(),
 		})
 	return Skeleton(h, { className: "h-24 w-full" })
 }

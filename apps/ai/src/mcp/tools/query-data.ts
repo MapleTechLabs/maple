@@ -270,6 +270,36 @@ export const matchedNoRows = (result: Output["result"]): boolean =>
 		? result.data.length === 0
 		: Arr.every(result.data, (point) => Rec.isEmptyRecord(point.series))
 
+/** The filters only some sources read, and those sources. */
+const FILTER_SOURCES = {
+	span_name: ["traces"],
+	root_spans_only: ["traces"],
+	commit_shas: ["traces"],
+	apdex_threshold_ms: ["traces"],
+	severity: ["logs"],
+	environments: ["traces", "logs", "metrics"],
+	event_name: ["product_events"],
+	event_kind: ["product_events"],
+	host: ["product_events"],
+	page_path: ["product_events"],
+	metric_name: ["metrics"],
+	metric_type: ["metrics"],
+} as const satisfies Partial<Record<keyof Params, ReadonlyArray<Params["source"]>>>
+
+const isSet = (value: Params[keyof Params]): boolean =>
+	value !== undefined && value !== false && value !== "" && !(Arr.isArray(value) && value.length === 0)
+
+/** The first filter the source does not read: dropping it would answer a broader question than was asked. */
+export const misplacedFilter = (params: Params) =>
+	Option.map(
+		Arr.findFirst(
+			Rec.toEntries(FILTER_SOURCES),
+			([name, sources]) =>
+				isSet(params[name]) && !Arr.some(sources, (source) => source === params.source),
+		),
+		([name, sources]) => ({ name, sources: Arr.join(sources, ", ") }),
+	)
+
 /** How the handler resolved the request before building the spec. */
 export interface ResolvedQuery {
 	readonly metric: string
@@ -524,6 +554,7 @@ const queryContextOf = (params: Params, resolved: ResolvedQuery): Output["queryC
 		...(params.service && { serviceName: params.service }),
 		...(params.span_name && { spanName: params.span_name }),
 		...(params.root_spans_only && { rootSpansOnly: true }),
+		...(resolved.errorsOnly === true && { errorsOnly: true }),
 		...(params.environments && params.environments.length > 0 && { environments: params.environments }),
 		...(params.commit_shas && params.commit_shas.length > 0 && { commitShas: params.commit_shas }),
 		...(params.severity && { severity: params.severity }),
@@ -578,14 +609,18 @@ const distributionCall = (
 	)
 }
 
+/** The first group of a breakdown by `groupBy`: the one a follow-up call opens. */
+const topOf = (output: Output, groupBy: string): string | undefined =>
+	output.result.kind === "breakdown" && output.groupBy === groupBy ? output.result.data[0]?.name : undefined
+
 const nextCallsFor = (output: Output): ReadonlyArray<NextCall> => {
 	const ctx = output.queryContext
 	const window = { start_time: output.timeRange.start, end_time: output.timeRange.end }
 	switch (ctx.source) {
 		case "traces": {
-			const top = output.result.kind === "breakdown" ? output.result.data[0]?.name : undefined
-			const service = output.groupBy === "service" && top !== undefined ? top : ctx.serviceName
-			const spanName = output.groupBy === "span_name" && top !== undefined ? top : ctx.spanName
+			const service = topOf(output, "service") ?? ctx.serviceName
+			const spanName = topOf(output, "span_name") ?? ctx.spanName
+			const isErrors = ctx.errorsOnly === true || output.metric === "error_rate"
 			return [
 				doc.next(
 					"search_traces",
@@ -596,6 +631,9 @@ const nextCallsFor = (output: Output): ReadonlyArray<NextCall> => {
 						...traceEnvironmentArgs(ctx.environments),
 						attribute_filters: filterListArg(ctx.attributeFilters),
 						root_only: ctx.rootSpansOnly === true ? true : undefined,
+						// The chart measured errors, on child spans too unless it read root spans only.
+						has_error: isErrors ? true : undefined,
+						span_level: isErrors && ctx.rootSpansOnly !== true ? true : undefined,
 					},
 					`${
 						output.result.kind === "breakdown"
@@ -611,7 +649,7 @@ const nextCallsFor = (output: Output): ReadonlyArray<NextCall> => {
 					"search_logs",
 					{
 						...window,
-						service: ctx.serviceName,
+						service: topOf(output, "service") ?? ctx.serviceName,
 						environment: onlyEnvironment(ctx),
 						severity: ctx.severity,
 						attribute_filters: filterListArg(ctx.attributeFilters),
@@ -946,6 +984,14 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 				return yield* new McpInvalidInputError({
 					message: `\`${eventsOnly.value}\` applies to source=product_events only; source=${params.source} has no sessions or event properties. For spans, filter with attribute_key or attribute_filters.`,
 					parameter: eventsOnly.value,
+				})
+			}
+			const misplaced = misplacedFilter(params)
+			if (Option.isSome(misplaced)) {
+				const { name, sources } = misplaced.value
+				return yield* new McpInvalidInputError({
+					message: `\`${name}\` does not filter source=${params.source} (it applies to ${sources}). Drop it, or filter with attribute_key or attribute_filters.`,
+					parameter: name,
 				})
 			}
 			if (params.space_aggregation !== undefined && params.source !== "metrics") {

@@ -7,7 +7,6 @@ import type {
 	SearchConsoleOverview,
 	SearchConsolePoint,
 	SearchConsoleQueryRow,
-	SearchConsoleSortKey,
 } from "@maple/domain/http"
 import type * as Chart from "@maple/views/charts/chart"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
@@ -65,9 +64,7 @@ export type Model = Readonly<{
 	searchQueries: Slot<ReadonlyArray<typeof SearchConsoleQueryRow.Type>>
 	searchLanding: Slot<ReadonlyArray<SearchConsoleLandingPage>>
 	searchSorts: Readonly<Record<string, SearchSort>>
-	searchMetric: SearchConsoleSortKey | null
 	presence: SignalPresenceData
-	pickedMetric: string | null
 	panels: Readonly<Record<string, PanelState>>
 	expandedPanel: string | null
 	failedFavicons: ReadonlyArray<string>

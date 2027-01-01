@@ -192,6 +192,14 @@ describe("log pattern tools take environment and min_severity", () => {
 		expect(output.filters).toEqual({ environment: "production", minSeverity: "ERROR" })
 	})
 
+	it("mine_log_patterns says when its sample is full", async () => {
+		logRows = [logRow]
+		expect(markdown(await call("mine_log_patterns", { sample_size: 1 }))).toContain("The sample is full")
+		expect(markdown(await call("mine_log_patterns", { sample_size: 2 }))).not.toContain(
+			"The sample is full",
+		)
+	})
+
 	it("mine_log_patterns points at the level of the pattern it found", async () => {
 		logRows = [{ ...logRow, severityText: "FATAL" }]
 		expect(markdown(await call("mine_log_patterns", {}))).toContain('severity="FATAL"')

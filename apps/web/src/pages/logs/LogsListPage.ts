@@ -763,9 +763,9 @@ export const LogsListPageNoDeps = LogsListDef.make({
 		PickedRefreshInterval: ($, { seconds }) =>
 			$.run(navigate({ ...$.props.search, refresh: seconds === 0 ? undefined : seconds }, true)),
 		ChangedQuery: ($, { query }) => $.run(navigate(withoutStaleClause({ ...$.props.search, ...query }))),
-		// Absolute bounds, written in place.
+		// Absolute bounds; a push, so Back returns to the window the drag started in.
 		ChoseVolumeRange: ($, range) =>
-			$.run(navigate({ ...$.props.search, ...range, timePreset: undefined }, true)),
+			$.run(navigate({ ...$.props.search, ...range, timePreset: undefined })),
 		ClickedClearNamespacePin: ($) => $.run(PinNamespace.make({ maybeNamespace: Option.none() })),
 		OpenedLog: ($, { log, index }) =>
 			$.evolve({

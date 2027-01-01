@@ -159,6 +159,28 @@ it("Go live says PlanetScale is live only while branch metrics are on", async ()
 	).resolves.toBeUndefined()
 })
 
+it("Connect counts the databases it has no chip for", async () => {
+	const connect: FlowProps = { stage: "connect", hasAddedTarget: false }
+	const databases = Arr.flatMap(Arr.range(0, 10), (index) =>
+		Arr.map(Arr.take(PS_DATABASES.databases, 1), (database) => ({ ...database, name: `db-${index}` })),
+	)
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(
+					{ ...LIVE, databases: { ok: { ...PS_DATABASES, databases } } },
+					connect,
+				)
+				s.expect(text("db-7")).toExist()
+				s.expect(text("db-8")).toBeAbsent()
+				s.expect(text("+3 more")).toExist()
+				const few = yield* given(LIVE, connect)
+				few.expect(text(" more")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("PlanetScale card switches and watch", async () => {
 	// turning events off saves that switch alone and locks the other until the re-read lands
 	await expect(

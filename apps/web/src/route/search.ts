@@ -671,6 +671,10 @@ export const AnalyticsSearch = Schema.Struct({
 	...analyticsFilterSearchFields,
 	...TimeRangeSearchFields,
 	tab: StringParam,
+	/** The Overview tile whose trend is charted; the first available one when absent. */
+	metric: StringParam,
+	/** The Search tab's charted tile; clicks when absent. */
+	searchMetric: StringParam,
 	/** The Search tab's Search Console property, when more than one is enabled. */
 	site: StringParam,
 })
@@ -714,6 +718,8 @@ export const CostSearch = Schema.Struct({
 	currency: Schema.optional(CostCurrency),
 	groupBy: Schema.optional(Schema.Literals(COST_GROUP_BYS)),
 	sort: Schema.optional(Schema.Literals(["cost", "change"])),
+	/** The chart's bars per day (absent) or its running total. */
+	chart: Schema.optional(Schema.Literals(["daily", "cumulative"])),
 	cloud_service: OptionalStringArrayParam,
 	provider: OptionalStringArrayParam,
 	service_category: OptionalStringArrayParam,
@@ -858,6 +864,8 @@ export const UsersSearch = Schema.Struct({
 	view: Schema.optional(Schema.Literals(["overview", "people", "groups", "analytics"])),
 	/** The overview's bucket, for its stats, its chart and its cohorts; absent is `week`. */
 	interval: Schema.optional(Schema.Literals(["day", "week", "month"])),
+	/** The overview's charted stat; absent is `active`. */
+	metric: Schema.optional(Schema.Literals(["active", "new", "retained", "stickiness"])),
 	...TimeRangeSearchFields,
 })
 

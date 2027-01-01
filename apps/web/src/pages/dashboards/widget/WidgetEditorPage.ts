@@ -14,7 +14,7 @@ import {
 import { ListMetricOptions, ReadAutocompleteLookups } from "../../../queries/rule-editor"
 import { ReadWhereKeyValues } from "../../../queries/where-values"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { applyPermission, canApply, isBlockingNavigation } from "./data"
+import { applyPermission, boardHref, canApply, isBlockingNavigation } from "./data"
 import {
 	boardOf,
 	ENTRY_MODEL,
@@ -44,7 +44,7 @@ const breadcrumbsOf = (props: WidgetEditorProps, status: string, boardName: stri
 	boardName !== null && status === "Ready"
 		? [
 				{ label: "Dashboards", href: "/dashboards" },
-				{ label: boardName, href: `/dashboards/${props.dashboardId}` },
+				{ label: boardName, href: boardHref(props) },
 				{ label: "Configure widget" },
 			]
 		: [
@@ -88,7 +88,7 @@ const view: Impl["view"] = (h, model) => {
 		model,
 		boardName: boardOf(queries)?.name ?? null,
 		widgetId: props.widgetId,
-		dashboardHref: `/dashboards/${props.dashboardId}`,
+		dashboardHref: boardHref(props),
 		editor: () => {
 			const v = viewOf(props, model, queries)
 			return v === null ? null : editorView(h, v)

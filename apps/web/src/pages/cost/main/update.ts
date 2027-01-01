@@ -87,7 +87,17 @@ export const costUpdate: Update = {
 	ReadRememberedSections: ($, { remembered }) =>
 		$.evolve({ filterSections: withRemembered($.model.filterSections, remembered) }),
 	GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
-	PickedChartMode: ($, { mode }) => $.evolve({ chartMode: mode }),
+	PickedChartMode: ($, { mode }) =>
+		$.run(
+			Navigate.make({
+				url: hrefOf(
+					AppRoute.Cost({
+						search: { ...searchOf($.props), chart: mode === "daily" ? undefined : mode },
+					}),
+				),
+				isReplace: true,
+			}),
+		),
 
 	// --- the add-source dialog ------------------------------------------------------------------
 	ClickedAddSource: ($) => {

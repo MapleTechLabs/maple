@@ -83,10 +83,11 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 						Effect.catchTags(warehouseToMcpHandlers("service_overview")),
 					),
 					// Optional context: a failed lookup is reported beside the diagnosis, never instead of it.
-					serviceInfrastructure(params.service, { startTime: st, endTime: et }).pipe(
-						provideWarehouseExecutorFromTenant(tenant),
-						Effect.result,
-					),
+					serviceInfrastructure(
+						params.service,
+						{ startTime: st, endTime: et },
+						params.environment,
+					).pipe(provideWarehouseExecutorFromTenant(tenant), Effect.result),
 					servicePlatform(
 						params.service,
 						{ startTime: st, endTime: et },
@@ -217,6 +218,13 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 						]),
 					),
 				)
+				if (output.environment !== undefined) {
+					blocks.push(
+						doc.text(
+							"Pod counts, usage and pods are matched by workload name and namespace, so they cover every environment that runs a workload of that name.",
+						),
+					)
+				}
 				if (infra.pods.length > 0) {
 					blocks.push(
 						doc.text("Pods, closest to a limit first:"),

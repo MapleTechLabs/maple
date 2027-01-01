@@ -36,7 +36,11 @@ import {
 	hasSignalHeadline,
 	type TemplateRenderContext,
 } from "./alert-formatting"
-import { DEFAULT_BODY_TEMPLATE, DEFAULT_TITLE_TEMPLATE } from "./alert-templating/defaultTemplates"
+import {
+	DEFAULT_BODY_TEMPLATE,
+	DEFAULT_FACTS_TEMPLATE,
+	DEFAULT_TITLE_TEMPLATE,
+} from "./alert-templating/defaultTemplates"
 import {
 	hasCustomTemplate,
 	renderTemplate,
@@ -503,6 +507,17 @@ export const buildTemplateContext = (
 	}
 }
 
+/** The body of a template that sets only a title. The default template states a breach, so it needs one. */
+const renderDefaultBody = (
+	context: TemplateRenderContext,
+	templateCtx: ReturnType<typeof buildTemplateContext>,
+): string => {
+	if (context.eventType !== "resolve" && context.eventType !== "test" && context.value != null)
+		return renderTemplate(DEFAULT_BODY_TEMPLATE, templateCtx).text
+	const lead = buildSummaryLine(context, (value) => `*${value}*`)
+	return `${lead}\n${renderTemplate(DEFAULT_FACTS_TEMPLATE, templateCtx).text}`
+}
+
 const renderResolved = Option.liftThrowable(
 	(
 		resolved: ReturnType<typeof resolveTemplate>,
@@ -514,7 +529,10 @@ const renderResolved = Option.liftThrowable(
 		const title =
 			Str.trim(renderTemplate(resolved.title ?? DEFAULT_TITLE_TEMPLATE, templateCtx).text) ||
 			context.ruleName
-		const body = renderTemplate(resolved.body ?? DEFAULT_BODY_TEMPLATE, templateCtx).text
+		const body =
+			resolved.body == null
+				? renderDefaultBody(context, templateCtx)
+				: renderTemplate(resolved.body, templateCtx).text
 		return { title, body }
 	},
 )

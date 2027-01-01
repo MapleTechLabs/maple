@@ -114,9 +114,11 @@ const Content = (h: H, props: NativePageProps, queries: Queries, filters: TraceF
 			),
 		),
 		ListFooter(h, {
-			hasMore: more === "Available" || more === "Loading",
+			hasMore: more !== "End",
+			isFailed: more === "Failed",
 			isLoading: more === "Loading",
 			onLoadMore: LocalTracesMessage.ClickedLoadMore(),
+			children: more === "Failed" ? [h.span.children("Couldn't load more traces")] : [],
 		}),
 	)
 }

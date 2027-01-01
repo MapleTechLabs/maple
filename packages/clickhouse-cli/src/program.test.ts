@@ -51,6 +51,41 @@ describe("maple-ch exit codes", () => {
 		expect(result.stderr).toContain("unknown command: migrate")
 	})
 
+	it("prints help and applies nothing when a command is asked for help", async () => {
+		const refused = answering(500, "no statement expected")
+		expect((await exitOf(["apply", "--url=http://ch:8123", "--help"], refused)).code).toBe(0)
+		expect((await exitOf(["apply", "-h"], refused)).code).toBe(0)
+	})
+
+	it("reads -h as a value right after a flag that takes one, not as a call for help", async () => {
+		const result = await exitOf(
+			["apply", "--url=http://ch:8123", "--password", "-h"],
+			answering(401, "Code: 516. Authentication failed"),
+		)
+		expect(result.code).toBe(3)
+	})
+
+	it("exits 2 for a flag it does not know, before it connects", async () => {
+		const result = await exitOf(["apply", "--url=http://ch:8123", "--dry-run"])
+		expect(result.code).toBe(2)
+		expect(result.stderr).toContain("unknown flag: --dry-run")
+	})
+
+	it("exits 2 for a flag without its value, without printing what follows it", async () => {
+		const result = await exitOf(["status", "--url=http://ch:8123", "--password", "--hunter2"])
+		expect(result.code).toBe(2)
+		expect(result.stderr).toContain("--password needs a value")
+		expect(result.stderr).not.toContain("hunter2")
+	})
+
+	it("exits 2 for an argument that is no flag, rather than connect to the default", async () => {
+		const single = await exitOf(["apply", "-password=hunter2"])
+		expect(single.code).toBe(2)
+		expect(single.stderr).toContain("unexpected argument: -password")
+		expect(single.stderr).not.toContain("hunter2")
+		expect((await exitOf(["apply", "--url=http://ch:8123", "prod"])).code).toBe(2)
+	})
+
 	it("exits 3 when ClickHouse refuses the credentials", async () => {
 		const result = await exitOf(
 			["status", "--url=http://ch:8123"],

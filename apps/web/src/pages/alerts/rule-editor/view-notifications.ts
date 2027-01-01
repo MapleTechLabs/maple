@@ -195,7 +195,7 @@ const MessageTemplate = (h: H, v: EditorView) => {
 		isOpen &&
 			h.div.class("mt-3 space-y-3").children(
 				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-					"Customize the Slack / Discord / PagerDuty message. Leave blank to use Maple's default format. Supports ",
+					"Customize the Slack / Discord / PagerDuty message. Leave blank to use Maple's default format, which email always uses. Supports ",
 					InlineCode(h).children("{{ variable }}"),
 					" substitution.",
 				),

@@ -257,6 +257,15 @@ it("service detail reads, more", async () => {
 		}),
 	)
 
+	// a Top operations row opens that operation, not the whole tab
+	await ok(
+		Effect.gen(function* () {
+			const s = yield* drawn({}, { ...OVERVIEW_ANSWERED, operations: [operation("GET /charges", 0)] })
+			s.click(Locator.text("GET /charges"))
+			assert.include(navigated(s)[0]?.url ?? "", 'spanNames=["GET+/charges"]')
+		}),
+	)
+
 	// an operation row drills into its spans in /traces at span level
 	await ok(
 		Effect.gen(function* () {
@@ -272,8 +281,9 @@ it("service detail reads, more", async () => {
 })
 
 describe("service detail Overview", () => {
+	const issueId = (n: number) => `0199b001-0000-7000-8000-00000000000${n}`
 	const ISSUE_NEW = {
-		id: "iss_1",
+		id: issueId(1),
 		title: "deadlock detected",
 		severity: "high",
 		occurrenceCount: 12,
@@ -296,6 +306,8 @@ describe("service detail Overview", () => {
 				s.expect(Locator.text("in its first 30 minutes", { exact: false })).toExist()
 				s.expect(Locator.text("v2.0.0", { exact: false })).toExist()
 				s.expect(Locator.text("new since", { exact: false })).toExist()
+				// The issue opens over the window its count was read in.
+				s.expect(Locator.attr("href", `/errors/issues/${issueId(1)}?timePreset=12h`)).toExist()
 			}),
 		)
 
@@ -304,7 +316,7 @@ describe("service detail Overview", () => {
 			Effect.gen(function* () {
 				const withIssues = (count: number) => ({
 					...OVERVIEW_ANSWERED,
-					issues: Arr.makeBy(count, (i) => ({ ...ISSUE_NEW, id: `iss_${i}` })),
+					issues: Arr.makeBy(count, (i) => ({ ...ISSUE_NEW, id: issueId(i) })),
 					deploys: deploys([deploy("v2.0.0", 60, 0.05), deploy("v1.9.0", 300)]),
 				})
 				const partial = Locator.text("At least 5 open issues first seen since.", { exact: false })

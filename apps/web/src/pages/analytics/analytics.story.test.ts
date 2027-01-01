@@ -33,6 +33,7 @@ import { analyticsFixtureProps } from "./fixtures"
 import { AnalyticsMessage, RefetchAnalytics } from "./messages"
 import { rankReferrals } from "./ai-traffic-model"
 import type { Search } from "./reads"
+import { searchMetricOf } from "./search-metrics"
 
 /** A Search Console status as the page holds it, decoded from the wire fixture. */
 const decodeStatus = Schema.decodeUnknownSync(GetSearchConsoleStatus.success)
@@ -193,6 +194,21 @@ describe("web analytics reads", () => {
 })
 
 describe("web analytics retries and refreshes", () => {
+	it("the Search tab charts the metric the URL names", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ tab: "search", searchMetric: "position" })
+					s.send(AnalyticsMessage.PickedSearchMetric({ metric: "ctr" })).expectExact(
+						Navigate.make({ url: "/analytics?tab=search&searchMetric=ctr", isReplace: true }),
+					)
+					s.resolve(Navigate, Component.noop)
+					expect(searchMetricOf("position").label).toBe("Avg position")
+					expect(searchMetricOf("nonsense").label).toBe("Clicks")
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("every Search read failing the same way is one failure, and its retry asks for them all", () =>
 		expect(
 			run(
@@ -241,19 +257,36 @@ describe("web analytics while page views are out", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("says they failed, and picking them offers a retry of that read alone", () =>
+	it("says they failed, and their chart offers a retry of that read alone", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
-					const s = yield* page({})
+					const s = yield* page({ metric: "pageViews" })
 					answered(s.loaded("summary", SUMMARY), "summary")
 					answered(s.loaded("timeseries", []), "timeseries")
 					answered(s.loadFailed("pageviews", failure), "pageviews")
 					s.expect(Locator.inside(pageViewsTile, text("Couldn't load"))).toExist()
-					s.click(pageViewsTile)
 					s.expect(text("Couldn't load the trend")).toExist()
 					s.click(HtmlLocator.role("button", { name: "Try again" }))
 					expect(refetched(s)).toEqual(["pageviews"])
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("charts the metric the URL names, and a picked tile replaces it there", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({ metric: "pageViews", country: "DE" })
+					answered(s.loaded("summary", SUMMARY), "summary")
+					answered(s.loaded("timeseries", []), "timeseries")
+					answered(s.loadFailed("pageviews", failure), "pageviews")
+					s.expect(text("Couldn't load the trend")).toExist()
+					s.click(HtmlLocator.role("button", { name: /^Sessions/ }))
+					s.expectExact(
+						Navigate.make({ url: "/analytics?country=DE&metric=sessions", isReplace: true }),
+					)
+					s.resolve(Navigate, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -643,6 +676,19 @@ describe("web analytics lists that are not the whole story", () => {
 					answered(s.loadFailed("aiReferrals", failure), "aiReferrals")
 					s.expect(text("Couldn't load AI referrals")).toExist()
 					s.expect(Locator.className("h-64")).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("an assistant's card claims no crawler fetches only once they are read", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({ tab: "ai" })
+					answered(s.loaded("aiReferrals", []), "aiReferrals")
+					s.expect(text("No crawler fetches")).toBeAbsent()
+					answered(s.loaded("aiCrawlers", AI_CRAWLERS), "aiCrawlers")
+					s.expect(text("No crawler fetches")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())

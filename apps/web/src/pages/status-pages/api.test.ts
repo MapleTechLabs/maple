@@ -85,4 +85,37 @@ describe("listPageIncidents", () => {
 			expect(Arr.map(incidents, (row) => row.id)).toEqual(Arr.map([5, 4, 3, 2, 1], incidentId))
 		}),
 	)
+
+	it.effect("reads resolved incidents past the first page", () =>
+		Effect.gen(function* () {
+			const resolved = (id: number, hour: number) =>
+				encodeIncident(
+					incident(id, {
+						started_at: `2026-07-15T0${hour}:00:00.000Z`,
+						resolved_at: "2026-07-15T09:00:00.000Z",
+					}),
+				)
+			const answer = (urlParams: UrlParams.UrlParams) => {
+				if (Option.contains(UrlParams.getFirst(urlParams, "state"), "open"))
+					return { data: [], has_more: false, next_cursor: null }
+				return Option.isSome(UrlParams.getFirst(urlParams, "cursor"))
+					? { data: [resolved(1, 1)], has_more: false, next_cursor: null }
+					: { data: [resolved(2, 2)], has_more: true, next_cursor: "older" }
+			}
+			const http = HttpClient.make((request) =>
+				Effect.succeed(
+					HttpClientResponse.fromWeb(
+						request,
+						Response.json({ object: "list", ...answer(request.urlParams) }),
+					),
+				),
+			)
+			const client = Layer.effect(
+				MapleApiV2Client,
+				HttpApiClient.make(MapleApiV2, { baseUrl: "https://api.test" }),
+			).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, http)))
+			const incidents = yield* listPageIncidents(pageId(1)).pipe(Effect.provide(client))
+			expect(Arr.map(incidents, (row) => row.id)).toEqual(Arr.map([2, 1], incidentId))
+		}),
+	)
 })

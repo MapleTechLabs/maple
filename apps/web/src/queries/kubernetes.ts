@@ -518,6 +518,9 @@ export class ListLensServiceNames extends Query.Service<ListLensServiceNames>()(
 	)
 }
 
+/** What the lens can't draw without: its failure card's Try again refetches only these. */
+export const LensOverviewTag = Query.Tag("infra/lens-overview")
+
 /** The workloads behind some services (the rail's names, or the one picked); an empty list sends nothing. */
 export class ListServiceWorkloads extends Query.Service<ListServiceWorkloads>()(
 	"maple/ListServiceWorkloads",
@@ -526,7 +529,7 @@ export class ListServiceWorkloads extends Query.Service<ListServiceWorkloads>()(
 		success: ServiceWorkloads,
 		error: LoadFailure,
 		staleTime: "30 seconds",
-		tags: [InfraTag],
+		tags: [InfraTag, LensOverviewTag],
 	},
 ) {
 	static readonly layer = this.toLayer(({ startTime, endTime, services }) =>
@@ -547,9 +550,6 @@ export const ServicePoint = Schema.Struct({
 	totalCount: Schema.Number,
 })
 export type ServicePoint = typeof ServicePoint.Type
-
-/** The lens's service series alone: its failure card's Try again refetches only it. */
-export const LensOverviewTag = Query.Tag("infra/lens-overview")
 
 export class RetryLensOverview extends Command.Service<RetryLensOverview>()("infra/RetryLensOverview", {
 	invalidates: () => [LensOverviewTag],

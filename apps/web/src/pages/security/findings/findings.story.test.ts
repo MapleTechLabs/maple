@@ -592,3 +592,18 @@ it("security all findings: Linear issues", async () => {
 		),
 	).resolves.toBeUndefined()
 })
+
+it("an owner is not called a former member before the members are read", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn({ isBare: true })
+				s.expect(Locator.text("Former member")).toBeAbsent()
+				s.expect(
+					HtmlLocator.role("combobox", {
+						name: "Owner of SQL injection in the orders export filter",
+					}),
+				).toHaveText("Assigned")
+			}),
+		),
+	).resolves.toBeUndefined())

@@ -195,6 +195,13 @@ function serviceUrl(baseUrl: string, window: WeeklyDigestProps["window"], servic
 	return `${baseUrl}/services/${encodeURIComponent(service.name)}?${params.toString()}`
 }
 
+/** The Errors page on the digest's environment: it filters by one, so a digest over several opens unfiltered. */
+function errorsUrl(props: WeeklyDigestProps): string {
+	const [environment, ...others] = props.scope.environments
+	if (environment === undefined || others.length > 0) return `${props.baseUrl}/errors`
+	return `${props.baseUrl}/errors?${new URLSearchParams({ env: environment || "unknown" }).toString()}`
+}
+
 /**
  * A service row. The namespace always earns a chip when set; the environment
  * only does when the table is not already grouped by it (`showEnvChip`), so a
@@ -352,7 +359,7 @@ export function renderWeeklyDigest(props: WeeklyDigestProps): string {
 			? ""
 			: fill(
 					FRAGMENTS.errorsSection,
-					{ errorsUrl: `${props.baseUrl}/errors?timePreset=7d` },
+					{ errorsUrl: errorsUrl(props) },
 					{
 						errorRows: Arr.join(
 							Arr.map(topErrors, (error, index) => errorRow(error, index, topErrors.length)),

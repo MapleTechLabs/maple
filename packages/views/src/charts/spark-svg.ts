@@ -6,7 +6,8 @@ import { Number as Num, Array as Arr, Record } from "effect"
 // it changes. Imported lazily by `MountSparkline`.
 
 export interface SparkData {
-	readonly values: ReadonlyArray<number>
+	/** `null` breaks the line. */
+	readonly values: ReadonlyArray<number | null>
 	readonly color: string
 	readonly curve: "linear" | "monotone"
 	readonly fillStart: number
@@ -30,18 +31,20 @@ const INACTIVE_OPACITY = 0.5
 /** The bright band never narrows below this, so a dense series in a small cell still shows it. */
 const MIN_BAND_WIDTH = 12
 
+const isFiniteValue = (value: number | null): value is number => Number.isFinite(value)
+
 /**
  * From zero (or the lowest negative value) to the highest, so the area reads as an amount and a
  * series that stays at zero lies on the baseline rather than across the cell.
  */
-const domainOf = (values: ReadonlyArray<number>): readonly [number, number] => {
-	const finite = Arr.filter(values, Number.isFinite)
+const domainOf = (values: SparkData["values"]): readonly [number, number] => {
+	const finite = Arr.filter(values, isFiniteValue)
 	const min = Num.ReducerMin.combineAll([0, ...finite])
 	const max = Num.ReducerMax.combineAll([0, ...finite])
 	return min === max ? [min, Num.increment(min)] : [min, max]
 }
 
-const layoutOf = (values: ReadonlyArray<number>, width: number, height: number): SparkLayout => {
+const layoutOf = (values: SparkData["values"], width: number, height: number): SparkLayout => {
 	const [d0, d1] = domainOf(values)
 	const innerWidth = Num.ReducerMax.combine(
 		0,
@@ -63,7 +66,7 @@ const layoutOf = (values: ReadonlyArray<number>, width: number, height: number):
 				PADDING.left,
 				values.length > 1 ? Num.multiply(step, index) : Num.divideUnsafe(innerWidth, 2),
 			),
-			y: Number.isFinite(value) ? yOf(value) : Number.NaN,
+			y: isFiniteValue(value) ? yOf(value) : Number.NaN,
 		})),
 		baselineY: yOf(Num.ReducerMin.combine(Num.ReducerMax.combine(0, d0), d1)),
 	}

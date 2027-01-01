@@ -152,7 +152,7 @@ export const ReplaysListView = (
 	queries: ReplaysListQueries,
 ) => {
 	const search = props.search
-	const rowCount = rowsOf(queries.list).length
+	const rowCount = AsyncResult.isSuccess(queries.list) ? rowsOf(queries.list).length : null
 	const window = AsyncResult.isSuccess(queries.window) ? queries.window.value.window : null
 	const banner = (value: string | undefined, label: string, clearLabel: string, onClear: Msg) =>
 		value !== undefined && value !== ""
@@ -381,8 +381,11 @@ export const ReplaysListPageNoDeps = ReplaysListDef.make({
 		ChangedUserIdText: ($, { value }) => $.evolve({ userIdText: value }),
 		SubmittedUser: ($) => $.run(navigate({ ...$.props.search, user: textValue($.model.userText) })),
 		SubmittedUserId: ($) => $.run(navigate({ ...$.props.search, userId: textValue($.model.userIdText) })),
-		ClickedClearUser: ($) => $.run(navigate({ ...$.props.search, user: undefined })),
-		ClickedClearUserId: ($) => $.run(navigate({ ...$.props.search, userId: undefined })),
+		// Typed text that was never submitted is not in the URL, so the URL cannot clear it.
+		ClickedClearUser: ($) =>
+			$.evolve({ userText: "" }).run(navigate({ ...$.props.search, user: undefined })),
+		ClickedClearUserId: ($) =>
+			$.evolve({ userIdText: "" }).run(navigate({ ...$.props.search, userId: undefined })),
 		ClickedClearVisitor: ($) => $.run(navigate({ ...$.props.search, visitorId: undefined })),
 		ClickedClearGroupId: ($) => $.run(navigate({ ...$.props.search, groupId: undefined })),
 		ClickedClearSidebarFilters: ($) => $.run(navigate(clearedSidebar($.props.search))),

@@ -52,6 +52,7 @@ import {
 	formatTimestampInTimezone,
 } from "@maple/ui/lib/timezone-format"
 import type { Tone } from "@maple/ui/lib/tone"
+import type { AlertRuleStateRow } from "../collections/alerts"
 import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 const asUserId = Schema.decodeUnknownSync(UserId)
@@ -244,6 +245,48 @@ export function displaySignalType(subject: ThresholdSubject): AlertSignalType {
 	if (BUILDER_LATENCY_AGGREGATIONS.has(subject.queryBuilderDraft.aggregation)) return "p95_latency"
 	return "builder_query"
 }
+
+/** `displaySignalType` for a saved rule, whose draft may be null or unfinished. */
+export const ruleDisplaySignal = (
+	rule: Pick<AlertRuleDocument, "signalType" | "queryBuilderDraft">,
+): AlertSignalType =>
+	displaySignalType({
+		signalType: rule.signalType,
+		queryBuilderDraft: {
+			dataSource: rule.queryBuilderDraft?.dataSource ?? "",
+			aggregation: rule.queryBuilderDraft?.aggregation ?? "",
+		},
+	})
+
+type UnitRule = Pick<AlertRuleDocument, "signalType" | "queryBuilderDraft" | "updatedAt">
+
+/**
+ * The signal a value recorded at `at` reads as. Only its rule knows what a builder query aggregates,
+ * and only for values recorded since its last edit: before it, the rule may have measured something else.
+ */
+const recordedDisplaySignal = (signalType: AlertSignalType, at: string, rule: UnitRule | null) =>
+	rule !== null && rule.signalType === signalType && parseEpochMs(rule.updatedAt) <= parseEpochMs(at)
+		? ruleDisplaySignal(rule)
+		: signalType
+
+export const incidentDisplaySignal = (
+	incident: Pick<AlertIncidentDocument, "signalType" | "firstTriggeredAt">,
+	rule: UnitRule | null,
+): AlertSignalType => recordedDisplaySignal(incident.signalType, incident.firstTriggeredAt, rule)
+
+export const checkDisplaySignal = (
+	check: Pick<AlertCheckDocument, "signalType" | "timestamp">,
+	rule: UnitRule,
+): AlertSignalType => recordedDisplaySignal(check.signalType, check.timestamp, rule)
+
+/** For a rule state's `last_value`: an edit keeps it until the next evaluation, and a failed one moves only the time. */
+export const stateDisplaySignal = (
+	state: Pick<AlertRuleStateRow, "last_evaluated_at" | "last_error">,
+	rule: UnitRule,
+): AlertSignalType =>
+	state.last_evaluated_at === null || state.last_error !== null
+		? rule.signalType
+		: recordedDisplaySignal(rule.signalType, state.last_evaluated_at, rule)
 
 /** The suffix the threshold input shows: `%` for error rates, `ms` for latencies. */
 export function thresholdUnitLabel(subject: ThresholdSubject): string | null {

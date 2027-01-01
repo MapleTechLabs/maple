@@ -21,7 +21,7 @@ export type SearchTrendInputs = Readonly<{
 }>
 
 /** The chart card's title and the line under it, the same while the trend loads or fails. */
-export const searchTrendHeading = (key: SearchConsoleSortKey | null) => {
+export const searchTrendHeading = (key: string | undefined) => {
 	const metric = searchMetricOf(key)
 	return { title: `${metric.label} per day`, description: metric.hint }
 }

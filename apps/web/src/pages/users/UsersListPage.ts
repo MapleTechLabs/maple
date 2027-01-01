@@ -117,7 +117,6 @@ const UsersListModel = Schema.Struct({
 	refreshVersion: Schema.Number,
 	isReloading: Schema.Boolean,
 	/** The overview's picked stat, and the chart that draws it. */
-	metric: OverviewMetric,
 	chart: Chart.Model,
 })
 type Model = typeof UsersListModel.Type
@@ -492,7 +491,7 @@ const OverviewBody = (h: H, state: BodyState) => {
 		retention: readAt(state.queries.retention, interval),
 		lifecycle: readAt(state.queries.lifecycle, interval),
 		interval,
-		metric: state.model.metric,
+		metric: state.search.metric ?? DEFAULT_METRIC,
 		onMetric: (metric) => UsersListMessage.PickedMetric({ metric }),
 		env: theme === null ? null : { theme },
 		throughMs: AsyncResult.isSuccess(state.queries.window)
@@ -529,6 +528,8 @@ const ViewTabs = (h: H, search: Search) => {
  * Navigates to `search` with the typed query committed, so a pending debounce never loses it.
  * Typing in the search replaces history: Back leaves the list, it does not untype.
  */
+const DEFAULT_METRIC: OverviewMetric = "active"
+
 const navigateTo = (search: Search, query: string, isReplace = false) =>
 	Navigate.make({ url: searchHref({ ...search, q: textValue(query) }), isReplace })
 
@@ -556,7 +557,6 @@ export const UsersListPageNoDeps = UsersListDef.make({
 			filterSections: initFilterSections(),
 			refreshVersion: 0,
 			isReloading: false,
-			metric: "active",
 			chart: Chart.init(),
 		}).run(ReadUsersFilterSections()),
 	update: {
@@ -669,7 +669,18 @@ export const UsersListPageNoDeps = UsersListDef.make({
 		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 		// Another stat draws another chart, so what was hovered or pinned goes with the old one.
 		PickedMetric: ($, { metric }) =>
-			metric === $.model.metric ? $.model : $.evolve({ metric, chart: resetChart($.model.chart) }),
+			metric === ($.props.search.metric ?? DEFAULT_METRIC)
+				? $.model
+				: $.evolve({ chart: resetChart($.model.chart) }).run(
+						navigateTo(
+							{
+								...pageSearch($.props.search),
+								metric: metric === DEFAULT_METRIC ? undefined : metric,
+							},
+							$.model.query,
+							true,
+						),
+					),
 		PickedInterval: ($, { interval }) =>
 			$.evolve({ chart: resetChart($.model.chart) }).run(
 				navigateTo(

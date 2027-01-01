@@ -1,11 +1,12 @@
 import * as Policy from "@maple/domain/policy"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer, Schema } from "effect"
+import { Effect, Layer, Schema, String as Str } from "effect"
 import { OrgId, RecommendationIssueId, RoleName, UserId, type TenantContext } from "@maple/domain/http"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehouse-test-support"
+import { compiledQueryOf } from "@maple/query-engine/execution"
 import { RecommendationIssueService } from "./RecommendationIssueService"
 
 const freshDb = useFreshTestDb()
@@ -45,10 +46,10 @@ const racingDatabase = (testDb: TestDb, call: number, onCall: Effect.Effect<void
 		}),
 	).pipe(Layer.provide(testDb.layer))
 
-const layerFor = (testDb: TestDb, database: Layer.Layer<Database>) =>
+const layerFor = (testDb: TestDb, database: Layer.Layer<Database>, warehouse = noSpanKeys) =>
 	Layer.effect(RecommendationIssueService, RecommendationIssueService.make).pipe(
 		Layer.provide(database),
-		Layer.provide(Layer.succeed(WarehouseQueryService, noSpanKeys)),
+		Layer.provide(Layer.succeed(WarehouseQueryService, warehouse)),
 	)
 
 const seedOpenIssue = (testDb: TestDb, status = "open") =>
@@ -95,6 +96,27 @@ describe("RecommendationIssueService reconcile", () => {
 			assert.strictEqual(list.issues[0]?.status, "dismissed")
 			assert.strictEqual((yield* issueState(testDb))?.status, "dismissed")
 		}).pipe(Effect.provide(layerFor(testDb, database)))
+	})
+
+	it.effect("an issue whose key fell out of the most used but is still sent stays open", () => {
+		const testDb = freshDb()
+		// The top keys do not hold the deprecated key; asked for by name, it is there.
+		const rareKey = makeWarehouseServiceStub({
+			compiledQuery: (_tenant, compiled) => {
+				const query = compiledQueryOf(compiled)
+				return Str.includes("'http.status_code'")(query.sql)
+					? query
+							.decodeRows([{ attributeKey: "http.status_code", usageCount: 3 }])
+							.pipe(Effect.orDie)
+					: Effect.succeed([])
+			},
+		})
+		return Effect.gen(function* () {
+			yield* seedOpenIssue(testDb)
+			const list = yield* (yield* RecommendationIssueService).listReconciled(tenant)
+			assert.strictEqual(list.issues[0]?.status, "open")
+			assert.strictEqual(list.issues[0]?.usageCount, 3)
+		}).pipe(Effect.provide(layerFor(testDb, testDb.layer, rareKey)))
 	})
 })
 

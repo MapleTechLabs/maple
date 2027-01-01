@@ -182,8 +182,8 @@ const isSaving = (view: FindingsView, entry: SecurityFindingEntry) =>
 const OwnerCell = (h: H, view: FindingsView, entry: SecurityFindingEntry, triage: Triage) => {
 	const current = triage.owner?.userId ?? ""
 	const members = view.owners ?? []
-	// An owner who left the org stays visible until someone reassigns the finding.
-	const isFormer = current !== "" && !Arr.some(members, (owner) => owner.userId === current)
+	// An owner who left the org, or whose name has not loaded, stays visible until someone reassigns the finding.
+	const isUnlisted = current !== "" && !Arr.some(members, (owner) => owner.userId === current)
 	return SelectControl(h, {
 		id: `owner-${rowKeyOf(entry)}`,
 		size: "sm",
@@ -193,7 +193,7 @@ const OwnerCell = (h: H, view: FindingsView, entry: SecurityFindingEntry, triage
 		ariaLabel: `Owner of ${entry.title}`,
 		entries: [
 			selectOption("", "Unassigned"),
-			...(isFormer ? [selectOption(current, ownerLabel(current, members))] : []),
+			...(isUnlisted ? [selectOption(current, ownerLabel(current, view.owners))] : []),
 			...Arr.map(members, (owner) => selectOption(owner.userId, owner.name ?? owner.email)),
 		],
 		onChange: (value) => Msg.ChangedOwner({ source: entry.source, findingKey: entry.findingKey, value }),

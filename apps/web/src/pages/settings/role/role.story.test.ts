@@ -1,13 +1,14 @@
 // The Foldkit role editor's custom, built-in and members scene tests, on the native page.
 import { CustomRoleResponse, RoleListResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import { customRole, ON_CALL, STATUS_EDITOR } from "../roles/test-roles"
-import { SaveRole } from "./commands"
+import { RetryRole, SaveRole } from "./commands"
 import { RoleEditorMessage as Msg } from "./model"
 import { argsOf, button, checkbox, given, LIST, MEMBER, run, story, text, tick } from "./scene"
 
@@ -373,6 +374,19 @@ it("members tab", async () => {
 				const v = yield* given(STATUS_EDITOR.id, { model: { tab: "members" } })
 				v.expect(text("No one holds Status page editor yet")).toExist()
 				v.expect(HtmlLocator.role("link", { name: "Open Members page" })).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// a failed read offers Try again, which keeps the unsaved edits
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const v = yield* given(ON_CALL.id, { model: { tab: "members" } })
+				v.loadFailed("members", toLoadFailure(new globalThis.Error("network")))
+				v.expect(text("Couldn't load who holds it")).toExist()
+				v.click(button("Try again")).expectExact(RetryRole)
+				v.resolve(RetryRole, Component.noop)
 			}),
 		),
 	).resolves.toBeUndefined()

@@ -211,9 +211,7 @@ const summarySection = (
 				})),
 			)
 			const picked = Option.filter(
-				model.pickedMetric === null
-					? Option.none()
-					: Arr.findFirst(ANALYTICS_METRICS, (m) => m.key === model.pickedMetric),
+				Arr.findFirst(ANALYTICS_METRICS, (m) => m.key === model.search.metric),
 				(candidate) => isMetricAvailable(candidate, source),
 			)
 			const metric = Option.getOrElse(

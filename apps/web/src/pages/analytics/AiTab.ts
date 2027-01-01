@@ -165,6 +165,7 @@ export const AiTab = (h: H, model: Model, timeZone: string) => {
 								product,
 								referrals?.get(product.id),
 								crawls?.get(product.id),
+								crawls !== undefined,
 								clock,
 							),
 						),

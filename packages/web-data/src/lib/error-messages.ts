@@ -253,7 +253,25 @@ const displayErrorInternal = (input: unknown, depth: number): AnyPublicHttpError
 	return UnexpectedError
 }
 
+// The statement the database quotes back is Maple's wrapped form of the author's query, often a page long.
+const QUOTED_STATEMENT = /\s(?:in scope|While processing)\s[\s\S]*$/i
+const SUGGESTION = /Maybe you meant: \[[^\]]*\]/i
+
+/** A refused query's reason in one line: what is wrong and any suggestion, without the SQL around it. */
+export const refusedSqlReason = (message: string): string => {
+	const reason = Str.replace(/^(?:HTTP \d{3}: )?(?:\[Error\] )?/, "")(message)
+	const head = Str.replace(/[\s:.]+$/, "")(Str.replace(QUOTED_STATEMENT, "")(reason))
+	if (head === "" || head.length === reason.length) return reason
+	return Option.match(Str.match(SUGGESTION)(reason), {
+		onNone: () => `${head}.`,
+		onSome: ([suggestion]) => `${head}. ${suggestion}.`,
+	})
+}
+
 /** Resolve any application failure to the single safe public error contract. */
-export const displayError = (input: unknown): AnyPublicHttpErrorBody => displayErrorInternal(input, 0)
+export const displayError = (input: unknown): AnyPublicHttpErrorBody => {
+	const body = displayErrorInternal(input, 0)
+	return body.code === "warehouse_invalid_sql" ? { ...body, message: refusedSqlReason(body.message) } : body
+}
 
 export const isUnexpectedError = (error: AnyPublicHttpErrorBody): boolean => error._tag === UnexpectedErrorTag

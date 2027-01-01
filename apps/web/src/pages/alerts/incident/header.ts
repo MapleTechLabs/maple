@@ -5,7 +5,12 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { isSloBudgetIncident } from "@maple/domain/slo"
 import { formatDateInTimezone, formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
-import { formatAlertDuration, formatSignalValue, signalLabels } from "@maple/web-data/alerts/form-utils"
+import {
+	formatAlertDuration,
+	formatSignalValue,
+	incidentDisplaySignal,
+	signalLabels,
+} from "@maple/web-data/alerts/form-utils"
 import {
 	acknowledgedLine,
 	budgetUsedLabel,
@@ -115,7 +120,7 @@ const sublineOf = (incident: AlertIncidentDocument, rule: AlertRuleDocument | nu
 								]
 							: [
 									isQuery ? group : `Rule ${rule?.name ?? incident.ruleName}`,
-									`${isQuery ? "value" : Str.toLowerCase(signalLabels[incident.signalType])} ${conditionPhrase(incident)}${rule != null ? ` over ${rule.windowMinutes}m` : ""}`,
+									`${isQuery ? "value" : Str.toLowerCase(signalLabels[incident.signalType])} ${conditionPhrase({ ...incident, signalType: incidentDisplaySignal(incident, rule) })}${rule != null ? ` over ${rule.windowMinutes}m` : ""}`,
 									rule != null && rule.environments.length > 0
 										? Arr.join(rule.environments, ", ")
 										: null,

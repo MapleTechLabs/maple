@@ -12,10 +12,13 @@ import { Array as Arr } from "effect"
 
 export const DEFAULT_TITLE_TEMPLATE = "{{ event.emoji }} {{ rule.name }} — {{ event.label }}"
 
+/** The default body's second line; a resolve keeps it under a lead of its own. */
+export const DEFAULT_FACTS_TEMPLATE = "*Severity:* {{ severity }} · *Group:* {{ group }}"
+
 export const DEFAULT_BODY_TEMPLATE = Arr.join(
 	[
 		"{{ signal.label }} is *{{ observed }}* ({{ comparator.label }} {{ threshold }}{{#if thresholdUpper}} and {{ thresholdUpper }}{{/if}}) over the last {{ window }}.",
-		"*Severity:* {{ severity }} · *Group:* {{ group }}",
+		DEFAULT_FACTS_TEMPLATE,
 	],
 	"\n",
 )

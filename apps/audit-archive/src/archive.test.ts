@@ -16,6 +16,7 @@ const NOW_MS = Date.UTC(2026, 10, 19, 10)
 
 const message = (id: string, body: unknown, attempts = 1) => {
 	const state = { acked: false, retried: false }
+	const delays: Array<number | undefined> = []
 	const value: ArchiveMessage = {
 		id,
 		body,
@@ -23,11 +24,12 @@ const message = (id: string, body: unknown, attempts = 1) => {
 		ack: () => {
 			state.acked = true
 		},
-		retry: () => {
+		retry: (options) => {
 			state.retried = true
+			delays.push(options?.delaySeconds)
 		},
 	}
-	return { value, state }
+	return { value, state, delays }
 }
 
 const fakePorts = (fail: { put?: boolean; forward?: boolean } = {}) => {
@@ -112,6 +114,17 @@ it.effect("processArchiveBatch", () =>
 				forwarded: [],
 				state: { acked: false, retried: true },
 			})
+		}
+		{
+			// waits longer before each retry
+			const entries = Arr.map([1, 2, 5], (attempts) =>
+				message(`m${attempts}`, { orgId: "org_a" }, attempts),
+			)
+			yield* run(
+				Arr.map(entries, (entry) => entry.value),
+				fakePorts({ put: true }).ports,
+			)
+			expect(Arr.flatMap(entries, (entry) => entry.delays)).toEqual([60, 120, 960])
 		}
 		{
 			// retries when forwarding fails; the redelivery writes a new object beside the first

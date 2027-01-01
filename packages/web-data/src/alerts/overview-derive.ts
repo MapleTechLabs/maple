@@ -5,9 +5,10 @@ import { isUptimeCertificateIncident } from "@maple/domain/uptime"
 
 import {
 	comparatorLabels,
-	displaySignalType,
 	formatSignalValue,
+	incidentDisplaySignal,
 	isRangeComparator,
+	ruleDisplaySignal,
 	signalLabels,
 } from "./form-utils"
 import { incidentGroup } from "./incident-timeline"
@@ -31,10 +32,7 @@ export function ruleConditionSummary(rule: AlertRuleDocument): string {
 	// Left over from the removed anomaly detector: it never had a threshold of its own.
 	if (rule.signalType === "anomaly") return "Anomaly detection was removed"
 	// Builder rules format in the display unit (5%, not the stored 0.05) and name their aggregation.
-	const display = displaySignalType({
-		signalType: rule.signalType,
-		queryBuilderDraft: rule.queryBuilderDraft ?? undefined,
-	})
+	const display = ruleDisplaySignal(rule)
 	const threshold = isRangeComparator(rule.comparator)
 		? `${formatSignalValue(display, rule.threshold)} and ${formatSignalValue(display, rule.thresholdUpper)}`
 		: formatSignalValue(display, rule.threshold)
@@ -141,7 +139,10 @@ export function incidentSubline(incident: IncidentLine): string {
 export const NO_THRESHOLD = "–"
 
 /** The Now / threshold cells: an uptime incident is "Down" (or "Up") with no threshold. */
-export function incidentValues(incident: IncidentLine): Readonly<{ now: string; threshold: string | null }> {
+export function incidentValues(
+	incident: IncidentLine & Pick<AlertIncidentDocument, "firstTriggeredAt">,
+	rule: AlertRuleDocument | null = null,
+): Readonly<{ now: string; threshold: string | null }> {
 	if (isUptimeCertificateIncident(incident))
 		return { now: incident.status === "resolved" ? "Renewed" : "Expiring", threshold: NO_THRESHOLD }
 	if (isUptime(incident))
@@ -163,9 +164,10 @@ export function incidentValues(incident: IncidentLine): Readonly<{ now: string; 
 						: "Warning",
 			threshold: null,
 		}
+	const signalType = incidentDisplaySignal(incident, rule)
 	return {
-		now: formatSignalValue(incident.signalType, incident.lastObservedValue),
-		threshold: formatSignalValue(incident.signalType, incident.threshold),
+		now: formatSignalValue(signalType, incident.lastObservedValue),
+		threshold: formatSignalValue(signalType, incident.threshold),
 	}
 }
 
