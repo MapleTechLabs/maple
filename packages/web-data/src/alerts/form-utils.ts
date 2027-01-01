@@ -279,12 +279,12 @@ export const checkDisplaySignal = (
 	rule: UnitRule,
 ): AlertSignalType => recordedDisplaySignal(check.signalType, check.timestamp, rule)
 
-/** For a rule state's `last_value`, which an edit keeps until the next evaluation. */
+/** For a rule state's `last_value`: an edit keeps it until the next evaluation, and a failed one moves only the time. */
 export const stateDisplaySignal = (
-	state: Pick<AlertRuleStateRow, "last_evaluated_at">,
+	state: Pick<AlertRuleStateRow, "last_evaluated_at" | "last_error">,
 	rule: UnitRule,
 ): AlertSignalType =>
-	state.last_evaluated_at === null
+	state.last_evaluated_at === null || state.last_error !== null
 		? rule.signalType
 		: recordedDisplaySignal(rule.signalType, state.last_evaluated_at, rule)
 

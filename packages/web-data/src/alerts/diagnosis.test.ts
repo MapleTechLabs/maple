@@ -8,6 +8,7 @@ import { createQueryDraft } from "@maple/query-client/query-builder"
 import { Array as Arr, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { buildDiagnosis } from "./diagnosis"
+import { stateDisplaySignal } from "./form-utils"
 
 const DESTINATION_ID = "00000000-0000-4000-8000-00000000dddd"
 const NOW = Date.parse("2026-10-15T15:00:00.000Z")
@@ -211,4 +212,15 @@ it("reads a check or state from before the rule's last edit as a plain number", 
 	expect(summaryAt("2026-10-15T14:55:00.000Z")).toBe("Within threshold, last value 0.02")
 	expect(summaryAt("2026-10-15T14:40:00.000Z", [state])).toBe("Within threshold, last value 3.0%")
 	expect(summaryAt("2026-10-15T14:55:00.000Z", [state])).toBe("Within threshold, last value 0.03")
+})
+
+it("does not date a state's value by an evaluation that failed", () => {
+	const rule = makeRule({
+		signalType: "builder_query",
+		queryBuilderDraft: { ...createQueryDraft(0), dataSource: "traces", aggregation: "error_rate" },
+		updatedAt: "2026-10-15T14:40:00.000Z",
+	})
+	const state = { last_evaluated_at: "2026-10-15 14:50:00+00", last_error: null }
+	expect(stateDisplaySignal(state, rule)).toBe("error_rate")
+	expect(stateDisplaySignal({ ...state, last_error: "boom" }, rule)).toBe("builder_query")
 })
