@@ -165,7 +165,7 @@ const telemetry = MapleFlush.make({
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ignore`         | Errors whose `Name: message` contains a string or matches a RegExp.                                                                                 |
 | `denyUrls`       | Errors whose top frame is in a script at one of these URLs.                                                                                         |
-| `allowUrls`      | Errors whose top frame is in any other script. Errors without a stack are kept.                                                                     |
+| `allowUrls`      | Errors whose top frame is in any other script. Errors with no script URL are kept.                                                                  |
 | `beforeCapture`  | Errors for which it returns `false`. It runs after the lists.                                                                                       |
 | `defaultFilters` | On by default: errors from browser extensions and other [known noise](/docs/session-replay/browser-sdk#filtering-errors). Set `false` to keep them. |
 
