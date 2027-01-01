@@ -399,6 +399,7 @@
         "@alchemy.run/aws": "catalog:alchemy",
         "@effect/platform-bun": "catalog:effect",
         "@maple-dev/effect-sdk": "workspace:*",
+        "@maple-dev/probes": "workspace:*",
         "@maple/domain": "workspace:*",
         "@maple/prometheus-otlp": "workspace:*",
         "@maple/safe-fetch": "workspace:*",
@@ -407,7 +408,6 @@
       },
       "devDependencies": {
         "@effect/vitest": "catalog:effect",
-        "@maple-dev/probes": "workspace:*",
         "@maple/oracle": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@types/bun": "^1.4.5",

@@ -1,5 +1,6 @@
 # Source build for a local image. Build context: repo root (workspace deps @maple/domain +
-# @maple-dev/effect-sdk). Deploys use Dockerfile.prebuilt (apps/scraper/alchemy.run.ts).
+# @maple-dev/effect-sdk + @maple-dev/probes). Runs from source, so it carries no probe targets.
+# Deploys use Dockerfile.prebuilt (apps/scraper/alchemy.run.ts).
 
 # Pulls out just what `bun install` reads. This stage reruns on any change, but its output
 # is identical unless a manifest changed, so the install below stays cached.
@@ -25,6 +26,8 @@ COPY packages/browser-session packages/browser-session
 COPY packages/sdk-core packages/sdk-core
 COPY packages/effect-sdk packages/effect-sdk
 RUN bun run --cwd packages/effect-sdk build
+COPY packages/probes packages/probes
+RUN bun run --cwd packages/probes build
 
 # Everything else last: an edit outside the SDK and the manifests costs one COPY.
 COPY . .

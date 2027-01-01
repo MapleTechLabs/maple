@@ -16,6 +16,14 @@
 		"./effect": {
 			"types": "./dist/effect.d.ts",
 			"import": "./dist/effect.js"
+		},
+		"./bun": {
+			"types": "./dist/bun.d.ts",
+			"import": "./dist/bun.js"
+		},
+		"./bundled": {
+			"types": "./dist/bundled.d.ts",
+			"import": "./dist/bundled.js"
 		}
 	},
 	"scripts": {

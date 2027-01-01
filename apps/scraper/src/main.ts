@@ -13,6 +13,7 @@ import { FetchHttpClient, HttpRouter, HttpServerResponse } from "effect/http"
 import { ApiClient } from "./ApiClient"
 import { ScraperEnv } from "./Env"
 import { OtlpIngest } from "./OtlpIngest"
+import { probesLayer } from "./Probes"
 import { ResultReporter, UptimeReporter } from "./ResultReporter"
 import { ScrapeScheduler } from "./ScrapeScheduler"
 import { Scraper } from "./Scraper"
@@ -89,7 +90,7 @@ const HealthServer = HttpRouter.serve(HealthRoutes, { disableLogger: true }).pip
 	),
 )
 
-const MainLive = HealthServer.pipe(Layer.provideMerge(SchedulerLive))
+const MainLive = Layer.merge(HealthServer, probesLayer).pipe(Layer.provideMerge(SchedulerLive))
 
 const program = Effect.gen(function* () {
 	const scrapes = yield* ScrapeScheduler

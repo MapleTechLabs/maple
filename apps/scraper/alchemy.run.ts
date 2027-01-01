@@ -2,6 +2,7 @@ import { resolve } from "node:path"
 import * as AWS from "@alchemy.run/aws"
 import * as Command from "alchemy/Command"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import { ecsSecrets } from "@maple/infra/aws"
 import {
 	prdOrigin,
@@ -61,6 +62,9 @@ export const createMapleScraper = ({
 		const secrets = yield* resolveAs("scraper", scraperSecrets)
 		const internalToken = yield* secret("internal-token", secrets.internalToken)
 		const otelIngestKey = yield* secret("otel-ingest-key", secrets.otelIngestKey)
+		const probeSdkKey = Option.isSome(secrets.probeSdkKey)
+			? yield* secret("probe-sdk-key", secrets.probeSdkKey.value)
+			: undefined
 
 		// Bundle into `apps/scraper/dist` inside the Alchemy graph so deploys build on demand
 		// and skip the bundle when scraper sources and lockfile are unchanged (and on destroy).
@@ -127,6 +131,7 @@ export const createMapleScraper = ({
 			secrets: {
 				SD_INTERNAL_TOKEN: internalToken.secretArn,
 				MAPLE_INGEST_KEY: otelIngestKey.secretArn,
+				...(probeSdkKey ? { MAPLE_PROBE_SDK_KEY: probeSdkKey.secretArn } : undefined),
 			},
 
 			env: {

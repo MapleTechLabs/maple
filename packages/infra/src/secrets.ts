@@ -178,6 +178,14 @@ export class OtelIngestKey extends Secret<OtelIngestKey>()("MAPLE_OTEL_INGEST_KE
 	sharesProdValueWith: ["dev", "preview"],
 }) {}
 
+// Reads live probe settings in Maple's own org and reports the scraper's targets (`probes:read` and
+// `probe_reports~scraper~production:write`). Unset, probes stay off. A US key in every region.
+export class ProbeSdkKey extends Secret<ProbeSdkKey>()("MAPLE_PROBE_SDK_KEY", {
+	issuer: "maple",
+	consumers: ["scraper"],
+	environments: PRD_ONLY,
+}) {}
+
 // Uploads web and Worker source maps into Maple's own org at deploy (`source_maps:write` only).
 // Prd alone: dev and preview builds upload nothing.
 export class MapleSourceMapsApiKey extends Secret<MapleSourceMapsApiKey>()("MAPLE_SOURCEMAPS_API_KEY", {

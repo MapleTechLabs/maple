@@ -19,6 +19,15 @@ export interface Site {
 	readonly slot: number
 }
 
+/** One report must fit these (MAX_REPORTED_PAIRS in the API), so fail at setup instead of on every report. */
+export function assertReportable(sites: Iterable<Pick<Site, "parameters">>) {
+	const counts = [...sites].map((site) => site.parameters.length)
+	if (counts.length > 128) throw new Error("Expected at most 128 probe targets")
+	if (counts.some((count) => count > 32)) throw new Error("Expected at most 32 parameters per probe target")
+	if (counts.reduce((sum, count) => sum + count, 0) > 256)
+		throw new Error("Expected at most 256 probe target and parameter pairs")
+}
+
 // Only local policy and parsed identifiers participate in source generation.
 // The control channel cannot supply code, paths or even property lookups.
 export function parseModule(filename: string, source: string) {

@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto"
 import { setTimeout as sleep } from "node:timers/promises"
 import { context, createContextKey, ROOT_CONTEXT, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api"
-import type { installProbes } from "./index.ts"
+import type { controller } from "./runtime.ts"
+
+/** What polling needs of an installation, loaded or bundled. */
+export type Pollable = Pick<ReturnType<typeof controller>, "apply" | "disarm" | "manifest">
 
 export interface ProbeSource {
 	/** Regional Maple API origin, or a loopback URL for local development. */
@@ -50,7 +53,7 @@ function endpoint(source: ProbeSource) {
 
 // BOUNDARY: JSON from the Maple API. Reject a response for another service before
 // considering its revision. The runtime validates all scalar fields and limits.
-function applyResponse(probes: ReturnType<typeof installProbes>, source: ProbeSource, body: unknown) {
+function applyResponse(probes: Pollable, source: ProbeSource, body: unknown) {
 	if (
 		!body ||
 		typeof body !== "object" ||
@@ -116,7 +119,7 @@ async function request(url: URL, source: ProbeSource, signal: AbortSignal, repor
 		)
 		status = response.status
 		let body: unknown
-		if (response.ok && report === undefined) body = await response.json()
+		if (response.ok && report === undefined) body = JSON.parse(await readConfig(response))
 		else await response.body?.cancel()
 		completed = true
 		return { status, ok: response.ok, body }
@@ -133,6 +136,19 @@ async function request(url: URL, source: ProbeSource, signal: AbortSignal, repor
 	}
 }
 
+// The body arrives decompressed, so a small response can expand to fill memory. A config is under 2 KB.
+const MAX_CONFIG_BYTES = 16_384
+async function readConfig(response: Response) {
+	const chunks: Uint8Array[] = []
+	let size = 0
+	for await (const chunk of response.body ?? []) {
+		size += chunk.byteLength
+		if (size > MAX_CONFIG_BYTES) throw new Error("Oversized probe configuration")
+		chunks.push(chunk)
+	}
+	return Buffer.concat(chunks).toString("utf8")
+}
+
 type ReportFailure = "report-forbidden" | "report-rejected" | "report-offline"
 
 // Only names and loader state leave the process here. The application owns the OTLP exporter.
@@ -141,7 +157,7 @@ function reporter(url: URL, source: ProbeSource, signal: AbortSignal) {
 	const endpoint = new URL("/v2/probe_reports", url)
 	let previous: string | undefined
 	let retryAt = 0
-	return async (probes: ReturnType<typeof installProbes>): Promise<ReportFailure | undefined> => {
+	return async (probes: Pollable): Promise<ReportFailure | undefined> => {
 		const manifest = probes.manifest()
 		if (manifest.revision === undefined) return
 		const body = JSON.stringify({
@@ -165,12 +181,7 @@ function reporter(url: URL, source: ProbeSource, signal: AbortSignal) {
 	}
 }
 
-export async function* poll(
-	probes: ReturnType<typeof installProbes>,
-	source: ProbeSource,
-	signal: AbortSignal,
-	intervalMs = 5000,
-) {
+export async function* poll(probes: Pollable, source: ProbeSource, signal: AbortSignal, intervalMs = 5000) {
 	const url = endpoint(source)
 	const report = source.reportTargets ? reporter(url, source, signal) : undefined
 	while (!signal.aborted) {
@@ -184,9 +195,11 @@ export async function* poll(
 				yield status
 				// Discovery is best effort. Keep the local result visible even if reporting failed.
 				if (failure && !signal.aborted) yield failure
-			} else {
-				yield response.status === 401 || response.status === 403 ? "forbidden" : "offline"
-			}
+			} else if (response.status === 401 || response.status === 403) {
+				// Revoking the key ends a running capture. An outage does not.
+				probes.disarm()
+				yield "forbidden"
+			} else yield "offline"
 		} catch {
 			// Network loss and invalid JSON leave the local expiration deadline intact.
 			if (signal.aborted) return
