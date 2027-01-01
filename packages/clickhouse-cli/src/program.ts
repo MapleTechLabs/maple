@@ -63,7 +63,8 @@ const main = (
 ): Effect.Effect<number, ApplyFailure | Config.ConfigError, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const [command, ...rest] = argv
-		const { flags, wantsHelp, stray } = parseFlags(rest)
+		const { flags, wantsHelp, stray, bare } = parseFlags(rest)
+		const valueless = Arr.findFirst(bare, (name) => Arr.contains(FLAG_NAMES, name))
 		if (!command || command === "help" || isHelpFlag(command) || wantsHelp) {
 			yield* stdout(HELP)
 			return 0
@@ -86,6 +87,12 @@ const main = (
 		if (stray !== null) {
 			// Its value stays out of the output: it can be a password.
 			yield* stderr(`unexpected argument: ${Str.split("=")(stray)[0]}\n\n`)
+			yield* stderr(HELP)
+			return 2
+		}
+		// Before unknown flags: what follows may be the value, and a password must not be printed.
+		if (Option.isSome(valueless)) {
+			yield* stderr(`--${valueless.value} needs a value; write --${valueless.value}=<value>\n\n`)
 			yield* stderr(HELP)
 			return 2
 		}
@@ -211,12 +218,15 @@ interface ParsedFlags {
 	readonly wantsHelp: boolean
 	/** The first argument that is neither a flag nor a flag's value. */
 	readonly stray: string | null
+	/** Flags written without a value. */
+	readonly bare: ReadonlyArray<string>
 }
 
 const NO_FLAGS: ParsedFlags & { readonly consumed: boolean } = {
 	flags: Record.empty(),
 	wantsHelp: false,
 	stray: null,
+	bare: [],
 	consumed: false,
 }
 
@@ -241,7 +251,7 @@ const parseFlags = (args: ReadonlyArray<string>): ParsedFlags =>
 		const name = Str.slice(2)(arg)
 		return next !== undefined && !Str.startsWith("--")(next)
 			? { ...state, flags: Record.set(state.flags, name, next), consumed: true }
-			: { ...state, flags: Record.set(state.flags, name, "true") }
+			: { ...state, flags: Record.set(state.flags, name, "true"), bare: [...state.bare, name] }
 	})
 
 /** The command's own exit code; anything it did not handle prints as unexpected and exits 1. */

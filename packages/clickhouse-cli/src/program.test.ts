@@ -71,6 +71,13 @@ describe("maple-ch exit codes", () => {
 		expect(result.stderr).toContain("unknown flag: --dry-run")
 	})
 
+	it("exits 2 for a flag without its value, without printing what follows it", async () => {
+		const result = await exitOf(["status", "--url=http://ch:8123", "--password", "--hunter2"])
+		expect(result.code).toBe(2)
+		expect(result.stderr).toContain("--password needs a value")
+		expect(result.stderr).not.toContain("hunter2")
+	})
+
 	it("exits 2 for an argument that is no flag, rather than connect to the default", async () => {
 		const single = await exitOf(["apply", "-password=hunter2"])
 		expect(single.code).toBe(2)
