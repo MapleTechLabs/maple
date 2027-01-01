@@ -1835,6 +1835,9 @@ describe("applySchema claim lifecycle", () => {
 			[orgId],
 		)
 
+	/** Where `seedSettings` points. */
+	const destination = { chUrl: "https://clickhouse.example.test", chDatabase: "maple" }
+
 	const runStatus = (testDb: TestDb, orgId: string) =>
 		queryFirstRow<{ status: string }>(
 			testDb,
@@ -1906,16 +1909,20 @@ describe("applySchema claim lifecycle", () => {
 			expect(yield* store.claim(orgId, "new", 2)).toHaveLength(1)
 			const current = store.forRun(orgId, "new")
 			yield* current.update({ status: "running" })
-			yield* current.recordSuccess(3, "new-version")
-			expect((yield* Effect.flip(current.recordError(4, "premature error", "confirmed")))._tag).toBe(
-				"@maple/api/workflows/SchemaApplyRunSupersededError",
-			)
+			yield* current.recordSuccess(3, "new-version", destination)
+			expect(
+				(yield* Effect.flip(
+					current.recordError(4, "premature error", "confirmed", Option.some(destination)),
+				))._tag,
+			).toBe("@maple/api/workflows/SchemaApplyRunSupersededError")
 			for (const transition of ["confirmed", "unconfirmed"] as const) {
-				expect((yield* Effect.flip(old.recordError(1, "old error", transition)))._tag).toBe(
-					"@maple/api/workflows/SchemaApplyRunSupersededError",
-				)
+				expect(
+					(yield* Effect.flip(
+						old.recordError(1, "old error", transition, Option.some(destination)),
+					))._tag,
+				).toBe("@maple/api/workflows/SchemaApplyRunSupersededError")
 			}
-			expect((yield* Effect.flip(old.recordSuccess(4, "old-version")))._tag).toBe(
+			expect((yield* Effect.flip(old.recordSuccess(4, "old-version", destination)))._tag).toBe(
 				"@maple/api/workflows/SchemaApplyRunSupersededError",
 			)
 			expect((yield* current.settings)[0]).toMatchObject({
@@ -1924,7 +1931,7 @@ describe("applySchema claim lifecycle", () => {
 				schemaVersion: "new-version",
 			})
 			yield* current.update({ status: "failed", errorMessage: "new error", finishedAt: 5 })
-			yield* current.recordError(5, "new error", "confirmed")
+			yield* current.recordError(5, "new error", "confirmed", Option.some(destination))
 			expect((yield* current.settings)[0]).toMatchObject({
 				syncStatus: "error",
 				lastSyncError: "new error",
@@ -1932,12 +1939,49 @@ describe("applySchema claim lifecycle", () => {
 			yield* store.claim(orgId, "last", 6)
 			const last = store.forRun(orgId, "last")
 			yield* last.update({ status: "running" })
-			yield* last.recordSuccess(7, "last-version")
+			yield* last.recordSuccess(7, "last-version", destination)
 			yield* last.update({ status: "succeeded", finishedAt: 8 })
-			expect((yield* Effect.flip(last.recordError(9, "late error", "unconfirmed")))._tag).toBe(
-				"@maple/api/workflows/SchemaApplyRunSupersededError",
-			)
+			expect(
+				(yield* Effect.flip(
+					last.recordError(9, "late error", "unconfirmed", Option.some(destination)),
+				))._tag,
+			).toBe("@maple/api/workflows/SchemaApplyRunSupersededError")
 			expect((yield* last.settings)[0]?.syncStatus).toBe("connected")
+		}).pipe(Effect.provide(testDb.layer))
+	})
+
+	it.effect("an apply that finishes after the org switched database leaves the new one unmigrated", () => {
+		const testDb = createTestDb(applyTrackedDbs)
+		const orgId = asOrgId("org_apply_switched")
+		return Effect.gen(function* () {
+			yield* Effect.promise(() => seedSettings(testDb, orgId))
+			const store = yield* ClickHouseSettingsStore.make
+			yield* store.claim(orgId, "run", 0)
+			const run = store.forRun(orgId, "run")
+			yield* run.update({ status: "running" })
+			const schemaVersion = Effect.map(run.settings, (rows) => rows[0]?.schemaVersion)
+
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					"UPDATE org_clickhouse_settings SET ch_database = 'replacement' WHERE org_id = $1",
+					[orgId],
+				),
+			)
+			yield* run.recordSuccess(1, "v1", destination)
+			expect(yield* schemaVersion).toBeNull()
+			yield* store.recordSchemaVersion(orgId, "v1", 2, destination)
+			expect(yield* schemaVersion).toBeNull()
+
+			yield* run.recordSuccess(3, "v1", { ...destination, chDatabase: "replacement" })
+			expect(yield* schemaVersion).toBe("v1")
+
+			const syncStatus = Effect.map(run.settings, (rows) => rows[0]?.syncStatus)
+			yield* run.update({ status: "failed", errorMessage: "old error", finishedAt: 4 })
+			yield* run.recordError(4, "old error", "confirmed", Option.some(destination))
+			expect(yield* syncStatus).toBe("connected")
+			yield* run.recordError(5, "not loaded", "confirmed", Option.none())
+			expect(yield* syncStatus).toBe("error")
 		}).pipe(Effect.provide(testDb.layer))
 	})
 

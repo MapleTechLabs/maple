@@ -315,48 +315,71 @@ const gitMeta = (meta: Readonly<Record<string, unknown>> | undefined, field: str
 	return null
 }
 
-/** Deployments of the whole team created since `sinceMs`, newest first, at most `maxPages` pages. */
+export interface VercelDeploymentListing {
+	readonly deployments: ReadonlyArray<VercelDeploymentInfo>
+	/** When the page cap cut the listing short: deployments created before this were not seen. */
+	readonly unreadBefore: number | null
+}
+
+/**
+ * Where the next deployments page ends. `until` is exclusive, so the page reads its predecessor's
+ * edge timestamp again: another deployment may share it. A page of nothing but that timestamp
+ * moves past it instead, or the listing would never get on.
+ */
+const nextDeploymentsUntil = (body: typeof DeploymentsBody.Type) =>
+	Option.map(nextTimestampOf(body), (edge) =>
+		Arr.some(body.deployments, (d) => d.created > edge) ? Num.increment(edge) : edge,
+	)
+
+/** Deployments of the whole team created in `range`, newest first, at most `maxPages` pages. */
 export const listDeployments = Effect.fn("VercelApi.listDeployments")(function* (
 	httpClient: HttpClient.HttpClient,
 	token: string,
 	teamId: string,
-	sinceMs: number,
+	range: { readonly since: number; readonly until?: number },
 	maxPages: number,
 ) {
-	const { pages } = yield* sdk(httpClient, token).paginate({
+	const { pages, complete } = yield* sdk(httpClient, token).paginate({
 		schema: DeploymentsBody,
 		maxPages,
-		next: nextTimestampOf,
+		next: nextDeploymentsUntil,
 		page: (next) =>
-			VercelDeployments.getDeployments({ teamId, limit: PAGE_SIZE, since: sinceMs, ...untilOf(next) }),
+			VercelDeployments.getDeployments({ teamId, limit: PAGE_SIZE, ...range, ...untilOf(next) }),
 	})
-	const deployments = Arr.flatMap(pages, (body) =>
-		Arr.flatMap(body.deployments, (d): Array<VercelDeploymentInfo> =>
-			d.projectId === undefined
-				? []
-				: [
-						{
-							id: d.uid,
-							projectId: d.projectId,
-							url: d.url ?? "",
-							target: d.target ?? null,
-							state: d.readyState ?? d.state ?? "UNKNOWN",
-							branch: gitMeta(d.meta, "CommitRef"),
-							commitSha: gitMeta(d.meta, "CommitSha"),
-							commitMessage: gitMeta(d.meta, "CommitMessage"),
-							creator: d.creator?.username ?? null,
-							errorCode: d.errorCode ?? null,
-							errorMessage: d.errorMessage ?? null,
-							createdAt: d.created,
-							buildingAt: d.buildingAt ?? null,
-							readyAt: d.ready ?? null,
-							inspectorUrl: d.inspectorUrl ?? null,
-						},
-					],
-		),
+	const read = Arr.flatMap(pages, (body) => body.deployments)
+	const listed = Arr.dedupeWith(read, (a, b) => a.uid === b.uid)
+	const deployments = Arr.flatMap(listed, (d): Array<VercelDeploymentInfo> =>
+		d.projectId === undefined
+			? []
+			: [
+					{
+						id: d.uid,
+						projectId: d.projectId,
+						url: d.url ?? "",
+						target: d.target ?? null,
+						state: d.readyState ?? d.state ?? "UNKNOWN",
+						branch: gitMeta(d.meta, "CommitRef"),
+						commitSha: gitMeta(d.meta, "CommitSha"),
+						commitMessage: gitMeta(d.meta, "CommitMessage"),
+						creator: d.creator?.username ?? null,
+						errorCode: d.errorCode ?? null,
+						errorMessage: d.errorMessage ?? null,
+						createdAt: d.created,
+						buildingAt: d.buildingAt ?? null,
+						readyAt: d.ready ?? null,
+						inspectorUrl: d.inspectorUrl ?? null,
+					},
+				],
 	)
-	yield* Effect.annotateCurrentSpan("maple.vercel.deployments", deployments.length)
-	return deployments
+	yield* Effect.annotateCurrentSpan({
+		"maple.vercel.deployments": deployments.length,
+		"maple.vercel.deployments_complete": complete,
+	})
+	const oldest = Num.ReducerMin.combineAll(Arr.map(listed, (d) => d.created))
+	return {
+		deployments,
+		unreadBefore: complete ? null : Num.increment(oldest),
+	} satisfies VercelDeploymentListing
 })
 
 // Drains

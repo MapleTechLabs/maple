@@ -99,6 +99,14 @@ export const grantsOf = (roles: ReadonlyArray<string>, custom?: ReadonlyArray<Pe
 /** Whether the grants hold `permission`. */
 export const can = (grants: Grants, permission: Permission): boolean => Arr.contains(grants, permission)
 
+/** Any one of these lists the org's API keys: over `/v2/api_keys` and in the synced `api_keys` shape. */
+export const API_KEY_READ_PERMISSIONS: ReadonlyArray<Permission> = [
+	"telemetry:read",
+	"api_keys:manage",
+	"api_keys:create_restricted",
+	"api_keys:create_mcp",
+]
+
 /** What approving a probe takes, all of it: the capture, reading what it found, and the follow-up turn. */
 export const probeApprovalPermissions: ReadonlyArray<Permission> = [
 	"probes:manage",

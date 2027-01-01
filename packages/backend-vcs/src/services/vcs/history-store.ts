@@ -42,7 +42,7 @@ const newBranchId = () => Schema.decodeSync(VcsBranchId)(randomUUID())
 // Share-lock a repository row for the child upserts' purge gate (see upsertRepositories).
 const lockRepositoryRow = (orgId: OrgId, repositoryId: VcsRepositoryId) =>
 	PG.from(VcsRepositories)
-		.select("id")
+		.select("id", "trackedBranch", "defaultBranch")
 		.where(($) => [$.orgId.eq(orgId), $.id.eq(repositoryId)])
 		.forShare()
 
@@ -163,13 +163,13 @@ export const chunkCommitRows = <
 }
 
 export const makeHistoryStore = ({ dbExecute, dbRead }: VcsPersistence) => {
-	// Persist commits for an already-resolved repository. Commits belong to the
-	// repo only (no commit↔branch link — a repo tracks one branch at a time).
-	// Idempotent: upsert on (repository_id, sha). The commit row denormalizes
-	// org/provider for the dashboard's (org_id, sha) lookup.
+	// Upserts a repository's commits on (repository_id, sha); they belong to the repo, not to a branch.
+	// The row repeats org and provider for the dashboard's (org_id, sha) lookup. With `expected`,
+	// nothing is written once the repo tracks another branch.
 	const upsertCommits = Effect.fn("VcsRepository.upsertCommits")(function* (
 		repository: VcsRepo,
 		commits: ReadonlyArray<CommitUpsertInput>,
+		expected?: { readonly trackedBranch: string },
 	) {
 		if (commits.length === 0) return 0
 		const now = yield* Clock.currentTimeMillis
@@ -208,14 +208,19 @@ export const makeHistoryStore = ({ dbExecute, dbRead }: VcsPersistence) => {
 		const values = Array.from(new Map(Arr.map(decoded, (v) => [v.sha, v] as const)).values())
 
 		// Upsert the immutable commit rows, refreshing mutable metadata on conflict.
-		// Gated on the share-locked repo row (see upsertRepositories): a worker that
-		// waited on GitHub across a purge must not reinsert a deleted repo's private
-		// commits. Returns 0 when the repo is gone.
+		// Gated on the share-locked repo row (see upsertRepositories): a worker that waited on GitHub
+		// across a purge must not reinsert a deleted repo's commits. 0 when it is gone or moved on.
 		return yield* dbExecute((db) =>
 			db.transaction(
 				Effect.gen(function* () {
-					const parent = yield* db.run(lockRepositoryRow(repository.orgId, repository.id))
-					if (parent.length === 0) return 0
+					const [parent] = yield* db.run(lockRepositoryRow(repository.orgId, repository.id))
+					if (parent === undefined) return 0
+					if (
+						expected !== undefined &&
+						(parent.trackedBranch ?? parent.defaultBranch) !== expected.trackedBranch
+					) {
+						return 0
+					}
 					// One commit writer per repository at a time, so the comparison below never reads rows a
 					// concurrent push is about to replace.
 					yield* db.execute(

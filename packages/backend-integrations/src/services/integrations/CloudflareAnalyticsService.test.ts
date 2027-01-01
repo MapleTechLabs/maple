@@ -1362,25 +1362,97 @@ describe("CloudflareAnalyticsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, captured, { onGraphql })))
 	})
 
-	it.effect("pollAllOrgs rollup reports skip counts and per-org reasons", () => {
+	it.effect("pollOrg skips an account whose lease another tick holds", () => {
 		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(T0)
 			yield* seedConnection()
-			// Reuse the lease-held skip scenario: a live 3min lease means this tick's pollOrg call
-			// skips instead of polling.
 			yield* seedStateRow({ dataset: "workers_invocations", leaseUntil: T0 + 3 * MIN })
 			const service = yield* CloudflareAnalyticsService
-			const result = yield* service.pollAllOrgs
+			const result = yield* service.pollOrg(ORG)
 			assert.strictEqual(result.rowsIngested, 0)
-			assert.strictEqual(result.skipped, 1)
-			assert.strictEqual(result.perOrg.length, 1)
-			assert.strictEqual(nth(result.perOrg, 0).skipped, "lease held by another tick")
+			assert.strictEqual(result.skipped, "lease held by another tick")
 		}).pipe(Effect.provide(makeLayer(testDb, captured)))
 	})
 
-	it.effect("pollAllOrgs skips connections stamped revoked; resetOrgState clears the stamp", () => {
+	it.effect("a refresh another isolate wins never disables the datasets of the renewed grant", () =>
+		// The winner's tokens land before the losing poll records its failure, or only after it.
+		Effect.forEach(["before", "after"] as const, (winnerLands) => {
+			const testDb = freshDb()
+			const captured: CapturedIngest[] = []
+			const setGrant = (set: PG.UpdateSetOf<typeof OAuthConnections>) =>
+				Database.use((database) =>
+					database.execute((db) =>
+						db.run(
+							PG.update(OAuthConnections)
+								.set(set)
+								.where(($) => [$.orgId.eq(ORG)]),
+						),
+					),
+				)
+			const winnerStores = setGrant({ revokedAt: null, expiresAt: null, updatedAt: T0 + 1 })
+			// Both isolates share the database, so the losing one's service writes to the same grant.
+			const losingOAuth = Layer.effect(
+				CloudflareOAuthService,
+				Effect.gen(function* () {
+					const oauth = yield* CloudflareOAuthService.make
+					const database = yield* Database
+					return {
+						...oauth,
+						getValidAccessToken: (orgId, accountId) =>
+							oauth
+								.getValidAccessToken(orgId, accountId)
+								.pipe(
+									Effect.tapError(() =>
+										winnerLands === "before"
+											? winnerStores.pipe(
+													Effect.provideService(Database, database),
+													Effect.orDie,
+												)
+											: Effect.void,
+									),
+								),
+					} satisfies CloudflareOAuthService["Service"]
+				}),
+			)
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(T0)
+				yield* seedConnection()
+				// Expired with no refresh token to use: the poll's own refresh finds the grant dead.
+				yield* setGrant({ expiresAt: T0 - MIN })
+				const oauth = yield* CloudflareOAuthService
+				const service = yield* CloudflareAnalyticsService
+				yield* service.pollOrg(ORG)
+				const revokedAfterPoll = nth((yield* oauth.getStatus(ORG)).accounts, 0).revoked
+				assert.strictEqual(revokedAfterPoll, winnerLands === "after")
+				const source = yield* Effect.promise(() =>
+					queryFirstRow<{ disconnected_at: Date | null }>(
+						testDb,
+						"SELECT disconnected_at FROM sources WHERE platform = 'cloudflare'",
+					),
+				)
+				assert.strictEqual(source?.disconnected_at !== null, winnerLands === "after")
+
+				yield* winnerStores
+				const rows = yield* loadStateRows
+				assert.isAbove(rows.length, 0)
+				assert.isTrue(Arr.every(rows, (row) => row.enabled))
+				yield* TestClock.adjust("5 minutes")
+				assert.isAbove((yield* service.pollOrg(ORG)).rowsIngested, 0)
+			}).pipe(
+				Effect.provide(
+					Layer.effect(CloudflareAnalyticsService, CloudflareAnalyticsService.make).pipe(
+						Layer.provide(FetchHttpClient.layer),
+						Layer.provideMerge(losingOAuth.pipe(Layer.provide(FetchHttpClient.layer))),
+						Layer.provideMerge(makeLayer(testDb, captured)),
+					),
+				),
+			)
+		}),
+	)
+
+	it.effect("pollOrg skips connections stamped revoked; resetOrgState clears the stamp", () => {
 		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		return Effect.gen(function* () {
@@ -1395,9 +1467,9 @@ describe("CloudflareAnalyticsService", () => {
 				),
 			)
 			const service = yield* CloudflareAnalyticsService
-			const result = yield* service.pollAllOrgs
-			assert.strictEqual(result.perOrg.length, 0)
-			assert.strictEqual(result.rowsIngested, 0)
+			const result = yield* service.pollOrg(ORG)
+			assert.strictEqual(result.skipped, "revoked")
+			assert.strictEqual(result.callsMade, 0)
 
 			yield* service.resetOrgState(ORG)
 			const rows = yield* database.execute((db) =>

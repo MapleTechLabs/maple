@@ -1,8 +1,7 @@
-// Cost sync: each tick brings `cost_sources` in step with the provider connections that supply cost,
-// then claims due sources and runs a few plan steps each: HEAD (the trailing days), SETTLE (the open
-// months) or BACKFILL (a month toward the floor). A step pulls its window through the provider's
-// adapter and writes it whole under one `IngestedAt`; a failure backs the source off.
-import { CostProvider } from "@maple/domain/cost"
+// Cost sync: a reconcile brings `cost_sources` in step with the provider connections that supply cost.
+// A source's poll claims it and runs a few steps: HEAD (trailing days), SETTLE (open months) or BACKFILL (a
+// month toward the floor). Each writes its window whole under one `IngestedAt`; a failure backs off.
+import type { CostProvider } from "@maple/domain/cost"
 import { IntegrationsPersistenceError, OrgId } from "@maple/domain/http"
 import type { CostDailyRow } from "@maple/domain/tinybird"
 import { CostSourceId } from "@maple/primitives"
@@ -26,7 +25,6 @@ import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platfo
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend-core/auth/system-tenant"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { leaseClaimable, leaseStillOurs, nextImportBackoffMs } from "@maple/backend-integrations/lease"
-import { pollFleet } from "@maple/backend-integrations/poll-fleet"
 import type { CostProviderAdapter, CostProviderError } from "./CostProvider"
 import { reconcileAwsCostSources } from "./aws-cost-sources"
 import {
@@ -56,14 +54,12 @@ import {
 	type CostSyncPlan,
 	type CostSyncStep,
 	HEAD_INTERVAL_MS,
-	historyFloor,
 	nextMonthStartMs,
 	oversizedDay,
 	planCostSync,
 	toCostDailyRows,
 	toWarehouseDateTime64,
 	utcMonth,
-	utcToday,
 	BUDGET_REASON,
 } from "./sync-plan"
 
@@ -80,9 +76,6 @@ const BACKFILL_BUDGET_HOLD_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 const BUDGET_MESSAGE = "This month's provider request budget is spent; pulls resume next month."
 /** A tick that starts a little early still picks up a backoff that ends on its schedule. */
 const TICK_SLACK_MS = 60_000
-/** At about a minute per claim (up to three steps) and two at a time, this fits the 270-second lane. */
-const MAX_SOURCES_PER_TICK = 6
-const SOURCE_CONCURRENCY = 2
 /** Plan steps one claim runs, so a new source gets its open months and two months of history at once. */
 const MAX_STEPS_PER_CLAIM = 3
 /** Rows per `ingest` request, so a large window splits into bounded Events API bodies. */
@@ -108,20 +101,7 @@ class CostSyncFailedError extends Schema.TaggedError<CostSyncFailedError>()(
 	},
 ) {}
 
-export interface CostSyncSummary {
-	/** Due sources this tick looked at. */
-	readonly due: number
-	readonly synced: number
-	/** Claimed by another tick, or nothing to do. */
-	readonly skipped: number
-	readonly failures: number
-	readonly rowsWritten: number
-	/** Billable provider API requests the tick made. */
-	readonly requests: number
-}
-
 export interface CostSyncServiceApi {
-	readonly pollAllSources: Effect.Effect<CostSyncSummary, IntegrationsPersistenceError>
 	/**
 	 * Single-source step for the Effect Cluster `CostSourceEntity`. Claims and syncs up to
 	 * `MAX_STEPS_PER_CLAIM` steps, returning the exact next epoch ms to wake (or `null` when the
@@ -131,17 +111,8 @@ export interface CostSyncServiceApi {
 		orgId: OrgId,
 		sourceId: CostSourceId,
 	) => Effect.Effect<{ readonly nextAtMs: number | null }, IntegrationsPersistenceError>
-	/** Reconciles provider cost sources and returns every enabled source for Cluster seeding. */
-	readonly reconcileAndListActiveSources: Effect.Effect<
-		ReadonlyArray<{ readonly orgId: OrgId; readonly sourceId: CostSourceId }>,
-		IntegrationsPersistenceError
-	>
-}
-
-interface SourceOutcome {
-	readonly status: "synced" | "skipped" | "failed"
-	readonly rowsWritten: number
-	readonly requests: number
+	/** Brings the cost sources in step with their provider connections; Cluster seeding lists them after. */
+	readonly reconcileSources: Effect.Effect<void, IntegrationsPersistenceError>
 }
 
 /** `CostProviderError["reason"]`, or `write` when the warehouse did not take the rows. */
@@ -176,9 +147,6 @@ const holdMs = (reason: FailureReason): number =>
 			: reason === "too_large"
 				? TOO_LARGE_HOLD_MS
 				: 0
-
-const SKIPPED: SourceOutcome = { status: "skipped", rowsWritten: 0, requests: 0 }
-const FAILED: SourceOutcome = { status: "failed", rowsWritten: 0, requests: 0 }
 
 const makeCostDbExecute = (database: DatabaseApi) =>
 	makeDbExecute(
@@ -319,49 +287,6 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 					],
 					{ discard: true },
 				)
-
-			/** Enabled sources with a pull due and no backoff, healthy ones first. */
-			const loadDue = (now: number) => {
-				const today = utcToday(now)
-				return dbExecute((db) =>
-					db.run(
-						PG.from(CostSources)
-							.select(($) => ({
-								id: $.id,
-								orgId: $.orgId,
-								consecutiveFailures: $.consecutiveFailures,
-							}))
-							.where(($) => [
-								$.enabled.eq(true),
-								leaseFree($, now),
-								attemptDue($, now),
-								PG.or(
-									$.watermarkDate.isNull(),
-									$.lastSyncedAt.isNull(),
-									// A head due.
-									$.lastSyncedAt.lte(Num.subtract(now, HEAD_INTERVAL_MS)),
-									// History left to walk, down to each provider's own floor.
-									...Arr.map(CostProvider.literals, (provider) =>
-										PG.and(
-											$.provider.eq(provider),
-											$.backfillDate.gt(historyFloor(provider, today)),
-										),
-									),
-									// A budget hold that ran out is claimed once more, if only to clear it.
-									$.lastErrorReason.eq(BUDGET_REASON),
-								),
-							])
-							.orderBy(($) => [
-								// Failing sources go last, so a pile of them cannot take every slot.
-								[PG.asBoolean($.lastError.isNull()), "desc"],
-								[PG.asBoolean($.lastSyncedAt.isNull()), "desc"],
-								[$.lastSyncedAt, "asc"],
-								[$.updatedAt, "asc"],
-							])
-							.limit(MAX_SOURCES_PER_TICK),
-					),
-				)
-			}
 
 			/**
 			 * Leases the row and backs it off up front, counting the attempt as a failure until it
@@ -605,14 +530,14 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				const { source, failure, plan, rowsWritten, requests } = progress
 				const budget = plan.mode === "idle" ? plan.budget : undefined
 				const now = yield* Clock.currentTimeMillis
-				const outcome = (status: SourceOutcome["status"]) =>
+				const outcome = (status: "synced" | "skipped" | "failed") =>
 					Effect.annotateCurrentSpan({
 						"maple.cost.steps": progress.steps,
 						"maple.cost.rows_written": rowsWritten,
 						"maple.cost.requests": requests,
 						"maple.cost.outcome": status,
 						"maple.cost.budget": budget ?? "none",
-					}).pipe(Effect.as({ status, rowsWritten, requests } satisfies SourceOutcome))
+					})
 				if (progress.leaseLost) return yield* outcome("skipped")
 				if (failure !== null) {
 					yield* observeFailure(source, failure)
@@ -705,57 +630,6 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				return yield* outcome("synced")
 			})
 
-			/** Claim and sync each due source; a lost claim is a skip. */
-			const syncDue = (
-				due: ReadonlyArray<Pick<CostSourceRow, "id" | "orgId" | "consecutiveFailures">>,
-			) =>
-				Effect.gen(function* () {
-					yield* Effect.annotateCurrentSpan("maple.cost.due_sources", due.length)
-					// One source's database failure must not fail the tick.
-					const outcomes = yield* pollFleet(
-						due,
-						(candidate) =>
-							Effect.gen(function* () {
-								// Each claim reads its own clock: a late claim in a long tick still gets a full lease.
-								const claimedAt = yield* Clock.currentTimeMillis
-								const source = yield* claim(candidate, claimedAt)
-								return source === null ? SKIPPED : yield* syncSource(source, claimedAt)
-							}),
-						{
-							message: "cost sync failed",
-							annotations: (candidate) => ({ orgId: candidate.orgId, sourceId: candidate.id }),
-							fallback: () => FAILED,
-						},
-						SOURCE_CONCURRENCY,
-					)
-					const count = (status: SourceOutcome["status"]) =>
-						Arr.filter(outcomes, (outcome) => outcome.status === status).length
-					const summary = {
-						due: due.length,
-						synced: count("synced"),
-						skipped: count("skipped"),
-						failures: count("failed"),
-						rowsWritten: Arr.reduce(outcomes, 0, (sum, outcome) =>
-							Num.sum(sum, outcome.rowsWritten),
-						),
-						requests: Arr.reduce(outcomes, 0, (sum, outcome) => Num.sum(sum, outcome.requests)),
-					} satisfies CostSyncSummary
-					yield* Effect.annotateCurrentSpan({
-						"maple.cost.synced_sources": summary.synced,
-						"maple.cost.failed_sources": summary.failures,
-						"maple.cost.rows_written": summary.rowsWritten,
-						"maple.cost.requests": summary.requests,
-					})
-					return summary
-				})
-
-			const pollAllSources = Effect.gen(function* () {
-				const now = yield* Clock.currentTimeMillis
-				yield* reconcile(now)
-				const due = yield* loadDue(now)
-				return yield* syncDue(due)
-			}).pipe(Effect.withSpan("CostSyncService.pollAllSources"))
-
 			const nextSourceWakeAt = (row: CostSourceRow, now: number): number => {
 				if (row.nextAttemptAt !== null && row.nextAttemptAt > now) return row.nextAttemptAt
 				const nextPlan = planCostSync(row, now)
@@ -805,22 +679,14 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				return { nextAtMs: refreshed === undefined ? null : nextSourceWakeAt(refreshed, afterNow) }
 			})
 
-			const reconcileAndListActiveSources = Effect.gen(function* () {
-				const now = yield* Clock.currentTimeMillis
-				yield* reconcile(now)
-				return yield* dbExecute((db) =>
-					db.run(
-						PG.from(CostSources)
-							.select(($) => ({ orgId: $.orgId, sourceId: $.id }))
-							.where(($) => [$.enabled.eq(true)]),
-					),
-				)
-			}).pipe(Effect.withSpan("CostSyncService.reconcileAndListActiveSources"))
+			const reconcileSources = Clock.currentTimeMillis.pipe(
+				Effect.flatMap(reconcile),
+				Effect.withSpan("CostSyncService.reconcileSources"),
+			)
 
 			return {
-				pollAllSources,
 				syncSourceById,
-				reconcileAndListActiveSources,
+				reconcileSources,
 			} satisfies CostSyncServiceApi
 		}),
 	},

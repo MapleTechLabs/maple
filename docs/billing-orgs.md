@@ -53,10 +53,16 @@ caller is an admin of both orgs, that both are in the same data region, and the 
   the per-org split from the warehouse.
 
 Unlinking (`DELETE /internal/billing/account/members/:orgId`, by the member or the billing org)
-moves the monitor count back. A plan the member had before linking runs to the end of the period it
+first bills the member's completed storage days that are still unbilled to the billing org (links keep
+no history, so a later tick could not tell who paid for them) and stops if Autumn refuses, then
+moves the monitor count back. A day is only billed once it is final, an hour past midnight UTC: an
+org unlinked in that hour pays for the day before itself, as it does for the day it is unlinked on. A plan the member had before linking runs to the end of the period it
 was cancelled at; after that the member has no plan and goes through checkout like a new org.
 
 A billing org cannot be deleted while it has members; a member's link is purged with the member.
+Deleting any org first cancels its own plans the way linking does, and stops if Autumn refuses. A
+member's billing org keeps its plan, and gets the member's monitor count back before the link goes;
+the delete stops if Autumn refuses that too.
 
 ## Known limits
 

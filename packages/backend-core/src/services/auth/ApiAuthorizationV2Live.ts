@@ -19,15 +19,8 @@ import { makeResolveTenant } from "@maple/auth"
 import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
 import { annotateAuthSpan } from "@maple/backend-core/auth/auth-span"
 import { DeviceCredentialsService } from "@maple/backend-core/auth/DeviceCredentialsService"
-import {
-	CurrentAuditActor,
-	MOBILE_CLIENT_HEADER,
-	MOBILE_CLIENT_VALUE,
-} from "@maple/backend-core/auth/audit-actor"
 import { recordImpersonation } from "@maple/backend-core/auth/impersonation-audit"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
-import { recordAccessDenial } from "@maple/backend-core/auth/audit-denial"
-import { type AuditedReadSubject, withAuditedRead } from "@maple/backend-core/audit/audit-access"
 import { SessionAuthConfig } from "@maple/backend-platform/SessionAuthConfig"
 import { OrganizationRegionService } from "@maple/backend-core/org/OrganizationRegionService"
 import {
@@ -37,10 +30,9 @@ import {
 	apiV2RateLimitKey,
 	deviceRateLimitKey,
 } from "./ApiV2RateLimiter"
+import { sessionAuditActor, tenantAdmission } from "./admit-tenant"
 import { API_KEY_DEFAULT_ROLES, getBasicPassword, getBearerToken } from "./bearer-token"
-import { watchHandlerAccess } from "./access-span"
 import { checkEndpointAccessV2 } from "./endpoint-gate"
-import { provideRequestTenant } from "./request-tenant"
 
 /** The access token of an RFC 9449 `Authorization: DPoP <token>` request. */
 const getDpopToken = (headers: Record<string, string | undefined>): string | undefined => {
@@ -180,13 +172,12 @@ export const ApiAuthorizationV2Live = Layer.effect(
 						})
 						yield* annotateAuthSpan("dpop", { orgId: resolved.orgId, userId: resolved.userId })
 						yield* Effect.annotateCurrentSpan("maple.device.credential_id", resolved.credentialId)
-						const label = "Device credential"
-						const caller: AuditedReadSubject = {
-							orgId: resolved.orgId,
-							actor: { type: "user", userId: resolved.userId, label },
+						const { recordDenied, admit } = tenantAdmission(audit, request, options, resolved, {
+							type: "user",
+							label: "Device credential",
 							source: "api",
-						}
-						const recordDenied = recordAccessDenial(audit, request, caller)
+							client: "mobile",
+						})
 						// A device credential's scopes are its whole authority: no exemptions.
 						const { route } = yield* HttpRouter.RouteContext
 						const required = requiredScopeForRoute(request.method, route.path)
@@ -209,17 +200,8 @@ export const ApiAuthorizationV2Live = Layer.effect(
 							authMode: "self_hosted",
 							scopes: resolved.scopes,
 						})
-						yield* checkEndpointAccessV2(tenant.permissions, options, route.path, recordDenied)
-						return yield* httpEffect.pipe(
-							watchHandlerAccess(options, recordDenied),
-							provideRequestTenant(tenant),
-							Effect.provideService(CurrentAuditActor, {
-								type: "user",
-								label,
-								source: "api",
-								client: "mobile",
-							}),
-							withAuditedRead(audit, request, options, caller),
+						return yield* admit(httpEffect, tenant, (onDenied) =>
+							checkEndpointAccessV2(tenant.permissions, options, route.path, onDenied),
 						)
 					}
 
@@ -245,17 +227,12 @@ export const ApiAuthorizationV2Live = Layer.effect(
 						// denials carry the same actor attribution as successes, tagged
 						// `outcome: "denied"`, coalesced so a looping client cannot
 						// amplify into unbounded rows.
-						const caller: AuditedReadSubject = {
-							orgId: resolved.orgId,
-							actor: {
-								type: "api_key",
-								userId: resolved.userId,
-								apiKeyId: resolved.keyId,
-								label: resolved.name,
-							},
+						const { recordDenied, admit } = tenantAdmission(audit, request, options, resolved, {
+							type: "api_key",
+							apiKeyId: resolved.keyId,
+							label: resolved.name,
 							source: "api",
-						}
-						const recordDenied = recordAccessDenial(audit, request, caller)
+						})
 						// Deny-list, not an allow-list: `mcp` keys are minted through a
 						// path that does not gate on organization admin, so they must
 						// never reach the public API. `device` keys are admitted
@@ -352,18 +329,8 @@ export const ApiAuthorizationV2Live = Layer.effect(
 							authMode: "self_hosted",
 							...(resolved.scopes !== null ? { scopes: resolved.scopes } : undefined),
 						})
-						yield* checkEndpointAccessV2(tenant.permissions, options, route.path, recordDenied)
-						return yield* httpEffect.pipe(
-							watchHandlerAccess(options, recordDenied),
-							provideRequestTenant(tenant),
-							Effect.provideService(CurrentAuditActor, {
-								type: "api_key",
-								apiKeyId: resolved.keyId,
-								label: resolved.name,
-								source: "api",
-							}),
-							// Telemetry and replay reads are recorded (see `AuditedRead`).
-							withAuditedRead(audit, request, options, caller),
+						return yield* admit(httpEffect, tenant, (onDenied) =>
+							checkEndpointAccessV2(tenant.permissions, options, route.path, onDenied),
 						)
 					}
 
@@ -387,28 +354,15 @@ export const ApiAuthorizationV2Live = Layer.effect(
 					}
 					yield* recordImpersonation(audit, request, tenant, "dashboard")
 					const { route } = yield* HttpRouter.RouteContext
-					const caller: AuditedReadSubject = {
-						orgId: tenant.orgId,
-						actor: { type: "user", userId: tenant.userId },
-						source: "dashboard",
-						...Option.match(Option.fromUndefinedOr(tenant.impersonation), {
-							onNone: () => undefined,
-							onSome: (impersonation) => ({ impersonation }),
-						}),
-					}
-					const recordDenied = recordAccessDenial(audit, request, caller)
-					yield* checkEndpointAccessV2(tenant.permissions, options, route.path, recordDenied)
-					return yield* httpEffect.pipe(
-						watchHandlerAccess(options, recordDenied),
-						provideRequestTenant(new CurrentTenant.TenantSchema(tenant)),
-						Effect.provideService(CurrentAuditActor, {
-							type: "user",
-							source: "dashboard",
-							...(request.headers[MOBILE_CLIENT_HEADER] === MOBILE_CLIENT_VALUE
-								? { client: "mobile" as const }
-								: undefined),
-						}),
-						withAuditedRead(audit, request, options, caller),
+					const { admit } = tenantAdmission(
+						audit,
+						request,
+						options,
+						tenant,
+						sessionAuditActor(request),
+					)
+					return yield* admit(httpEffect, new CurrentTenant.TenantSchema(tenant), (onDenied) =>
+						checkEndpointAccessV2(tenant.permissions, options, route.path, onDenied),
 					)
 				}),
 		})

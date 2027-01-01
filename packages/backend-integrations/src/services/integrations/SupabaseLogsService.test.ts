@@ -259,8 +259,8 @@ describe("SupabaseLogsService", () => {
 				world,
 				Effect.gen(function* () {
 					yield* connectWithLogs(world)
-					const summary = yield* (yield* SupabaseLogsService).pollAllOrgs
-					assert.deepStrictEqual(summary, { orgs: 1, rows: 1, failures: 0, skipped: 0 })
+					const summary = yield* (yield* SupabaseLogsService).pollOrg(ORG)
+					assert.deepInclude(summary, { skipped: null, projects: 1, rows: 1, failures: 0 })
 
 					const [call] = logsCalls(world)
 					assert.strictEqual(
@@ -353,7 +353,7 @@ describe("SupabaseLogsService", () => {
 							}
 						}
 
-						const summary = yield* (yield* SupabaseLogsService).pollAllOrgs
+						const summary = yield* (yield* SupabaseLogsService).pollOrg(ORG)
 						// Stopped immediately after chunk 1's failed lease.write: no chunk 2, no page 2.
 						assert.strictEqual(world.ingest.requests, 1)
 						assert.strictEqual(logsCalls(world).length, 1)
@@ -392,7 +392,7 @@ describe("SupabaseLogsService", () => {
 							}
 						}
 
-						const summary = yield* (yield* SupabaseLogsService).pollAllOrgs
+						const summary = yield* (yield* SupabaseLogsService).pollOrg(ORG)
 						// Stopped after page 1's failed lease.write: page 2 is never queried.
 						assert.strictEqual(world.ingest.requests, 1)
 						assert.strictEqual(logsCalls(world).length, 1)

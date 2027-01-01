@@ -34,14 +34,12 @@ import {
 	Layer,
 	Option,
 	Order,
-	Schema,
 	Array as Arr,
 	String as Str,
 } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
-import { pollFleet } from "./poll-fleet"
 import { SupabaseOAuthService } from "@maple/backend-integrations/oauth/SupabaseOAuthService"
 
 import type { SupabaseApiError } from "./supabase/api"
@@ -60,7 +58,6 @@ const RATE_LIMIT_HOLD_MS = Num.multiply(5, 60_000)
 const PROJECT_CONCURRENCY = 4
 const ERROR_CHARS = 500
 
-const decodeOrgId = Schema.decodeUnknownSync(OrgId)
 const toPersistenceError = makePersistenceErrorMapper(IntegrationsPersistenceError, "Supabase database error")
 
 const isRunning = (project: SupabaseProjectRow) =>
@@ -112,14 +109,6 @@ export interface SupabaseInsightsPollOrgSummary {
 	readonly failures: number
 }
 
-export interface SupabaseInsightsPollAllSummary {
-	readonly orgs: number
-	readonly advisorsRead: number
-	readonly queriesRead: number
-	readonly failures: number
-	readonly skipped: number
-}
-
 export interface SupabaseInsightsServiceApi {
 	/** The project's last polled insights; empty until the first poll. */
 	readonly getInsights: (
@@ -129,7 +118,6 @@ export interface SupabaseInsightsServiceApi {
 	readonly pollOrg: (
 		orgId: OrgId,
 	) => Effect.Effect<SupabaseInsightsPollOrgSummary, IntegrationsPersistenceError>
-	readonly pollAllOrgs: Effect.Effect<SupabaseInsightsPollAllSummary, IntegrationsPersistenceError>
 }
 
 export class SupabaseInsightsService extends Context.Service<
@@ -379,10 +367,8 @@ export class SupabaseInsightsService extends Context.Service<
 			)
 		})
 
-		const pollOrgAt = Effect.fn("SupabaseInsightsService.pollOrg")(function* (
-			orgId: OrgId,
-			tickStartedAt: number,
-		) {
+		const pollOrg = Effect.fn("SupabaseInsightsService.pollOrg")(function* (orgId: OrgId) {
+			const tickStartedAt = yield* Clock.currentTimeMillis
 			yield* Effect.annotateCurrentSpan({ orgId })
 			const skip = (reason: string): SupabaseInsightsPollOrgSummary => ({
 				orgId,
@@ -432,41 +418,7 @@ export class SupabaseInsightsService extends Context.Service<
 			)
 		})
 
-		const pollOrg = (orgId: OrgId) =>
-			Clock.currentTimeMillis.pipe(Effect.flatMap((started) => pollOrgAt(orgId, started)))
-
-		const pollAllOrgs = Effect.gen(function* () {
-			const started = yield* Clock.currentTimeMillis
-			const orgs = yield* dbExecute((db) => db.run(PG.from(SupabaseConnections).select("orgId")))
-			const summaries = yield* pollFleet(orgs, (row) => pollOrgAt(decodeOrgId(row.orgId), started), {
-				message: "supabase insights org poll failed",
-				annotations: (row) => ({ orgId: row.orgId }),
-				fallback: (row): SupabaseInsightsPollOrgSummary => ({
-					orgId: decodeOrgId(row.orgId),
-					skipped: "org poll failed",
-					projects: 0,
-					advisorsRead: 0,
-					queriesRead: 0,
-					failures: 1,
-				}),
-			})
-			const summary = {
-				orgs: orgs.length,
-				advisorsRead: Arr.reduce(summaries, 0, (sum, item) => Num.sum(sum, item.advisorsRead)),
-				queriesRead: Arr.reduce(summaries, 0, (sum, item) => Num.sum(sum, item.queriesRead)),
-				failures: Arr.reduce(summaries, 0, (sum, item) => Num.sum(sum, item.failures)),
-				skipped: Arr.filter(summaries, (item) => item.skipped !== null).length,
-			} satisfies SupabaseInsightsPollAllSummary
-			yield* Effect.annotateCurrentSpan({
-				"maple.supabase.orgs": summary.orgs,
-				"maple.supabase.insights.advisors_read": summary.advisorsRead,
-				"maple.supabase.insights.queries_read": summary.queriesRead,
-				"maple.supabase.insights.failures": summary.failures,
-			})
-			return summary
-		}).pipe(Effect.withSpan("SupabaseInsightsService.pollAllOrgs"))
-
-		return { getInsights, pollOrg, pollAllOrgs } satisfies SupabaseInsightsServiceApi
+		return { getInsights, pollOrg } satisfies SupabaseInsightsServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(

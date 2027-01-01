@@ -21,6 +21,8 @@ import { clerkModeApi } from "@maple/auth"
 export interface CurrentMembership {
 	readonly id: string
 	readonly grants: Policy.Grants
+	/** On a custom role: `grants` are the codes stored on the membership, not checked against the role. */
+	readonly isCustom?: boolean
 	readonly namespaces?: ReadonlyArray<string> | undefined
 }
 
@@ -343,6 +345,7 @@ const make = Effect.gen(function* () {
 			Option.map(decodeMembershipRow(row), (membership): CurrentMembership => ({
 				id: row.id,
 				grants: membershipGrants(toVerified(membership)),
+				isCustom: membership.role === Policy.CUSTOM_ROLE_CLERK_KEY,
 				...Option.match(Option.fromUndefinedOr(membership.namespaces), {
 					onNone: () => undefined,
 					onSome: (namespaces) => ({ namespaces }),

@@ -118,7 +118,6 @@ const planetscaleServiceLayer = (fakes: PlanetScaleFakes) =>
 			...fakes.oauth,
 		}),
 		Layer.succeed(PlanetScaleService, {
-			pollAllOrgs: Effect.die(new Error("This PlanetScale service method is not stubbed in this test")),
 			pollOrgById: psDie,
 			listDatabases: psDie,
 			listEvents: psDie,

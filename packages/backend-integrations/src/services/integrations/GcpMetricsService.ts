@@ -1,20 +1,18 @@
 /**
- * Google Cloud metrics and resource poller. Each alerting tick reads the curated Cloud Monitoring
- * metrics (`@maple/domain/gcp-metrics`) of every connector with metrics enabled, at the
- * connector's scope (project, folder or organization), and ships them to the ingest gateway as
+ * Google Cloud metrics and resource poller. Each poll reads the curated Cloud Monitoring metrics
+ * (`@maple/domain/gcp-metrics`) of one connector with metrics enabled, at the connector's scope
+ * (project, folder or organization), and ships them to the ingest gateway as
  * OTLP; of Query Insights' per-statement series it keeps each instance's top statements of the
  * window. Hourly it also syncs the scope's resource inventory into `gcp_resources`, with each
  * Cloud SQL instance's settings.
  *
- * Work per tick is bounded: connectors are taken least recently polled first, a few per
- * organization, until the tick's call or time budget runs out. Each poll holds its connector's
+ * Work per poll is bounded by a call and a time budget. Each poll holds its connector's
  * lease (`withLease`), and a failure is classified through the shared `PollFailure` table. A
  * window is read again only when nothing of it was ingested; the exceptions are an ingest failure
  * and the hard timeout, which repeat what a poll had already flushed.
  */
 import { GCP_METRIC_GROUPS, type GcpMetric, type GcpMetricGroup } from "@maple/domain/gcp-metrics"
 import { IntegrationsPersistenceError, UserId } from "@maple/domain/http"
-import type { OrgId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { leaseStillOurs } from "./lease"
 import { GcpConnectors, GcpResources, type GcpConnectorRow } from "@maple/db/tables"
@@ -35,7 +33,6 @@ import {
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
-import { pollFleet } from "./poll-fleet"
 import { GcpServiceAccountKey } from "@maple/infra/secrets"
 import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
 import { type IngestSendError, isRefusal, makeIngestSender } from "@maple/backend-core/ingest/ingest-sender"
@@ -83,23 +80,20 @@ const INGESTION_LAG_MS = Num.multiply(5, MINUTE_MS)
 /** The oldest data a poll reads: where the first one starts, and one after a long pause. */
 const MAX_WINDOW_MS = Num.multiply(60, MINUTE_MS)
 /**
- * A tick must finish inside its lease: no connector starts after the tick budget, a poll stops
- * reading at its own, and the timeout cuts off one that stalls 3.5 minutes in at the latest.
+ * A poll must finish inside its lease: it stops reading at its budget, and the timeout cuts off
+ * one that stalls.
  */
 const LEASE_MS = Num.multiply(4, MINUTE_MS)
-const TICK_BUDGET_MS = Num.multiply(1.5, MINUTE_MS)
 const POLL_BUDGET_MS = MINUTE_MS
 const CONNECTOR_TIMEOUT = Duration.minutes(2)
 const RESOURCE_SYNC_TIMEOUT = Duration.seconds(30)
 /**
- * Outbound requests per tick. A Workers Paid invocation gets 10,000 subrequests unless
- * `limits.subrequests` says otherwise, and the other five-minute ticks run in the same one.
+ * Outbound requests per poll. A Workers Paid invocation gets 10,000 subrequests unless
+ * `limits.subrequests` says otherwise, and other polls run in the same one.
  */
 const MAX_CALLS_PER_TICK = 3_000
 export const MAX_PAGES_PER_METRIC = 10
 export const MAX_RESOURCE_PAGES = 20
-const MAX_CONNECTORS_PER_ORG_TICK = 10
-const CONNECTOR_CONCURRENCY = 3
 /** Rows buffered per connector before they are shipped. */
 const FLUSH_ROWS = 5_000
 /**
@@ -311,26 +305,6 @@ const ingestFailure = (error: IngestSendError): PollFailure =>
 						: `Metrics are paused: Maple's ingest refused this organization's key. Maple tries again in ${Num.divideUnsafe(INGEST_REFUSED_HOLD_MS, MINUTE_MS)} minutes. (${error.message})`,
 			}
 
-export interface GcpMetricsPollSummary {
-	readonly polled: number
-	/** Due connectors left for a later tick: over a cap or budget, or claimed by an overlapping tick. */
-	readonly deferred: number
-	readonly rowsIngested: number
-	readonly failures: number
-	/** Metric queries cut short or left unread at a budget. */
-	readonly incompleteMetrics: number
-	readonly calls: number
-}
-
-const IDLE: GcpMetricsPollSummary = {
-	polled: 0,
-	deferred: 0,
-	rowsIngested: 0,
-	failures: 0,
-	incompleteMetrics: 0,
-	calls: 0,
-}
-
 interface Tick {
 	readonly now: number
 	readonly httpClient: HttpClient.HttpClient
@@ -339,19 +313,11 @@ interface Tick {
 	readonly budget: { calls: number }
 }
 
-interface ConnectorOutcome {
-	readonly rowsIngested: number
-	readonly failed: boolean
-	readonly incompleteMetrics: number
-}
-
-const NOTHING: ConnectorOutcome = { rowsIngested: 0, failed: false, incompleteMetrics: 0 }
-const FAILED: ConnectorOutcome = { ...NOTHING, failed: true }
-
 export interface GcpMetricsServiceApi {
-	/** No-op unless `MAPLE_GCP_SERVICE_ACCOUNT_KEY` is set. */
-	readonly pollAll: Effect.Effect<GcpMetricsPollSummary, IntegrationsPersistenceError | GcpApiError>
-	/** Single-connector poll for the Effect Cluster `IntegrationPollerEntity`. */
+	/**
+	 * Single-connector poll for the Effect Cluster `IntegrationPollerEntity`. No-op unless
+	 * `MAPLE_GCP_SERVICE_ACCOUNT_KEY` is set.
+	 */
 	readonly pollConnectorById: (
 		connectorId: GcpConnectorRow["id"],
 	) => Effect.Effect<{ readonly nextAtMs: number | null }, IntegrationsPersistenceError | GcpApiError>
@@ -395,7 +361,7 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 				if (failure._tag !== "IngestRefused") {
 					yield* lease.holdFor(failure)
 					yield* reportTick(connector.sourceId, outcome, lease.now)
-					return FAILED
+					return
 				}
 				const holdUntil = Num.sum(lease.now, INGEST_REFUSED_HOLD_MS)
 				yield* lease.hold(holdUntil)
@@ -430,7 +396,6 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 					(row) => reportTick(row.sourceId, outcome, lease.now),
 					{ discard: true },
 				)
-				return FAILED
 			})
 
 			const emitMetrics = Effect.fnUntraced(function* (
@@ -599,12 +564,11 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 						"maple.gcp.scope": scope,
 					})
 					const window = nextWindow(connector.metricsWatermarkAt, tick.now)
-					if (window === null) return NOTHING
+					if (window === null) return
 					// A paused source reads nothing; its watermark follows the clock so a resume starts at now.
 					const followClock = Effect.gen(function* () {
 						yield* Effect.annotateCurrentSpan("maple.gcp.skip_reason", "source paused")
 						yield* lease.write({ metricsWatermarkAt: window.endMs })
-						return NOTHING
 					})
 					const read = Effect.gen(function* () {
 						const reader = yield* impersonateReader(tick.httpClient, tick.mapleToken, connector)
@@ -772,7 +736,7 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 						const { complete, partial, skipped, firstFailure } = tallyReads(reads.flat())
 						// Nothing answered and nothing shipped: the window is left for the next poll.
 						if ((yield* Ref.get(rowsIngested)) === 0 && Num.sum(complete, partial) === 0) {
-							return firstFailure === undefined ? NOTHING : yield* firstFailure.error
+							return firstFailure === undefined ? undefined : yield* firstFailure.error
 						}
 						const remaining = yield* Ref.getAndSet(buffer, emptyRows)
 						yield* ship(remaining)
@@ -820,11 +784,6 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 							"maple.gcp.metric_queries_failed": failed,
 							"maple.gcp.metric_queries_incomplete": incomplete,
 						})
-						return {
-							rowsIngested: rowsIngestedTotal,
-							failed: false,
-							incompleteMetrics: incomplete,
-						} satisfies ConnectorOutcome
 					})
 					return yield* read.pipe(
 						skipIfPaused(dbExecute, connector.sourceId, tick.now, followClock),
@@ -915,82 +874,6 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 						: { metricsLeaseUntil: null, metricsHoldUntil: holdUntil },
 			})
 
-			const pollAll = Effect.gen(function* () {
-				const encodedKey = serviceAccountKey
-				if (Option.isNone(encodedKey)) return IDLE
-				const now = yield* Clock.currentTimeMillis
-				const due = yield* dbExecute((db) =>
-					db.run(
-						PG.from(GcpConnectors)
-							.select("id", "orgId")
-							.where(($) => isDue($, now))
-							// Never polled first, then least recently polled.
-							.orderBy(($) => [
-								[PG.asBoolean($.metricsPolledAt.isNull()), "desc"],
-								[$.metricsPolledAt, "asc"],
-								[$.id, "asc"],
-							]),
-					),
-				)
-				const takenPerOrg = new Map<OrgId, number>()
-				const candidates = Arr.filter(due, (row) => {
-					const taken = takenPerOrg.get(row.orgId) ?? 0
-					takenPerOrg.set(row.orgId, Num.increment(taken))
-					return taken < MAX_CONNECTORS_PER_ORG_TICK
-				})
-				if (candidates.length === 0) return IDLE
-
-				const budget = { calls: 0 }
-				const httpClient = baseHttpClient.pipe(
-					HttpClient.tapRequest(() =>
-						Effect.sync(() => {
-							budget.calls = Num.increment(budget.calls)
-						}),
-					),
-				)
-				const signer = yield* importServiceAccountKey(encodedKey.value)
-				const tick: Tick = {
-					now,
-					httpClient,
-					mapleToken: yield* fetchMapleAccessToken(httpClient, signer, now),
-					budget,
-				}
-
-				// One connector's database or ingest-key failure must not fail the tick.
-				const outcomes = yield* pollFleet(
-					candidates,
-					(candidate) =>
-						Effect.gen(function* () {
-							if (budget.calls >= MAX_CALLS_PER_TICK) return null
-							const currentTimeMs = yield* Clock.currentTimeMillis
-							if (Num.subtract(currentTimeMs, now) >= TICK_BUDGET_MS) {
-								return null
-							}
-							const polled = yield* withLease(connectorLease(candidate.id), now, (lease) =>
-								pollConnector(lease.row, tick, lease),
-							)
-							return Option.getOrNull(polled)
-						}),
-					{
-						message: "gcp connector poll failed",
-						annotations: (candidate) => ({ orgId: candidate.orgId, connectorId: candidate.id }),
-						fallback: () => FAILED,
-					},
-					CONNECTOR_CONCURRENCY,
-				)
-				const polled = Arr.filter(outcomes, (outcome) => outcome !== null)
-				return {
-					polled: polled.length,
-					deferred: Num.subtract(due.length, polled.length),
-					rowsIngested: Arr.reduce(polled, 0, (sum, outcome) => Num.sum(sum, outcome.rowsIngested)),
-					failures: Arr.filter(polled, (outcome) => outcome.failed).length,
-					incompleteMetrics: Arr.reduce(polled, 0, (sum, outcome) =>
-						Num.sum(sum, outcome.incompleteMetrics),
-					),
-					calls: budget.calls,
-				} satisfies GcpMetricsPollSummary
-			}).pipe(Effect.withSpan("GcpMetricsService.pollAll"))
-
 			const pollConnectorById = Effect.fn("GcpMetricsService.pollConnectorById")(function* (
 				connectorId: GcpConnectorRow["id"],
 			) {
@@ -1045,7 +928,7 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 				}
 			})
 
-			return { pollAll, pollConnectorById } satisfies GcpMetricsServiceApi
+			return { pollConnectorById } satisfies GcpMetricsServiceApi
 		}),
 	},
 ) {

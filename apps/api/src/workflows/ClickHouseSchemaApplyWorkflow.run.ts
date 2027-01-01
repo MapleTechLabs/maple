@@ -14,6 +14,7 @@
  */
 import {
 	ClickHouseSettingsStore,
+	type ClickHouseDestination,
 	type RunFence,
 	type RunPatch,
 } from "@maple/backend-core/org/ClickHouseSettingsStore"
@@ -46,6 +47,7 @@ import {
 	type ApplyStep,
 	type DesiredTable,
 } from "@maple/domain/clickhouse"
+import type { OrgClickHouseSettingsRow } from "@maple/db/tables"
 import { OrgId } from "@maple/domain/http"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import {
@@ -58,6 +60,7 @@ import {
 	Option,
 	Predicate,
 	Redacted,
+	Ref,
 	Schema,
 	Array as Arr,
 	String as Str,
@@ -348,18 +351,12 @@ export class SchemaApplyConfigError extends Schema.TaggedError<SchemaApplyConfig
 	{ message: Schema.String },
 ) {}
 
-const loadConfig = (
-	fence: RunFence,
+/** Opens the stored secrets. Never inside a durable step: Cloudflare persists what a step returns. */
+const openConfig = (
+	row: OrgClickHouseSettingsRow,
 	keyring: SecretKeyring,
-): Effect.Effect<ChConfig, SchemaApplyConfigError | DatabaseError> =>
+): Effect.Effect<ChConfig, SchemaApplyConfigError> =>
 	Effect.gen(function* () {
-		const { orgId } = fence
-		const [row] = yield* fence.settings
-		if (row === undefined) {
-			return yield* new SchemaApplyConfigError({
-				message: `No ClickHouse settings configured for org ${orgId}`,
-			})
-		}
 		const password =
 			row.chPasswordCiphertext && row.chPasswordIv && row.chPasswordTag
 				? yield* openSecret(
@@ -649,6 +646,7 @@ export const runClickHouseSchemaApply = (
 		}
 		const store = yield* ClickHouseSettingsStore.make
 		const fence = store.forRun(orgId, payload.runId)
+		const destination = yield* Ref.make(Option.none<ClickHouseDestination>())
 
 		// Inside the protected region below: a config-load failure (settings row
 		// deleted, missing encryption key, decrypt failure, invalid URL) must still
@@ -672,7 +670,10 @@ export const runClickHouseSchemaApply = (
 								Effect.as("unconfirmed" as const),
 							),
 						),
-						Effect.flatMap((transition) => fence.recordError(finishedAt, message, transition)),
+						Effect.zipWith(Ref.get(destination), (transition, ranAgainst) =>
+							fence.recordError(finishedAt, message, transition, ranAgainst),
+						),
+						Effect.flatten,
 						Effect.andThen(bustRuntimeConfigCache(orgId)),
 						Effect.catchTag(
 							"@maple/api/workflows/SchemaApplyRunSupersededError",
@@ -685,7 +686,7 @@ export const runClickHouseSchemaApply = (
 					)
 			})
 
-		return yield* applySchema(fence).pipe(
+		return yield* applySchema(fence, destination).pipe(
 			// A reclaimed run ends quietly: the newer run owns the row and the org's sync status.
 			Effect.catchTag("@maple/api/workflows/SchemaApplyRunSupersededError", () =>
 				Effect.succeed<SchemaApplyWorkflowResult>({ status: "superseded", appliedVersions: [] }),
@@ -697,7 +698,7 @@ export const runClickHouseSchemaApply = (
 		)
 	})
 
-const applySchema = (fence: RunFence) =>
+const applySchema = (fence: RunFence, destination: Ref.Ref<Option.Option<ClickHouseDestination>>) =>
 	Effect.gen(function* () {
 		const { orgId } = fence
 		const encryptionKeyText = yield* Config.Redacted(PRIMARY_KEY_ENV).pipe(
@@ -727,10 +728,16 @@ const applySchema = (fence: RunFence) =>
 		const appliedVersions: number[] = []
 		const skippedFeatures: SkippedFeature[] = []
 
-		const cfg = yield* durableStep(
-			"load-config",
+		// The row as stored, its secrets still sealed.
+		const settings = yield* durableStep(
+			"load-settings",
 			Effect.gen(function* () {
-				const c = yield* loadConfig(fence, keyring)
+				const [row] = yield* fence.settings
+				if (row === undefined) {
+					return yield* new SchemaApplyConfigError({
+						message: `No ClickHouse settings configured for org ${orgId}`,
+					})
+				}
 				const startedAt = yield* Clock.currentTimeMillis
 				yield* fence.update({
 					status: "running",
@@ -738,10 +745,12 @@ const applySchema = (fence: RunFence) =>
 					errorMessage: null,
 					startedAt,
 				})
-				return c
+				return row
 			}),
 			STEP,
 		)
+		yield* Ref.set(destination, Option.some(settings))
+		const cfg = yield* openConfig(settings, keyring)
 
 		yield* durableStep("ensure-bookkeeping", ensureMigrationsTable(cfg), STEP)
 		const applied = yield* durableStep("read-applied", readAppliedVersions(cfg), STEP)
@@ -822,7 +831,7 @@ const applySchema = (fence: RunFence) =>
 				// Only the run that still owns the row speaks for the org's settings.
 				yield* fence.update({ phase: "stamping schema version" })
 				const stampedAt = yield* Clock.currentTimeMillis
-				yield* fence.recordSuccess(stampedAt, clickHouseSchemaVersion)
+				yield* fence.recordSuccess(stampedAt, clickHouseSchemaVersion, settings)
 				yield* bustRuntimeConfigCache(orgId)
 			}),
 			STEP,

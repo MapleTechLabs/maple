@@ -46,7 +46,6 @@ import {
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
-import { pollFleet } from "./poll-fleet"
 import { SupabaseOAuthService } from "@maple/backend-integrations/oauth/SupabaseOAuthService"
 import { type IngestSendError, isRefusal, makeIngestSender } from "@maple/backend-core/ingest/ingest-sender"
 import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
@@ -77,7 +76,6 @@ const PROJECT_CONCURRENCY = 4
 
 const REVOKED_REASON = "Supabase no longer accepts this authorization. Reconnect Supabase."
 const SYSTEM_USER_ID = Schema.decodeSync(UserId)("system-supabase-logs")
-const decodeOrgId = Schema.decodeUnknownSync(OrgId)
 
 const toPersistenceError = makePersistenceErrorMapper(IntegrationsPersistenceError, "Supabase database error")
 
@@ -119,13 +117,6 @@ export interface SupabaseLogsPollOrgSummary {
 	readonly failures: number
 }
 
-export interface SupabaseLogsPollAllSummary {
-	readonly orgs: number
-	readonly rows: number
-	readonly failures: number
-	readonly skipped: number
-}
-
 export interface SupabaseLogsServiceApi {
 	/** Turning logs on starts reading five minutes back; off clears the error state. */
 	readonly setLogsEnabled: (
@@ -139,7 +130,6 @@ export interface SupabaseLogsServiceApi {
 	readonly pollOrg: (
 		orgId: OrgId,
 	) => Effect.Effect<SupabaseLogsPollOrgSummary, IntegrationsPersistenceError>
-	readonly pollAllOrgs: Effect.Effect<SupabaseLogsPollAllSummary, IntegrationsPersistenceError>
 }
 
 export class SupabaseLogsService extends Context.Service<SupabaseLogsService, SupabaseLogsServiceApi>()(
@@ -471,10 +461,8 @@ export class SupabaseLogsService extends Context.Service<SupabaseLogsService, Su
 				return result
 			})
 
-			const pollOrgAt = Effect.fn("SupabaseLogsService.pollOrg")(function* (
-				orgId: OrgId,
-				tickStartedAt: number,
-			) {
+			const pollOrg = Effect.fn("SupabaseLogsService.pollOrg")(function* (orgId: OrgId) {
+				const tickStartedAt = yield* Clock.currentTimeMillis
 				yield* Effect.annotateCurrentSpan({ orgId })
 				const skip = (reason: string): SupabaseLogsPollOrgSummary => ({
 					orgId,
@@ -563,50 +551,7 @@ export class SupabaseLogsService extends Context.Service<SupabaseLogsService, Su
 				return yield* poll.pipe(skipIfPaused(dbExecute, connection.sourceId, now, followClock))
 			})
 
-			const pollOrg = (orgId: OrgId) =>
-				Clock.currentTimeMillis.pipe(Effect.flatMap((started) => pollOrgAt(orgId, started)))
-
-			const pollAllOrgs = Effect.gen(function* () {
-				const started = yield* Clock.currentTimeMillis
-				const orgs = yield* dbExecute((db) =>
-					db.run(
-						PG.from(SupabaseProjects)
-							.select("orgId")
-							.distinct()
-							.where(($) => [$.logsEnabled.eq(true), $.removedAt.isNull()]),
-					),
-				)
-				const summaries = yield* pollFleet(
-					orgs,
-					(row) => pollOrgAt(decodeOrgId(row.orgId), started),
-					{
-						message: "supabase logs org poll failed",
-						annotations: (row) => ({ orgId: row.orgId }),
-						fallback: (row): SupabaseLogsPollOrgSummary => ({
-							orgId: decodeOrgId(row.orgId),
-							skipped: "org poll failed",
-							projects: 0,
-							calls: 0,
-							rows: 0,
-							failures: 1,
-						}),
-					},
-				)
-				const summary = {
-					orgs: orgs.length,
-					rows: Arr.reduce(summaries, 0, (sum, item) => Num.sum(sum, item.rows)),
-					failures: Arr.reduce(summaries, 0, (sum, item) => Num.sum(sum, item.failures)),
-					skipped: Arr.filter(summaries, (item) => item.skipped !== null).length,
-				} satisfies SupabaseLogsPollAllSummary
-				yield* Effect.annotateCurrentSpan({
-					"maple.supabase.orgs": summary.orgs,
-					"maple.supabase.logs.rows": summary.rows,
-					"maple.supabase.logs.failures": summary.failures,
-				})
-				return summary
-			}).pipe(Effect.withSpan("SupabaseLogsService.pollAllOrgs"))
-
-			return { setLogsEnabled, pollOrg, pollAllOrgs } satisfies SupabaseLogsServiceApi
+			return { setLogsEnabled, pollOrg } satisfies SupabaseLogsServiceApi
 		}),
 	},
 ) {

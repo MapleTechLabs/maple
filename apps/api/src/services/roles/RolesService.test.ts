@@ -122,6 +122,8 @@ const fakeClerk = (roles: ReadonlyArray<Policy.StoredCustomRole>, members: Reado
 				Effect.sync(() => Arr.map(Arr.fromIterable(state.members.values()), toMembership)),
 				() => Effect.yieldNow,
 			),
+		membership: (_orgId, userId) =>
+			Effect.sync(() => Option.map(Option.fromUndefinedOr(state.members.get(userId)), toMembership)),
 		setMembershipRole: (_orgId, userId, role) =>
 			Effect.sync(() => {
 				state.writes.push(`role:${userId}`)
@@ -1088,12 +1090,9 @@ describe("RolesService, roles limited to namespaces", () => {
 					[scopedHolder("user_cat", ["checkout", "payments"])],
 				)
 				yield* Effect.gen(function* () {
-					const held = clerk.customOf("user_cat")
-					assert.isDefined(held)
-					if (held === undefined) return
-					const settled = yield* (yield* RolesService).settleMembership(ORG, user("user_cat"), held)
+					const settled = yield* (yield* RolesService).settleMembership(ORG, user("user_cat"))
 					assert.deepStrictEqual(settled, {
-						permissions: [Policy.SCOPED_READ, "support:join"],
+						grants: [Policy.SCOPED_READ, "support:join"],
 						namespaces: ["checkout"],
 					})
 					assert.deepStrictEqual(clerk.customOf("user_cat")?.namespaces, ["checkout"])
@@ -1521,10 +1520,8 @@ describe("RolesService concurrent and partial writes", () => {
 })
 
 describe("RolesService.settleMembership", () => {
-	const metadataOf = (
-		permissions: ReadonlyArray<Policy.Permission>,
-		id = ON_CALL,
-	): Policy.MembershipRoleMetadata => ({ id, permissions: Policy.encodePermissions(permissions) })
+	const holding = (permissions: ReadonlyArray<Policy.Permission>) =>
+		Policy.grantsOf([Policy.CUSTOM_ROLE_CLERK_KEY], permissions)
 	const narrowed: ReadonlyArray<Policy.Permission> = ["telemetry:read", "incidents:respond"]
 
 	it.effect("holds nothing, and clears the membership, when the role it names was deleted", () =>
@@ -1532,12 +1529,8 @@ describe("RolesService.settleMembership", () => {
 			{
 				const { layer, clerk } = setup([], [onCallHolder("user_cat")])
 				yield* Effect.gen(function* () {
-					const held = yield* (yield* RolesService).settleMembership(
-						ORG,
-						user("user_cat"),
-						metadataOf(onCallPermissions),
-					)
-					assert.deepStrictEqual(held, { permissions: [] })
+					const held = yield* (yield* RolesService).settleMembership(ORG, user("user_cat"))
+					assert.deepStrictEqual(held, { grants: holding([]) })
 					assert.strictEqual(clerk.customOf("user_cat"), undefined)
 				}).pipe(Effect.provide(layer))
 			}
@@ -1548,12 +1541,8 @@ describe("RolesService.settleMembership", () => {
 					[onCallHolder("user_cat")],
 				)
 				yield* Effect.gen(function* () {
-					const held = yield* (yield* RolesService).settleMembership(
-						ORG,
-						user("user_cat"),
-						metadataOf(onCallPermissions),
-					)
-					assert.deepStrictEqual(held, { permissions: narrowed })
+					const held = yield* (yield* RolesService).settleMembership(ORG, user("user_cat"))
+					assert.deepStrictEqual(held, { grants: holding(narrowed) })
 					assert.deepStrictEqual(
 						clerk.customOf("user_cat")?.permissions,
 						Policy.encodePermissions(narrowed),
@@ -1567,15 +1556,46 @@ describe("RolesService.settleMembership", () => {
 					[onCallHolder("user_cat")],
 				)
 				yield* Effect.gen(function* () {
-					const held = yield* (yield* RolesService).settleMembership(
-						ORG,
-						user("user_cat"),
-						metadataOf(onCallPermissions),
-					)
-					assert.deepStrictEqual(held, { permissions: onCallPermissions })
+					const held = yield* (yield* RolesService).settleMembership(ORG, user("user_cat"))
+					assert.deepStrictEqual(held, { grants: holding(onCallPermissions) })
 					assert.deepStrictEqual(clerk.state.writes, [])
 				}).pipe(Effect.provide(layer))
 			}
+		}),
+	)
+
+	// Clerk's events are not ordered: one naming the old role can arrive after the reassignment.
+	it.effect("answers for the role the member moved to, and keeps it, when the old one was deleted", () =>
+		Effect.gen(function* () {
+			const { layer, clerk } = setup(
+				[stored(ON_CALL, "On-call", onCallPermissions), stored(VIEWER, "Auditor", narrowed)],
+				[
+					{ userId: "user_admin", role: "org:admin" },
+					onCallHolder("user_cat"),
+					onCallHolder("user_dan"),
+				],
+			)
+			yield* Effect.gen(function* () {
+				const roles = yield* RolesService
+				yield* roles.delete(adminTenant, ON_CALL, { _tag: "Custom", id: VIEWER })
+				const held = yield* roles.settleMembership(ORG, user("user_cat"))
+				assert.deepStrictEqual(held, { grants: holding(narrowed) })
+				assert.strictEqual(clerk.customOf("user_cat")?.id, VIEWER)
+
+				// Moved on to a built-in role, or gone from the organization.
+				yield* roles.setMemberRole(adminTenant, user("user_dan"), {
+					_tag: "BuiltIn",
+					clerkKey: "org:member",
+				})
+				const writes = clerk.state.writes.length
+				assert.deepStrictEqual(yield* roles.settleMembership(ORG, user("user_dan")), {
+					grants: Policy.grantsOf(["org:member"]),
+				})
+				assert.deepStrictEqual(yield* roles.settleMembership(ORG, user("user_gone")), {
+					grants: holding([]),
+				})
+				assert.strictEqual(clerk.state.writes.length, writes)
+			}).pipe(Effect.provide(layer))
 		}),
 	)
 })

@@ -1,4 +1,4 @@
-import { Effect, Match } from "effect"
+import { Array as Arr, Effect, Match } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import type {
 	AuthorizationUnavailableError,
@@ -7,7 +7,7 @@ import type {
 } from "@maple/domain/http/tenant"
 import { TenantResolver } from "../auth/TenantResolver"
 import { ElectricClient } from "../electric/ElectricClient"
-import { subscriptionPermission } from "@maple/domain/electric-shapes"
+import { subscriptionPermissions } from "@maple/domain/electric-shapes"
 import * as Policy from "@maple/domain/policy"
 import { AuthorizationUnavailable, errorResponse, Forbidden, type SyncError, Unauthorized } from "../errors"
 import { decodeSyncRequest } from "../shapes/request"
@@ -93,9 +93,12 @@ export const ElectricSyncRouter = HttpRouter.use((router) =>
 			)
 			yield* Effect.annotateCurrentSpan("orgId", tenant.orgId)
 
-			const needed = subscriptionPermission(request.shape)
-			if (needed !== null && !Policy.can(tenant.permissions, needed)) {
-				return yield* new Forbidden({ message: Policy.denialFor(needed).message })
+			const needed = subscriptionPermissions(request.shape)
+			if (
+				Arr.isReadonlyArrayNonEmpty(needed) &&
+				!Arr.some(needed, (permission) => Policy.can(tenant.permissions, permission))
+			) {
+				return yield* new Forbidden({ message: Policy.denialFor(needed[0]).message })
 			}
 
 			const upstream = yield* electric.fetchShape(request, tenant.orgId)

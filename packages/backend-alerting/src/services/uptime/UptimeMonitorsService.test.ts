@@ -566,6 +566,32 @@ describe("UptimeMonitorsService", () => {
 		}),
 	)
 
+	it.effect("refuses a monitor while its organization is being deleted", () => {
+		const testDb = freshDb()
+		const reserve = (org: string) =>
+			Effect.promise(() =>
+				executeSql(
+					testDb,
+					"INSERT INTO org_deletion_reservations (org_id, created_at) VALUES ($1, to_timestamp(0))",
+					[org],
+				),
+			)
+		return Effect.gen(function* () {
+			const service = yield* UptimeMonitorsService
+			yield* reserve(OTHER_ORG)
+			yield* createHttp("another org's deletion")
+			yield* reserve(ORG)
+			const refused = yield* Effect.flip(createHttp("too late"))
+			assert.strictEqual(refused._tag, "@maple/http/errors/UptimeMonitorValidationError")
+			assert.strictEqual((yield* service.list(ORG)).length, 1)
+
+			// A deletion that never finished stops blocking.
+			yield* TestClock.adjust("16 minutes")
+			yield* createHttp("after an abandoned deletion")
+			assert.strictEqual((yield* service.list(ORG)).length, 2)
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
 	it.effect("counts a billing org's members against its one allowance", () =>
 		Effect.gen(function* () {
 			{

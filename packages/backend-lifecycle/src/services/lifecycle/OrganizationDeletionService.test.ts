@@ -23,6 +23,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIssueVerifications, OrgErasures, PlanetscaleDatabases } from "@maple/db/tables"
 import {
 	BillingForbiddenError,
+	BillingNotConfiguredError,
 	EnterpriseSsoUnavailableError,
 	IntegrationsPersistenceError,
 	OrganizationForbiddenError,
@@ -75,11 +76,40 @@ const offboardingOver = (options: FakeOffboardingOptions) =>
 
 const nothingConnected = offboardingOver({ teardown: () => Effect.void })
 
+/** An Autumn holding each customer's subscriptions; `down` refuses every cancel. */
+const fakeAutumn = (subscriptions: Record<string, ReadonlyArray<Record<string, unknown>>> = {}) => {
+	const state = {
+		subscriptions: { ...subscriptions },
+		down: false,
+		cancelled: [] as Array<{ customerId: string; planId: string; action: string }>,
+	}
+	const layer = Layer.mock(AutumnClient)({
+		getOrCreateCustomer: (id) =>
+			Effect.sync(() => ({
+				statusCode: 200,
+				response: { id, subscriptions: state.subscriptions[id] ?? [] },
+			})),
+		cancelPlans: (customerId, cancels) =>
+			Effect.sync(() => {
+				if (state.down) return { statusCode: 503, response: { message: "down" } }
+				state.cancelled.push(...Arr.map(cancels, (cancel) => ({ customerId, ...cancel })))
+				state.subscriptions[customerId] = Arr.map(state.subscriptions[customerId] ?? [], (sub) =>
+					Arr.some(cancels, (cancel) => cancel.planId === sub.planId)
+						? { ...sub, canceledAt: 1 }
+						: sub,
+				)
+				return { statusCode: 200, response: {} }
+			}),
+	})
+	return { state, layer }
+}
+
 // The region service is irrelevant to delete; `servesAll` spares it the edge cache.
 const makeLayer = (
 	testDb: TestDb,
 	removeSso: RemoveSso = () => Effect.void,
 	offboarding: Layer.Layer<IntegrationOffboardingService> = nothingConnected,
+	autumn: Layer.Layer<AutumnClient> = fakeAutumn().layer,
 ) =>
 	Layer.effect(OrganizationDeletionService, OrganizationDeletionService.make).pipe(
 		Layer.provide(
@@ -87,6 +117,7 @@ const makeLayer = (
 				OrganizationRegionService.servesAll,
 				Layer.mock(EnterpriseSsoService)({ removeForDeletedOrganization: removeSso }),
 				offboarding,
+				autumn,
 				FetchHttpClient.layer,
 			),
 		),
@@ -282,6 +313,203 @@ describe("OrganizationDeletionService.delete", () => {
 			}
 		}),
 	)
+
+	it.effect("cancels the org's own plans before the purge, and stops when Autumn refuses", () => {
+		const testDb = createTestDb(trackedDbs)
+		const teardowns = { count: 0 }
+		const autumn = fakeAutumn({
+			[ORG_A]: [
+				{ planId: "startup", status: "active" },
+				{ planId: "addon", status: "trialing" },
+				{ planId: "downgrade", status: "scheduled" },
+				{ planId: "free", status: "active", autoEnable: true },
+				{ planId: "leaving", status: "active", canceledAt: 5 },
+				{ planId: "old", status: "expired" },
+			],
+		})
+		const offboarding = offboardingOver({
+			teardown: () => Effect.sync(() => void (teardowns.count += 1)),
+		})
+		const rename = (from: string, to: string) =>
+			Effect.promise(() => executeSql(testDb, `alter table "${from}" rename to "${to}"`))
+		const failureOf = <A, E>(exit: Exit.Exit<A, E>) => Option.getOrUndefined(Exit.findErrorOption(exit))
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TEST_NOW_MS)
+			yield* seedBothOrgs(testDb)
+			const organizations = yield* OrganizationDeletionService
+			const remove = organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
+
+			autumn.state.down = true
+			assert.instanceOf(failureOf(yield* Effect.exit(remove)), OrganizationProviderError)
+			assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), {
+				...everyTableAt(1),
+				org_deletion_reservations: 0,
+			})
+			assert.strictEqual(teardowns.count, 0)
+
+			// The plans are cancelled once, though the deletion fails after it and is tried again.
+			autumn.state.down = false
+			yield* rename("org_erasures", "org_erasures_away")
+			assert.instanceOf(failureOf(yield* Effect.exit(remove)), OrganizationPersistenceError)
+			yield* rename("org_erasures_away", "org_erasures")
+			yield* remove
+			assert.deepStrictEqual(autumn.state.cancelled, [
+				{ customerId: ORG_A, planId: "startup", action: "cancel_end_of_cycle" },
+				{ customerId: ORG_A, planId: "addon", action: "cancel_end_of_cycle" },
+				{ customerId: ORG_A, planId: "downgrade", action: "cancel_immediately" },
+			])
+			assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(0))
+		}).pipe(Effect.provide(makeLayer(testDb, undefined, offboarding, autumn.layer)))
+	})
+
+	it.effect("leaves the billing org's plan alone, and deletes an org where billing is not set up", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = createTestDb(trackedDbs)
+				const autumn = fakeAutumn({ [ORG_B]: [{ planId: "startup", status: "active" }] })
+				yield* Effect.gen(function* () {
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							"INSERT INTO org_billing_links (org_id, billing_org_id, linked_by, created_at) VALUES ($1, $2, 'user_a', now())",
+							[ORG_A, ORG_B],
+						),
+					)
+					const organizations = yield* OrganizationDeletionService
+					yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
+					assert.deepStrictEqual(autumn.state.cancelled, [])
+				}).pipe(Effect.provide(makeLayer(testDb, undefined, undefined, autumn.layer)))
+			}
+			{
+				const testDb = createTestDb(trackedDbs)
+				const unconfigured = Layer.mock(AutumnClient)({
+					getOrCreateCustomer: () =>
+						Effect.fail(new BillingNotConfiguredError({ message: "Billing is not configured" })),
+				})
+				yield* Effect.gen(function* () {
+					const organizations = yield* OrganizationDeletionService
+					const deleted = yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
+					assert.isTrue(deleted.deleted)
+				}).pipe(Effect.provide(makeLayer(testDb, undefined, undefined, unconfigured)))
+			}
+			{
+				// a key Autumn rejects is not "no billing": the plan may still be running
+				const testDb = createTestDb(trackedDbs)
+				const rejected = Layer.mock(AutumnClient)({
+					getOrCreateCustomer: () => Effect.succeed({ statusCode: 401, response: {} }),
+				})
+				yield* Effect.gen(function* () {
+					const organizations = yield* OrganizationDeletionService
+					const error = yield* Effect.flip(
+						organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")])),
+					)
+					assert.instanceOf(error, OrganizationProviderError)
+				}).pipe(Effect.provide(makeLayer(testDb, undefined, undefined, rejected)))
+			}
+		}),
+	)
+
+	it.effect("gives the monitor count back to the org that paid, however often the credit fails", () => {
+		const testDb = createTestDb(trackedDbs)
+		const credits: Array<{ customer: string; value: number }> = []
+		// What Autumn counted: a key it has seen is refused, even when the first answer was lost.
+		const counted = new Set<string>()
+		const disconnected: Array<OffboardedProvider> = []
+		const offboarding = offboardingOver({
+			teardown: (provider) => Effect.sync(() => void disconnected.push(provider)),
+		})
+		const autumn = { status: 503, counts: false }
+		const sql = (statement: string, params: Array<string> = []) =>
+			Effect.promise(() => executeSql(testDb, statement, params))
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TEST_NOW_MS)
+			yield* seedOrgRow(testDb, "uptime_monitors", "org_id", ORG_A)
+			yield* sql(
+				"INSERT INTO org_billing_links (org_id, billing_org_id, linked_by, created_at) VALUES ($1, $2, 'user_a', now())",
+				[ORG_A, ORG_B],
+			)
+			const organizations = yield* OrganizationDeletionService
+			const remove = organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
+
+			assert.instanceOf(yield* Effect.flip(remove), OrganizationProviderError)
+			assert.strictEqual(yield* countOrgRows(testDb, "org_billing_links", "org_id", ORG_A), 1)
+			assert.strictEqual(yield* countOrgRows(testDb, "uptime_monitors", "org_id", ORG_A), 1)
+			// The org is still there, so what it is connected to is too.
+			assert.deepStrictEqual(disconnected, [])
+
+			// Autumn counts the credit and its answer is lost; the org makes another monitor before retrying.
+			autumn.status = 500
+			autumn.counts = true
+			assert.instanceOf(yield* Effect.flip(remove), OrganizationProviderError)
+			assert.strictEqual(counted.size, 1)
+			yield* seedOrgRow(testDb, "uptime_monitors", "org_id", ORG_A)
+
+			// The purge fails after the credit went through: the retry has no payer left to read.
+			autumn.status = 200
+			const scoped = ORG_DELETE_REGISTRY.approvedOrgScoped
+			const last = at(scoped, scoped.length - 1).ddl.table.name
+			yield* sql(`alter table "${last}" rename to "${last}_away"`)
+			assert.instanceOf(yield* Effect.flip(remove), OrganizationPersistenceError)
+			yield* sql(`alter table "${last}_away" rename to "${last}"`)
+			yield* remove
+			assert.sameMembers(Arr.dedupe(disconnected), [...OFFBOARDED_PROVIDERS])
+			// Two monitors, two credits, however many times the deletion was tried.
+			assert.strictEqual(counted.size, 2)
+			assert.lengthOf(credits, 4)
+			assert.isTrue(Arr.every(credits, ({ customer, value }) => customer === ORG_B && value === -1))
+			assert.strictEqual(yield* countOrgRows(testDb, "org_billing_links", "org_id", ORG_A), 0)
+		}).pipe(
+			Effect.provide(makeLayer(testDb, undefined, offboarding)),
+			Effect.provideService(FetchHttpClient.Fetch, async (_input, init) => {
+				const body = JSON.parse(await new Response(init?.body).text())
+				credits.push({ customer: body.customer_id, value: body.value })
+				if (autumn.counts) counted.add(body.idempotency_key)
+				return new Response("{}", { status: autumn.status })
+			}),
+			Effect.provide(
+				ConfigProvider.layer(ConfigProvider.fromUnknown({ AUTUMN_SECRET_KEY: "am_sk_test" })),
+			),
+		)
+	})
+
+	it.effect("bills a member's unbilled storage to the org that pays before purging it", () => {
+		const testDb = createTestDb(trackedDbs)
+		const charged: Array<string> = []
+		const autumn = { status: 503 }
+		const sql = (statement: string, params: Array<string> = []) =>
+			Effect.promise(() => executeSql(testDb, statement, params))
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(Date.UTC(2026, 10, 25, 12))
+			yield* sql(
+				"INSERT INTO org_billing_links (org_id, billing_org_id, linked_by, created_at) VALUES ($1, $2, 'user_a', '2026-11-20T12:00:00Z')",
+				[ORG_A, ORG_B],
+			)
+			yield* sql(
+				"INSERT INTO ingest_storage_ledger (org_id, signal, day, retention_days, bytes) VALUES ($1, 'traces', '2026-11-23T00:00:00Z', 30, 30000000000)",
+				[ORG_A],
+			)
+			const organizations = yield* OrganizationDeletionService
+			const remove = organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
+			assert.instanceOf(yield* Effect.flip(remove), OrganizationProviderError)
+			assert.strictEqual(yield* countOrgRows(testDb, "ingest_storage_ledger", "org_id", ORG_A), 1)
+
+			autumn.status = 200
+			charged.length = 0
+			yield* remove
+			assert.isNotEmpty(charged)
+			assert.deepStrictEqual(Arr.dedupe(charged), [ORG_B])
+			assert.strictEqual(yield* countOrgRows(testDb, "ingest_storage_ledger", "org_id", ORG_A), 0)
+		}).pipe(
+			Effect.provide(makeLayer(testDb)),
+			Effect.provideService(FetchHttpClient.Fetch, async (_input, init) => {
+				charged.push(JSON.parse(await new Response(init?.body).text()).customer_id)
+				return new Response("{}", { status: autumn.status })
+			}),
+			Effect.provide(
+				ConfigProvider.layer(ConfigProvider.fromUnknown({ AUTUMN_SECRET_KEY: "am_sk_test" })),
+			),
+		)
+	})
 
 	it.effect("still deletes the org when one vendor fails and another never answers", () => {
 		const testDb = createTestDb(trackedDbs)

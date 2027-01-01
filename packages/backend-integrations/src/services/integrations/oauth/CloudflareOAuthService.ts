@@ -182,13 +182,6 @@ export interface CloudflareOAuthServiceApi {
 		},
 		IntegrationsPersistenceError
 	>
-	/**
-	 * Stamp the org's grant as revoked so pollers stop retrying it every tick;
-	 * cleared automatically on reconnect. Best-effort. The grant is one token, so
-	 * revocation is always grant-wide: `accountId` only annotates which account
-	 * surfaced the rejection.
-	 */
-	readonly markConnectionRevoked: (orgId: OrgId, accountId?: string) => Effect.Effect<void>
 }
 
 export class CloudflareOAuthService extends Context.Service<
@@ -394,23 +387,12 @@ export class CloudflareOAuthService extends Context.Service<
 			return { ...deleted, grantRevoked: grantRevoked || !deleted.disconnected }
 		})
 
-		const markConnectionRevoked = Effect.fn("CloudflareOAuthService.markConnectionRevoked")(function* (
-			orgId: OrgId,
-			accountId?: string,
-		) {
-			if (accountId !== undefined) {
-				yield* Effect.annotateCurrentSpan("maple.cloudflare.account_id", accountId)
-			}
-			yield* oauth.markConnectionRevoked(orgId)
-		})
-
 		return {
 			startConnect,
 			completeConnect,
 			getStatus,
 			getValidAccessToken,
 			disconnect,
-			markConnectionRevoked,
 		} satisfies CloudflareOAuthServiceApi
 	}),
 }) {

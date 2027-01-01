@@ -18,6 +18,7 @@ import { readBillingConfig } from "@maple/backend-core/billing/config"
 import { decodeUpstream, ensureOk, readCustomerCached } from "@maple/backend-core/billing/autumn-client"
 import { AutumnClient } from "@maple/backend-core/billing/autumn-http"
 import { trackFeatureUsage } from "@maple/backend-core/billing/autumn-tracker"
+import { uptimeMonitorUsageKey } from "./uptime-monitor-removal"
 
 /** The plan's monitor allowance; None when it has no cap (unlimited or overage allowed). */
 export const uptimeMonitorLimit = (customer: BillingCustomer): Option.Option<number> => {
@@ -106,7 +107,7 @@ export class UptimeMonitorAllowance extends Context.Service<
 				customerId,
 				featureId: UPTIME_MONITORS_FEATURE_ID,
 				value: delta,
-				idempotencyKey: `uptime_monitor:${monitorId}:${delta > 0 ? "created" : "deleted"}`,
+				idempotencyKey: uptimeMonitorUsageKey(monitorId, delta),
 			}).pipe(Effect.provideService(HttpClient.HttpClient, httpClient))
 
 		return { limit, track } satisfies UptimeMonitorAllowanceApi

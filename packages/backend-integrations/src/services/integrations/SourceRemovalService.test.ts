@@ -134,7 +134,6 @@ const makeLayer = (testDb: TestDb, calls: string[], useRealTargets = false) => {
 			getStatus: die,
 			getValidAccessToken: die,
 			disconnect: disconnected("cloudflare", { grantRevoked: true }),
-			markConnectionRevoked: die,
 		}),
 		Layer.succeed(RailwayMetricsService, {
 			getStatus: die,
@@ -142,7 +141,6 @@ const makeLayer = (testDb: TestDb, calls: string[], useRealTargets = false) => {
 			disconnect: disconnected("railway", {}),
 			sync: die,
 			pollOrg: die,
-			pollAllOrgs: die(),
 		}),
 		Layer.succeed(PlanetScaleConnectionService, {
 			getStatus: die,
@@ -172,7 +170,6 @@ const makeLayer = (testDb: TestDb, calls: string[], useRealTargets = false) => {
 			disconnect: () => Effect.as(record("vercel"), { disconnected: true, drainsRemoved: true }),
 			deployments: die,
 			pollOrg: die,
-			pollAllOrgs: die(),
 		}),
 	)
 	const sources = SourcesService.layer.pipe(Layer.provide(EnvTestLive), Layer.provide(config))

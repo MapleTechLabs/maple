@@ -1,4 +1,5 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
+import type { MapleDb } from "@maple/db/client"
 import { IngestStorageLedger, OrgBillingLinks, StorageBillingRuns } from "@maple/db/tables"
 import { BillingCustomerId } from "@maple/domain/http"
 import { MAX_RETENTION_DAYS } from "@maple/domain/retention"
@@ -96,13 +97,28 @@ interface Charge {
 	readonly value: number
 }
 
+/** Drops every org's rows past any billing, so only the hourly tick runs it, never one org's settling. */
+const prune = Effect.fnUntraced(function* (db: MapleDb, todayMs: number) {
+	const pruned = yield* db.run(
+		PG.deleteFrom(IngestStorageLedger)
+			.where(($) => [$.day.lt(Num.subtract(todayMs, Num.multiply(PRUNE_LEDGER_AFTER_DAYS, DAY_MS)))])
+			.returning("orgId"),
+	)
+	yield* db.run(
+		PG.deleteFrom(StorageBillingRuns).where(($) => [
+			$.day.lt(Num.subtract(todayMs, Num.multiply(PRUNE_RUNS_AFTER_DAYS, DAY_MS))),
+		]),
+	)
+	return pruned.length
+})
+
 /** Postgres accounting for the storage meter. External charges happen between these operations. */
 class StorageBillingLedger extends Context.Service<StorageBillingLedger>()(
 	"@maple/backend/services/billing/StorageBillingLedger",
 	{
 		make: Effect.gen(function* () {
 			const database = yield* Database
-			const loadUnbilled = (nowMs: number) => {
+			const loadUnbilled = (nowMs: number, only: OrgId | undefined) => {
 				const todayMs = utcDayStart(nowMs)
 				// Oldest first, ending with the last day settled `SETTLE_MS` ago; today is never billed.
 				const lastDayMs = Num.subtract(utcDayStart(Num.subtract(nowMs, SETTLE_MS)), DAY_MS)
@@ -115,24 +131,14 @@ class StorageBillingLedger extends Context.Service<StorageBillingLedger>()(
 				const firstDayMs = days[0] ?? lastDayMs
 				return database.execute((db) =>
 					Effect.gen(function* () {
-						const pruned = yield* db.run(
-							PG.deleteFrom(IngestStorageLedger)
-								.where(($) => [
-									$.day.lt(
-										Num.subtract(todayMs, Num.multiply(PRUNE_LEDGER_AFTER_DAYS, DAY_MS)),
-									),
-								])
-								.returning("orgId"),
-						)
-						yield* db.run(
-							PG.deleteFrom(StorageBillingRuns).where(($) => [
-								$.day.lt(Num.subtract(todayMs, Num.multiply(PRUNE_RUNS_AFTER_DAYS, DAY_MS))),
-							]),
-						)
+						const pruned = only === undefined ? yield* prune(db, todayMs) : 0
 						const billed = yield* db.run(
 							PG.from(StorageBillingRuns)
 								.select(($) => ({ orgId: $.orgId, day: $.day }))
-								.where(($) => [$.day.gte(firstDayMs)]),
+								.where(($) => [
+									$.day.gte(firstDayMs),
+									...(only === undefined ? [] : [$.orgId.eq(only)]),
+								]),
 						)
 						const alreadyBilled = new Set(Arr.map(billed, (run) => runKey(run.orgId, run.day)))
 						// One scan of the rows kept on any day of the window, one sum per day.
@@ -155,7 +161,11 @@ class StorageBillingLedger extends Context.Service<StorageBillingLedger>()(
 										),
 									),
 								)
-								.where(($) => [$.day.lte(lastDayMs), keptOn($, firstDayMs)])
+								.where(($) => [
+									$.day.lte(lastDayMs),
+									keptOn($, firstDayMs),
+									...(only === undefined ? [] : [$.orgId.eq(only)]),
+								])
 								.groupBy("orgId", "signal"),
 						)
 						// Oldest day first, skipping each (org, day) already billed.
@@ -185,7 +195,7 @@ class StorageBillingLedger extends Context.Service<StorageBillingLedger>()(
 										.where(($) => [PG.inList($.orgId, orgIds)]),
 								)
 							: []
-						return { firstDayMs, lastDayMs, stored, links, pruned: pruned.length }
+						return { firstDayMs, lastDayMs, stored, links, pruned }
 					}),
 				)
 			}
@@ -214,11 +224,11 @@ class StorageBillingLedger extends Context.Service<StorageBillingLedger>()(
 
 /**
  * Bills every completed UTC day of the last `BACKFILL_DAYS` before `nowMs` that an org has not
- * been billed for, and prunes rows nothing bills any more.
+ * been billed for, and prunes rows nothing bills any more. With `only`, bills that org alone.
  */
-export const meterStorage = Effect.fn("StorageMetering.meter")(function* (nowMs: number) {
+export const meterStorage = Effect.fn("StorageMetering.meter")(function* (nowMs: number, only?: OrgId) {
 	const ledger = yield* StorageBillingLedger.make
-	const { firstDayMs, lastDayMs, stored, links, pruned } = yield* ledger.loadUnbilled(nowMs)
+	const { firstDayMs, lastDayMs, stored, links, pruned } = yield* ledger.loadUnbilled(nowMs, only)
 
 	const linkOf = new Map(Arr.map(links, (link) => [link.orgId, link] as const))
 	// A member bills to its billing org's customer, as its ingest does, from the first whole day it
@@ -315,6 +325,24 @@ const isPreviewDeployment = Config.option(Config.String("MAPLE_ENVIRONMENT")).pi
 	Effect.map(Option.exists(Str.startsWith("pr-"))),
 	Effect.orElseSucceed(() => false),
 )
+
+/**
+ * Bills a member's completed days to its billing org before the link goes: links keep no history,
+ * so a day billed after it goes to the member, as a day not settled yet does (`SETTLE_MS`): billed
+ * now, it would miss the gateway's last flush for good. Fails when Autumn does not accept a day.
+ */
+export const settleMemberStorage = Effect.fn("StorageMetering.settleMember")(function* (orgId: OrgId) {
+	yield* Effect.annotateCurrentSpan({ orgId })
+	if (yield* isPreviewDeployment) return
+	const nowMs = yield* Clock.currentTimeMillis
+	const { failed } = yield* meterStorage(nowMs, orgId)
+	if (failed > 0) {
+		return yield* new StorageMeteringIncompleteError({
+			message: `${failed} storage charges did not reach Autumn`,
+			failed,
+		})
+	}
+})
 
 /** The hourly tick: bills for `METERING_HOURS` from `SETTLE_MS` past midnight UTC, else does nothing. */
 export const runStorageMetering = Effect.gen(function* () {

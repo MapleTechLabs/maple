@@ -139,11 +139,11 @@ describe("SupabaseInsightsService", () => {
 			Effect.gen(function* () {
 				yield* connect(world)
 				const insights = yield* SupabaseInsightsService
-				yield* insights.pollAllOrgs
+				yield* insights.pollOrg(ORG)
 
 				world.state.readOnlyError = "permission denied for view pg_stat_statements"
 				yield* TestClock.setTime(NOW + 15 * minute)
-				const summary = yield* insights.pollAllOrgs
+				const summary = yield* insights.pollOrg(ORG)
 				assert.strictEqual(summary.failures, 1)
 
 				const result = yield* insights.getInsights(ORG, asRef(REF_A))
@@ -154,7 +154,7 @@ describe("SupabaseInsightsService", () => {
 
 				world.state.readOnlyError = null
 				yield* TestClock.setTime(NOW + 30 * minute)
-				yield* insights.pollAllOrgs
+				yield* insights.pollOrg(ORG)
 				assert.strictEqual((yield* insights.getInsights(ORG, asRef(REF_A))).queriesError, null)
 			}),
 		)
@@ -170,7 +170,7 @@ describe("SupabaseInsightsService", () => {
 			Effect.gen(function* () {
 				yield* connect(world)
 				const insights = yield* SupabaseInsightsService
-				const summary = yield* insights.pollAllOrgs
+				const summary = yield* insights.pollOrg(ORG)
 				assert.strictEqual(summary.failures, 0)
 				// Rate limited on the first advisor: nothing else is called this tick.
 				assert.deepStrictEqual(insightCalls(world), [`${REF_A}/advisors/performance`])
@@ -181,10 +181,10 @@ describe("SupabaseInsightsService", () => {
 
 				// The rate limit holds the project: no call until the 5 minute hold runs out.
 				yield* TestClock.adjust("1 minute")
-				yield* insights.pollAllOrgs
+				yield* insights.pollOrg(ORG)
 				assert.lengthOf(insightCalls(world), 1)
 				yield* TestClock.adjust("5 minutes")
-				yield* insights.pollAllOrgs
+				yield* insights.pollOrg(ORG)
 				assert.lengthOf(insightCalls(world), 2)
 			}),
 		)

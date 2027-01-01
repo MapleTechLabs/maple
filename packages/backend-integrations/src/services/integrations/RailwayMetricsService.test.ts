@@ -418,12 +418,14 @@ describe("RailwayMetricsService", () => {
 				RailwayMetricsService.use((railway) => railway.getStatus(orgId)),
 			)
 			assert.isTrue(status.authFailed)
-			const all = yield* run(
+			const before = calls.railway.length
+			const again = yield* run(
 				testDb,
 				revokedStub,
-				RailwayMetricsService.use((railway) => railway.pollAllOrgs),
+				RailwayMetricsService.use((railway) => railway.pollOrg(orgId)),
 			)
-			assert.strictEqual(all.orgs, 0)
+			assert.isNotNull(again.skipped)
+			assert.lengthOf(calls.railway, before)
 		})
 	})
 

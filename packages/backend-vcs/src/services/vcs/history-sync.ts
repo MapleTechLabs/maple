@@ -187,8 +187,16 @@ export const makeHistorySync = (
 			// is reset up front whenever the tracked branch changes — so a walk just
 			// upserts. A force-push re-walk also only upserts: old (rebased-away) SHAs
 			// stay for trace attribution.
-			yield* repo.upsertCommits(repository, commits)
+			const stored = yield* repo.upsertCommits(repository, commits, { trackedBranch: job.branch })
 			yield* Effect.annotateCurrentSpan({ "vcs.commits.fetched": commits.length })
+			// The write itself re-checks the branch under the row lock: the new branch owns the status now.
+			if (commits.length > 0 && stored === 0) {
+				yield* Effect.annotateCurrentSpan({
+					"vcs.commits.outcome": "skipped",
+					"vcs.commits.reason": "branch_changed_or_repository_purged",
+				})
+				return
+			}
 
 			if (!next) {
 				yield* repo.updateRepoSyncStatus(repository.id, {
@@ -362,10 +370,12 @@ export const makeHistorySync = (
 		// The tracked branch was pushed. A normal push is best-effort enrichment:
 		// upsert its commits onto the repo (the backfill remains authoritative).
 		if (!job.forced) {
-			yield* repo.upsertCommits(repository, job.commits)
+			// The enqueue above can outlast a branch switch, which wipes the old branch's commits.
+			const stored = yield* repo.upsertCommits(repository, job.commits, { trackedBranch: job.branch })
+			const superseded = job.commits.length > 0 && stored === 0
 			yield* Effect.annotateCurrentSpan({
-				"vcs.push.outcome": "handled",
-				"vcs.push.reason": "stored",
+				"vcs.push.outcome": superseded ? "skipped" : "handled",
+				"vcs.push.reason": superseded ? "branch_changed_or_repository_purged" : "stored",
 				"vcs.push.commit_count": job.commits.length,
 			})
 			return

@@ -7,7 +7,7 @@ import type { DeviceRef } from "@maple/domain/device-security"
 import { OrgId, UserId } from "@maple/domain/http"
 import { Array as Arr, Effect, Layer, Option, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
+import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
 import { AuditTrailService } from "@maple/backend-core/audit-trail/AuditTrailService"
 import { DeviceSecurityService } from "@maple/backend-security/device-security/DeviceSecurityService"
 import { FleetAuditService } from "./FleetAuditService"
@@ -50,6 +50,7 @@ const toLocalServer = (target: Target) =>
 	})
 
 const run = <A, E>(
+	testDb: TestDb,
 	target: Target,
 	written: Array<AuditTrailEvent>,
 	effect: Effect.Effect<
@@ -58,7 +59,7 @@ const run = <A, E>(
 		FleetFindingsService | FleetConnectionService | DeviceSecurityService | FleetAuditService
 	>,
 ) => {
-	const deps = fleetDeps(createTestDb(trackedDbs), toLocalServer(target))
+	const deps = fleetDeps(testDb, toLocalServer(target))
 	const findings = Layer.effect(FleetFindingsService, FleetFindingsService.make).pipe(Layer.provide(deps))
 	const trail = Layer.succeed(AuditTrailService, {
 		write: (_orgId, events) => Effect.sync(() => void written.push(...events)),
@@ -93,7 +94,9 @@ const EVERY_SCOPE = [
 describe.skipIf(targets.length === 0)("Fleet integration against real Fleet servers", () => {
 	it.live.each(targets)("reads every policy of Fleet $version ($tier)", (target) => {
 		const written: Array<AuditTrailEvent> = []
+		const testDb = createTestDb(trackedDbs)
 		return run(
+			testDb,
 			target,
 			written,
 			Effect.gen(function* () {
@@ -149,8 +152,13 @@ describe.skipIf(targets.length === 0)("Fleet integration against real Fleet serv
 				}
 
 				// The audit log: what the seeding did shows up, each entry naming what it was about.
-				const polled = yield* FleetAuditService.use((service) => service.pollAll)
-				assert.strictEqual(polled.failedConnections, 0)
+				const connection = yield* Effect.promise(() =>
+					queryFirstRow<{ readonly id: string }>(testDb, "SELECT id FROM fleet_connections"),
+				)
+				yield* FleetAuditService.use((service) => service.pollConnectionById(connection?.id ?? ""))
+				assert.isNull(
+					(yield* FleetConnectionService.use((service) => service.getStatus(ORG))).lastError,
+				)
 				const about = (name: string) =>
 					Arr.map(
 						Arr.filter(written, (event) => event.target?.name === name),

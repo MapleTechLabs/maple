@@ -78,28 +78,30 @@ const handler = Effect.gen(function* () {
 	const memberships = yield* OrgMembershipService
 
 	/**
-	 * The membership a removal arrived after: Clerk holds one with another id, so the person rejoined.
-	 * Svix redelivers and does not order, so a late removal would sweep the new membership's keys.
-	 * When Clerk cannot answer, None, and the full sweep runs.
+	 * The membership as Clerk holds it now: Svix redelivers and does not order, so an event can
+	 * describe a state since replaced. None when Clerk cannot answer, and the event is taken as sent.
 	 */
-	const rejoinedSince = Effect.fn("ClerkWebhook.rejoinedSince")(function* (
-		orgId: OrgId,
-		userId: UserId,
-		removedMembershipId: string | undefined,
-	) {
-		if (removedMembershipId === undefined || memberships.directory === "none") {
-			return Option.none<CurrentMembership>()
-		}
-		return yield* memberships.currentMembership(userId, orgId).pipe(
-			Effect.map(Option.filter((current) => current.id !== removedMembershipId)),
-			Effect.catchTag("@maple/http/errors/AuthorizationUnavailableError", (error) =>
-				Effect.logWarning("Clerk membership lookup failed; sweeping the removal").pipe(
-					Effect.annotateLogs({ orgId, userId, message: error.message }),
-					Effect.as(Option.none<CurrentMembership>()),
+	const membershipNow = Effect.fn("ClerkWebhook.membershipNow")(function* (orgId: OrgId, userId: UserId) {
+		if (memberships.directory === "none") return Option.none<CurrentMembership>()
+		return yield* memberships
+			.currentMembership(userId, orgId)
+			.pipe(
+				Effect.catchTag("@maple/http/errors/AuthorizationUnavailableError", (error) =>
+					Effect.logWarning("Clerk membership lookup failed; sweeping by the event").pipe(
+						Effect.annotateLogs({ orgId, userId, message: error.message }),
+						Effect.as(Option.none<CurrentMembership>()),
+					),
 				),
-			),
-		)
+			)
 	})
+
+	/** The membership a removal arrived after: Clerk holds one with another id, so the person rejoined. */
+	const rejoinedSince = (orgId: OrgId, userId: UserId, removedMembershipId: string | undefined) =>
+		removedMembershipId === undefined
+			? Effect.succeedNone
+			: membershipNow(orgId, userId).pipe(
+					Effect.map(Option.filter((current) => current.id !== removedMembershipId)),
+				)
 
 	/** The ad click a sign-up carried, kept for the Google Ads upload. Failures only log. */
 	const recordAdSignup = Effect.fn("ClerkWebhook.adSignup")(function* (
@@ -150,6 +152,14 @@ const handler = Effect.gen(function* () {
 			"maple.webhook.outcome": "handled",
 		})
 		return webhookText("ok", 200)
+	})
+
+	const customRoleUnsettled = Effect.gen(function* () {
+		yield* Effect.annotateCurrentSpan({
+			"http.response.status_code": 500,
+			"maple.webhook.outcome": "custom_role_settle_failed",
+		})
+		return webhookText("Custom role check failed", 500)
 	})
 
 	const handleMembership = Effect.fn("ClerkWebhook.membership")(function* (
@@ -221,13 +231,19 @@ const handler = Effect.gen(function* () {
 		if (event === "organizationMembership.deleted") {
 			const rejoined = yield* rejoinedSince(orgId.value, userId.value, payload.value.id)
 			if (Option.isSome(rejoined)) {
-				// Swept as a demotion to the new membership: a key pinned past its role still goes.
+				// Swept as a demotion to the new membership: a key pinned past its role still goes. A
+				// custom role counts only as its definition has it.
+				const settled =
+					rejoined.value.isCustom === true
+						? yield* roles.settleMembership(orgId.value, userId.value).pipe(Effect.option)
+						: Option.some<SettledMembership>(rejoined.value)
+				if (Option.isNone(settled)) return yield* customRoleUnsettled
 				const demoted = yield* revoke(
 					revocation.demoteMembership(
 						orgId.value,
 						userId.value,
-						rejoined.value.grants,
-						rejoined.value.namespaces,
+						settled.value.grants,
+						settled.value.namespaces,
 					),
 				)
 				if (demoted.status !== 200) return demoted
@@ -274,25 +290,30 @@ const handler = Effect.gen(function* () {
 			const evicted = yield* revoke(revocation.invalidateMembership(userId.value))
 			return home === "unknown" && evicted.status === 200 ? yield* regionUnknown : evicted
 		}
-		// A custom role's codes are checked against the role it names, so a role set by hand in Clerk
-		// cannot revive codes from a role since deleted or narrowed.
+		// Swept by what the member holds now, not by what the event says. A custom role's codes are
+		// also checked against its definition, so one set by hand in Clerk cannot revive stale codes.
 		const held =
 			role.value === Policy.CUSTOM_ROLE_CLERK_KEY
 				? Policy.membershipRoleFromMetadata(payload.value.public_metadata)
 				: Option.none()
-		const settled = Option.isSome(held)
-			? yield* roles.settleMembership(orgId.value, userId.value, held.value).pipe(Effect.option)
-			: Option.some<SettledMembership>({ permissions: [] })
-		if (Option.isNone(settled)) {
-			yield* Effect.annotateCurrentSpan({
-				"http.response.status_code": 500,
-				"maple.webhook.outcome": "custom_role_settle_failed",
-			})
-			return webhookText("Custom role check failed", 500)
-		}
-		const current = Policy.grantsOf([role.value], settled.value.permissions)
+		const current = Option.isSome(held)
+			? Option.none<CurrentMembership>()
+			: yield* membershipNow(orgId.value, userId.value)
+		const isCustom =
+			Option.isSome(held) || Option.exists(current, (membership) => membership.isCustom === true)
+		const settled = isCustom
+			? yield* roles.settleMembership(orgId.value, userId.value).pipe(Effect.option)
+			: Option.some<SettledMembership>(
+					Option.getOrElse(current, () => ({ grants: Policy.grantsOf([role.value], []) })),
+				)
+		if (Option.isNone(settled)) return yield* customRoleUnsettled
 		const demoted = yield* revoke(
-			revocation.demoteMembership(orgId.value, userId.value, current, settled.value.namespaces),
+			revocation.demoteMembership(
+				orgId.value,
+				userId.value,
+				settled.value.grants,
+				settled.value.namespaces,
+			),
 		)
 		if (demoted.status !== 200) return demoted
 		if (home === "unknown") return yield* regionUnknown

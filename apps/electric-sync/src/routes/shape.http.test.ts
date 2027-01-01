@@ -277,5 +277,16 @@ it.effect("shape route: permissions", () =>
 			"/api/sync/shape?shape=alert_rules&offset=-1",
 		)
 		assert.strictEqual(served.status, 200)
+
+		// serves the keys, and nothing else, to a role that may only create them, as GET /v2/api_keys does
+		for (const permission of ["api_keys:create_mcp", "api_keys:create_restricted"] as const) {
+			const statusOf = (shape: string) =>
+				syncRequest(
+					routes({ permissions: [permission] }),
+					`/api/sync/shape?shape=${shape}&offset=-1`,
+				).pipe(Effect.map(({ status }) => status))
+			assert.strictEqual(yield* statusOf("api_keys"), 200)
+			assert.strictEqual(yield* statusOf("alert_rules"), 403)
+		}
 	}),
 )

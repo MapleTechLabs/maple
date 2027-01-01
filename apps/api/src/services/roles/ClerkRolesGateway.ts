@@ -35,6 +35,11 @@ export interface ClerkRolesGatewayApi {
 	readonly memberships: (
 		orgId: OrgId,
 	) => Effect.Effect<ReadonlyArray<RoleMembership>, RolesUnavailableError>
+	/** One member's membership as Clerk holds it now; None when they are not a member. */
+	readonly membership: (
+		orgId: OrgId,
+		userId: UserId,
+	) => Effect.Effect<Option.Option<RoleMembership>, RolesUnavailableError>
 	readonly setMembershipRole: (
 		orgId: OrgId,
 		userId: UserId,
@@ -131,6 +136,11 @@ const make = Effect.gen(function* () {
 			Effect.map((members) => Arr.getSomes(Arr.map(members, toRoleMembership))),
 		)
 
+	const membership: ClerkRolesGatewayApi["membership"] = (orgId, userId) =>
+		withClerk(
+			Clerk.listOrganizationMemberships({ organization_id: orgId, user_id: [userId], limit: 1 }),
+		).pipe(Effect.map((page) => Option.flatMap(Arr.head(page.data), toRoleMembership)))
+
 	const setMembershipRole: ClerkRolesGatewayApi["setMembershipRole"] = (orgId, userId, role) =>
 		withClerk(Clerk.updateOrganizationMembership({ organization_id: orgId, user_id: userId, role })).pipe(
 			Effect.asVoid,
@@ -154,6 +164,7 @@ const make = Effect.gen(function* () {
 		customRoles,
 		writeCustomRoles,
 		memberships,
+		membership,
 		setMembershipRole,
 		setMembershipCustomRole,
 	} satisfies ClerkRolesGatewayApi

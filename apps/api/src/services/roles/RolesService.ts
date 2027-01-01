@@ -80,7 +80,7 @@ export interface MemberRoleChange {
 }
 
 export interface SettledMembership {
-	readonly permissions: ReadonlyArray<Policy.Permission>
+	readonly grants: Policy.Grants
 	readonly namespaces?: ReadonlyArray<string> | undefined
 }
 
@@ -118,14 +118,13 @@ export interface RolesServiceApi {
 		RolesUnavailableError | RoleNotFoundError | RoleConflictError | RoleMemberNotFoundError
 	>
 	/**
-	 * The permissions an `org:custom` membership holds, checked against the role it names: a role
-	 * since deleted holds nothing and one since narrowed holds its current codes, and the membership is
-	 * rewritten to match. For Clerk's webhook, so a role set outside Maple cannot revive stale codes.
+	 * What a membership holds as Clerk has it now, its custom role checked against the definition: a
+	 * role since deleted holds nothing, one since narrowed its current codes, and the membership is
+	 * rewritten to match. For Clerk's webhook, whose events can arrive after a later role change.
 	 */
 	readonly settleMembership: (
 		orgId: OrgId,
 		userId: UserId,
-		held: Policy.MembershipRoleMetadata,
 	) => Effect.Effect<SettledMembership, RolesUnavailableError>
 }
 
@@ -782,22 +781,33 @@ const make = Effect.gen(function* () {
 	const settleUnlocked = Effect.fn("RolesService.settleMembership")(function* (
 		orgId: OrgId,
 		userId: UserId,
-		held: Policy.MembershipRoleMetadata,
 	) {
 		yield* Effect.annotateCurrentSpan({ orgId, "maple.role.member_id": userId })
+		const membership = yield* clerk.membership(orgId, userId)
+		const custom = Option.flatMap(membership, heldCustomRole)
+		if (Option.isNone(custom)) {
+			// A built-in role, or no role at all: there is nothing to check it against.
+			return {
+				grants: Option.match(membership, {
+					onNone: () => NOTHING,
+					onSome: (current) => Policy.grantsOf([current.role], []),
+				}),
+			} satisfies SettledMembership
+		}
+		const held = custom.value
 		const { roles } = yield* clerk.customRoles(orgId)
 		const role = Arr.findFirst(roles, (candidate) => candidate.id === held.id)
 		if (Option.isNone(role)) {
 			yield* Effect.annotateCurrentSpan({ "maple.role.settled": "cleared" })
 			yield* clerk.setMembershipCustomRole(orgId, userId, null)
-			return { permissions: [] } satisfies SettledMembership
+			return { grants: NOTHING } satisfies SettledMembership
 		}
 		if (!carries(held, role.value)) {
 			yield* Effect.annotateCurrentSpan({ "maple.role.settled": "rewritten" })
 			yield* clerk.setMembershipCustomRole(orgId, userId, customTarget(role.value).metadata)
 		}
 		return {
-			permissions: Policy.decodeCustomPermissions(role.value.permissions),
+			grants: customGrants(role.value.permissions),
 			...Option.match(Option.fromUndefinedOr(role.value.namespaces), {
 				onNone: () => undefined,
 				onSome: (namespaces) => ({ namespaces }),
@@ -805,8 +815,8 @@ const make = Effect.gen(function* () {
 		} satisfies SettledMembership
 	})
 
-	const settleMembership: RolesServiceApi["settleMembership"] = (orgId, userId, held) =>
-		lock.withLock(orgId, settleUnlocked(orgId, userId, held))
+	const settleMembership: RolesServiceApi["settleMembership"] = (orgId, userId) =>
+		lock.withLock(orgId, settleUnlocked(orgId, userId))
 
 	return {
 		list,

@@ -56,7 +56,7 @@ import { openSecret, sealSecret, secretKeyringFromEnv } from "@maple/backend-pla
 import { railwayTokenSlot } from "@maple/backend-platform/secret-slots"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
-import { isolatePollFailure, pollFleet } from "./poll-fleet"
+import { isolatePollFailure } from "./poll-fleet"
 import { Env } from "@maple/backend-platform/Env"
 import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
 import {
@@ -99,7 +99,6 @@ const MAX_ENVIRONMENT_CALLS_PER_TICK = 15
  */
 const POLL_NOW_TIMEOUT = Duration.seconds(20)
 
-const decodeOrgId = Schema.decodeUnknownSync(OrgId)
 const decodeUserId = Schema.decodeUnknownSync(UserId)
 const ServicesJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String))
 const decodeServices = Schema.decodeUnknownOption(ServicesJson)
@@ -174,13 +173,6 @@ export interface RailwayPollOrgSummary {
 	readonly failures: number
 }
 
-export interface RailwayPollAllOrgsSummary {
-	readonly orgs: number
-	readonly rowsIngested: number
-	readonly failures: number
-	readonly skipped: number
-}
-
 export interface RailwayMetricsServiceApi {
 	readonly getStatus: (
 		orgId: OrgId,
@@ -199,7 +191,6 @@ export interface RailwayMetricsServiceApi {
 	/** Polls now instead of waiting for the cron. Caught-up environments cost no Railway call. */
 	readonly sync: (orgId: OrgId) => Effect.Effect<RailwayIntegrationStatus, IntegrationsPersistenceError>
 	readonly pollOrg: (orgId: OrgId) => Effect.Effect<RailwayPollOrgSummary, IntegrationsPersistenceError>
-	readonly pollAllOrgs: Effect.Effect<RailwayPollAllOrgsSummary, IntegrationsPersistenceError>
 }
 
 export class RailwayMetricsService extends Context.Service<RailwayMetricsService, RailwayMetricsServiceApi>()(
@@ -875,35 +866,6 @@ export class RailwayMetricsService extends Context.Service<RailwayMetricsService
 				} satisfies RailwayPollOrgSummary
 			})
 
-			const pollAllOrgs = Effect.gen(function* () {
-				const connections = yield* dbExecute((db) =>
-					db.run(
-						PG.from(RailwayConnections)
-							.select("orgId")
-							.where(($) => [$.authFailedAt.isNull()]),
-					),
-				)
-				const summaries = yield* pollFleet(connections, (row) => pollOrg(decodeOrgId(row.orgId)), {
-					message: "railway org poll failed",
-					annotations: (row) => ({ orgId: row.orgId }),
-					fallback: (row): RailwayPollOrgSummary => ({
-						orgId: decodeOrgId(row.orgId),
-						skipped: "org poll failed",
-						callsMade: 0,
-						rowsIngested: 0,
-						failures: 1,
-					}),
-				})
-				return {
-					orgs: connections.length,
-					rowsIngested: Arr.reduce(summaries, 0, (sum, summary) =>
-						Num.sum(sum, summary.rowsIngested),
-					),
-					failures: Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.failures)),
-					skipped: Arr.filter(summaries, (summary) => summary.skipped !== null).length,
-				} satisfies RailwayPollAllOrgsSummary
-			}).pipe(Effect.withSpan("RailwayMetricsService.pollAllOrgs"))
-
 			/** Best effort: a failed or slow poll still leaves the connection for the cron to catch up. */
 			const pollNow = (orgId: OrgId) =>
 				pollOrg(orgId).pipe(
@@ -924,7 +886,6 @@ export class RailwayMetricsService extends Context.Service<RailwayMetricsService
 				disconnect,
 				sync,
 				pollOrg,
-				pollAllOrgs,
 			} satisfies RailwayMetricsServiceApi
 		}),
 	},

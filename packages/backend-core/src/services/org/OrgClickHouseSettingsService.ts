@@ -913,7 +913,7 @@ export class OrgClickHouseSettingsService extends Context.Service<
 			let appliedSchemaVersion = row.schemaVersion ?? null
 			if (shouldHealSchemaVersion(entries, row.schemaVersion ?? null, clickHouseSchemaVersion)) {
 				const now = yield* Clock.currentTimeMillis
-				yield* store.recordSchemaVersion(orgId, clickHouseSchemaVersion, now)
+				yield* store.recordSchemaVersion(orgId, clickHouseSchemaVersion, now, row)
 				yield* runtimeConfig.invalidateRuntimeConfig(orgId)
 				appliedSchemaVersion = clickHouseSchemaVersion
 				yield* Effect.annotateCurrentSpan("maple.clickhouse.schema_version_healed", true)

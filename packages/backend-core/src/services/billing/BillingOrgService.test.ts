@@ -1,10 +1,11 @@
 import * as Policy from "@maple/domain/policy"
 import { assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
+import { ConfigProvider, Effect, Exit, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
+import { TestClock } from "effect/testing"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
-import { useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
+import { executeSql, useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { seedOrgRow } from "@maple/backend-testing/test-two-orgs"
 import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
 import { AutumnClient, type AutumnResult } from "@maple/backend-core/billing/autumn-http"
@@ -13,6 +14,7 @@ import { OrganizationService } from "@maple/backend-core/org/OrganizationService
 import { ownBillingCustomer } from "./billing-customer"
 import { BillingCustomerResolver } from "./BillingCustomerResolver"
 import { BillingOrgService } from "./BillingOrgService"
+import { runStorageMetering } from "./storage-metering"
 
 /** Fetch bodies arrive as a string or, from the Effect HTTP client, as bytes. */
 const requestBodyText = (body: RequestInit["body"]): string =>
@@ -42,6 +44,10 @@ interface World {
 	cancelCalls: number
 	/** Fail every cancel request, the way an Autumn outage would. */
 	cancelFails: boolean
+	/** Refuse storage usage, the way an Autumn outage would. */
+	storageFails: boolean
+	/** Runs while a storage charge is on its way to Autumn. */
+	onStorage: () => Promise<void>
 	/** Every usage track sent to Autumn: customer, feature, value. */
 	tracked: Array<{ customer: string; feature: string; value: number }>
 }
@@ -58,6 +64,8 @@ const makeWorld = (overrides: Partial<World> = {}): World => ({
 	cancelled: [],
 	cancelCalls: 0,
 	cancelFails: false,
+	storageFails: false,
+	onStorage: () => Promise.resolve(),
 	tracked: [],
 	...overrides,
 })
@@ -145,6 +153,10 @@ const layerFor = (testDb: TestDb, world: World) =>
 		Layer.provideMerge(
 			Layer.succeed(FetchHttpClient.Fetch, async (_input, init) => {
 				const body = JSON.parse(requestBodyText(init?.body) || "{}")
+				if (Str.startsWith("storage_")(body.feature_id)) {
+					if (world.storageFails) return new Response("{}", { status: 503 })
+					await world.onStorage()
+				}
 				world.tracked.push({
 					customer: body.customer_id,
 					feature: body.feature_id,
@@ -287,6 +299,115 @@ describe("BillingOrgService", () => {
 			}
 		}),
 	)
+
+	it.effect("leaves a link made while the unlink was still billing storage", () => {
+		const world = makeWorld()
+		const testDb = freshDb()
+		const sql = (statement: string) => executeSql(testDb, statement)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(Date.UTC(2026, 10, 25, 12))
+			yield* Effect.promise(() =>
+				sql(
+					`INSERT INTO org_billing_links (org_id, billing_org_id, linked_by, created_at)
+					 VALUES ('org_member', 'org_payer', 'user_a', '2026-11-20T12:00:00Z')`,
+				),
+			)
+			yield* Effect.promise(() =>
+				sql(
+					`INSERT INTO ingest_storage_ledger (org_id, signal, day, retention_days, bytes)
+					 VALUES ('org_member', 'traces', '2026-11-22T00:00:00Z', 30, 30000000000)`,
+				),
+			)
+			world.onStorage = async () => {
+				await sql(
+					"UPDATE org_billing_links SET billing_org_id = 'org_other', created_at = '2026-11-25T12:00:00Z'",
+				)
+			}
+			const service = yield* BillingOrgService
+			const unlink = service.unlink({ orgId: MEMBER, permissions: ADMIN, memberOrgId: MEMBER })
+			assert.strictEqual(
+				rejection(yield* Effect.exit(unlink)),
+				"@maple/http/errors/BillingAccountPersistenceError",
+			)
+			const account = yield* service.account(MEMBER)
+			assert.deepStrictEqual([account.role, account.billingOrg.orgId], ["member", OTHER])
+		}).pipe(Effect.provide(layerFor(testDb, world)))
+	})
+
+	it.effect("bills a member's storage so far to its billing org before the link goes", () => {
+		const world = makeWorld({ storageFails: true })
+		const now = Date.UTC(2026, 10, 25, 12)
+		const testDb = freshDb()
+		const sql = (statement: string) => Effect.promise(() => executeSql(testDb, statement))
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(now)
+			// Linked on the 23rd at noon: the 22nd and 23rd are the member's own, the 24th is the payer's.
+			yield* sql(
+				`INSERT INTO org_billing_links (org_id, billing_org_id, linked_by, created_at)
+				 VALUES ('org_member', 'org_payer', 'user_a', '2026-11-23T12:00:00Z')`,
+			)
+			yield* sql(
+				`INSERT INTO ingest_storage_ledger (org_id, signal, day, retention_days, bytes)
+				 VALUES ('org_member', 'traces', '2026-11-22T00:00:00Z', 30, 30000000000),
+				        ('org_other', 'traces', '2026-11-22T00:00:00Z', 30, 30000000000)`,
+			)
+			const service = yield* BillingOrgService
+			const unlink = service.unlink({ orgId: MEMBER, permissions: ADMIN, memberOrgId: MEMBER })
+
+			// Autumn refuses the days: the member stays linked, so nothing is lost or misbilled.
+			assert.strictEqual(
+				rejection(yield* Effect.exit(unlink)),
+				"@maple/http/errors/BillingAccountPersistenceError",
+			)
+			assert.strictEqual((yield* service.account(MEMBER)).role, "member")
+
+			world.storageFails = false
+			assert.strictEqual((yield* unlink).role, "standalone")
+			// A stranger's storage waits for the hourly tick.
+			assert.deepStrictEqual(
+				Arr.map(world.tracked, (track) => [track.customer, track.feature]),
+				[
+					[MEMBER, "storage_traces"],
+					[MEMBER, "storage_traces"],
+					[PAYER, "storage_traces"],
+				],
+			)
+		}).pipe(Effect.provide(layerFor(testDb, world)))
+	})
+
+	it.effect("leaves a day the gateway may still add to for the hourly tick, billed once and whole", () => {
+		const world = makeWorld()
+		const testDb = freshDb()
+		const sql = (statement: string) => Effect.promise(() => executeSql(testDb, statement))
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(Date.UTC(2026, 10, 25, 0, 0, 1))
+			yield* sql(
+				`INSERT INTO org_billing_links (org_id, billing_org_id, linked_by, created_at)
+				 VALUES ('org_member', 'org_payer', 'user_a', '2026-11-22T12:00:00Z')`,
+			)
+			yield* sql(
+				`INSERT INTO ingest_storage_ledger (org_id, signal, day, retention_days, bytes)
+				 VALUES ('org_member', 'traces', '2026-11-23T00:00:00Z', 1, 30000000000),
+				        ('org_member', 'traces', '2026-11-24T00:00:00Z', 1, 30000000000)`,
+			)
+			const service = yield* BillingOrgService
+			yield* service.unlink({ orgId: MEMBER, permissions: ADMIN, memberOrgId: MEMBER })
+			// The gateway's last flush of the 24th lands after the unlink.
+			yield* TestClock.adjust("20 seconds")
+			yield* sql(
+				"UPDATE ingest_storage_ledger SET bytes = bytes * 2 WHERE day = '2026-11-24T00:00:00Z'",
+			)
+			yield* TestClock.adjust("1 hour")
+			yield* runStorageMetering.pipe(Effect.provide([testDb.layer, FetchHttpClient.layer]))
+			assert.deepStrictEqual(
+				Arr.map(world.tracked, (track) => [track.customer, track.value]),
+				[
+					[PAYER, 1],
+					[MEMBER, 2],
+				],
+			)
+		}).pipe(Effect.provide(layerFor(testDb, world)))
+	})
 
 	it.effect("two links at once make one cancel, one link and one monitor move", () =>
 		Effect.gen(function* () {

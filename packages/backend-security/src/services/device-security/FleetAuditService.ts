@@ -16,7 +16,6 @@ import {
 	DateTime,
 	Effect,
 	Layer,
-	Option,
 	Redacted,
 } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
@@ -36,7 +35,7 @@ const LEASE_MS = Num.multiply(4, 60_000)
 /** How far back a server's first read goes. */
 const FIRST_READ_MS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60_000)
 const PAGE_SIZE = 500
-/** Pages per server per tick; a backlog longer than this drains over the next ticks. */
+/** Pages stored per server per tick; a backlog longer than this drains over the next ticks. */
 const MAX_PAGES = 10
 /** How many ids before the cursor each read reaches back. */
 const OVERLAP_IDS = 20
@@ -52,17 +51,7 @@ type FleetLease = Lease<
 	IntegrationsPersistenceError
 >
 
-export interface FleetAuditPollResult {
-	readonly connections: number
-	readonly failedConnections: number
-	readonly events: number
-}
-
-/** How one server's tick ended. */
-type ServerOutcome = { readonly events: number; readonly failed: boolean }
-
 export interface FleetAuditServiceApi {
-	readonly pollAll: Effect.Effect<FleetAuditPollResult, IntegrationsPersistenceError>
 	/** Single-connection poll for the Effect Cluster `IntegrationPollerEntity`. */
 	readonly pollConnectionById: (
 		connectionId: FleetConnectionRow["id"],
@@ -172,27 +161,80 @@ export class FleetAuditService extends Context.Service<FleetAuditService, FleetA
 					(message) => new IntegrationsPersistenceError({ message }),
 				)
 
-			/** Newest-first pages until one reaches `after`, or the page cap: the ids above it, oldest first. */
-			const newestBackTo = (
+			/** One newest-first page: its ids above `after`, and whether it reaches back to `after`. */
+			const newestPage = (fleet: FleetApi.FleetClient, after: number, page: number) =>
+				FleetApi.listActivities(fleet, { perPage: PAGE_SIZE, newestFirst: true, page }).pipe(
+					Effect.map((answer) => {
+						const found = answer.activities ?? []
+						return {
+							above: Arr.filter(found, (activity) => activity.id > after),
+							reached:
+								found.length < PAGE_SIZE ||
+								Arr.some(found, (activity) => activity.id <= after),
+						}
+					}),
+				)
+
+			/**
+			 * A newest-first page that reaches `after`, by bisection: page `low` lies above it, `high`
+			 * reaches it. `high` starts as a bound that is exact when ids have no holes, so it is tried first.
+			 */
+			const pageReaching = (
+				fleet: FleetApi.FleetClient,
+				after: number,
+				low: number,
+				high: number,
+				probe: number,
+			): Effect.Effect<number, FleetApi.FleetApiError> =>
+				Effect.gen(function* () {
+					const { above, reached } = yield* newestPage(fleet, after, probe)
+					if (reached && above.length > 0) return probe
+					const [nextLow, nextHigh] = reached ? [low, probe] : [probe, high]
+					return Num.subtract(nextHigh, nextLow) <= 1
+						? nextHigh
+						: yield* pageReaching(
+								fleet,
+								after,
+								nextLow,
+								nextHigh,
+								Math.floor(Num.divideUnsafe(Num.sum(nextLow, nextHigh), 2)),
+							)
+				})
+
+			/**
+			 * Pages back from `page` until `after`: the ids above it, oldest first. Nothing when `last`
+			 * comes first, since ids below an unread range must never move the cursor over it.
+			 */
+			const backTo = (
 				fleet: FleetApi.FleetClient,
 				after: number,
 				page: number,
+				last: number,
 				acc: ReadonlyArray<FleetActivity>,
 			): Effect.Effect<ReadonlyArray<FleetActivity>, FleetApi.FleetApiError> =>
-				FleetApi.listActivities(fleet, { perPage: PAGE_SIZE, newestFirst: true, page }).pipe(
-					Effect.flatMap((answer) => {
-						const found = answer.activities ?? []
-						const all = Arr.appendAll(
-							acc,
-							Arr.filter(found, (activity) => activity.id > after),
-						)
-						const reached =
-							found.length < PAGE_SIZE || Arr.some(found, (activity) => activity.id <= after)
-						return reached || Num.increment(page) >= MAX_PAGES
-							? Effect.succeed(Arr.reverse(all))
-							: newestBackTo(fleet, after, Num.increment(page), all)
-					}),
-				)
+				Effect.gen(function* () {
+					const { above, reached } = yield* newestPage(fleet, after, page)
+					const all = Arr.appendAll(acc, above)
+					if (reached) return Arr.reverse(all)
+					if (page < last) return yield* backTo(fleet, after, Num.increment(page), last, all)
+					yield* Effect.logWarning("Fleet activity moved while it was read; retrying next tick")
+					return []
+				})
+
+			/** The oldest {@link MAX_PAGES} pages or so of what follows `after`, on a server that ignores it. */
+			const followingAfter = Effect.fnUntraced(function* (fleet: FleetApi.FleetClient, after: number) {
+				const { above, reached } = yield* newestPage(fleet, after, 0)
+				if (reached) return Arr.reverse(above)
+				// Ids are distinct whole numbers, so at most this many full pages lie above `after`.
+				const newest = Num.ReducerMax.combineAll(Arr.map(above, (activity) => activity.id))
+				const bound = Math.floor(Num.divideUnsafe(Num.subtract(newest, after), PAGE_SIZE))
+				const deepest = bound < MAX_PAGES ? bound : yield* pageReaching(fleet, after, 0, bound, bound)
+				const start = Num.increment(Num.subtract(deepest, MAX_PAGES))
+				// One page further than expected: new activities push the older ones down meanwhile.
+				return start <= 1
+					? yield* backTo(fleet, after, 1, Num.increment(deepest), above)
+					: yield* backTo(fleet, after, start, Num.increment(deepest), [])
+			})
 
 			/** Pages after the cursor until the feed is read or the page cap; stores each page before moving on. */
 			const readFeed = Effect.fnUntraced(function* (lease: FleetLease, fleet: FleetApi.FleetClient) {
@@ -225,12 +267,12 @@ export class FleetAuditService extends Context.Service<FleetAuditService, FleetA
 						})
 						const asked = page.activities ?? []
 						// A server that ignores `after` answers from its oldest id again: past a full page
-						// that never reaches the cursor, read newest first back to the cursor instead.
+						// that never reaches the cursor, read from the newest end back to the cursor instead.
 						const ignoresCursor =
 							after !== null &&
 							asked.length === PAGE_SIZE &&
 							Arr.some(asked, (activity) => activity.id <= after)
-						const activities = ignoresCursor ? yield* newestBackTo(fleet, after, 0, []) : asked
+						const activities = ignoresCursor ? yield* followingAfter(fleet, after) : asked
 						// Each event is written once: new ids, and gaps that have now appeared.
 						const fresh = Arr.filter(
 							activities,
@@ -275,7 +317,7 @@ export class FleetAuditService extends Context.Service<FleetAuditService, FleetA
 				const failWith = (message: string, extra: PG.UpdateSetOf<typeof FleetConnections> = {}) =>
 					lease
 						.write({ lastError: message, lastErrorAt: now, updatedAt: now, ...extra })
-						.pipe(Effect.as<ServerOutcome>({ events: 0, failed: true }))
+						.pipe(Effect.asVoid)
 
 				const token = yield* Effect.result(openToken(row))
 				if (token._tag === "Failure")
@@ -294,7 +336,7 @@ export class FleetAuditService extends Context.Service<FleetAuditService, FleetA
 						lastErrorAt: null,
 						updatedAt: now,
 					})
-					return { events: read.success, failed: false } satisfies ServerOutcome
+					return
 				}
 				const failure = read.failure
 				yield* Effect.annotateCurrentSpan("maple.fleet.error", failure._tag)
@@ -319,38 +361,6 @@ export class FleetAuditService extends Context.Service<FleetAuditService, FleetA
 				}
 			})
 
-			const pollAll = Effect.gen(function* () {
-				const candidates = yield* dbExecute((db) =>
-					db.run(
-						PG.from(FleetConnections)
-							.select("id")
-							.where(($) => [$.authFailedAt.isNull()]),
-					),
-				)
-				const outcomes = yield* Effect.forEach(
-					candidates,
-					(candidate) =>
-						// Each server's own clock: servers run four at a time and one can take minutes.
-						Clock.currentTimeMillis.pipe(
-							Effect.flatMap((now) => withLease(fleetLease(candidate.id), now, pollClaimed)),
-							// One server's broken row never stops the others.
-							Effect.catch((error) =>
-								Effect.logWarning("Fleet audit poll failed").pipe(
-									Effect.annotateLogs({ connectionId: candidate.id, error }),
-									Effect.as(Option.some<ServerOutcome>({ events: 0, failed: true })),
-								),
-							),
-						),
-					{ concurrency: 4 },
-				)
-				const polled = Arr.getSomes(outcomes)
-				return {
-					connections: polled.length,
-					failedConnections: Arr.filter(polled, (outcome) => outcome.failed).length,
-					events: Arr.reduce(polled, 0, (sum, outcome) => Num.sum(sum, outcome.events)),
-				} satisfies FleetAuditPollResult
-			}).pipe(Effect.withSpan("FleetAuditService.pollAll"))
-
 			const pollConnectionById = Effect.fn("FleetAuditService.pollConnectionById")(function* (
 				connectionId: FleetConnectionRow["id"],
 			) {
@@ -372,7 +382,7 @@ export class FleetAuditService extends Context.Service<FleetAuditService, FleetA
 				}
 			})
 
-			return { pollAll, pollConnectionById } satisfies FleetAuditServiceApi
+			return { pollConnectionById } satisfies FleetAuditServiceApi
 		}),
 	},
 ) {
