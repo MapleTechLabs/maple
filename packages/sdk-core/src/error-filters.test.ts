@@ -46,6 +46,10 @@ describe("makeErrorFilter", () => {
 		expect(check(errorWith("x", V8_STACK))).toBe(true)
 		expect(check(errorWith("x", "Error: x\n    at f (https://widget.test/w.js:1:1)"))).toBe(false)
 		expect(check(errorWith("no frames"))).toBe(true)
+		expect(check(errorWith("no frames"), "https://widget.test/w.js")).toBe(false)
+		// These name no script, so the lists cannot judge them.
+		for (const filename of ["", " ", "<anonymous>", "[native code]"])
+			expect(check(errorWith("no frames"), filename)).toBe(true)
 	})
 
 	it("lets beforeCapture drop an error, and keeps it when the hook throws", () => {

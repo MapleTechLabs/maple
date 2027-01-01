@@ -116,9 +116,10 @@ const matches = (value: string, patterns: ReadonlyArray<string | RegExp>): boole
  */
 export function makeErrorFilter(options: ErrorFilterOptions = {}): ErrorFilter {
 	return (error, hint, frameUrl) => {
+		// `<anonymous>`, `[native code]` and blanks name no script, so no URL list applies to them.
+		const given = frameUrl !== undefined && URL_SCHEME.test(frameUrl) ? frameUrl : undefined
 		const text = `${error.name}: ${error.message}`
-		const topUrl =
-			frameUrl ?? (hint.originalError instanceof Error ? frameUrls(error.stack)[0] : undefined)
+		const topUrl = given ?? (hint.originalError instanceof Error ? frameUrls(error.stack)[0] : undefined)
 		if (options.defaultFilters !== false) {
 			if (matches(error.message, BENIGN_MESSAGES)) return false
 			if (topUrl && EXTENSION_URL.test(topUrl)) return false
