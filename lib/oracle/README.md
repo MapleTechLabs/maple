@@ -128,7 +128,7 @@ comes up less often than 1 in N.
   failure printed.
 - `ORACLE_REPLAY='<token>'`, or `Oracle.test(law, { replay: "<token>" })`, makes the fixed-seed
   generated test replay a printed token straight to the shrunk history. Filter to that law with
-  `-t "<law id> generated: seed"`, since every law in the run would replay it.
+  `-t "<law id> > generated: seed"`, since every law in the run would replay it.
 - `ORACLE_RUNS=N` or `ORACLE_RUNS=10x` sets the generated runs per seed, absolute or as a multiple of
   the law's own. The nightly `Oracle soak` workflow runs every non-e2e law at `10x` on fresh seeds and
   keeps the output as an artifact.
