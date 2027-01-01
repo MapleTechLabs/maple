@@ -3,6 +3,7 @@
 // mean median + min/max), CRITERION_OUTPUT, COMMENT_OUTPUT, GITHUB_SHA.
 // The first line is a stable marker so the workflow updates its comment in place.
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { fmtHalf, judge, middleHalf } from "./ingest-benchmark-noise.ts"
 
 const MARKER = "<!-- ingest-bench-comment -->"
 // oxlint-disable-next-line no-control-regex
@@ -86,12 +87,14 @@ const METRICS = [
 ] as const
 
 const comparisonTable = (base: ReadonlyArray<Run>, head: ReadonlyArray<Run>): Array<string> => [
-	"| Metric | main (median) | PR (median) | Delta |",
-	"| --- | ---: | ---: | ---: |",
+	"| Metric | main (median) | PR (median) | Delta | main (middle half) | PR (middle half) |",
+	"| --- | ---: | ---: | ---: | ---: | ---: |",
 	...METRICS.map(([label, key, suffix, precision, lower]) => {
-		const b = median(numeric(base, key))
-		const h = median(numeric(head, key))
-		return `| ${label} | ${fmt(b, suffix, precision)} | ${fmt(h, suffix, precision)} | ${delta(h, b, lower)} |`
+		const b = numeric(base, key)
+		const h = numeric(head, key)
+		const [bHalf, hHalf] = [middleHalf(b), middleHalf(h)]
+		const shown = judge(delta(median(h), median(b), lower), bHalf, hHalf)
+		return `| ${label} | ${fmt(median(b), suffix, precision)} | ${fmt(median(h), suffix, precision)} | ${shown} | ${fmtHalf(bHalf, suffix, precision)} | ${fmtHalf(hHalf, suffix, precision)} |`
 	}),
 ]
 
@@ -144,7 +147,7 @@ if (sameMode) {
 		"",
 		...comparisonTable(baseRuns, headRuns),
 		"",
-		"Same code path on both sides (same `LOAD_TEST_INGEST_MODE`), so the delta column is meaningful. Numbers come from `ubuntu-latest`, which is noisy — treat single-digit-percent deltas as noise.",
+		"Both sides ran on one `ubuntu-latest` runner, alternating each round. A delta is marked within noise when the middle halves of the two sides' runs overlap.",
 		"",
 	)
 } else {

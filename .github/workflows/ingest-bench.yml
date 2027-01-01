@@ -9,6 +9,7 @@ on:
         paths:
             - "apps/ingest/**"
             - "scripts/ci/format-ingest-benchmark-comment.ts"
+            - "scripts/ci/ingest-benchmark-noise.ts"
             - ".github/workflows/ingest-bench.yml"
     workflow_dispatch:
 
@@ -22,10 +23,10 @@ permissions:
 
 env:
     CARGO_TERM_COLOR: never
-    LOAD_TEST_REQUESTS: "2000"
+    LOAD_TEST_REQUESTS: "20000"
     LOAD_TEST_CONCURRENCY: "64"
     LOAD_TEST_BATCH_LOGS: "10"
-    LOAD_BENCH_ITERATIONS: "3"
+    LOAD_BENCH_ITERATIONS: "12"
     HEAD_INGEST_MODE: tinybird
 
 jobs:
@@ -75,35 +76,6 @@ jobs:
                   else
                     echo "ok=true" >> "$GITHUB_OUTPUT"
                   fi
-
-            - name: Run PR ingest load benchmark (median of N)
-              if: ${{ steps.bench-gate.outputs.ok == 'true' }}
-              run: |
-                  set +e
-                  set -o pipefail
-                  rm -f "$RUNNER_TEMP"/ingest-head-load-*.json
-                  iterations="${LOAD_BENCH_ITERATIONS:-3}"
-                  overall=0
-                  for i in $(seq 1 "$iterations"); do
-                    report="$RUNNER_TEMP/ingest-head-load-$i.json"
-                    queue_dir="$RUNNER_TEMP/head-wal-$i"
-                    LOAD_TEST_INGEST_BIN="$RUNNER_TEMP/head/maple-ingest" \
-                      LOAD_TEST_INGEST_MODE="$HEAD_INGEST_MODE" \
-                      LOAD_TEST_REQUESTS="$LOAD_TEST_REQUESTS" \
-                      LOAD_TEST_CONCURRENCY="$LOAD_TEST_CONCURRENCY" \
-                      LOAD_TEST_BATCH_LOGS="$LOAD_TEST_BATCH_LOGS" \
-                      LOAD_TEST_INGEST_PORT="$((3475 + i))" \
-                      LOAD_TEST_QUEUE_DIR="$queue_dir" \
-                      LOAD_TEST_REPORT_PATH="$report" \
-                      "$RUNNER_TEMP/head/load_test" 2>&1 \
-                      | tee "$RUNNER_TEMP/ingest-head-load-$i.log"
-                    code="${PIPESTATUS[0]}"
-                    if [ "$code" != "0" ]; then
-                      overall="$code"
-                    fi
-                  done
-                  echo "$overall" > "$RUNNER_TEMP/ingest-head-load.exit"
-                  exit 0
 
             - name: Run Criterion WAL-ack microbench
               if: ${{ steps.bench-gate.outputs.ok == 'true' }}
@@ -165,44 +137,57 @@ jobs:
                     LOAD_TEST_QUEUE_DIR="$probe_dir" \
                     LOAD_TEST_REPORT_PATH="$RUNNER_TEMP/base-probe.json" \
                     timeout 60 "$RUNNER_TEMP/head/load_test" >/dev/null 2>&1
+                  # A probe that fails or times out leaves its ingest running.
+                  pkill -KILL -f "$RUNNER_TEMP/base-bin/maple-ingest" || true
                   if [ -s "$RUNNER_TEMP/base-probe.json" ]; then
                     echo "1" > "$RUNNER_TEMP/base-supports-mode"
                   fi
                   rm -rf "$probe_dir"
                   exit 0
 
-            - name: Run base ingest load benchmark (median of N)
-              if: ${{ steps.bench-gate.outputs.ok == 'true' && github.event_name == 'pull_request' }}
+            # The sides alternate, and swap who goes first each round, so a runner that speeds up
+            # or slows down mid-job affects both.
+            - name: Run load benchmark, alternating PR and base
+              if: ${{ steps.bench-gate.outputs.ok == 'true' }}
               run: |
                   set +e
-                  set -o pipefail
-                  rm -f "$RUNNER_TEMP"/ingest-base-load-*.json
-                  if [ ! -f "$RUNNER_TEMP/base-supports-mode" ] || [ "$(cat "$RUNNER_TEMP/base-supports-mode")" != "1" ]; then
-                    echo "base does not support $HEAD_INGEST_MODE mode — skipping baseline benchmark"
-                    echo "0" > "$RUNNER_TEMP/ingest-base-load.exit"
-                    exit 0
-                  fi
-                  iterations="${LOAD_BENCH_ITERATIONS:-3}"
-                  overall=0
-                  for i in $(seq 1 "$iterations"); do
-                    report="$RUNNER_TEMP/ingest-base-load-$i.json"
-                    queue_dir="$RUNNER_TEMP/base-wal-$i"
-                    LOAD_TEST_INGEST_BIN="$RUNNER_TEMP/base-bin/maple-ingest" \
+                  rm -f "$RUNNER_TEMP"/ingest-head-load-*.json "$RUNNER_TEMP"/ingest-base-load-*.json
+                  echo "0" > "$RUNNER_TEMP/ingest-head-load.exit"
+                  echo "0" > "$RUNNER_TEMP/ingest-base-load.exit"
+                  run_side() {
+                    side="$1" binary="$2" port="$3" round="$4"
+                    LOAD_TEST_INGEST_BIN="$binary" \
                       LOAD_TEST_INGEST_MODE="$HEAD_INGEST_MODE" \
-                      LOAD_TEST_REQUESTS="$LOAD_TEST_REQUESTS" \
-                      LOAD_TEST_CONCURRENCY="$LOAD_TEST_CONCURRENCY" \
-                      LOAD_TEST_BATCH_LOGS="$LOAD_TEST_BATCH_LOGS" \
-                      LOAD_TEST_INGEST_PORT="$((3500 + i))" \
-                      LOAD_TEST_QUEUE_DIR="$queue_dir" \
-                      LOAD_TEST_REPORT_PATH="$report" \
+                      LOAD_TEST_INGEST_PORT="$port" \
+                      LOAD_TEST_QUEUE_DIR="$RUNNER_TEMP/$side-wal-$round" \
+                      LOAD_TEST_REPORT_PATH="$RUNNER_TEMP/ingest-$side-load-$round.json" \
                       "$RUNNER_TEMP/head/load_test" 2>&1 \
-                      | tee "$RUNNER_TEMP/ingest-base-load-$i.log"
+                      | tee "$RUNNER_TEMP/ingest-$side-load-$round.log"
                     code="${PIPESTATUS[0]}"
                     if [ "$code" != "0" ]; then
-                      overall="$code"
+                      echo "$code" > "$RUNNER_TEMP/ingest-$side-load.exit"
+                      # A load test that fails early leaves its ingest running, which would slow the next run.
+                      pkill -KILL -f "$binary" || true
+                    fi
+                    rm -rf "$RUNNER_TEMP/$side-wal-$round"
+                  }
+                  run_head() { run_side head "$RUNNER_TEMP/head/maple-ingest" "$((3500 + $1))" "$1"; }
+                  run_base() { run_side base "$RUNNER_TEMP/base-bin/maple-ingest" "$((3600 + $1))" "$1"; }
+                  base_ok="$(cat "$RUNNER_TEMP/base-supports-mode" 2>/dev/null || echo 0)"
+                  if [ "$base_ok" != "1" ]; then
+                    echo "no base binary that supports $HEAD_INGEST_MODE mode, so only the PR side runs"
+                  fi
+                  for i in $(seq 1 "$LOAD_BENCH_ITERATIONS"); do
+                    if [ "$base_ok" != "1" ]; then
+                      run_head "$i"
+                    elif [ "$((i % 2))" = "1" ]; then
+                      run_base "$i"
+                      run_head "$i"
+                    else
+                      run_head "$i"
+                      run_base "$i"
                     fi
                   done
-                  echo "$overall" > "$RUNNER_TEMP/ingest-base-load.exit"
                   exit 0
 
             - name: Render PR comment body
