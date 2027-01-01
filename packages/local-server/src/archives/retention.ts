@@ -805,7 +805,7 @@ export const expireArchiveDay = (options: {
 					)
 					if (!retired)
 						return yield* refuse(
-							`refusing archive expiration: UTC day ${rangeDate} is not retired. Delete its live rows first with 'maple archive retire-live ${rangeDate} --apply'`,
+							`refusing archive expiration: UTC day ${rangeDate} is not retired. Delete its live rows first with 'maple archive retire-live ${rangeDate} --apply', with the same directory flags as this command`,
 						)
 					const path = expirationRecord(options.archiveDir)
 					const recorded = yield* readExpireOperation(path)
