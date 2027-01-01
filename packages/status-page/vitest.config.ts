@@ -1,4 +1,5 @@
 import { playwright } from "@vitest/browser-playwright"
+import { currentTestFrame } from "../../scripts/current-test-frame.mjs"
 import { configDefaults, defineConfig } from "vitest/config"
 
 const exclude = [...configDefaults.exclude, "**/.context/**"]
@@ -23,7 +24,7 @@ export default defineConfig({
 					browser: {
 						enabled: true,
 						headless: true,
-						provider: playwright(),
+						provider: currentTestFrame(playwright()),
 						instances: [{ browser: "chromium" }],
 					},
 				},
