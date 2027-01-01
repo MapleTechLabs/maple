@@ -246,7 +246,7 @@ export const wholeDaySearch = (search: Search): Search =>
 		? { ...search, startTime: undefined, endTime: undefined, timePreset: undefined }
 		: search
 
-/** The range, grouping, order and currency stay; the filters go. */
+/** The range, grouping, order, currency and chart stay; the filters go. */
 export const withoutFilters = (search: Search): Search => ({
 	startTime: search.startTime,
 	endTime: search.endTime,
@@ -254,6 +254,7 @@ export const withoutFilters = (search: Search): Search => ({
 	groupBy: search.groupBy,
 	sort: search.sort,
 	currency: search.currency,
+	chart: search.chart,
 })
 
 /** The filters as a read carries them, or undefined with none (the key then stays out of the body). */

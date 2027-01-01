@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { RefreshCostAfterWrite } from "../../../queries/cost-page"
 import { CredentialStepNoDeps } from "./add-source/CredentialStep"
+import { withoutFilters } from "../shared/derive"
 import { CostMessage as Msg, RemoveCostSource } from "./messages"
 import {
 	alertDialog,
@@ -34,6 +35,12 @@ const OPENROUTER = source({
 })
 
 describe("cost page", () => {
+	it("clearing the filters keeps the cumulative chart", () => {
+		const cleared = withoutFilters({ chart: "cumulative", region: ["north-1"] })
+		expect(cleared.chart).toBe("cumulative")
+		expect(cleared.region).toBeUndefined()
+	})
+
 	it("while the sources read runs, the page draws its own frame: toolbar, chart title, table headers", async () => {
 		await expect(
 			run(
