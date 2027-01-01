@@ -109,7 +109,7 @@ export const readFinding = (
 
 // Security Hub
 
-export { AGGREGATED_PRODUCTS } from "@maple/backend-integrations/aws/security-constants"
+export { AGGREGATED_PRODUCTS } from "@maple/backend-integrations/aws/events"
 
 /** The control fields of a Security Hub finding, kept as columns so they survive a dropped detail. */
 export interface SecurityHubCompliance {

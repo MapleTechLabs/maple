@@ -56,6 +56,7 @@ import { IntegrationCostLifecycle, IntegrationSecurityLifecycle } from "./integr
 import { AwsApiError, checkRole } from "./aws/api"
 import { type AwsOidcSigner, makeAwsOidcSigner } from "./aws/oidc"
 import { renderAwsCleanupScript, renderAwsSetup } from "./aws/setup"
+import { awsEventModulesOf } from "./aws/events"
 import { awsEventsKey, awsEventsPath, mintAwsEventsKeySalt } from "./aws/events-key"
 
 export interface AwsConnection {
@@ -101,7 +102,7 @@ export interface AwsSetup {
 	/** The metric stream's stack, deployed to each of its regions. Null without a stream. */
 	readonly metricsStackName: string | null
 	readonly metricsCloudformationTemplate: string | null
-	/** Whether the scripts carry the events key: true with the security module on. */
+	/** Whether the scripts carry the events key: true with a module on that is sent events. */
 	readonly containsEventsKey: boolean
 	/** Whether the scripts carry the stream access key: true with a metric stream set. */
 	readonly containsStreamKey: boolean
@@ -542,10 +543,10 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 						streamSecretTag: null,
 						streamSecretHash: null,
 					}),
-					// The security module turned off: the key its stack sends is replaced, so turning
-					// it back on hands the next setup a new one.
+					// The last module that is sent events turned off: the key the stack sends is replaced,
+					// so turning one back on hands the next setup a new one.
 					...(modules !== undefined &&
-						!Arr.contains(modules, "security") && { eventsKeySalt: mintAwsEventsKeySalt() }),
+						awsEventModulesOf(modules).length === 0 && { eventsKeySalt: mintAwsEventsKeySalt() }),
 				}
 				if (Struct.keys(changes).length === 0) {
 					const current = yield* selectRow(orgId, connectionId)
@@ -652,13 +653,13 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 								endpoint: `${ingestBase}/v1/firehose/aws/${row.id}`,
 								accessKey: yield* streamAccessKey(row),
 							}
-				// The security module's findings also arrive as events, through the stack's API destination.
-				const events = Arr.contains(row.modules, "security")
-					? {
-							endpoint: new URL(awsEventsPath(row.id), env.MAPLE_API_BASE_URL).toString(),
-							key: awsEventsKey(lookupHmacKey, row.id, row.eventsKeySalt),
-						}
-					: null
+				const events =
+					awsEventModulesOf(row.modules).length > 0
+						? {
+								endpoint: new URL(awsEventsPath(row.id), env.MAPLE_API_BASE_URL).toString(),
+								key: awsEventsKey(lookupHmacKey, row.id, row.eventsKeySalt),
+							}
+						: null
 				const rendered = yield* renderAwsSetup(row.id, row.accountId, plan, stream, events)
 				return { ...rendered, containsEventsKey: events !== null, containsStreamKey: stream !== null }
 			})

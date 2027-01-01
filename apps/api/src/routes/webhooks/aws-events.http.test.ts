@@ -4,17 +4,17 @@ import { AwsAccountId, AwsConnectionId, OrgId } from "@maple/primitives"
 import { Context, Effect, Layer, Schema } from "effect"
 import { HttpRouter } from "effect/http"
 import type { RateLimitOutcome } from "@maple/backend-core/auth/ApiV2RateLimiter"
-import { AwsEventsRateLimiter } from "@maple/backend-security/cloud-security/AwsEventsRateLimiter"
 import {
-	CloudSecurityEventRejected,
-	CloudSecurityEventsService,
-	type CloudSecurityEventSender,
-} from "@maple/backend-security/cloud-security/CloudSecurityEventsService"
+	AwsEventRejected,
+	type AwsEventSender,
+	AwsEventsService,
+} from "@maple/backend-integrations/AwsEventsService"
+import { AwsEventsRateLimiter } from "@maple/backend-integrations/aws/AwsEventsRateLimiter"
 import { AwsEventsRouter } from "./aws-events.http"
 
 const orgId = Schema.decodeSync(OrgId)("org_sec")
 const connectionId = Schema.decodeSync(AwsConnectionId)("018f2b3c-4d5e-4f70-8192-a3b4c5d6e7f8")
-const sender: CloudSecurityEventSender = {
+const sender: AwsEventSender = {
 	connectionId,
 	orgId,
 	accountId: Schema.decodeSync(AwsAccountId)("111111111111"),
@@ -29,37 +29,28 @@ const KEY = { "x-maple-events-key": "key" }
 const makeReceiver = (limit: RateLimitOutcome = "allowed") => {
 	const asked = { authenticated: 0, limited: 0, accepted: 0, bodyReads: 0 }
 	// The service decides; the route turns each answer into the status EventBridge acts on.
-	const events = CloudSecurityEventsService.of({
-		eventsKey: () => Effect.succeed("key"),
+	const events = AwsEventsService.of({
 		authenticate: (rawConnectionId, key) => {
 			asked.authenticated += 1
 			if (rawConnectionId !== connectionId)
 				return Effect.fail(
-					new CloudSecurityEventRejected({
+					new AwsEventRejected({
 						message: "Unknown events endpoint",
 						reason: "unknown_connection",
 					}),
 				)
 			if (key !== "key")
-				return Effect.fail(
-					new CloudSecurityEventRejected({ message: "Invalid events key", reason: "bad_key" }),
-				)
+				return Effect.fail(new AwsEventRejected({ message: "Invalid events key", reason: "bad_key" }))
 			return Effect.succeed(sender)
 		},
 		accept: (_sender, body) => {
 			asked.accepted += 1
 			if (body === "down") return Effect.fail(new IntegrationsPersistenceError({ message: "down" }))
 			if (body === "{")
-				return Effect.fail(
-					new CloudSecurityEventRejected({ message: "Malformed event", reason: "malformed" }),
-				)
-			return Effect.succeed({
-				outcome: body === "stray" ? "ignored" : "stored",
-				reason: body === "stray" ? "not_a_finding_event" : null,
-				orgId,
-				findings: body === "stray" ? 0 : 1,
-				skipped: 0,
-			})
+				return Effect.fail(new AwsEventRejected({ message: "Malformed event", reason: "malformed" }))
+			return Effect.succeed(
+				body === "stray" ? { outcome: "ignored", reason: "unread_event" } : { outcome: "stored" },
+			)
 		},
 	})
 	const limiter = AwsEventsRateLimiter.of({
@@ -71,7 +62,7 @@ const makeReceiver = (limit: RateLimitOutcome = "allowed") => {
 	})
 	const { handler } = HttpRouter.toWebHandler(
 		AwsEventsRouter.pipe(
-			Layer.provide(Layer.succeed(CloudSecurityEventsService, events)),
+			Layer.provide(Layer.succeed(AwsEventsService, events)),
 			Layer.provide(Layer.succeed(AwsEventsRateLimiter, limiter)),
 		),
 		{ disableLogger: true },

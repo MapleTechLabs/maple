@@ -8,9 +8,10 @@ export const AWS_EVENTS_KEY_HEADER = "x-maple-events-key"
 export const mintAwsEventsKeySalt = (): string => randomBytes(24).toString("base64url")
 
 /**
- * The key a connection's EventBridge API destination sends with each finding event. Derived with
+ * The key a connection's EventBridge API destination sends with each event. Derived with
  * the lookup HMAC key from the connection id and the connection's salt, so only the salt is stored
  * and a new salt is a new key. A null salt is a connection made before salts: its id alone.
+ * The message says "security" because deployed stacks hold keys made with it: changing it refuses them.
  */
 export const awsEventsKey = (hmacKey: string, connectionId: AwsConnectionId, salt: string | null): string => {
 	const message =

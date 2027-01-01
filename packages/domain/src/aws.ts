@@ -147,7 +147,7 @@ export const awsConnectionResourceNames = (connectionId: AwsConnectionId) => {
 		/** The stack of one region's metric stream; the same name in every region it runs in. */
 		metricsStackName: `maple-metrics-${hex}`,
 		metricStreamName: `maple-${hex}`,
-		/** The stack that forwards one region's finding events to the main stack's region. */
+		/** The stack that forwards one region's events to the main stack's region. */
 		eventsStackName: `maple-events-${hex}`,
 	}
 }

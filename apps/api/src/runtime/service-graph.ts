@@ -36,6 +36,7 @@ import { CostBudgetSourceLive } from "@maple/backend-cost/CostBudgetSource"
 import { IntegrationCostLifecycleLive } from "@maple/backend-cost/IntegrationCostLifecycleLive"
 import { PrReviewServicesLive } from "@maple/backend-pr-review/layers"
 import { SecurityServicesLive } from "@maple/backend-security/layers"
+import { AwsSecurityEventHandlerLive } from "@maple/backend-security/cloud-security/AwsSecurityEventHandlerLive"
 import { IntegrationSecurityLifecycleLive } from "@maple/backend-security/cloud-security/IntegrationSecurityLifecycleLive"
 import { LifecycleServicesLive } from "@maple/backend-lifecycle/layers"
 import { CancellationReviewQueue } from "@/services/cancellation-review/CancellationReviewQueue"
@@ -79,6 +80,7 @@ const CrossDomainPortsLive = Layer.mergeAll(
 	CostBudgetSourceLive,
 	IntegrationCostLifecycleLive,
 	IntegrationSecurityLifecycleLive,
+	AwsSecurityEventHandlerLive,
 	InvestigationAlertHooksLive,
 	DetectedIssueWriterLive,
 )

@@ -1,7 +1,9 @@
 import { Layer } from "effect"
 import { ExternalDataSourceServiceLive } from "./services/data-sources/ExternalDataSourceService"
 import { AwsConnectionService } from "./services/integrations/AwsConnectionService"
+import { AwsEventsService } from "./services/integrations/AwsEventsService"
 import { AwsIngestService } from "./services/integrations/AwsIngestService"
+import { AwsEventsRateLimiter } from "./services/integrations/aws/AwsEventsRateLimiter"
 import { ChatWorkspaceService } from "./services/integrations/ChatWorkspaceService"
 import { CloudflareAnalyticsService } from "./services/integrations/CloudflareAnalyticsService"
 import { GcpConnectorService } from "./services/integrations/GcpConnectorService"
@@ -30,6 +32,8 @@ import { PlanetScaleWebhookQueue } from "./services/integrations/planetscale/Pla
 /** Cloud, SaaS, OAuth, scrape target, chat workspace, and external data source services. */
 export const IntegrationsServicesLive = Layer.mergeAll(
 	AwsConnectionService.layer,
+	AwsEventsService.layer,
+	AwsEventsRateLimiter.layer,
 	AwsIngestService.layer,
 	GcpConnectorService.layer,
 	CloudflareOAuthService.layer,
