@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import MagicString from "magic-string"
 import { Visitor } from "oxc-parser"
-import { sensitiveParameter } from "./runtime.ts"
+import { sensitiveParameter } from "./sensitive.ts"
 import { parseModule, type Site } from "./transform.ts"
 
 // Only recognize real Effect imports. Conservatively skip an alias if used as

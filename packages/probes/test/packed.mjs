@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 
 const dir = mkdtempSync(join(tmpdir(), "maple-packed-"))
 try {
@@ -88,6 +89,10 @@ try {
 		const target = manager === "npm" ? "node" : "bun"
 		execFileSync("bun", ["bundle-build.ts", "bundle", target], { cwd, timeout: 20000, stdio: "inherit" })
 		execFileSync(runtime, ["bundle/effect-run.js"], { cwd, timeout: 15000, stdio: "inherit" })
+		const app = readFileSync(new URL("./conformance-app.ts", import.meta.url), "utf8")
+		writeFileSync(join(cwd, "app.ts"), app.replace("../src/probe.ts", pkg.name + "/probe"))
+		const runner = fileURLToPath(new URL("../conformance/run.ts", import.meta.url))
+		execFileSync("node", [runner, runtime, "app.ts"], { cwd, timeout: 60000, stdio: "inherit" })
 		console.log(`Packed SDK passed discovery, capture and stop in an isolated ${manager} project.`)
 	}
 } finally {

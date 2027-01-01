@@ -3,14 +3,8 @@ import { readFileSync, realpathSync } from "node:fs"
 import { extname } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { bunLoader, exactPaths } from "./bun-paths.ts"
-import {
-	controller,
-	hooks,
-	sensitiveParameter,
-	type Binding,
-	type CaptureOptions,
-	type SpanReader,
-} from "./runtime.ts"
+import { controller, hooks, type Binding, type CaptureOptions, type SpanReader } from "./runtime.ts"
+import { sensitiveParameter } from "./sensitive.ts"
 import { assertReportable, warnTransformFailure, type instrument, type Site } from "./transform.ts"
 
 export interface Target {

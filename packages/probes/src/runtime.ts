@@ -1,5 +1,5 @@
 import { trace, type Span } from "@opentelemetry/api"
-import { performance } from "node:perf_hooks"
+import { sensitiveParameter } from "./sensitive.ts"
 
 // One stable slot per instrumented function for the lifetime of the loaded module.
 // Never recycle a slot. Previously loaded code could otherwise observe a later installation.
@@ -19,22 +19,6 @@ export type Snapshot = Activation | { readonly revision: number; readonly target
 
 const MAX_DURATION_MS = 600_000
 const MAX_EVENTS = 100
-
-// Defense in depth for accidental allowlist entries. Names cannot establish
-// that a value is safe to export, so the application's allowlist still applies.
-const credential =
-	/password|passwd|passphrase|passcode|pwd|token|secret|credential|apikey|accesskey|privatekey|authorization|cookie|sessionid|bearer|jwt|privkey|(?:ingest|signing|encryption|master|license)key|signature|connectionstring|securitycode/
-const personal =
-	/email|phone|firstname|lastname|fullname|address|dateofbirth|socialsecurity|creditcard|cardnumber|cvv|iban/
-// Too short to match inside a longer name: "pin" would block "shipping".
-const sensitiveWord = /^(?:auth|hmac|pem|sid|mnemonic|passport|otp|totp|mfa|pin|cvc|dob|dsn)$/i
-export function sensitiveParameter(name: string) {
-	const key = name.replace(/[_$]/g, "").toLowerCase()
-	if (credential.test(key) || personal.test(key)) return true
-	// Preserve word boundaries so the end of "class" and start of "Number" cannot form "ssn".
-	const words = name.replace(/([a-z])([A-Z])|([A-Z])([A-Z][a-z])/g, "$1$3_$2$4").split(/[_$0-9]+/)
-	return words.some((word) => /^ssn|ssn$/i.test(word) || sensitiveWord.test(word)) || key === "ssn"
-}
 
 // BOUNDARY: untrusted JSON read from the configuration endpoint.
 function isSnapshot(input: unknown): input is Snapshot {
@@ -72,6 +56,9 @@ function scalar(value: unknown): string | number | boolean | undefined {
 	return undefined
 }
 
+const isValues = (input: unknown): input is Readonly<Record<string, unknown>> =>
+	typeof input === "object" && input !== null
+
 export type SpanReader = (expectedName?: string) =>
 	| {
 			addEvent(name: string, attributes: Record<string, string | number | boolean>): void
@@ -105,6 +92,8 @@ export function controller(
 	bound: Pick<ReadonlySet<number>, "has">,
 	options: CaptureOptions,
 	readSpan: SpanReader = recordingSpan,
+	/** A single point in the code: it passes its named values as one object and has no duration. */
+	point = false,
 ) {
 	const allowValue = options?.allowValue
 	let revision = -1
@@ -112,7 +101,7 @@ export function controller(
 	let current: number | undefined
 	let armed: Begin | undefined
 	let missing = false
-	let timer: NodeJS.Timeout | undefined
+	let timer: ReturnType<typeof setTimeout> | undefined
 	let closed = false
 
 	function stop() {
@@ -160,10 +149,14 @@ export function controller(
 			performance.now() < deadline
 		let budget = maxEvents
 		current = binding.slot
-		timer = setTimeout(stop, remaining).unref()
+		timer = setTimeout(stop, remaining)
+		// Workers return a number here and Node a handle that would keep the process alive.
+		if (typeof timer === "object") timer.unref()
 		armed = (...args) => {
 			if (!valid() || budget === 0) return
-			const value = scalar(args[index])
+			// Read only the requested name: another one may be a getter that throws.
+			const [values] = args
+			const value = scalar(point && isValues(values) ? values[parameter] : args[index])
 			if (value === undefined) return
 			let span
 			try {
@@ -182,7 +175,7 @@ export function controller(
 					span.addEvent("maple.probe", {
 						"maple.probe.target": target,
 						"maple.probe.revision": activeRevision,
-						"maple.probe.duration_ms": performance.now() - start,
+						...(point ? undefined : { "maple.probe.duration_ms": performance.now() - start }),
 						[`maple.probe.arg.${parameter}`]: value,
 					})
 				} catch {

@@ -540,8 +540,8 @@ previews run one t4g.small instead, with a 4 GiB WAL on the root volume (`WAL_ST
 the only ingest path. The OTel collector and Electric (`apps/electric`) run as ECS Fargate
 services. The Prometheus and uptime scraper (`apps/scraper`, one per prd instance) is a Fargate singleton in the
 same VPC with no inbound traffic; its single-file bundle is built inside Alchemy via
-`Command.Build("scraper-bundle")`, and ECS replaces the task when its `/health` stops answering. With `MAPLE_PROBE_SDK_KEY` set, it runs the
-live probes compiled into the bundle (`apps/scraper/src/probes.plugin.ts`). To turn them off, revoke the key
+`Command.Build("scraper-bundle")`, and ECS replaces the task when its `/health` stops answering. With `MAPLE_PROBE_SDK_KEY` set, its `probe` calls
+can be captured from Maple (`packages/probes/protocol/README.md`). To turn them off, revoke the key
 in Maple. Remove the secret later, in a deploy that does not change the scraper: ECS cannot roll back to a
 task definition whose secret it can no longer read.
 

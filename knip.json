@@ -151,7 +151,7 @@
 			"ignore": ["src/generated/**"]
 		},
 		"apps/scraper": {
-			"entry": ["src/**/*.tear.ts", "src/probes.dev.ts"]
+			"entry": ["src/**/*.tear.ts"]
 		},
 		"lib/cache": {
 			"entry": ["src/**/*.tear.ts"]
@@ -189,7 +189,11 @@
 				"test/effect-export.mjs",
 				"test/bundled-register.ts",
 				"test/bundle-cycle.ts",
-				"test/cycle-entry.ts"
+				"test/cycle-entry.ts",
+				"src/probe.ts",
+				"src/probe-effect.ts",
+				"test/conformance-app.ts",
+				"test/worker-app.ts"
 			]
 		},
 		"packages/query-client": {

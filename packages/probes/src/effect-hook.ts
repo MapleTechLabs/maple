@@ -9,7 +9,7 @@ export const effectSpan: SpanReader = (expectedName) => {
 		!fiber?.cache.tracerEnabled ||
 		span?._tag !== "Span" ||
 		!span.sampled ||
-		span.name !== expectedName ||
+		(expectedName !== undefined && span.name !== expectedName) ||
 		span.status._tag !== "Started"
 	)
 		return

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto"
+import { probe } from "@maple-dev/probes/probe"
 import { Number as Num, Clock, Context, Effect, Layer, Metric, Option } from "effect"
 import { UptimeCheckReport, type UptimeProbeTarget } from "@maple/domain/uptime"
 import { uptimeChecksTotal } from "./Metrics"
@@ -55,6 +56,8 @@ export class UptimeProber extends Context.Service<UptimeProber, UptimeProberApi>
 				const kind = target.config._tag
 				const trace = yield* newTraceContext
 				const startedAtMs = yield* Clock.currentTimeMillis
+				// How long the check waited for a permit.
+				probe("uptime.check", { queuedMs: Num.subtract(startedAtMs, scheduledAtMs ?? startedAtMs) })
 				// A probe that dies (a bug, a runtime refusing a request) is a failed check, never a stopped loop.
 				const attempt = runProbe(target.config, trace).pipe(
 					Effect.catchDefect((defect) =>

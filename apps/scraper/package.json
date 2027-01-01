@@ -4,10 +4,10 @@
 	"type": "module",
 	"scripts": {
 		"start": "bun run src/main.ts",
-		"dev": "bun --env-file=../../.env.local --preload ./src/probes.dev.ts --watch src/main.ts",
+		"dev": "bun --env-file=../../.env.local --watch src/main.ts",
 		"test": "vitest run",
 		"typecheck": "tsrs --checkers 1 --incremental --noEmit",
-		"bundle": "bun run src/bundle.ts"
+		"bundle": "bun build src/main.ts --target=bun --outfile dist/scraper.js"
 	},
 	"dependencies": {
 		"@alchemy.run/aws": "catalog:alchemy",

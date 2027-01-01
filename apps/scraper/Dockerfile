@@ -1,6 +1,5 @@
 # Source build for a local image. Build context: repo root (workspace deps @maple/domain +
-# @maple-dev/effect-sdk + @maple-dev/probes). Runs from source, so it carries no probe targets.
-# Deploys use Dockerfile.prebuilt (apps/scraper/alchemy.run.ts).
+# @maple-dev/effect-sdk + @maple-dev/probes). Deploys use Dockerfile.prebuilt (apps/scraper/alchemy.run.ts).
 
 # Pulls out just what `bun install` reads. This stage reruns on any change, but its output
 # is identical unless a manifest changed, so the install below stays cached.

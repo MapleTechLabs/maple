@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto"
-import { setTimeout as sleep } from "node:timers/promises"
 import { context, createContextKey, ROOT_CONTEXT, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api"
 import type { controller } from "./runtime.ts"
 
@@ -112,8 +110,9 @@ async function request(url: URL, source: ProbeSource, signal: AbortSignal, repor
 					authorization: `Bearer ${source.apiKey}`,
 					...(report === undefined ? undefined : { "content-type": "application/json" }),
 				},
-				...(report === undefined ? { cache: "no-store" } : { body: report }),
-				redirect: "error",
+				...(report === undefined ? undefined : { body: report }),
+				// Never follow one with the key. Workers do not support "error"; a 3xx is not ok, so it fails.
+				redirect: "manual",
 				signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
 			}),
 		)
@@ -146,18 +145,19 @@ async function readConfig(response: Response) {
 		if (size > MAX_CONFIG_BYTES) throw new Error("Oversized probe configuration")
 		chunks.push(chunk)
 	}
-	return Buffer.concat(chunks).toString("utf8")
+	const decoder = new TextDecoder()
+	return chunks.map((chunk) => decoder.decode(chunk, { stream: true })).join("") + decoder.decode()
 }
 
 type ReportFailure = "report-forbidden" | "report-rejected" | "report-offline"
 
 // Only names and loader state leave the process here. The application owns the OTLP exporter.
-function reporter(url: URL, source: ProbeSource, signal: AbortSignal) {
-	const instance = randomUUID()
+function reporter(url: URL, source: ProbeSource) {
+	const instance = crypto.randomUUID()
 	const endpoint = new URL("/v2/probe_reports", url)
 	let previous: string | undefined
 	let retryAt = 0
-	return async (probes: Pollable): Promise<ReportFailure | undefined> => {
+	return async (probes: Pollable, signal: AbortSignal): Promise<ReportFailure | undefined> => {
 		const manifest = probes.manifest()
 		if (manifest.revision === undefined) return
 		const body = JSON.stringify({
@@ -181,30 +181,66 @@ function reporter(url: URL, source: ProbeSource, signal: AbortSignal) {
 	}
 }
 
-export async function* poll(probes: Pollable, source: ProbeSource, signal: AbortSignal, intervalMs = 5000) {
+export type ProbeStatus = ReturnType<Pollable["apply"]> | "forbidden" | "offline" | ReportFailure
+
+/** One check with Maple: apply the current configuration, then report the targets if that is due. */
+export function checker(probes: Pollable, source: ProbeSource) {
 	const url = endpoint(source)
-	const report = source.reportTargets ? reporter(url, source, signal) : undefined
-	while (!signal.aborted) {
+	let report: ReturnType<typeof reporter> | undefined
+	return async (signal: AbortSignal): Promise<readonly ProbeStatus[]> => {
 		try {
 			const response = await request(url, source, signal)
-			if (response.ok) {
-				if (signal.aborted) return
-				const status = applyResponse(probes, source, response.body)
-				const failure = report && status !== "invalid" ? await report(probes) : undefined
-				if (signal.aborted) return
-				yield status
-				// Discovery is best effort. Keep the local result visible even if reporting failed.
-				if (failure && !signal.aborted) yield failure
-			} else if (response.status === 401 || response.status === 403) {
+			if (response.status === 401 || response.status === 403) {
 				// Revoking the key ends a running capture. An outage does not.
 				probes.disarm()
-				yield "forbidden"
-			} else yield "offline"
+				return ["forbidden"]
+			}
+			if (!response.ok) return ["offline"]
+			if (signal.aborted) return []
+			const status = applyResponse(probes, source, response.body)
+			if (!source.reportTargets || status === "invalid") return [status]
+			// Created here: Workers allow no randomness while a module loads.
+			report ??= reporter(url, source)
+			const failure = await report(probes, signal)
+			// Discovery is best effort. Keep the local result visible even if reporting failed.
+			return failure ? [status, failure] : [status]
 		} catch {
 			// Network loss and invalid JSON leave the local expiration deadline intact.
-			if (signal.aborted) return
-			yield "offline"
+			return ["offline"]
 		}
-		if (!signal.aborted) await sleep(intervalMs, undefined, { signal }).catch(() => undefined)
+	}
+}
+
+function sleep(ms: number, signal: AbortSignal) {
+	return new Promise<void>((resolve) => {
+		const done = () => {
+			clearTimeout(timer)
+			signal.removeEventListener("abort", done)
+			resolve()
+		}
+		const timer = setTimeout(done, ms)
+		signal.addEventListener("abort", done, { once: true })
+	})
+}
+
+export async function* poll(probes: Pollable, source: ProbeSource, signal: AbortSignal, intervalMs = 5000) {
+	const check = checker(probes, source)
+	while (!signal.aborted) {
+		for (const status of await check(signal)) {
+			if (signal.aborted) return
+			yield status
+		}
+		if (!signal.aborted) await sleep(intervalMs, signal)
+	}
+}
+
+/** Passes each problem once, not on every poll. Reports fail between polls, so they count separately. */
+export function newProblems() {
+	const last = new Map<boolean, ProbeStatus>()
+	return (status: ProbeStatus) => {
+		const isReport = status.startsWith("report-")
+		if (last.get(isReport) === status) return false
+		last.set(isReport, status)
+		return isReport || ["offline", "forbidden", "invalid", "unavailable"].includes(status)
 	}
 }
