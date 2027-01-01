@@ -120,13 +120,9 @@ export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 			derived: derivedByRuleId.get(rule.id),
 			bucket: bucketByRuleId.get(rule.id) ?? "healthy",
 			// A skipped window can keep a value (too few samples) but can't fire: not headroom.
-			lastValue:
-				worstState(
-					Arr.filter(
-						data.statesByRule.get(rule.id) ?? [],
-						(state) => state.last_status !== "skipped",
-					),
-				)?.last_value ?? null,
+			lastState: worstState(
+				Arr.filter(data.statesByRule.get(rule.id) ?? [], (state) => state.last_status !== "skipped"),
+			),
 			ribbon: ruleRibbon(incidentsByRule.get(rule.id) ?? [], ribbonRange, RIBBON_CELLS),
 			destinations: Arr.flatMap(Arr.dedupe(rule.destinationIds), (id) => {
 				const destination = destinationsById.get(id)

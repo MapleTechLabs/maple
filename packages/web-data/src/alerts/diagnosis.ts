@@ -15,7 +15,13 @@ import { Number as Num, DateTime, Option, Schema, Array as Arr, String as Str } 
 import { formatRelativeFrom } from "@maple/ui/lib/time-format"
 import { countLabel } from "@maple/ui/lib/format"
 import type { AlertRuleStateRow } from "../collections/alerts"
-import { checkDisplaySignal, comparatorLabels, formatSignalValue, ruleDisplaySignal } from "./form-utils"
+import {
+	checkDisplaySignal,
+	comparatorLabels,
+	formatSignalValue,
+	ruleDisplaySignal,
+	stateDisplaySignal,
+} from "./form-utils"
 import { isRuleRouted, latestDelivery, staleThresholdMs } from "./rule-status"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 
@@ -379,11 +385,13 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 	}
 
 	const lastValue = latestState?.last_value ?? latestCheck?.observedValue ?? null
-	// The fallback check may be from before the rule's last edit, in another unit.
+	// Either may be from before the rule's last edit, in another unit.
 	const valueSignal =
-		latestState?.last_value == null && latestCheck != null
-			? checkDisplaySignal(latestCheck, rule)
-			: ruleDisplaySignal(rule)
+		latestState?.last_value != null
+			? stateDisplaySignal(latestState, rule)
+			: latestCheck != null
+				? checkDisplaySignal(latestCheck, rule)
+				: rule.signalType
 	const thresholdText = `${comparatorLabels[rule.comparator]} ${formatSignalValue(ruleDisplaySignal(rule), rule.threshold)}${rule.thresholdUpper != null ? ` and ${formatSignalValue(ruleDisplaySignal(rule), rule.thresholdUpper)}` : ""}`
 	const consecutiveBreaches = latestState?.consecutive_breaches ?? latestCheck?.consecutiveBreaches ?? 0
 	const breaching =

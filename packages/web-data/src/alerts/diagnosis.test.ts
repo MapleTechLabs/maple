@@ -146,7 +146,7 @@ describe("notification diagnosis", () => {
 	})
 })
 
-it("reads a check from before the rule's last edit as a plain number", () => {
+it("reads a check or state from before the rule's last edit as a plain number", () => {
 	const check = Schema.decodeSync(AlertCheckDocument)({
 		timestamp: "2026-10-15T14:50:00.000Z",
 		groupKey: "",
@@ -170,7 +170,20 @@ it("reads a check from before the rule's last edit as a plain number", () => {
 		errorMessage: null,
 		errorCategory: null,
 	})
-	const summaryAt = (updatedAt: string) =>
+	const state = {
+		org_id: "org_test",
+		rule_id: "00000000-0000-4000-8000-00000000000a",
+		group_key: "",
+		consecutive_breaches: 0,
+		consecutive_healthy: 1,
+		last_status: "healthy",
+		last_value: 0.03,
+		last_sample_count: 10,
+		last_evaluated_at: "2026-10-15 14:50:00+00",
+		last_error: null,
+		updated_at: "2026-10-15 14:50:00+00",
+	}
+	const summaryAt = (updatedAt: string, states: ReadonlyArray<typeof state> = []) =>
 		Option.getOrUndefined(
 			Arr.findFirst(
 				buildDiagnosis({
@@ -183,7 +196,7 @@ it("reads a check from before the rule's last edit as a plain number", () => {
 						},
 						updatedAt,
 					}),
-					states: [],
+					states,
 					checks: [check],
 					openIncidents: [],
 					destinations: [destination],
@@ -196,4 +209,6 @@ it("reads a check from before the rule's last edit as a plain number", () => {
 		)?.summary
 	expect(summaryAt("2026-10-15T14:40:00.000Z")).toBe("Within threshold, last value 2.0%")
 	expect(summaryAt("2026-10-15T14:55:00.000Z")).toBe("Within threshold, last value 0.02")
+	expect(summaryAt("2026-10-15T14:40:00.000Z", [state])).toBe("Within threshold, last value 3.0%")
+	expect(summaryAt("2026-10-15T14:55:00.000Z", [state])).toBe("Within threshold, last value 0.03")
 })

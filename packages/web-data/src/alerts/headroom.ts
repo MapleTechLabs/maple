@@ -1,6 +1,12 @@
-import { UNGROUPED_GROUP_KEY, type AlertIncidentDocument, type AlertRuleDocument } from "@maple/domain/http"
+import {
+	UNGROUPED_GROUP_KEY,
+	type AlertIncidentDocument,
+	type AlertRuleDocument,
+	type AlertSignalType,
+} from "@maple/domain/http"
 
 import type { AlertRuleStateRow } from "../collections/alerts"
+import { stateDisplaySignal } from "./form-utils"
 import { ruleHeadroom as thresholdHeadroom } from "./overview-derive"
 import { parseEpochMs } from "../lib/parse-epoch-ms"
 import { Number as Num, Array as Arr, Order, Struct } from "effect"
@@ -13,6 +19,8 @@ export interface RuleHeadroom {
 	/** What to show for the group: an incident's stored label, else the key; null hides it. */
 	readonly groupLabel: string | null
 	readonly value: number
+	/** What `value` reads as: not the rule's unit when it is from before the rule's last edit. */
+	readonly valueSignal: AlertSignalType
 	/**
 	 * 0 = far from firing, 1 = at the threshold. Null for comparators with no
 	 * single direction (equality and ranges), which still list their value.
@@ -85,6 +93,7 @@ export function ruleHeadroom(
 									state.group_key === UNGROUPED_GROUP_KEY ? null : state.group_key,
 								),
 								value: state.last_value,
+								valueSignal: stateDisplaySignal(state, rule),
 								closeness: closenessOf(rule, state.last_value),
 								...Struct.pick(thresholdHeadroom(rule, state.last_value), [
 									"headroom",

@@ -14,7 +14,7 @@ import { pluralize } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { formatSignalValue, ruleDisplaySignal } from "@maple/web-data/alerts/form-utils"
+import { formatSignalValue, ruleDisplaySignal, stateDisplaySignal } from "@maple/web-data/alerts/form-utils"
 import { conditionPhrase, incidentGroup, signalTitle } from "@maple/web-data/alerts/incident-timeline"
 import type { AlertRuleStateRow } from "@maple/web-data/collections/alerts"
 import type { LoadFailure } from "@maple/views/data/load-failure"
@@ -101,7 +101,7 @@ const GroupsSection = <M>(
 									breached ? "text-severity-error" : "text-muted-foreground",
 								),
 							)
-							.children(formatSignalValue(ruleDisplaySignal(rule), row.last_value)),
+							.children(formatSignalValue(stateDisplaySignal(row, rule), row.last_value)),
 					)
 			}),
 		),

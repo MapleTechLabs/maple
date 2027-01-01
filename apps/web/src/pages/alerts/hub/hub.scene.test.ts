@@ -9,6 +9,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { incidentRow, NOW, ruleId, ruleRow, stateRow } from "../../../kit/alert-test-rows"
 import { ShowToast } from "../../../app-requests"
 import { ruleMenuId } from "./def"
+import { createQueryDraft } from "@maple/query-client/query-builder"
 import { HubMessage as Msg } from "./messages"
 import { button, given, heading, link, run, story, text } from "./scene"
 import { LOADED, MAPLE_AI, MEMBER, ROUTING } from "./states"
@@ -80,6 +81,46 @@ describe("alerts hub", () => {
 					shared.expect(text("Slack #alerts-api")).toHaveCount(1)
 					shared.expect(text("1 destination disabled")).toExist()
 					shared.expect(link("Decision log & settings")).toHaveAttribute("href", "/alerts/smart")
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("shows a rule's last value in the rule's unit only when it was checked since the rule's last edit", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const at = (updatedAt: string, tab: "inbox" | "rules") =>
+						given({
+							...LOADED,
+							at: { tab },
+							incidents: [],
+							rules: [
+								ruleRow(1, {
+									signal_type: "builder_query",
+									threshold: 0.5,
+									query_builder_draft_json: {
+										...createQueryDraft(0),
+										dataSource: "traces",
+										aggregation: "error_rate",
+									},
+									updated_at: updatedAt,
+								}),
+							],
+							states: [
+								stateRow(1, {
+									last_value: 0.25,
+									last_evaluated_at: "2026-10-01T11:59:00.000Z",
+								}),
+							],
+						})
+					for (const tab of ["inbox", "rules"] as const) {
+						const checked = yield* at("2026-10-01T11:00:00.000Z", tab)
+						checked.expect(text(/^25\.0%/)).toExist()
+						const edited = yield* at("2026-10-01T11:59:30.000Z", tab)
+						edited.expect(text(/^25\.0%/)).toBeAbsent()
+						edited.expect(text(/^0\.25/)).toExist()
+					}
 				}),
 			),
 		).resolves.toBeUndefined()

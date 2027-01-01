@@ -52,6 +52,7 @@ import {
 	formatTimestampInTimezone,
 } from "@maple/ui/lib/timezone-format"
 import type { Tone } from "@maple/ui/lib/tone"
+import type { AlertRuleStateRow } from "../collections/alerts"
 import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 const asUserId = Schema.decodeUnknownSync(UserId)
@@ -277,6 +278,15 @@ export const checkDisplaySignal = (
 	check: Pick<AlertCheckDocument, "signalType" | "timestamp">,
 	rule: UnitRule,
 ): AlertSignalType => recordedDisplaySignal(check.signalType, check.timestamp, rule)
+
+/** For a rule state's `last_value`, which an edit keeps until the next evaluation. */
+export const stateDisplaySignal = (
+	state: Pick<AlertRuleStateRow, "last_evaluated_at">,
+	rule: UnitRule,
+): AlertSignalType =>
+	state.last_evaluated_at === null
+		? rule.signalType
+		: recordedDisplaySignal(rule.signalType, state.last_evaluated_at, rule)
 
 /** The suffix the threshold input shows: `%` for error rates, `ms` for latencies. */
 export function thresholdUnitLabel(subject: ThresholdSubject): string | null {
