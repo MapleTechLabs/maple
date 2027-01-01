@@ -19,7 +19,7 @@ import { formatWarehouseDateTime } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import {
 	formatSignalValue,
-	recordedDisplaySignal,
+	incidentDisplaySignal,
 	ruleToFormState,
 	signalLabels,
 } from "@maple/web-data/alerts/form-utils"
@@ -225,11 +225,11 @@ const thresholdFacts = (incident: AlertIncidentDocument, rule: AlertRuleDocument
 	{ label: "Signal", value: signalLabels[incident.signalType] },
 	{
 		label: "Observed",
-		value: formatSignalValue(recordedDisplaySignal(incident, rule), incident.lastObservedValue),
+		value: formatSignalValue(incidentDisplaySignal(incident, rule), incident.lastObservedValue),
 	},
 	{
 		label: "Threshold",
-		value: formatSignalValue(recordedDisplaySignal(incident, rule), incident.threshold),
+		value: formatSignalValue(incidentDisplaySignal(incident, rule), incident.threshold),
 	},
 ]
 

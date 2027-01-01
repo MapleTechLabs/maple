@@ -115,18 +115,19 @@ it("labels AI alerts by severity regardless of notification delivery", () => {
 })
 
 it("reads a builder query's values in the unit its rule measures", () => {
-	const rule = makeRule({
+	const fields = {
 		signalType: "builder_query",
 		queryBuilderDraft: { ...createQueryDraft(0), dataSource: "traces", aggregation: "error_rate" },
-	})
+	}
+	const rule = makeRule(fields)
 	const incident = makeIncident({ signalType: "builder_query" })
 	expect(incidentValues(incident, rule)).toEqual({ now: "8.0%", threshold: "5.0%" })
 	// A deleted rule leaves nothing to say what the query measured.
 	expect(incidentValues(incident, null)).toEqual({ now: "0.08", threshold: "0.05" })
-	// Nor does a rule edited since: this incident counted 12 against 10.
-	expect(incidentValues({ ...incident, lastObservedValue: 12, threshold: 10 }, rule)).toEqual({
-		now: "12",
-		threshold: "10",
+	// Nor does a rule edited since: it may have counted when this incident opened.
+	expect(incidentValues(incident, makeRule({ ...fields, updatedAt: iso(HOUR) }))).toEqual({
+		now: "0.08",
+		threshold: "0.05",
 	})
 })
 

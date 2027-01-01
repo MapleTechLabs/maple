@@ -1,4 +1,10 @@
-import { AlertDeliveryEventDocument, AlertDestinationDocument, AlertRuleDocument } from "@maple/domain/http"
+import {
+	AlertCheckDocument,
+	AlertDeliveryEventDocument,
+	AlertDestinationDocument,
+	AlertRuleDocument,
+} from "@maple/domain/http"
+import { createQueryDraft } from "@maple/query-client/query-builder"
 import { Array as Arr, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { buildDiagnosis } from "./diagnosis"
@@ -6,7 +12,7 @@ import { buildDiagnosis } from "./diagnosis"
 const DESTINATION_ID = "00000000-0000-4000-8000-00000000dddd"
 const NOW = Date.parse("2026-10-15T15:00:00.000Z")
 
-const makeRule = () =>
+const makeRule = (overrides: Partial<typeof AlertRuleDocument.Encoded> = {}) =>
 	Schema.decodeSync(AlertRuleDocument)({
 		id: "00000000-0000-4000-8000-00000000000a",
 		name: "High error rate",
@@ -55,6 +61,7 @@ const makeRule = () =>
 		createdBy: "user_test",
 		updatedBy: "user_test",
 		destinationIds: [DESTINATION_ID],
+		...overrides,
 	})
 
 const destination = Schema.decodeSync(AlertDestinationDocument)({
@@ -137,4 +144,56 @@ describe("notification diagnosis", () => {
 		const skipped = makeDelivery("skipped", "trigger", "2026-10-15T14:20:00.000Z", "Skipped: off")
 		expect(notificationStage([skipped, old])?.status).toBe("unknown")
 	})
+})
+
+it("reads a check from before the rule's last edit as a plain number", () => {
+	const check = Schema.decodeSync(AlertCheckDocument)({
+		timestamp: "2026-10-15T14:50:00.000Z",
+		groupKey: "",
+		status: "healthy",
+		skipReason: null,
+		signalType: "builder_query",
+		comparator: "gt",
+		threshold: 0.05,
+		thresholdUpper: null,
+		observedValue: 0.02,
+		sampleCount: 10,
+		windowMinutes: 5,
+		windowStart: "2026-10-15T14:45:00.000Z",
+		windowEnd: "2026-10-15T14:50:00.000Z",
+		consecutiveBreaches: 0,
+		consecutiveHealthy: 1,
+		incidentId: null,
+		incidentTransition: "none",
+		level: null,
+		evaluationDurationMs: 1,
+		errorMessage: null,
+		errorCategory: null,
+	})
+	const summaryAt = (updatedAt: string) =>
+		Option.getOrUndefined(
+			Arr.findFirst(
+				buildDiagnosis({
+					rule: makeRule({
+						signalType: "builder_query",
+						queryBuilderDraft: {
+							...createQueryDraft(0),
+							dataSource: "traces",
+							aggregation: "error_rate",
+						},
+						updatedAt,
+					}),
+					states: [],
+					checks: [check],
+					openIncidents: [],
+					destinations: [destination],
+					deliveryEvents: [],
+					now: NOW,
+					timeZone: "UTC",
+				}),
+				(stage) => stage.id === "threshold",
+			),
+		)?.summary
+	expect(summaryAt("2026-10-15T14:40:00.000Z")).toBe("Within threshold, last value 2.0%")
+	expect(summaryAt("2026-10-15T14:55:00.000Z")).toBe("Within threshold, last value 0.02")
 })

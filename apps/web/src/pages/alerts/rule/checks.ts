@@ -5,7 +5,7 @@ import { countLabel, EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { cn } from "@maple/ui/lib/utils"
-import { formatSignalValue, recordedDisplaySignal } from "@maple/web-data/alerts/form-utils"
+import { formatSignalValue, checkDisplaySignal } from "@maple/web-data/alerts/form-utils"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { DocsLink } from "@maple/views/kit/DocsLink"
@@ -46,7 +46,7 @@ const CheckDelta = (h: H, rule: AlertRuleDocument, check: AlertCheckDocument, ob
 		variant: check.status === "breached" ? "crit" : "muted",
 		size: "xs",
 		mono: true,
-	}).children(delta > 0 ? "+" : "−", formatSignalValue(recordedDisplaySignal(check, rule), Math.abs(delta)))
+	}).children(delta > 0 ? "+" : "−", formatSignalValue(checkDisplaySignal(check, rule), Math.abs(delta)))
 }
 
 const LABEL = { breached: "Breached", healthy: "Healthy", error: "Failed", skipped: "Skipped" } as const
@@ -69,11 +69,11 @@ const ValueCell = (h: H, rule: AlertRuleDocument, check: AlertCheckDocument) =>
 						weight: "medium",
 						numeric: true,
 						tone: check.status === "breached" ? "error" : undefined,
-					}).children(formatSignalValue(recordedDisplaySignal(check, rule), check.observedValue)),
+					}).children(formatSignalValue(checkDisplaySignal(check, rule), check.observedValue)),
 					Typography(h, { size: "xs", tone: "subtle", numeric: true }).children(
 						"/",
 						" ",
-						formatSignalValue(recordedDisplaySignal(check, rule), check.threshold),
+						formatSignalValue(checkDisplaySignal(check, rule), check.threshold),
 					),
 					CheckDelta(h, rule, check, check.observedValue),
 				)

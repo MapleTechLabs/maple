@@ -257,19 +257,26 @@ export const ruleDisplaySignal = (
 		},
 	})
 
+type UnitRule = Pick<AlertRuleDocument, "signalType" | "queryBuilderDraft" | "updatedAt">
+
 /**
- * The signal a stored incident's or check's values read as. Only its rule knows what a builder query
- * aggregates, and only while it has the recorded threshold: an edited rule may measure something else.
+ * The signal a value recorded at `at` reads as. Only its rule knows what a builder query aggregates,
+ * and only for values recorded since its last edit: before it, the rule may have measured something else.
  */
-export const recordedDisplaySignal = (
-	recorded: Pick<AlertIncidentDocument, "signalType" | "threshold">,
-	rule: Pick<AlertRuleDocument, "signalType" | "queryBuilderDraft" | "thresholds"> | null,
-): AlertSignalType =>
-	rule !== null &&
-	rule.signalType === recorded.signalType &&
-	Arr.some(rule.thresholds, (tier) => tier.value === recorded.threshold)
+const recordedDisplaySignal = (signalType: AlertSignalType, at: string, rule: UnitRule | null) =>
+	rule !== null && rule.signalType === signalType && parseEpochMs(rule.updatedAt) <= parseEpochMs(at)
 		? ruleDisplaySignal(rule)
-		: recorded.signalType
+		: signalType
+
+export const incidentDisplaySignal = (
+	incident: Pick<AlertIncidentDocument, "signalType" | "firstTriggeredAt">,
+	rule: UnitRule | null,
+): AlertSignalType => recordedDisplaySignal(incident.signalType, incident.firstTriggeredAt, rule)
+
+export const checkDisplaySignal = (
+	check: Pick<AlertCheckDocument, "signalType" | "timestamp">,
+	rule: UnitRule,
+): AlertSignalType => recordedDisplaySignal(check.signalType, check.timestamp, rule)
 
 /** The suffix the threshold input shows: `%` for error rates, `ms` for latencies. */
 export function thresholdUnitLabel(subject: ThresholdSubject): string | null {

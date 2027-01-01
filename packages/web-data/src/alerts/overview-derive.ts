@@ -6,7 +6,7 @@ import { isUptimeCertificateIncident } from "@maple/domain/uptime"
 import {
 	comparatorLabels,
 	formatSignalValue,
-	recordedDisplaySignal,
+	incidentDisplaySignal,
 	isRangeComparator,
 	ruleDisplaySignal,
 	signalLabels,
@@ -140,7 +140,7 @@ export const NO_THRESHOLD = "–"
 
 /** The Now / threshold cells: an uptime incident is "Down" (or "Up") with no threshold. */
 export function incidentValues(
-	incident: IncidentLine,
+	incident: IncidentLine & Pick<AlertIncidentDocument, "firstTriggeredAt">,
 	rule: AlertRuleDocument | null = null,
 ): Readonly<{ now: string; threshold: string | null }> {
 	if (isUptimeCertificateIncident(incident))
@@ -164,7 +164,7 @@ export function incidentValues(
 						: "Warning",
 			threshold: null,
 		}
-	const signalType = recordedDisplaySignal(incident, rule)
+	const signalType = incidentDisplaySignal(incident, rule)
 	return {
 		now: formatSignalValue(signalType, incident.lastObservedValue),
 		threshold: formatSignalValue(signalType, incident.threshold),

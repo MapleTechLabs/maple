@@ -2,7 +2,7 @@
 import * as Num from "effect/Number"
 import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
 import type { V2InvestigationCreateParams } from "@maple/domain/http/v2"
-import { formatSignalValue, recordedDisplaySignal, signalLabels } from "@maple/web-data/alerts/form-utils"
+import { formatSignalValue, incidentDisplaySignal, signalLabels } from "@maple/web-data/alerts/form-utils"
 import { matchersForRule } from "../model/shared/silences"
 import type { FixedScope } from "../incident/derive"
 
@@ -32,11 +32,11 @@ export const investigationPayload = (
 			{ label: "Signal", value: signalLabels[rule.signalType] },
 			{
 				label: "Observed",
-				value: formatSignalValue(recordedDisplaySignal(incident, rule), incident.lastObservedValue),
+				value: formatSignalValue(incidentDisplaySignal(incident, rule), incident.lastObservedValue),
 			},
 			{
 				label: "Threshold",
-				value: formatSignalValue(recordedDisplaySignal(incident, rule), incident.threshold),
+				value: formatSignalValue(incidentDisplaySignal(incident, rule), incident.threshold),
 			},
 		],
 		references: incident.errorIssueId

@@ -15,7 +15,7 @@ import { Number as Num, DateTime, Option, Schema, Array as Arr, String as Str } 
 import { formatRelativeFrom } from "@maple/ui/lib/time-format"
 import { countLabel } from "@maple/ui/lib/format"
 import type { AlertRuleStateRow } from "../collections/alerts"
-import { comparatorLabels, formatSignalValue, ruleDisplaySignal } from "./form-utils"
+import { checkDisplaySignal, comparatorLabels, formatSignalValue, ruleDisplaySignal } from "./form-utils"
 import { isRuleRouted, latestDelivery, staleThresholdMs } from "./rule-status"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 
@@ -379,6 +379,11 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 	}
 
 	const lastValue = latestState?.last_value ?? latestCheck?.observedValue ?? null
+	// The fallback check may be from before the rule's last edit, in another unit.
+	const valueSignal =
+		latestState?.last_value == null && latestCheck != null
+			? checkDisplaySignal(latestCheck, rule)
+			: ruleDisplaySignal(rule)
 	const thresholdText = `${comparatorLabels[rule.comparator]} ${formatSignalValue(ruleDisplaySignal(rule), rule.threshold)}${rule.thresholdUpper != null ? ` and ${formatSignalValue(ruleDisplaySignal(rule), rule.thresholdUpper)}` : ""}`
 	const consecutiveBreaches = latestState?.consecutive_breaches ?? latestCheck?.consecutiveBreaches ?? 0
 	const breaching =
@@ -399,10 +404,10 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 			status: "warn",
 			summary:
 				consecutiveBreaches >= needed
-					? `Breaching: ${formatSignalValue(ruleDisplaySignal(rule), lastValue)} is ${thresholdText}`
+					? `Breaching: ${formatSignalValue(valueSignal, lastValue)} is ${thresholdText}`
 					: `Breaching: ${Num.ReducerMin.combine(consecutiveBreaches, needed)} of ${needed} consecutive breaches needed to fire`,
 			evidence: [
-				`Last value: ${formatSignalValue(ruleDisplaySignal(rule), lastValue)} (fires when ${thresholdText})`,
+				`Last value: ${formatSignalValue(valueSignal, lastValue)} (fires when ${thresholdText})`,
 				`Consecutive breaches: ${consecutiveBreaches} / ${needed}`,
 			],
 		})
@@ -411,7 +416,7 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 			id: "threshold",
 			label: "Threshold compared",
 			status: "pass",
-			summary: `Within threshold, last value ${formatSignalValue(ruleDisplaySignal(rule), lastValue)}`,
+			summary: `Within threshold, last value ${formatSignalValue(valueSignal, lastValue)}`,
 			evidence: [
 				`Fires when the value is ${thresholdText} for ${rule.consecutiveBreachesRequired} consecutive checks`,
 			],

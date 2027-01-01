@@ -14,7 +14,7 @@ import { isUptimeCertificateIncident } from "@maple/domain/uptime"
 import type { V2AlertIncidentEvent, V2Investigation } from "@maple/domain/http/v2"
 import type { Tone } from "@maple/ui/lib/tone"
 import { UNGROUPED_GROUP_KEY } from "@maple/domain/http"
-import { formatAlertDuration, formatSignalValue, recordedDisplaySignal, signalLabels } from "./form-utils"
+import { formatAlertDuration, formatSignalValue, incidentDisplaySignal, signalLabels } from "./form-utils"
 import { parseEpochMs } from "../lib/parse-epoch-ms"
 import { Number as Num, Array as Arr, Option, Order } from "effect"
 
@@ -411,7 +411,7 @@ export function buildIncidentTimeline(input: {
 	destinationTypeLabel: (type: AlertDestinationType) => string
 }): ReadonlyArray<IncidentTimelineEntry> {
 	const { incident } = input
-	const signalType = recordedDisplaySignal(incident, input.rule)
+	const signalType = incidentDisplaySignal(incident, input.rule)
 	const group = incidentGroup(incident)
 	const isBudget = isSloBudgetIncident(incident)
 	// An uptime rule has no threshold to read out; an SLO's reads its tier factor, not today's burn.

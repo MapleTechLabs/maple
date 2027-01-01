@@ -8,7 +8,7 @@ import { formatDateInTimezone, formatTimeInTimezone } from "@maple/ui/lib/timezo
 import {
 	formatAlertDuration,
 	formatSignalValue,
-	recordedDisplaySignal,
+	incidentDisplaySignal,
 	signalLabels,
 } from "@maple/web-data/alerts/form-utils"
 import {
@@ -120,7 +120,7 @@ const sublineOf = (incident: AlertIncidentDocument, rule: AlertRuleDocument | nu
 								]
 							: [
 									isQuery ? group : `Rule ${rule?.name ?? incident.ruleName}`,
-									`${isQuery ? "value" : Str.toLowerCase(signalLabels[incident.signalType])} ${conditionPhrase({ ...incident, signalType: recordedDisplaySignal(incident, rule) })}${rule != null ? ` over ${rule.windowMinutes}m` : ""}`,
+									`${isQuery ? "value" : Str.toLowerCase(signalLabels[incident.signalType])} ${conditionPhrase({ ...incident, signalType: incidentDisplaySignal(incident, rule) })}${rule != null ? ` over ${rule.windowMinutes}m` : ""}`,
 									rule != null && rule.environments.length > 0
 										? Arr.join(rule.environments, ", ")
 										: null,
