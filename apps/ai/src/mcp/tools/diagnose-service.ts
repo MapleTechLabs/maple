@@ -218,6 +218,13 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 						]),
 					),
 				)
+				if (output.environment !== undefined) {
+					blocks.push(
+						doc.text(
+							"Pod counts, usage and pods are matched by workload name and namespace, so they cover every environment that runs a workload of that name.",
+						),
+					)
+				}
 				if (infra.pods.length > 0) {
 					blocks.push(
 						doc.text("Pods, closest to a limit first:"),

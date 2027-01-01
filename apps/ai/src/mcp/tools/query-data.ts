@@ -620,6 +620,7 @@ const nextCallsFor = (output: Output): ReadonlyArray<NextCall> => {
 		case "traces": {
 			const service = topOf(output, "service") ?? ctx.serviceName
 			const spanName = topOf(output, "span_name") ?? ctx.spanName
+			const isErrors = ctx.errorsOnly === true || output.metric === "error_rate"
 			return [
 				doc.next(
 					"search_traces",
@@ -630,9 +631,9 @@ const nextCallsFor = (output: Output): ReadonlyArray<NextCall> => {
 						...traceEnvironmentArgs(ctx.environments),
 						attribute_filters: filterListArg(ctx.attributeFilters),
 						root_only: ctx.rootSpansOnly === true ? true : undefined,
-						// The chart measured errors, so the traces to open are the failed ones.
-						has_error:
-							ctx.errorsOnly === true || output.metric === "error_rate" ? true : undefined,
+						// The chart measured errors, on child spans too unless it read root spans only.
+						has_error: isErrors ? true : undefined,
+						span_level: isErrors && ctx.rootSpansOnly !== true ? true : undefined,
 					},
 					`${
 						output.result.kind === "breakdown"

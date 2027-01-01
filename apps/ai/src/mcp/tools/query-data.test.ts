@@ -331,6 +331,13 @@ describe("renderQueryData", () => {
 		)
 		expect(chart({ queryContext: { source: "traces", errorsOnly: true } })).toContain("has_error=true")
 		expect(chart({ queryContext: { source: "traces" } })).not.toContain("has_error")
+		// A failed child span can sit under an entry span that succeeded.
+		expect(chart({ metric: "error_rate", queryContext: { source: "traces" } })).toContain(
+			"span_level=true",
+		)
+		expect(
+			chart({ metric: "error_rate", queryContext: { source: "traces", rootSpansOnly: true } }),
+		).not.toContain("span_level")
 		expect(chart({ groupBy: "service", queryContext: { source: "logs" } })).toContain('service="')
 	})
 

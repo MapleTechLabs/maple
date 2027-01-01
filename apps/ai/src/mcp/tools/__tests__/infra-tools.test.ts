@@ -344,6 +344,9 @@ it("diagnose_service", async () => {
 		expect(everywhere).toContain("/services/checkout?startTime=")
 		expect(everywhere).not.toContain("environments=")
 		expect(production).toContain("&environments=%5B%22production%22%5D")
+		// pod metrics are not split by environment, so a scoped diagnosis says so
+		expect(production).toContain("cover every environment")
+		expect(everywhere).not.toContain("cover every environment")
 	}
 	{
 		// omits infrastructure for a service with no Kubernetes context
