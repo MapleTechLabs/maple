@@ -3,10 +3,21 @@
  * itself back through `@distilled.cloud/aws`. Every failure is folded into one {@link AwsApiError}
  * whose `kind` says what the connection check reports.
  */
+import * as Logs from "@distilled.cloud/aws/cloudwatch-logs"
 import * as Credentials from "@distilled.cloud/aws/Credentials"
 import { UnknownAwsError } from "@distilled.cloud/aws/Errors"
 import * as IAM from "@distilled.cloud/aws/iam"
-import { Duration, Effect, Option, Redacted, Schema, Stream, Array as Arr, String as Str } from "effect"
+import {
+	Duration,
+	Effect,
+	Number as Num,
+	Option,
+	Redacted,
+	Schema,
+	Stream,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { AwsApiError } from "./errors"
 
@@ -185,6 +196,13 @@ export const assumeRole = (
 		}),
 	}))
 
+/** One read as an assumed role, with its failure folded into an {@link AwsApiError}. */
+const asRole = <A, E extends { readonly _tag: string }>(what: string, effect: Effect.Effect<A, E>) =>
+	effect.pipe(
+		Effect.timeoutOrElse({ duration: REQUEST_TIMEOUT, orElse: () => Effect.fail(timedOut(what)) }),
+		Effect.mapError((error) => (Schema.is(AwsApiError)(error) ? error : toReadError(what)(error))),
+	)
+
 /**
  * Assumes `target` with Maple's token, then reads the role's tags and attached policies with the
  * session. Each read needs only the setup's self-read policy.
@@ -196,11 +214,6 @@ export const checkRole = Effect.fn("AwsApi.checkRole")(function* (
 ) {
 	yield* Effect.annotateCurrentSpan({ "maple.aws.role_arn": target.roleArn })
 	const { accountId, credentials: session } = yield* assumeRole(httpClient, token, target)
-	const asRole = <A, E extends { readonly _tag: string }>(what: string, effect: Effect.Effect<A, E>) =>
-		effect.pipe(
-			Effect.timeoutOrElse({ duration: REQUEST_TIMEOUT, orElse: () => Effect.fail(timedOut(what)) }),
-			Effect.mapError((error) => (Schema.is(AwsApiError)(error) ? error : toReadError(what)(error))),
-		)
 	const [role, attached] = yield* Effect.all(
 		[
 			asRole(
@@ -231,4 +244,107 @@ export const checkRole = Effect.fn("AwsApi.checkRole")(function* (
 			policy.PolicyName === undefined ? [] : [policy.PolicyName],
 		),
 	} satisfies AwsRoleReport
+})
+
+export interface AwsLogEvent {
+	readonly timestampMs: number
+	readonly message: string
+}
+
+export interface AwsLogTail {
+	/** Oldest first. */
+	readonly events: ReadonlyArray<AwsLogEvent>
+	/** The stream has older events than these. */
+	readonly truncated: boolean
+}
+
+const LOG_LOOKAHEAD_TIMEOUT = Duration.seconds(3)
+
+/**
+ * The end of one log stream, at most `maxPages` pages of 1 MB. AWS pages backwards from the newest
+ * event, and says it is at the start by handing back the token it was asked with.
+ */
+export const readLogTail = Effect.fn("AwsApi.readLogTail", { kind: "client" })(function* (
+	httpClient: HttpClient.HttpClient,
+	session: AwsRoleSession,
+	target: { readonly region: string; readonly logGroup: string; readonly logStream: string },
+	maxPages: number,
+) {
+	yield* Effect.annotateCurrentSpan({
+		"peer.service": "aws-cloudwatch-logs",
+		"cloud.region": target.region,
+		"aws.log.group.names": target.logGroup,
+	})
+	const page = (token: string | undefined) =>
+		asRole(
+			"GetLogEvents",
+			Logs.getLogEvents({
+				region: target.region,
+				logGroupName: target.logGroup,
+				logStreamName: target.logStream,
+				startFromHead: false,
+				nextToken: token,
+			}).pipe(
+				Effect.provideService(Credentials.Credentials, session.credentials),
+				Effect.provideService(HttpClient.HttpClient, httpClient),
+			),
+		)
+	const read = (token: string | undefined) =>
+		Effect.map(page(token), (answer) => ({
+			events: answer.events ?? [],
+			older: Option.filter(Option.fromUndefinedOr(answer.nextBackwardToken), (next) => next !== token),
+		}))
+	// None when it fails: the newer pages are kept, and the log counts as cut.
+	const readOlder = (token: string) =>
+		read(token).pipe(
+			Effect.tapError((error) =>
+				Effect.annotateCurrentSpan("maple.aws.log_older_page_error", error.code ?? error.kind),
+			),
+			Effect.option,
+		)
+	const newest = yield* read(undefined)
+	const older = yield* Stream.paginate(newest.older, (next) =>
+		Option.match(next, {
+			onNone: () => Effect.succeed([[], Option.none()] as const),
+			onSome: (token) =>
+				Effect.map(
+					readOlder(token),
+					Option.match({
+						onNone: () => [[], Option.none()] as const,
+						onSome: (found) => [[found], Option.some(found.older)] as const,
+					}),
+				),
+		}),
+	).pipe(Stream.take(Num.decrement(maxPages)), Stream.runCollect)
+	const pages = [newest, ...older]
+	const events = Arr.flatMap(Arr.reverse(pages), (kept) =>
+		Arr.flatMap(kept.events, (event) =>
+			event.timestamp === undefined || event.message === undefined
+				? []
+				: [{ timestampMs: event.timestamp, message: event.message }],
+		),
+	)
+	// Only reading on tells a longer log from one that ends right here. The kept pages do not wait
+	// long for that.
+	const truncated = yield* Option.match(
+		Option.flatMap(Arr.last(pages), (last) => last.older),
+		{
+			onNone: () => Effect.succeed(false),
+			onSome: (token) =>
+				readOlder(token).pipe(
+					Effect.timeoutOption(LOG_LOOKAHEAD_TIMEOUT),
+					Effect.map((found) =>
+						Option.match(Option.flatten(found), {
+							onNone: () => true,
+							onSome: ({ events, older }) => events.length > 0 || Option.isSome(older),
+						}),
+					),
+				),
+		},
+	)
+	yield* Effect.annotateCurrentSpan({
+		"maple.aws.log_events": events.length,
+		"maple.aws.log_truncated": truncated,
+	})
+	return { events, truncated } satisfies AwsLogTail
 })

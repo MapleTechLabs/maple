@@ -23,8 +23,9 @@ import {
 	makeIngestSender,
 } from "@maple/backend-core/ingest/ingest-sender"
 import { type IngestRefusal, SharedIngestRefusals } from "./ingest-refusals"
-import { jobLogRecords, type OtlpLogsPayload, workflowJobLogsToOtlp } from "./logs"
-import { type OtlpTracesPayload, workflowJobToOtlp, workflowRunToOtlp } from "./otlp"
+import type { OtlpLogsPayload, OtlpTracesPayload } from "@maple/backend-core/ingest/otlp"
+import { jobLogRecords, workflowJobLogsToOtlp } from "./logs"
+import { workflowJobToOtlp, workflowRunToOtlp } from "./otlp"
 
 /** Short, with two retries: a webhook job should not wait on a stalled gateway for long. */
 const INGEST_TIMEOUT = Duration.seconds(15)

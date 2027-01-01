@@ -5,12 +5,14 @@ import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/aws-connection?item=<state>`: AWS's connected card (Effect UI) inside the real shell, around
-// its modules (Cost, audit log, security) and the stack's setup, over its parity states. The connect
+// its modules (Builds and deploys, Cost, audit log, security) and the stack's setup, over its parity states. The connect
 // flow's steps are `/lab/sources?item=aws-connect|aws-connected|aws-choose|aws-live`.
 
 const ITEMS = [
 	"modules",
 	"modules-pending",
+	"deploys",
+	"deploys-update",
 	"receiving",
 	"pending",
 	"pending-refused",

@@ -4,7 +4,6 @@
  */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import type { IntegrationFeatureSignal } from "@maple/domain/integration-features"
 import type { V2AwsConnection, V2AwsIntegration } from "@maple/domain/http/v2"
 import { AWS_METRIC_NAMESPACES, type AwsConnectionId } from "@maple/primitives"
 import { countLabel } from "@maple/ui/lib/format"
@@ -33,8 +32,11 @@ import {
 	selectionOf,
 } from "../../infra-integrations/model/aws/integration/aws"
 import { NAMESPACE_LABEL } from "../../infra-integrations/model/aws/integration/view-aws-choose"
-import { METRICS_SPEC, moduleSpec } from "../../infra-integrations/model/aws/integration/view-aws"
-import { AppRoute, hrefOf } from "../../../route/index"
+import {
+	METRICS_SPEC,
+	MODULE_COPY,
+	moduleSpec,
+} from "../../infra-integrations/model/aws/integration/view-aws"
 import {
 	type FeatureControlRow,
 	FeatureList,
@@ -292,40 +294,6 @@ export const metricsFeature = (
 		children: isEditing ? [h.div.class("mt-3").children(editDataPanel(h, model, connection))] : [],
 	}
 }
-
-const MODULE_COPY = {
-	cost: {
-		signal: "metrics",
-		waiting: "Maple starts reading this account's cost once the stack is deployed.",
-		needsUpdate:
-			"The role does not allow cost reads yet. Update the stack to add read-only billing access.",
-		open: { href: hrefOf(AppRoute.Cost({ search: {} })), label: "Open Cost" },
-	},
-	audit: {
-		signal: "events",
-		waiting: "Maple starts reading CloudTrail once the stack is deployed.",
-		needsUpdate: "The role does not allow CloudTrail reads yet. Update the stack to add them.",
-		open: {
-			href: hrefOf(AppRoute.SecurityAuditLog({ search: { provider: "aws" } })),
-			label: "Open audit log",
-		},
-	},
-	security: {
-		signal: "events",
-		waiting: "Maple starts reading this account's security findings once the stack is deployed.",
-		needsUpdate:
-			"The role does not allow security reads yet. Update the stack to add read-only security access.",
-		open: { href: hrefOf(AppRoute.SecurityCloud({ search: {} })), label: "Open cloud findings" },
-	},
-} as const satisfies Record<
-	AwsOptInModule,
-	Readonly<{
-		signal: IntegrationFeatureSignal
-		waiting: string
-		needsUpdate: string
-		open: { href: string; label: string }
-	}>
->
 
 const moduleFeature = (
 	h: H,

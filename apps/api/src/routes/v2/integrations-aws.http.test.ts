@@ -268,6 +268,7 @@ describe("v2 aws integration over HTTP", () => {
 			"security",
 			"cost",
 			"audit",
+			"deploys",
 		])
 		expect((await harness.request("GET", `${CONNECTIONS}/${id}/setup`, member.secret)).status).toBe(403)
 		expect((await harness.request("DELETE", `${CONNECTIONS}/${id}`, member.secret)).status).toBe(403)
@@ -417,7 +418,7 @@ describe("v2 aws integration over HTTP", () => {
 		await harness.dispose()
 	})
 
-	it("offers security, cost and audit to every org and accepts cost and audit", async () => {
+	it("offers every available module to every org and accepts each", async () => {
 		const harness = makeHarness()
 		const admin = await harness.adminKey()
 		const availability = (body: { modules: ReadonlyArray<{ module: string; available: boolean }> }) =>
@@ -431,6 +432,7 @@ describe("v2 aws integration over HTTP", () => {
 			"security",
 			"cost",
 			"audit",
+			"deploys",
 		])
 		// Each module, on its own account, survives create, clear and restore, and its role policy
 		// carries the reads it makes.
@@ -440,6 +442,11 @@ describe("v2 aws integration over HTTP", () => {
 				module: "audit",
 				account: "210987654321",
 				reads: ["cloudtrail:LookupEvents", "account:ListRegions"],
+			},
+			{
+				module: "deploys",
+				account: "321098765432",
+				reads: ["logs:GetLogEvents", "log-group:/aws/codebuild/*", "aws.codepipeline"],
 			},
 		]
 		for (const { module, account, reads } of lifecycles) {

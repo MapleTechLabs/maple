@@ -230,7 +230,7 @@ describe("AwsConnectionService", () => {
 		}),
 	)
 
-	it.effect("offers and accepts the security, cost and audit modules for every org", () =>
+	it.effect("offers and accepts the available modules for every org", () =>
 		Effect.gen(function* () {
 			{
 				const testDb = freshDb()
@@ -241,6 +241,7 @@ describe("AwsConnectionService", () => {
 						"security",
 						"cost",
 						"audit",
+						"deploys",
 					])
 					const created = yield* service.create(orgId, userId, {
 						accountId: account,

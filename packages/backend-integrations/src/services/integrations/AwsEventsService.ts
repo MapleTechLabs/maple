@@ -16,6 +16,7 @@ import {
 	AwsSecurityEventHandler,
 	ignoredAwsEvent,
 } from "./aws/event-handlers"
+import { AwsDeployEventHandler } from "./aws/AwsDeployEventHandler"
 import { type AwsEventModule, awsEventModuleOf } from "./aws/events"
 import { awsEventsKey } from "./aws/events-key"
 
@@ -82,7 +83,11 @@ export class AwsEventsService extends Context.Service<AwsEventsService, AwsEvent
 			const lookupKey = yield* CredentialLookupKey
 			const database = yield* Database
 			const security = yield* AwsSecurityEventHandler
-			const handlers = { security: security.handle } satisfies Record<AwsEventModule, AwsEventHandler>
+			const deploys = yield* AwsDeployEventHandler
+			const handlers = {
+				security: security.handle,
+				deploys: deploys.handle,
+			} satisfies Record<AwsEventModule, AwsEventHandler>
 			const dbExecute = makeDbExecute(database, "AwsEventsService", toPersistenceError)
 			const persistence = (message: string) => new IntegrationsPersistenceError({ message })
 
@@ -94,6 +99,7 @@ export class AwsEventsService extends Context.Service<AwsEventsService, AwsEvent
 								.select(($) => ({
 									orgId: $.orgId,
 									accountId: $.accountId,
+									sourceId: $.sourceId,
 									modules: $.modules,
 									verifiedAt: $.verifiedAt,
 									eventsKeySalt: $.eventsKeySalt,
@@ -130,6 +136,7 @@ export class AwsEventsService extends Context.Service<AwsEventsService, AwsEvent
 					connectionId: connectionId.value,
 					orgId: row.value.orgId,
 					accountId: row.value.accountId,
+					sourceId: row.value.sourceId,
 					modules: row.value.modules,
 					verifiedAt: row.value.verifiedAt,
 				} satisfies AwsEventSender
@@ -167,5 +174,5 @@ export class AwsEventsService extends Context.Service<AwsEventsService, AwsEvent
 		}),
 	},
 ) {
-	static readonly layer = Layer.effect(this, this.make)
+	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(AwsDeployEventHandler.layer))
 }

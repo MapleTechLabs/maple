@@ -6,7 +6,6 @@
  * Runs and jobs arrive as separate webhooks in any order, so every id is derived from the
  * provider's own ids rather than generated, and both halves land in the same trace.
  */
-import { createHash } from "node:crypto"
 import {
 	SOURCE_ID_ATTRIBUTE,
 	type WorkflowJobAnnotation,
@@ -15,57 +14,26 @@ import {
 	type WorkflowStep,
 } from "@maple/domain/http"
 import { CI_SERVICE_NAME } from "@maple/domain/tinybird"
-import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
+import {
+	attrs,
+	hashHex,
+	type OtlpEvent,
+	type OtlpSpan,
+	type OtlpTracesPayload,
+	SPAN_KIND_INTERNAL,
+	SPAN_KIND_SERVER,
+	STATUS_ERROR,
+	STATUS_OK,
+	STATUS_UNSET,
+	truncate,
+	unixNano,
+} from "@maple/backend-core/ingest/otlp"
 
 export const SCOPE_NAME = "@maple/ci-traces"
 
-const SPAN_KIND_INTERNAL = 1
-const SPAN_KIND_SERVER = 2
 /** `cicd.pipeline.action.name` of a workflow run: it executes the pipeline, it is not a build or sync. */
 const PIPELINE_ACTION = "RUN"
-const STATUS_UNSET = 0
-const STATUS_OK = 1
-const STATUS_ERROR = 2
-
-type OtlpValue = { readonly stringValue: string } | { readonly intValue: string }
-
-export interface OtlpKeyValue {
-	readonly key: string
-	readonly value: OtlpValue
-}
-
-interface OtlpEvent {
-	readonly name: string
-	readonly timeUnixNano: string
-	readonly attributes: ReadonlyArray<OtlpKeyValue>
-}
-
-export interface OtlpSpan {
-	readonly traceId: string
-	readonly spanId: string
-	readonly parentSpanId: string
-	readonly name: string
-	readonly kind: number
-	readonly startTimeUnixNano: string
-	readonly endTimeUnixNano: string
-	readonly attributes: ReadonlyArray<OtlpKeyValue>
-	readonly status: { readonly code: number; readonly message: string }
-	readonly events?: ReadonlyArray<OtlpEvent>
-}
-
-export interface OtlpTracesPayload {
-	readonly resourceSpans: ReadonlyArray<{
-		readonly resource: { readonly attributes: ReadonlyArray<OtlpKeyValue> }
-		readonly scopeSpans: ReadonlyArray<{
-			readonly scope: { readonly name: string }
-			readonly spans: ReadonlyArray<OtlpSpan>
-		}>
-	}>
-}
-
-const hashHex = (input: string, length: number) =>
-	Str.slice(0, length)(createHash("sha256").update(input).digest("hex"))
-
 interface RunKey {
 	readonly provider: string
 	readonly externalRepoId: string
@@ -89,9 +57,6 @@ const MAX_ANNOTATION_MESSAGE_LENGTH = 1000
 const MAX_ANNOTATION_EVENTS = 20
 /** The runner's own last word on any failed step; says nothing a real annotation would not. */
 const GENERIC_EXIT_MESSAGE = /^Process completed with exit code \d+\.?$/
-
-const truncate = (value: string, length: number) =>
-	value.length > length ? `${Str.slice(0, length)(value)}...` : value
 
 /**
  * A step name without the commit an action is pinned to: `Run jdx/mise-action@2d8d4caf...` is
@@ -122,9 +87,6 @@ const failureReason = (annotations: ReadonlyArray<WorkflowJobAnnotation>) => {
 		MAX_ANNOTATION_MESSAGE_LENGTH,
 	)
 }
-
-/** ms → unix-nanosecond string; six zeros keep it exact past 2^53. */
-const unixNano = (ms: number) => `${Math.trunc(ms)}000000`
 
 /** GitHub's conclusion as the semconv `cicd.pipeline.result` value; unknown values pass through. */
 const resultOf = (conclusion: string | null): string | undefined => {
@@ -169,20 +131,6 @@ const statusOf = (conclusion: string | null) => {
  */
 const errorTypeOf = (conclusion: string | null) =>
 	statusOf(conclusion).code === STATUS_ERROR ? resultOf(conclusion) : undefined
-
-export const attrs = (entries: Record<string, string | number | null | undefined>): OtlpKeyValue[] =>
-	Arr.flatMap(Rec.toEntries(entries), ([key, value]) => {
-		if (value === null || value === undefined || value === "") return []
-		return [
-			{
-				key,
-				value:
-					typeof value === "number"
-						? { intValue: String(Math.trunc(value)) }
-						: { stringValue: value },
-			},
-		]
-	})
 
 /** The repository's web URL, from a run or job URL under it (`.../owner/repo/actions/runs/1`). */
 const repositoryUrlOf = (url: string) => {

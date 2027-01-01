@@ -18,6 +18,7 @@ const sender: AwsEventSender = {
 	connectionId,
 	orgId,
 	accountId: Schema.decodeSync(AwsAccountId)("111111111111"),
+	sourceId: null,
 	modules: ["security"],
 	verifiedAt: 1,
 }

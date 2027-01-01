@@ -1,4 +1,5 @@
 import { Number as Num, Array as Arr, String as Str, Option } from "effect"
+import { AWS_CI_SERVICE_NAMES } from "@maple/domain/aws"
 import { isMapleService, UPTIME_SERVICE_NAME } from "@maple/domain/uptime"
 import type {
 	AuditAttributeKey,
@@ -145,6 +146,8 @@ const CI_TRACES_SERVICE_NAME = "github-actions"
 export const MAPLE_GENERATED_SERVICE_NAMES: ReadonlyArray<string> = [
 	UPTIME_SERVICE_NAME,
 	CI_TRACES_SERVICE_NAME,
+	AWS_CI_SERVICE_NAMES.codebuild,
+	AWS_CI_SERVICE_NAMES.codepipeline,
 ]
 
 /** Metric services the Cloudflare analytics integration writes, one per zone, worker or queue. */

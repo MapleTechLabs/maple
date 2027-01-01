@@ -422,7 +422,7 @@ describe("SetupAuditService telemetry mapping", () => {
 			const logRead = Arr.findFirst(allSql, Str.includes("FROM logs\n"))
 			assert.include(
 				Option.getOrElse(logRead, () => ""),
-				"ServiceName NOT IN ('maple-uptime', 'github-actions')",
+				"ServiceName NOT IN ('maple-uptime', 'github-actions', 'aws-codebuild', 'aws-codepipeline')",
 			)
 		}).pipe(Effect.provide(makeLayer(testDb, "present")))
 	})
