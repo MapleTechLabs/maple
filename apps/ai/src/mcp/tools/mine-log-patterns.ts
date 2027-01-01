@@ -99,7 +99,7 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 				...(output.sampleSize !== undefined && output.totalSampled >= output.sampleSize
 					? {
 							notices: [
-								`The sample is full: these are the newest ${formatNumber(output.totalSampled)} matching logs, not the whole time range, and the counts are of that sample. Narrow the range or raise sample_size to cover more.`,
+								`The sample is full: only the newest ${formatNumber(output.totalSampled)} matching logs were read, so older ones in the range may be missing, and the counts are of that sample. Narrow the range or raise sample_size to cover more.`,
 							],
 						}
 					: undefined),
