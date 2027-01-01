@@ -51,10 +51,17 @@ export function emitLog(record: SignalLogRecord): void {
 	if (queue.length > MAX_QUEUED) queue.shift()
 }
 
+/** Queued records whose user is settled, signed out included: a later `identify()` is not theirs. */
+const claimed = new WeakSet<QueuedLogRecord>()
+
 /** Called when a second `identify()` lands before `init()`: what is queued belongs to the user before it. */
 export function claimQueuedLogs(userId: string | undefined): void {
-	if (userId === undefined) return
-	for (const record of queue) Object.assign(record.attributes, { "user.id": userId, ...record.attributes })
+	for (const record of queue) {
+		if (claimed.has(record)) continue
+		claimed.add(record)
+		if (userId !== undefined)
+			Object.assign(record.attributes, { "user.id": userId, ...record.attributes })
+	}
 }
 
 /**
@@ -63,8 +70,11 @@ export function claimQueuedLogs(userId: string | undefined): void {
  */
 export function setLogIdentity(read: () => string | undefined): void {
 	getUserId = read
-	const known = sessionAttributes()
-	for (const record of queue) Object.assign(record.attributes, { ...known, ...record.attributes })
+	claimQueuedLogs(read())
+	const sessionId = readSessionSink()?.sessionId
+	if (sessionId === undefined) return
+	for (const record of queue)
+		Object.assign(record.attributes, { "session.id": sessionId, ...record.attributes })
 }
 
 /** Called by the deferred chunk: drains the queue into `next`, then sends straight to it. */

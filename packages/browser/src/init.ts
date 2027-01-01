@@ -74,7 +74,7 @@ let activeConfig: ResolvedConfig | undefined
  * whole first session went anonymous. Wrapped so a pending *clear* (`undefined`)
  * is distinguishable from no call at all.
  */
-let pendingIdentity: { readonly input: IdentifyInput } | undefined
+let pendingIdentity: { readonly input: IdentifyInput; readonly isAfterUser: boolean } | undefined
 /**
  * The flushing half of every `shutdown()` still running. A new `init()` starts
  * its session and deferred signals behind it: the session sink, replay and log
@@ -405,8 +405,11 @@ function start(rawConfig: MapleBrowserConfig): MapleBrowserHandle {
 export function identify(input?: IdentifyInput): void {
 	if (typeof window === "undefined") return
 	if (!activeConfig) {
-		if (pendingIdentity) claimQueuedLogs(normalizeIdentity(pendingIdentity.input)?.id)
-		pendingIdentity = { input }
+		const userId = normalizeIdentity(pendingIdentity?.input)?.id
+		// No user after a user is a sign-out; before any, the login has not resolved yet.
+		const isAfterUser = userId !== undefined || pendingIdentity?.isAfterUser === true
+		if (isAfterUser) claimQueuedLogs(userId)
+		pendingIdentity = { input, isAfterUser }
 		return
 	}
 	activeConfig.identity = normalizeIdentity(input)
