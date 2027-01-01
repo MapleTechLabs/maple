@@ -8,8 +8,10 @@ import { Credentials } from "@distilled.cloud/planetscale/Credentials"
 import { isResolved } from "alchemy/Diff"
 import * as Provider from "alchemy/Provider"
 import { Resource } from "alchemy/Resource"
+import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Predicate from "effect/Predicate"
 import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -53,6 +55,24 @@ export type IngestRoleMembership = Resource<
 
 export const IngestRoleMembership = Resource<IngestRoleMembership>("Maple.IngestRoleMembership")
 
+/**
+ * Runs `use` on an admin connection. One dropped connection used to fail the whole ingest deploy,
+ * so the connect is retried; `use` never is, nor a connect the server answered with an error.
+ */
+export const withAdminExecutor = <A, E, R>(
+	config: Parameters<typeof withPgExecutor>[0],
+	use: (executor: SqlExecutor) => Effect.Effect<A, E, R>,
+	interval: Duration.Input = "2 seconds",
+) =>
+	withPgExecutor(config, use, {
+		// `severity` is only on an error the server sent, such as a refused login.
+		retryConnect: {
+			while: (cause) => !Predicate.hasProperty(cause, "severity"),
+			times: 3,
+			interval,
+		},
+	})
+
 /** A verified-TLS session as an admin login that is deleted when `use` ends. */
 const withAdminSession = <A, E, R>(
 	target: { organization: string; database: string; branch: string },
@@ -69,7 +89,7 @@ const withAdminSession = <A, E, R>(
 		(created) => {
 			const password = encodeURIComponent(Redacted.value(created.password ?? Redacted.make("")))
 			const url = `postgresql://${encodeURIComponent(created.username)}:${password}@${created.access_host_url}:5432/${created.database_name}`
-			return withPgExecutor(
+			return withAdminExecutor(
 				{ connectionString: stripSslQueryParams(url), ssl: { rejectUnauthorized: true } },
 				use,
 				// A login made a moment ago can have its first connections dropped.
