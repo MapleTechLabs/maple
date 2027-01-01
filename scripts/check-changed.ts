@@ -61,6 +61,7 @@ const prerequisites = [
 					"build",
 					"--output-logs=errors-only",
 					"--filter=@maple-dev/effect-sdk",
+					"--filter=@maple-dev/probes",
 					"--filter=@maple-dev/alchemy",
 					"--filter=@maple-dev/browser",
 				],

@@ -1,4 +1,4 @@
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr, Number as Num, Schema } from "effect"
 import { probeLabelLimit, probeLabelPattern } from "../probe-label"
 import { HttpTaggedError } from "./error-policy"
 
@@ -148,6 +148,9 @@ export const ProbeTarget = Schema.Struct({
 	bound: Schema.Boolean,
 })
 
+// A listing reads up to 100 stored reports into one Worker, so one report has to stay small.
+export const MAX_REPORTED_PAIRS = 256
+
 export const ProbeReport = Schema.Struct({
 	...ProbeScope.fields,
 	instance: Schema.String.check(Schema.isUUID()),
@@ -158,6 +161,11 @@ export const ProbeReport = Schema.Struct({
 			(targets) =>
 				Arr.dedupe(Arr.map(targets, (item) => item.target)).length === targets.length ||
 				"Target IDs must be unique per process",
+		),
+		Schema.makeFilter(
+			(targets) =>
+				Num.sumAll(Arr.map(targets, (item) => item.parameters.length)) <= MAX_REPORTED_PAIRS ||
+				`Report at most ${MAX_REPORTED_PAIRS} target and parameter pairs`,
 		),
 	),
 })

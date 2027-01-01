@@ -23,15 +23,17 @@ const MAX_EVENTS = 100
 // Defense in depth for accidental allowlist entries. Names cannot establish
 // that a value is safe to export, so the application's allowlist still applies.
 const credential =
-	/password|passwd|passphrase|passcode|pwd|token|secret|credential|apikey|accesskey|privatekey|authorization|cookie|sessionid|bearer|jwt/
+	/password|passwd|passphrase|passcode|pwd|token|secret|credential|apikey|accesskey|privatekey|authorization|cookie|sessionid|bearer|jwt|privkey|(?:ingest|signing|encryption|master|license)key|signature|connectionstring|securitycode/
 const personal =
 	/email|phone|firstname|lastname|fullname|address|dateofbirth|socialsecurity|creditcard|cardnumber|cvv|iban/
+// Too short to match inside a longer name: "pin" would block "shipping".
+const sensitiveWord = /^(?:otp|totp|mfa|pin|cvc|dob|dsn)$/i
 export function sensitiveParameter(name: string) {
 	const key = name.replace(/[_$]/g, "").toLowerCase()
 	if (credential.test(key) || personal.test(key)) return true
 	// Preserve word boundaries so the end of "class" and start of "Number" cannot form "ssn".
 	const words = name.replace(/([a-z])([A-Z])/g, "$1_$2").split(/[_$0-9]+/)
-	return words.some((word) => /^ssn|ssn$/i.test(word)) || key === "ssn"
+	return words.some((word) => /^ssn|ssn$/i.test(word) || sensitiveWord.test(word)) || key === "ssn"
 }
 
 // BOUNDARY: untrusted JSON read from the configuration endpoint.

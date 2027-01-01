@@ -74,6 +74,9 @@ export function install(
 		modules.set(target.module.href, sites)
 		bindings.set(target.id, { ...site, ...(target.spanName ? { spanName: target.spanName } : undefined) })
 	}
+	// The API refuses a larger report (MAX_REPORTED_PAIRS), so fail here instead of on every report.
+	if ([...bindings.values()].reduce((sum, site) => sum + site.parameters.length, 0) > 256)
+		throw new Error("Expected at most 256 probe target and parameter pairs")
 	// Reserve slots only after the whole allowlist passes validation.
 	for (const _ of bindings) hooks.push(undefined)
 	const bound = new Set<number>()
