@@ -145,11 +145,12 @@ it("the user banner counts no sessions until the list is read", () =>
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(
 					ReplaysListPageNoDeps,
-					replaysListFixtureProps({ user: "ada" }),
+					replaysListFixtureProps({ userId: "ada" }),
 				)
 				s.expectExact(ReadRememberedFilterSections).resolve(ReadRememberedFilterSections, {})
 				s.keepPending("presence").loaded("window", { window: LIST_WINDOW, nowMs: LIST_NOW })
 				s.keepPending("facets").keepPending("list")
+				s.expect(Locator.text("Sessions from", { exact: false })).toExist()
 				s.expect(Locator.text("0 sessions loaded")).toBeAbsent()
 			}),
 		),

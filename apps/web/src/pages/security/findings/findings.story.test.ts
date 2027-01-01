@@ -599,7 +599,11 @@ it("an owner is not called a former member before the members are read", () =>
 			Effect.gen(function* () {
 				const s = yield* drawn({ isBare: true })
 				s.expect(Locator.text("Former member")).toBeAbsent()
-				s.expect(Locator.text("Assigned")).toExist()
+				s.expect(
+					HtmlLocator.role("combobox", {
+						name: "Owner of SQL injection in the orders export filter",
+					}),
+				).toHaveText("Assigned")
 			}),
 		),
 	).resolves.toBeUndefined())
