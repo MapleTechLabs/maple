@@ -418,6 +418,32 @@ Run → Arguments), or from the CLI:
 SIMCTL_CHILD_MAPLE_FIXTURES=1 xcrun simctl launch booted com.maple.mobile
 ```
 
+A simulator build for this needs an ad-hoc signature. The unsigned build CI makes
+(`CODE_SIGNING_ALLOWED=NO`) has no Keychain entitlement, so it crashes at launch
+with error -34018, in fixture mode too:
+
+```bash
+cd apps/ios && xcodegen generate && xcodebuild build -project Maple.xcodeproj -scheme Maple \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/fixtures \
+  -skipPackagePluginValidation -skipMacroValidation \
+  CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO &&
+  xcrun simctl install booted .build/fixtures/Build/Products/Debug-iphonesimulator/Maple.app
+```
+
+A tool that opens the app itself cannot pass `SIMCTL_CHILD_`. Set the variable on
+the simulator first. Quit Maple if it is running, because it only reads the
+variable at launch, then let the tool open it:
+
+```bash
+xcrun simctl spawn booted launchctl setenv MAPLE_FIXTURES 1
+```
+
+When you are done, unset it and quit Maple again:
+
+```bash
+xcrun simctl spawn booted launchctl unsetenv MAPLE_FIXTURES
+```
+
 Add `MAPLE_FIXTURES_FAIL_EVERY=3` (any `n`) to make every nth request fail as
 if offline — the way to see the error state, the "Couldn't refresh" strip, and
 "Try again" without pulling the plug.
@@ -586,9 +612,10 @@ To change a colour, change it in `tokens.css` first and mirror it here.
 
 `Packages/MapleAPI/Package.resolved` is committed and holds every pin including
 Clerk's, because `xcodebuild` resolves the app's dependencies through it. Running
-`swift test` in the package alone rewrites it to just the package's own
-dependencies. Both are valid; the committed superset is the reproducible one, so
-don't commit the shrunken version if a `swift test` run leaves it dirty.
+a plain `swift test` in the package alone rewrites it to just the package's own
+dependencies. Pass `--force-resolved-versions` and the file stays as committed.
+Both versions are valid, but the committed superset is the reproducible one, so
+don't commit the shrunken one if a run leaves it dirty.
 
 The durable Clerk pin is `exactVersion` in `project.yml` — the app-level resolved
 file lives inside the generated `.xcodeproj`, which is gitignored.
@@ -596,7 +623,8 @@ file lives inside the generated `.xcodeproj`, which is gitignored.
 ## Testing
 
 ```bash
-cd apps/ios/Packages/MapleAPI && swift test    # no simulator needed
+# No simulator needed. The flag keeps Package.resolved as committed.
+cd apps/ios/Packages/MapleAPI && swift test --force-resolved-versions
 cd apps/ios && xcodegen generate && xcodebuild build -scheme Maple \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
 ```
