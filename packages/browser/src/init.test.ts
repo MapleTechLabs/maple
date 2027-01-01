@@ -3,6 +3,7 @@ import {
 	clearSessionSink,
 	configurePrivacy,
 	resetConsentForTests,
+	scrubUrl,
 	setConsent,
 	track,
 } from "@maple/browser-session"
@@ -27,7 +28,7 @@ vi.mock("@maple/browser-session/replay", () => ({
 	},
 }))
 
-import { resetSinkForTests } from "../../browser-session/src/events/events-sink"
+import { getActiveSink, resetSinkForTests } from "../../browser-session/src/events/events-sink"
 
 import { init } from "./init"
 import * as offline from "./offline"
@@ -91,6 +92,46 @@ describe("lazy replay chunk", () => {
 		setConsent(true)
 		await vi.waitFor(() => expect(replay.start).toHaveBeenCalledTimes(1))
 		await handle.shutdown()
+	})
+})
+
+describe("sanitizeUrl at shutdown", () => {
+	const config = (sanitizeUrl: (url: string) => string) => ({
+		ingestKey: "test",
+		serviceName: "web",
+		endpoint: "https://collector.test",
+		tracing: { enabled: false },
+		replay: { enabled: false },
+		privacy: { sanitizeUrl },
+	})
+
+	it("covers the final flush, and is removed after it even when the flush fails", async () => {
+		stubBrowser()
+		const urls: unknown[] = []
+		vi.stubGlobal("fetch", async (url: string, request: RequestInit) => {
+			if (url.endsWith("/v1/sessionEvents") && typeof request.body === "string")
+				for (const line of request.body.trim().split("\n")) urls.push(JSON.parse(line).url)
+			throw new TypeError("Failed to fetch")
+		})
+		const handle = init(config((url) => url.replace("/member/123", "/member/:id")))
+		getActiveSink()?.emit({ type: "click", url: "https://app.example.com/member/123" })
+		await handle.shutdown()
+
+		expect(urls).toContain("https://app.example.com/member/:id")
+		expect(urls).not.toContain("https://app.example.com/member/123")
+		expect(scrubUrl("/member/123")).toBe("/member/123")
+	})
+
+	it("stays on for a handle started with the same function while the old one flushes", async () => {
+		stubBrowser()
+		const sanitizeUrl = (url: string) => url.replace("/member/123", "/member/:id")
+		const first = init(config(sanitizeUrl))
+		const stopping = first.shutdown()
+		const second = init(config(sanitizeUrl))
+		await stopping
+		expect(scrubUrl("/member/123")).toBe("/member/:id")
+		await second.shutdown()
+		expect(scrubUrl("/member/123")).toBe("/member/123")
 	})
 })
 

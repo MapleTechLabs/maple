@@ -537,7 +537,7 @@ const jsonSafe = (value: unknown, ancestors: ReadonlySet<object>): boolean => {
 		: isPlainRecord(value) && Arr.every(Rec.values(value), (v) => jsonSafe(v, within))
 }
 
-/** A shell-quoted Vitest `-t` pattern that matches `name` literally. */
+/** A shell-quoted Vitest `-t` pattern that matches `name` literally; Vitest joins suite and test with ` > `. */
 const testNamePattern = (name: string): string => `'${Str.replaceAll("'", "'\\''")(RegExpUtil.escape(name))}'`
 
 /**
@@ -623,7 +623,7 @@ export const cases = <H, P, X, O, E, R, F, S>(
 				Arbitrary.formatCheckFailure(result) ?? result._tag,
 				...(result._tag === "Falsified"
 					? [
-							`Reproduce: ORACLE_REPLAY='${result.replay}' with -t ${testNamePattern(`${id} generated: seed`)}, or Oracle.test(law, { replay }).`,
+							`Reproduce: ORACLE_REPLAY='${result.replay}' with -t ${testNamePattern(`${id} > generated: seed`)}, or Oracle.test(law, { replay }).`,
 							...(survivesJson(result.shrunkInput)
 								? [
 										`Keep it: add this entry to ${Option.getOrElse(corpus, () => `${id}.oracle-regressions.json`)}:`,

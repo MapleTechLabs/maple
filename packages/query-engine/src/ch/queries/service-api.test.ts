@@ -24,9 +24,11 @@ describe("serviceApiTimeseriesQuery", () => {
 			bucketSeconds,
 		}).sql
 
-	it("reads the hourly tier only when a bucket spans at least an hour", () => {
+	it("reads the hourly tier only when a bucket spans whole hours", () => {
 		expect(compileTs(300)).not.toContain("FROM service_operations_hourly")
 		expect(compileTs(300)).toContain("FROM service_operations_minutely")
 		expect(compileTs(3600)).toContain("FROM service_operations_hourly")
+		expect(compileTs(5400)).not.toContain("FROM service_operations_hourly")
+		expect(compileTs(5400)).toContain("FROM service_operations_minutely")
 	})
 })

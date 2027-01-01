@@ -490,36 +490,27 @@ export function canUseServiceOverviewMv(opts: TracesBaseWhereOpts, groupBy?: rea
 }
 
 /**
- * Build the WHERE conditions for queries against service_overview_spans.
- * Mirrors the subset of tracesBaseWhereConditions that the MV can serve
- * (including `statusCode` and `errorsOnly`). `rootOnly` is a no-op here: the MV
- * already pre-filters to entry-point spans, and `canUseServiceOverviewMv` only
- * routes rootOnly queries to it.
+ * The dimension filters every service-overview tier can answer: the per-span
+ * projection and the minutely and hourly rollups carry the same five columns.
  */
-export function serviceOverviewWhereConditions(
-	$: ColumnAccessor<typeof Datasources.serviceOverviewSpans.columns>,
+export function serviceOverviewDimensionConditions(
+	$: {
+		readonly OrgId: ColumnAccessor<typeof Datasources.serviceOverviewSpans.columns>["OrgId"]
+		readonly ServiceName: CH.Expr<string>
+		readonly DeploymentEnv: CH.Expr<string>
+		readonly ServiceNamespace: CH.Expr<string>
+		readonly CommitSha: CH.Expr<string>
+	},
 	opts: TracesBaseWhereOpts,
 ): Array<CH.Condition | undefined> {
 	const mm = opts.matchModes
 	const services = inclusionValues(opts.serviceName, opts.serviceNames)
 	const conditions: Array<CH.Condition | undefined> = [
 		$.OrgId.eq(orgIdParam),
-		$.Timestamp.gte(utcSecondsParam("startTime")),
-		$.Timestamp.lte(utcSecondsParam("endTime")),
 		CH.when(services, (v: readonly string[]) =>
 			matchOrIn($.ServiceName, v, mm?.serviceName === "contains"),
 		),
-		CH.when(opts.statusCode, (v: string) => $.StatusCode.eq(v)),
-		errorsOnlyCondition($.StatusCode, opts.errorsOnly),
 	]
-
-	if (opts.minDurationMs != null) {
-		conditions.push($.Duration.gte(Num.multiply(opts.minDurationMs, 1000000)))
-	}
-	if (opts.maxDurationMs != null) {
-		conditions.push($.Duration.lte(Num.multiply(opts.maxDurationMs, 1000000)))
-	}
-
 	if (opts.environments !== undefined && opts.environments.length > 0) {
 		const soleEnvironment = soleValue(opts.environments)
 		if (mm?.deploymentEnv === "contains" && soleEnvironment !== undefined) {
@@ -551,6 +542,34 @@ export function serviceOverviewWhereConditions(
 	if (opts.excludedCommitShas !== undefined && opts.excludedCommitShas.length > 0) {
 		conditions.push(CH.notInList($.CommitSha, opts.excludedCommitShas))
 	}
+	return conditions
+}
+
+/**
+ * Build the WHERE conditions for queries against service_overview_spans.
+ * Mirrors the subset of tracesBaseWhereConditions that the MV can serve
+ * (including `statusCode` and `errorsOnly`). `rootOnly` is a no-op here: the MV
+ * already pre-filters to entry-point spans, and `canUseServiceOverviewMv` only
+ * routes rootOnly queries to it.
+ */
+export function serviceOverviewWhereConditions(
+	$: ColumnAccessor<typeof Datasources.serviceOverviewSpans.columns>,
+	opts: TracesBaseWhereOpts,
+): Array<CH.Condition | undefined> {
+	const conditions: Array<CH.Condition | undefined> = [
+		...serviceOverviewDimensionConditions($, opts),
+		$.Timestamp.gte(utcSecondsParam("startTime")),
+		$.Timestamp.lte(utcSecondsParam("endTime")),
+		CH.when(opts.statusCode, (v: string) => $.StatusCode.eq(v)),
+		errorsOnlyCondition($.StatusCode, opts.errorsOnly),
+	]
+
+	if (opts.minDurationMs != null) {
+		conditions.push($.Duration.gte(Num.multiply(opts.minDurationMs, 1000000)))
+	}
+	if (opts.maxDurationMs != null) {
+		conditions.push($.Duration.lte(Num.multiply(opts.maxDurationMs, 1000000)))
+	}
 
 	return conditions
 }
@@ -562,12 +581,16 @@ export function serviceOverviewWhereConditions(
 // group on a subset of those dimensions can be answered by reading hourly rows
 // instead of raw spans — orders of magnitude cheaper for 7d+ ranges.
 
+/** Whether an hourly rollup row falls inside exactly one bucket of this width. */
+export const isWholeHours = (bucketSeconds: number): boolean =>
+	bucketSeconds >= 3600 && Num.remainder(bucketSeconds, 3600) === 0
+
 /**
  * Returns true iff a query (filters + groupBy + bucketSeconds) can be served
  * from `traces_aggregates_hourly` instead of raw `traces`.
  *
  * Constraints:
- *   - bucket >= 1h (the MV is hourly; finer granularity needs raw)
+ *   - bucket is a whole number of hours (an hourly row cannot be split across two buckets)
  *   - No span/resource attribute filters (MV doesn't carry the maps)
  *   - groupBy keys must map to MV dimensions (no http_method, no attribute-based)
  */
@@ -576,7 +599,7 @@ export function canUseTracesAggregatesMv(
 	groupBy: readonly string[] | undefined,
 	bucketSeconds: number | undefined,
 ): boolean {
-	if (bucketSeconds == null || bucketSeconds < 3600) return false
+	if (bucketSeconds == null || !isWholeHours(bucketSeconds)) return false
 	if (opts.attributeFilters !== undefined && opts.attributeFilters.length > 0) return false
 	if (opts.resourceAttributeFilters !== undefined && opts.resourceAttributeFilters.length > 0) return false
 	if (opts.commitShas !== undefined && opts.commitShas.length > 0) return false // MV doesn't carry CommitSha

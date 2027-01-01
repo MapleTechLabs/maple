@@ -104,7 +104,7 @@ const seedInterruptedCalibration = async (roots: Roots, checkpointId: string) =>
 }
 
 it("legacy archive calibration state", async () => {
-	// reconcile releases calibration pins and removes calibration dirs, keeping other pins
+	// reconcile releases calibration pins and removes their scratch, keeping other pins and any calibration folder
 	await withRoots(async (roots) => {
 		const checkpointId = seedCheckpoint(roots.dataDir)
 		const { pinPath, scratch } = await seedInterruptedCalibration(roots, checkpointId)
@@ -117,7 +117,10 @@ it("legacy archive calibration state", async () => {
 		strictEqual(decision.kind, "NoOp")
 		ok(!existsSync(pinPath), "calibration pin released")
 		ok(!existsSync(scratch), "calibration scratch removed")
-		ok(!existsSync(join(roots.archiveDir, "calibration")), "calibration tree removed")
+		ok(
+			existsSync(join(roots.archiveDir, "calibration", "recovery.json")),
+			"a calibration folder in the archive is not provably Maple's, so it is kept",
+		)
 		ok(existsSync(archivePin), "unrelated archive pin kept")
 		ok(existsSync(unrelatedScratch), "unrelated scratch kept")
 	})
@@ -143,19 +146,17 @@ it("legacy archive calibration state", async () => {
 		const outside = join(roots.parent, "outside")
 		mkdirSync(outside)
 		writeFileSync(join(outside, "keep.txt"), "keep")
-		symlinkSync(outside, join(roots.archiveDir, "calibration"))
 		const operationId = randomUUID()
+		symlinkSync(outside, join(roots.scratchRoot, `calibrate-${operationId}`))
 		const pinPath = await acquireCheckpointPin(
 			roots.dataDir,
 			checkpointId,
 			`archive-calibrate:${operationId}`,
 		)
-		const result = await Effect.runPromise(
-			retireLegacyCalibration(roots.dataDir, roots.archiveDir, roots.scratchRoot),
-		)
+		const result = await Effect.runPromise(retireLegacyCalibration(roots.dataDir, roots.scratchRoot))
 		strictEqual(result.releasedPins, 1)
 		ok(!existsSync(pinPath))
-		strictEqual(result.failures.length, 1, "symlinked calibration tree is reported, not followed")
+		strictEqual(result.failures.length, 1, "symlinked calibration scratch is reported, not followed")
 		ok(existsSync(join(outside, "keep.txt")), "symlink target untouched")
 		const decision = await Effect.runPromise(
 			runArchiveReconciliation(roots.dataDir, roots.archiveDir, roots.scratchRoot),

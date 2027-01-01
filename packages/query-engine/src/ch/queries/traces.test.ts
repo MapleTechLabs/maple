@@ -424,3 +424,42 @@ describe("traceIndexMeasuresQuery", () => {
 		expect(sql).toContain("LIMIT 2")
 	})
 })
+
+describe("entry-span rollup routing", () => {
+	const sqlOf = (opts: Partial<Parameters<typeof tracesTimeseriesQuery>[0]>, bucketSeconds = 60) =>
+		compileUnsafe(
+			tracesTimeseriesQuery({
+				metric: "count",
+				needsSampling: false,
+				rootOnly: true,
+				bucketSeconds,
+				...opts,
+			}),
+			{ ...baseParams, bucketSeconds },
+		).sql
+	const count = (sql: string, text: string) => Str.split(text)(sql).length - 1
+
+	it("applies every dimension filter on both the raw edge and the rollup", () => {
+		const services = sqlOf({ serviceNames: ["api", "web"] })
+		expect(services).toContain("FROM service_overview_minutely")
+		expect(count(services, "ServiceName IN ('api', 'web')")).toBe(2)
+		const commits = sqlOf({ excludedCommitShas: ["abc"] })
+		expect(commits).toContain("FROM service_overview_minutely")
+		expect(count(commits, "CommitSha NOT IN ('abc')")).toBe(2)
+	})
+
+	it("leaves the rollup for filters it has no column for", () => {
+		const ok = sqlOf({ errorsOnly: false })
+		expect(ok).not.toContain("service_overview_minutely")
+		expect(ok).toContain("StatusCode != 'Error'")
+		const named = sqlOf({ spanNames: ["get"] })
+		expect(named).not.toContain("service_overview")
+		expect(named).toContain("SpanName")
+	})
+
+	it("reads hourly rows only for buckets of whole hours", () => {
+		expect(sqlOf({ rootOnly: false }, 7200)).toContain("traces_aggregates_hourly")
+		expect(sqlOf({ rootOnly: false }, 5400)).not.toContain("_hourly")
+		expect(sqlOf({}, 5400)).not.toContain("_hourly")
+	})
+})

@@ -8,7 +8,7 @@ import { compiledQueryOf, type CompiledQueryInput } from "@maple/query-engine/ex
 import { makeRecordingTracer, spansNamed } from "@maple/backend-testing/recording-tracer"
 import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehouse-test-support"
 import type { QueryEngineServiceApi } from "@maple/backend-core/warehouse/QueryEngineService"
-import { makeDashboardReads, withinBudget } from "./dashboard-reads"
+import { makeDashboardReads, rollupBucketSeconds, withinBudget } from "./dashboard-reads"
 
 const TRACE_ID = "7f3a4b5c6d7e8f901234567890abcdef"
 
@@ -19,6 +19,13 @@ const tenant: TenantContext = {
 	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 }
+
+it("gives a long window whole-hour sparkline buckets, which the year-long rollup can fill", () => {
+	// A 180-day window over 50 buckets.
+	expect(rollupBucketSeconds(311_040)).toBe(309_600)
+	expect(rollupBucketSeconds(95)).toBe(120)
+	expect(rollupBucketSeconds(1)).toBe(60)
+})
 
 const spanRow = (spanId: string) => ({
 	traceId: TRACE_ID,

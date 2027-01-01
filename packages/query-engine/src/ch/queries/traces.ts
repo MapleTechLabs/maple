@@ -41,6 +41,7 @@ import {
 	errorsOnlyCondition,
 	inclusionCondition,
 	inclusionValues,
+	serviceOverviewDimensionConditions,
 	serviceOverviewWhereConditions,
 	tracesAggregatesWhereConditions,
 	tracesBaseWhereConditions,
@@ -551,19 +552,15 @@ export function canUseAnnualServiceOverview(opts: TracesTimeseriesOpts): boolean
 		opts.numericAggregation === undefined &&
 		!prefersAggregatesHourly &&
 		(opts.apdexThresholdMs ?? 500) === 500 &&
-		opts.rootOnly === true &&
 		bucketSeconds >= 60 &&
 		tierIsAvailable &&
 		Arr.every(opts.groupBy ?? [], (key) => OVERVIEW_ROLLUP_GROUP_KEYS.has(key)) &&
-		opts.spanName == null &&
+		canUseServiceOverviewMv(opts, opts.groupBy) &&
+		// Per-span columns the rollups aggregate away.
 		opts.statusCode == null &&
-		!opts.errorsOnly &&
+		opts.errorsOnly === undefined &&
 		opts.minDurationMs == null &&
-		opts.maxDurationMs == null &&
-		(opts.excludedSpanNames === undefined || opts.excludedSpanNames.length === 0) &&
-		(opts.attributeFilters === undefined || opts.attributeFilters.length === 0) &&
-		(opts.resourceAttributeFilters === undefined || opts.resourceAttributeFilters.length === 0) &&
-		!Rec.values<string, unknown>({ ...opts.matchModes }).includes("contains")
+		opts.maxDurationMs == null
 	)
 }
 
@@ -609,42 +606,6 @@ export function tracesTimeseriesQuery(
 		// and last partial hour gets counted twice — which is not visible in the SQL
 		// and produces a perfectly plausible number.
 		const edgeGrain = includeMinutely ? minuteGrain : hourGrain
-
-		// Shared by both rollup branches — they carry the same dimension columns,
-		// so a filter that diverged between them would skew one tier's slice of
-		// the window against the other's.
-		const rollupWhere = <
-			A extends {
-				OrgId: CH.Expr<string>
-				ServiceName: CH.Expr<string>
-				DeploymentEnv: CH.Expr<string>
-				ServiceNamespace: CH.Expr<string>
-				CommitSha: CH.Expr<string>
-			},
-		>(
-			$: A,
-		) => [
-			$.OrgId.eq(orgIdParam),
-			opts.serviceName ? $.ServiceName.eq(opts.serviceName) : undefined,
-			opts.environments !== undefined && opts.environments.length > 0
-				? CH.inList($.DeploymentEnv, opts.environments)
-				: undefined,
-			opts.namespaces !== undefined && opts.namespaces.length > 0
-				? CH.inList($.ServiceNamespace, opts.namespaces)
-				: undefined,
-			opts.commitShas !== undefined && opts.commitShas.length > 0
-				? CH.inList($.CommitSha, opts.commitShas)
-				: undefined,
-			opts.excludedServiceNames !== undefined && opts.excludedServiceNames.length > 0
-				? CH.notInList($.ServiceName, opts.excludedServiceNames)
-				: undefined,
-			opts.excludedEnvironments !== undefined && opts.excludedEnvironments.length > 0
-				? CH.notInList($.DeploymentEnv, opts.excludedEnvironments)
-				: undefined,
-			opts.excludedNamespaces !== undefined && opts.excludedNamespaces.length > 0
-				? CH.notInList($.ServiceNamespace, opts.excludedNamespaces)
-				: undefined,
-		]
 
 		const rawEdges = from(Datasources.serviceOverviewSpans)
 			.select(($) => ({
@@ -694,7 +655,7 @@ export function tracesTimeseriesQuery(
 				bToleratingCount: needs.has("apdex") ? CH.sum($.ApdexToleratingCount) : CH.lit(0),
 			}))
 			.where(($) => [
-				...rollupWhere($),
+				...serviceOverviewDimensionConditions($, opts),
 				...utcInteriorConditions($.Minute, minuteGrain),
 				// Only the sub-hour remainder when the hourly tier covers the middle;
 				// the whole interior otherwise.
@@ -717,7 +678,7 @@ export function tracesTimeseriesQuery(
 				bSatisfiedCount: needs.has("apdex") ? CH.sum($.ApdexSatisfiedCount) : CH.lit(0),
 				bToleratingCount: needs.has("apdex") ? CH.sum($.ApdexToleratingCount) : CH.lit(0),
 			}))
-			.where(($) => [...rollupWhere($), ...utcInteriorConditions($.Hour)])
+			.where(($) => [...serviceOverviewDimensionConditions($, opts), ...utcInteriorConditions($.Hour)])
 			.groupBy("bucket", "groupName")
 
 		const tiers = !includeMinutely

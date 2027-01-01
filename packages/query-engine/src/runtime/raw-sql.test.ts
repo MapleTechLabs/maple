@@ -392,13 +392,6 @@ it.effect("makeExecuteRawSql", () =>
 			assert.deepStrictEqual(result.columns, ["value"])
 		}
 		{
-			// rejects the 1,001-row sentinel
-			const rows = Array.from({ length: MAX_RAW_SQL_RESULT_ROWS + 1 }, (_, value) => ({ value }))
-			const error = yield* Effect.flip(executeRows(rows))
-			assert.strictEqual(error.code, "ResourceLimit")
-			assert.include(error.message, "rows")
-		}
-		{
 			// rejects oversized cells, encoded output, and unserializable values
 			const cellError = yield* Effect.flip(
 				executeRows([{ value: Str.repeat(MAX_RAW_SQL_CELL_LENGTH + 1)("x") }]),

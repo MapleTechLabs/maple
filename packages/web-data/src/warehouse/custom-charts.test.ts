@@ -55,8 +55,12 @@ describe("getServiceDetailThroughputRefinement", () => {
 				assert.strictEqual(calls.length, 1)
 				const request = Arr.getUnsafe(Arr.getUnsafe(calls, 0), 1)
 				assert.strictEqual(request.query.metric, "increase")
-				// Both known spellings are matched in a single IN(...) — no listMetrics preflight.
-				assert.deepStrictEqual(request.query.filters.metricNames, ["span.metrics.calls", "calls"])
+				// Every known spelling is matched in a single IN(...), with no listMetrics preflight.
+				assert.deepStrictEqual(request.query.filters.metricNames, [
+					"traces.span.metrics.calls",
+					"span.metrics.calls",
+					"calls",
+				])
 			}).pipe(mockedWarehouse),
 	)
 

@@ -136,6 +136,7 @@ describe("materialized projection order", () => {
 			["aws_metrics_hourly", "aws_metrics_hourly_gauge_mv"],
 			["gcp_metrics_hourly", "gcp_metrics_hourly_sum_mv"],
 			["gcp_metrics_hourly", "gcp_metrics_hourly_gauge_mv"],
+			["span_calls_hourly", "span_calls_hourly_mv"],
 			["infra_metrics_hourly", "infra_metrics_hourly_sum_mv"],
 			["infra_metrics_hourly", "infra_metrics_hourly_gauge_mv"],
 			["metric_catalog", "metric_catalog_sum_mv"],

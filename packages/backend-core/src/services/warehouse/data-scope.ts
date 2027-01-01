@@ -2,6 +2,7 @@ import { escapeClickHouseString } from "@maple-dev/effect-orm/sql"
 import type { OrgId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Context, Effect, Option, Record as Rec, String as Str } from "effect"
+import type { RuntimeBackendConfig } from "../org/OrgClickHouseRuntimeConfig"
 import type { RetentionReadHorizon } from "../retention/RetentionService"
 
 // How a namespace-limited role's reads are kept to its namespaces in the warehouse
@@ -43,20 +44,53 @@ export const effectiveRetentionHorizon = (
 			: load(orgId),
 	)
 
+/** The database a cache key was built for, pinned to one organization: its own, or `None` for the managed one. */
+export interface PinnedClickHouse {
+	readonly orgId: OrgId
+	readonly config: Option.Option<RuntimeBackendConfig>
+}
+
+/** Set while a cache miss is computed, so route resolution cannot read another database than the key names. */
+export class CurrentClickHouse extends Context.Reference<Option.Option<PinnedClickHouse>>(
+	"@maple/backend/services/warehouse/CurrentClickHouse",
+	{ defaultValue: () => Option.none() },
+) {}
+
+const sameDatabase = Option.makeEquivalence<RuntimeBackendConfig>(
+	(a, b) => a.url === b.url && a.user === b.user && a.database === b.database,
+)
+
+/** The pinned database when `current` is another one; `current` otherwise, so a rotated password applies. */
+export const effectiveClickHouse = (
+	orgId: OrgId,
+	current: Option.Option<RuntimeBackendConfig>,
+): Effect.Effect<Option.Option<RuntimeBackendConfig>> =>
+	Effect.map(CurrentClickHouse, (pinned) =>
+		Option.isSome(pinned) && pinned.value.orgId === orgId && !sameDatabase(pinned.value.config, current)
+			? pinned.value.config
+			: current,
+	)
+
 /**
- * A resolved cache partition key together with the pinned retention horizon (if any) that built it.
- * Wrap cache-miss work with {@link providePinnedRetentionHorizon} so warehouse reads use the same
- * horizon as the cache key.
+ * A resolved cache partition key together with the retention horizon and database (if any) that built
+ * it. Wrap cache-miss work with {@link providePinnedScope} so warehouse reads use the same ones.
  */
 export interface ResolvedCacheScope {
 	readonly key: string
 	readonly retention: Option.Option<PinnedRetentionHorizon>
+	readonly clickHouse: Option.Option<PinnedClickHouse>
 }
 
-export const providePinnedRetentionHorizon =
-	(retention: Option.Option<PinnedRetentionHorizon>) =>
-	<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-		Option.isSome(retention) ? Effect.provideService(effect, CurrentRetentionHorizon, retention) : effect
+export const providePinnedScope =
+	({ retention, clickHouse }: Omit<ResolvedCacheScope, "key">) =>
+	<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => {
+		const pinned = Option.isSome(retention)
+			? Effect.provideService(effect, CurrentRetentionHorizon, retention)
+			: effect
+		return Option.isSome(clickHouse)
+			? Effect.provideService(pinned, CurrentClickHouse, clickHouse)
+			: pinned
+	}
 
 /** What a tenant holds, as far as its data scope goes. */
 export interface DataScopeTenant {
@@ -84,7 +118,11 @@ export const effectiveDataScopeKey = (tenant: DataScopeTenant) =>
 
 /** Default {@link ResolvedCacheScope} without a retention horizon, for callers without `RetentionService`. */
 export const defaultCacheScopeFor = (tenant: DataScopeTenant): Effect.Effect<ResolvedCacheScope> =>
-	Effect.map(effectiveDataScopeKey(tenant), (key) => ({ key, retention: Option.none() }))
+	Effect.map(effectiveDataScopeKey(tenant), (key) => ({
+		key,
+		retention: Option.none(),
+		clickHouse: Option.none(),
+	}))
 
 // How a datasource is kept to a namespace: by its own `ServiceNamespace` column, by the
 // `service.namespace` of the row's resource attributes, or not at all for a `locator`, which says
@@ -105,6 +143,7 @@ export const SCOPED_DATASOURCES: ReadonlyMap<string, ScopeColumn> = new Map([
 		"service_overview_hourly",
 		"service_overview_minutely",
 		"service_overview_spans",
+		"span_calls_hourly",
 		"trace_facets_hourly",
 		"trace_list_mv",
 		"user_activity_daily",

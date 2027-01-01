@@ -17,7 +17,7 @@ import { CHNumber } from "../schema"
 import { DateTimeUtcFromWarehouse } from "../../datetime"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam } from "../tables"
-import { tracesBaseWhereConditions } from "./query-helpers"
+import { isWholeHours, tracesBaseWhereConditions } from "./query-helpers"
 import { edgeCondition, hourGrain, minuteGrain, utcInteriorConditions } from "./rollup-splice"
 import {
 	DURATION_STATE,
@@ -317,8 +317,8 @@ export function serviceApiTimeseriesQuery(opts: ServiceApiTimeseriesOpts) {
 		.groupBy("bBucket", "bSpanName")
 
 	// Same tier choice as `serviceOperationsTimeseriesQuery`: an hour bucket has no
-	// position inside a sub-hour one, so the hourly tier only joins at >= 3600s.
-	const withHourly = opts.bucketSeconds >= 3600
+	// position inside a sub-hour one, so the hourly tier only joins at whole hours.
+	const withHourly = isWholeHours(opts.bucketSeconds)
 	const minutely = from(Datasources.serviceOperationsMinutely)
 		.select(($) => ({
 			bBucket: CH.toStartOfInterval($.Minute, bucketParam()),

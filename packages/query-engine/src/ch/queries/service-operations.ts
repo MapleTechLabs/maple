@@ -28,7 +28,7 @@ import { CHNumber, CHNumberOrZero } from "../schema"
 import { DateTimeUtcFromWarehouse } from "../../datetime"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam } from "../tables"
-import { tracesBaseWhereConditions } from "./query-helpers"
+import { isWholeHours, tracesBaseWhereConditions } from "./query-helpers"
 import { edgeCondition, hourGrain, utcInteriorConditions, minuteGrain } from "./rollup-splice"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 
@@ -357,7 +357,7 @@ export function serviceOperationsTimeseriesQuery(opts: ServiceOperationsTimeseri
 			$.ServiceName.eq(opts.serviceName),
 			rollupEnvironmentCondition($, opts.environments),
 			...utcInteriorConditions($.Minute, minuteGrain),
-			opts.bucketSeconds != null && opts.bucketSeconds >= 3600
+			opts.bucketSeconds != null && isWholeHours(opts.bucketSeconds)
 				? edgeCondition("Minute", hourGrain)
 				: undefined,
 			CH.inList($.SpanName, opts.spanNames),
@@ -380,7 +380,7 @@ export function serviceOperationsTimeseriesQuery(opts: ServiceOperationsTimeseri
 		.groupBy("bucket", "spanName")
 
 	const combined =
-		opts.bucketSeconds != null && opts.bucketSeconds >= 3600
+		opts.bucketSeconds != null && isWholeHours(opts.bucketSeconds)
 			? unionAll(rawEdges, minutelyInterior, hourlyInterior)
 			: unionAll(rawEdges, minutelyInterior)
 

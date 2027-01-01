@@ -1,7 +1,9 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { MAX_RAW_SQL_RESULT_ROWS, type TenantContext } from "@maple/domain/http"
+import { RawSqlValidationError } from "@maple/domain/http/warehouse-errors"
 import { computeBucketSecondsForRange } from "@maple/query-engine"
+import { RAW_SQL_ROW_CAP_MESSAGE } from "@maple/query-engine/runtime/raw-sql"
 import { runRawSql } from "./run-raw-sql"
 import {
 	WarehouseQueryService,
@@ -24,7 +26,15 @@ const makeStub = (
 				captured.profile = options?.profile
 				captured.context = options?.context
 			}
-			return Effect.succeed(rows)
+			// The warehouse drivers enforce the row cap on every raw read.
+			return rows.length > MAX_RAW_SQL_RESULT_ROWS
+				? Effect.fail(
+						new RawSqlValidationError({
+							code: "ResourceLimit",
+							message: RAW_SQL_ROW_CAP_MESSAGE,
+						}),
+					)
+				: Effect.succeed(rows)
 		},
 	})
 

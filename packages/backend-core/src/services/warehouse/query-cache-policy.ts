@@ -1,6 +1,6 @@
 import { Number as Num, Array as Arr } from "effect"
-import type { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
-import { computeBucketSeconds, parseWarehouseDateTime } from "@maple/query-engine"
+import { QueryEngineExecuteRequest, type MetricsTimeseriesQuery } from "@maple/domain/query-engine"
+import { computeBucketSeconds, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import {
 	isTimeBucketQueryCachePolicy,
 	logsCount,
@@ -23,6 +23,12 @@ import {
 
 type CacheInput = Pick<QueryEngineExecuteRequest, "startTime" | "endTime" | "query">
 
+const readsPreviousSample = ({ metric, filters }: MetricsTimeseriesQuery) =>
+	metric === "rate" ||
+	metric === "increase" ||
+	filters.metricType === "histogram" ||
+	filters.metricType === "exponential_histogram"
+
 /** The reason is recorded on the cachedExecute span, including when several fallbacks apply. */
 export function selectQueryCachePath(
 	query: CacheInput["query"],
@@ -32,7 +38,12 @@ export function selectQueryCachePath(
 	if (query.kind !== "timeseries") return { kind: "blob", reason: "not_timeseries" } as const
 	// SQL ranks groups across the entire window. Independently ranked slices can lose winners.
 	if (query.seriesLimit !== undefined && Arr.some(query.groupBy ?? [], (key) => key !== "none")) {
-		return { kind: "blob", reason: "series_limit", endMs } as const
+		return { kind: "blob", reason: "series_limit" } as const
+	}
+	// A cumulative sample is worth its difference to the one before it, which a fill reads only up
+	// to a lookback before its own start: the same bucket would depend on which range filled it.
+	if (query.source === "metrics" && readsPreviousSample(query)) {
+		return { kind: "blob", reason: "previous_sample", query } as const
 	}
 	if (!enabled) return { kind: "blob", reason: "bucket_cache_disabled" } as const
 	const bucketSeconds = query.bucketSeconds ?? computeBucketSeconds(startMs, endMs)
@@ -46,6 +57,31 @@ export function selectQueryCachePath(
 
 export type BlobPlan = Extract<ReturnType<typeof selectQueryCachePath>, { kind: "blob" }>
 export type BucketPlan = Extract<ReturnType<typeof selectQueryCachePath>, { kind: "bucket" }>
+
+/**
+ * A live window on the grid of its cache TTL, for both the key and the read, so refreshes within one
+ * TTL share an entry. A window that ended earlier keeps its exact bounds, and none is ever widened.
+ */
+export function snapLiveWindow(
+	request: QueryEngineExecuteRequest,
+	nowMs: number,
+	{ query }: { readonly query: MetricsTimeseriesQuery },
+): QueryEngineExecuteRequest {
+	const gridMs = Num.multiply(cacheTtlForQueryKind(query.kind), 1000)
+	const startMs = parseWarehouseDateTime(request.startTime)
+	const endMs = parseWarehouseDateTime(request.endTime)
+	const width = Num.subtract(endMs, startMs)
+	const start = Num.subtract(startMs, Num.remainder(startMs, gridMs))
+	const end = Num.subtract(endMs, Num.remainder(endMs, gridMs))
+	const live = Math.abs(Num.subtract(nowMs, endMs)) < gridMs
+	if (!live || width <= gridMs || Num.subtract(end, start) > width) return request
+	return new QueryEngineExecuteRequest({
+		startTime: formatWarehouseDateTime(start),
+		endTime: formatWarehouseDateTime(end),
+		// The step of the window as asked: a slightly narrower one could pick another.
+		query: { ...query, bucketSeconds: query.bucketSeconds ?? computeBucketSeconds(startMs, endMs) },
+	})
+}
 
 /** Keep the definition and its input paired while selecting the appropriate cache identity. */
 function forRegisteredQuery<A>(

@@ -105,7 +105,8 @@ export function instrumentFetch(config: FetchInstrumentationConfig): FetchInstru
 				settle(response, ok ? response : { status: response.status, url })
 			// A stream may never end: its span ends at the headers. A clone would also keep downloading
 			// after the app cancels its own copy, and leave that cancel pending until the stream ends.
-			if (isStream(response)) {
+			// A sampled-out span records nothing, so its body is not read either.
+			if (!span.isRecording() || isStream(response)) {
 				settleResponse()
 				return response
 			}

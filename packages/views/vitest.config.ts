@@ -1,4 +1,5 @@
 import { uiRuntimeChecks } from "../../scripts/ui-runtime-plugin.mjs"
+import { currentTestFrame } from "../../scripts/current-test-frame.mjs"
 import { playwright } from "@vitest/browser-playwright"
 import { configDefaults, defineConfig } from "vitest/config"
 
@@ -30,7 +31,7 @@ export default defineConfig({
 					browser: {
 						enabled: true,
 						headless: true,
-						provider: playwright(),
+						provider: currentTestFrame(playwright()),
 						instances: [{ browser: "chromium" }],
 					},
 				},

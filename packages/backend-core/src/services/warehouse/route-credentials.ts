@@ -4,6 +4,7 @@ import type { ExecutionTenant } from "@maple/query-engine/execution"
 import type { WarehouseConfigApi } from "@maple/backend-platform/WarehouseConfig"
 import type { OrgClickHouseRuntimeConfigApi } from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
 import type { TinybirdOrgTokenServiceApi } from "@maple/backend-core/warehouse/TinybirdOrgTokenService"
+import { effectiveClickHouse } from "./data-scope"
 import type { ManagedWarehouseEnv } from "./managed-config"
 
 export interface RouteCredentials {
@@ -15,7 +16,7 @@ export interface RouteCredentials {
 // A failed settings read is transient and not actionable on a data page,
 // so queries report it as the retryable warehouse outage.
 export const resolveOverride = (
-	{ orgClickHouseSettings }: RouteCredentials,
+	{ orgClickHouseSettings }: Pick<RouteCredentials, "orgClickHouseSettings">,
 	tenant: ExecutionTenant,
 	label: string,
 ) =>
@@ -29,6 +30,7 @@ export const resolveOverride = (
 				}),
 			),
 		),
+		Effect.flatMap((current) => effectiveClickHouse(tenant.orgId, current)),
 	)
 
 // Compiled reads and namespace-limited reads fail closed if the token cannot be minted.

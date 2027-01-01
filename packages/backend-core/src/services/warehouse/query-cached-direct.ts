@@ -10,7 +10,7 @@ import {
 	type QueryEngineDirectError,
 } from "@maple/query-engine/runtime"
 import type { WarehouseQueryServiceApi } from "./WarehouseQueryService"
-import { defaultCacheScopeFor, providePinnedRetentionHorizon, type ResolvedCacheScope } from "./data-scope"
+import { defaultCacheScopeFor, providePinnedScope, type ResolvedCacheScope } from "./data-scope"
 import { recordCacheOutcome, recordExecuteDuration } from "./query-cache-telemetry"
 
 export const makeCachedDirect = (
@@ -52,7 +52,7 @@ export const makeCachedDirect = (
 							onSome: (schema) => ({ schema }),
 						}),
 					},
-					providePinnedRetentionHorizon(scope.retention)(effect),
+					providePinnedScope(scope)(effect),
 				)
 				yield* recordCacheOutcome(hit)
 				yield* Effect.annotateCurrentSpan({

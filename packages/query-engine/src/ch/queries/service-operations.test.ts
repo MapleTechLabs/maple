@@ -51,6 +51,20 @@ describe("serviceOperationsTimeseriesQuery", () => {
 	})
 })
 
+it("reads the hourly tier only when a bucket spans whole hours", () => {
+	const sqlOf = (bucketSeconds: number) =>
+		compileUnsafe(
+			serviceOperationsTimeseriesQuery({
+				serviceName: "api",
+				spanNames: ["GET /users"],
+				bucketSeconds,
+			}),
+			{ ...baseParams, bucketSeconds },
+		).sql
+	expect(sqlOf(7200)).toContain("FROM service_operations_hourly")
+	expect(sqlOf(5400)).not.toContain("FROM service_operations_hourly")
+})
+
 describe("hybrid minute coverage", () => {
 	const minute = (value: string) => Math.floor(Date.parse(value) / 60_000) * 60_000
 

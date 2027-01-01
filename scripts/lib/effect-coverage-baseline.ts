@@ -56,6 +56,12 @@ export const COVERAGE_BASELINE: CoverageBaseline = {
 	],
 	reviewedOptionalReads: [
 		{
+			service: "OrgClickHouseRuntimeConfig",
+			from: "packages/backend-core",
+			reads: 1,
+			reason: "Without it one warehouse answers every org, so its cache keys name no database.",
+		},
+		{
 			service: "OrgMembershipService",
 			from: "packages/backend-core",
 			reads: 2,

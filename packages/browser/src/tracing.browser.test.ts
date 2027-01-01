@@ -12,9 +12,11 @@ import {
 } from "@opentelemetry/api"
 import { StackContextManager } from "./sdk/context"
 import { W3CTraceContextPropagator } from "./sdk/propagation"
+import { InMemorySpanExporter, SimpleSpanProcessor } from "./sdk/testing"
 import { TracerProvider as SdkTracerProvider } from "./sdk/tracer"
 import { TraceState } from "./sdk/trace-state"
 import type { ReadableSpan, Span } from "./sdk/span"
+import { configurePrivacy } from "@maple/browser-session"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 // Capture what the batch processor actually hands to the exporter, so the
@@ -100,8 +102,28 @@ describe("TraceIdCollector", () => {
 	it("redacts credential-shaped parameters in URL attributes", () => {
 		const { attributes, span } = makeSpan()
 		span.setAttribute("url.full", "https://app.test/reset?token=secret&tab=2")
-		new TraceIdCollector().onStart(span)
+		new TraceIdCollector().onEnding(span)
 		expect(attributes.get("url.full")).toBe("https://app.test/reset?token=REDACTED&tab=2")
+	})
+
+	it("redacts a URL set after the span started, and runs a host sanitizeUrl once", () => {
+		const removeSanitizer = configurePrivacy({ sanitizeUrl: (url) => `${url}#seen` })
+		const exporter = new InMemorySpanExporter()
+		const tracer = new SdkTracerProvider({
+			spanProcessors: [new TraceIdCollector(), new SimpleSpanProcessor({ exporter })],
+		}).getTracer("app")
+		try {
+			tracer
+				.startSpan("late", { attributes: { "url.full": "https://app.test/?code=start" } })
+				.setAttribute("http.url", "https://app.test/?code=late")
+				.end()
+		} finally {
+			removeSanitizer()
+		}
+		expect(exporter.getFinishedSpans()[0]?.attributes).toMatchObject({
+			"url.full": "https://app.test/?code=REDACTED#seen",
+			"http.url": "https://app.test/?code=REDACTED#seen",
+		})
 	})
 
 	it("stamps future spans with the current identified user", () => {

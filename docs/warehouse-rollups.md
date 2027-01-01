@@ -413,6 +413,25 @@ of an hour or more (`gcpRollupBucketSeconds`). PostgreSQL's connections have one
 and minute, and their mean counts a minute once: `DatabaseMinutes` keeps the distinct minutes.
 Query Insights per statement stays raw. `apps/cli/test/gcp-metrics-hourly.test.ts` compares the tiers.
 
+### The span-metrics calls rollup
+
+`span_calls_hourly` keeps the span-metrics connector's calls counter per series, counter start and hour:
+first, last and highest value, or the total for delta points. `metricsTimeseriesRateQuery` reads it for
+whole-hour buckets by service and span kind; any other label, resource attribute or environment reads raw
+points, as does a cluster without it (migration 0093). An hour's increase is the last value minus the
+first, plus the step from the previous hour's last; a later counter start means a restart, so it counts
+from zero. The hours the window cuts are folded from raw points into the same columns, so one window
+function runs over both. The view and that fold share `SPAN_CALLS_KEY_SQL`
+(`packages/domain/src/span-calls.ts`). One case is approximate: a counter that drops without a new start
+time and climbs past its old peak within the same hour. `apps/cli/test/span-calls-hourly.test.ts` compares the tiers.
+
+The migration fills a staging table and renames it, so a read never meets a half-filled rollup: until then the
+table is missing and charts read raw points. Delta points that arrive while the last chunk is read are missed on a
+self-hosted cluster; a running total makes up for it at its next point.
+
+It replaces `span_metrics_calls_hourly`, which kept the last value only and so lost restarts, a new
+series' first hour and delta points. Nothing reads that table now; drop it in a later migration.
+
 ### The Users analytics table
 
 `user_active_days` holds the UTC days each end user was active on: one row per user, month, service

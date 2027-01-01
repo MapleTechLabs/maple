@@ -185,6 +185,7 @@ describe("sendTest", () => {
 		userId: Option.none(),
 		credentialStore: Option.none(),
 		credentialManaged: false,
+		storedCredential: Effect.succeedNone,
 		tokenSource: "none",
 		envTokenOverride: false,
 		localUrl,

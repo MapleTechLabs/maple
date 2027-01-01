@@ -59,8 +59,8 @@ describe("rollup splice boundaries", () => {
 		// When the window begins exactly on a boundary, startFloor IS the first
 		// whole bucket. Advancing unconditionally would drop it entirely.
 		it("guards firstFullBucket against advancing past an aligned start", () => {
-			expect(hourGrain.firstFullBucket).toBe(
-				`if(${hourGrain.startDt} = ${hourGrain.startFloor}, ${hourGrain.startFloor}, ${hourGrain.startFloor} + INTERVAL 1 HOUR)`,
+			expect(whereSql([edgeCondition("Hour")])).toContain(
+				"if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)",
 			)
 			expect(minuteGrain.firstFullBucket).toContain("INTERVAL 1 MINUTE")
 		})
@@ -90,6 +90,19 @@ describe("rollup splice boundaries", () => {
 				`(Minute < ${hourGrain.firstFullBucket} OR Minute >= ${hourGrain.endFloor})`,
 			)
 		})
+	})
+
+	// A bucket that begins half a second before the window is partial, so the edge has to read it.
+	it.each([
+		["string", "2026-01-01 10:00:00.500", "2026-01-01 10:00:01"],
+		["DateTime.Utc", DateTime.makeUnsafe("2026-01-01T10:00:00.500Z"), "2026-01-01 10:00:01"],
+		["string just before a boundary", "2026-01-01 09:59:59.500", "2026-01-01 10:00:00"],
+		["string below a millisecond", "2026-01-01 10:00:00.000500000", "2026-01-01 10:00:01"],
+		["string of one nanosecond", "2026-01-01T10:00:00.000000001Z", "2026-01-01 10:00:01"],
+		["string with a zero fraction", "2026-01-01 10:00:00.000000000", "2026-01-01 10:00:00"],
+	] as const)("rounds a sub-second start up for the first whole bucket (%s)", (_, startTime, ceiled) => {
+		const sql = whereSql([edgeCondition("Hour")], { startTime, endTime: "2026-01-01 14:15:00" })
+		expect(sql).toContain(`if(toDateTime('${ceiled}') = toStartOfHour(toDateTime('${ceiled}'))`)
 	})
 
 	it("emits placeholders that survive to compile time", () => {
