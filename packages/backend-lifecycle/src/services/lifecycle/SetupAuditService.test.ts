@@ -4,6 +4,7 @@ import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { OrgId, UserId, type TenantContext } from "@maple/domain/http"
 
+import { testEnvLayer } from "@maple/backend-testing/env-test-support"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -130,6 +131,7 @@ const makeLayer = (testDb: TestDb, probe: Probe) =>
 			),
 		),
 		Layer.provideMerge(testDb.layer),
+		Layer.provide(testEnvLayer()),
 	)
 
 const firstDataInDb = (testDb: TestDb) =>

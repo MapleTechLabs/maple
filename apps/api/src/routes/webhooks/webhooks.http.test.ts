@@ -735,6 +735,7 @@ describe("ClerkWebhookRouter", () => {
 		Effect.gen(function* () {
 			const events = recordingProductEvents()
 			const revocation = recordingRevocation()
+			const ads = recordingAdConversions()
 			const configured = HttpRouter.toWebHandler(
 				makeRouterLayer(
 					ClerkWebhookRoute,
@@ -745,6 +746,8 @@ describe("ClerkWebhookRouter", () => {
 					recordingCancellationQueue().layer,
 					BillingCustomerResolver.standalone,
 					regionsAnswering("elsewhere", "eu"),
+					recordingSso().layer,
+					ads.layer,
 				),
 				{ disableLogger: true },
 			)
@@ -770,6 +773,7 @@ describe("ClerkWebhookRouter", () => {
 				)
 				assert.strictEqual(deleted.status, 200)
 				assert.deepStrictEqual(revocation.calls, ["revokeUser:user_9"])
+				assert.deepStrictEqual(ads.calls, ["forget:user_9"])
 			}).pipe(Effect.ensuring(Effect.promise(() => configured.dispose())))
 		}),
 	)

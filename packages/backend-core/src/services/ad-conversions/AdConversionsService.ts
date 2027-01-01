@@ -3,10 +3,27 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { AdClickErasures, AdConversions, OrgIngestKeys, OrgOnboardingState } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
 import type { UserId } from "@maple/domain/http"
-import { Number as Num, Array as Arr, Clock, Context, Duration, Effect, Layer, Schema } from "effect"
+import { DEFAULT_MAPLE_REGION } from "@maple/domain/organization-regions"
+import { type ClerkApi, clerkModeApi } from "@maple/auth"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	HashMap,
+	HashSet,
+	Layer,
+	Option,
+	Random,
+	Schema,
+} from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
+import { Env } from "@maple/backend-platform/Env"
 import { AD_CLICK_WINDOW, type AdClick } from "./ad-click"
+import { ACTIVATION_BATCH, leaveActivation, readActivations } from "./activation-relay"
 import type { ExportableConversion } from "./google-ads-csv"
 
 export class AdConversionPersistenceError extends Schema.TaggedError<AdConversionPersistenceError>()(
@@ -14,20 +31,29 @@ export class AdConversionPersistenceError extends Schema.TaggedError<AdConversio
 	{ message: Schema.String, cause: Schema.optionalKey(Schema.String) },
 ) {}
 
+/** Ceiling on a trip through Clerk, so neither the first-data check nor the export waits long. */
+const RELAY_TIMEOUT = Duration.seconds(10)
+
 /**
  * Conversions of people who arrived from an ad click, for the Google Ads scheduled upload.
  * Every write is keyed by (user, conversion), so a retry or a second caller cannot count twice.
+ * Rows live in the default region only; `activation-relay.ts` brings it other regions' activations.
  */
 export class AdConversionsService extends Context.Service<AdConversionsService>()(
 	"@maple/backend/services/AdConversionsService",
 	{
 		make: Effect.gen(function* () {
 			const database = yield* Database
+			const env = yield* Env
+			const clerk = Option.fromUndefinedOr(clerkModeApi(env))
 			const dbExecute = makeDbExecute(
 				database,
 				"AdConversionsService",
 				makePersistenceErrorMapper(AdConversionPersistenceError, "Ad conversion persistence error"),
 			)
+
+			const clerkFailed = (error: { readonly message: string }) =>
+				new AdConversionPersistenceError({ message: error.message })
 
 			// Sign-up, activation and erasure take the same per-user lock, so no click lands after an erasure.
 			const lockUser = (db: MapleDb, userId: UserId) =>
@@ -116,11 +142,32 @@ export class AdConversionsService extends Context.Service<AdConversionsService>(
 				)
 			})
 
-			/** Activation, for a user with a recorded ad sign-up; returns whether one was recorded. */
+			/**
+			 * Activation, for a user with a recorded ad sign-up; returns whether one was recorded.
+			 * Another region has no sign-ups, so it leaves the time for the default region's next export.
+			 */
 			const recordActivation = Effect.fn("AdConversionsService.recordActivation")(function* (
 				userId: UserId,
 				convertedAt: number,
 			) {
+				if (env.MAPLE_REGION !== DEFAULT_MAPLE_REGION) {
+					const left = yield* Option.match(clerk, {
+						onNone: () => Effect.succeed(false),
+						onSome: (api) =>
+							leaveActivation(api, userId, convertedAt).pipe(
+								Effect.retry({ times: 1 }),
+								// The caller's first-data stamp is uninterruptible, and the timeout must still end this.
+								Effect.interruptible,
+								Effect.mapError(clerkFailed),
+								Effect.timeoutOrElse({
+									duration: RELAY_TIMEOUT,
+									orElse: () => clerkFailed({ message: "Clerk took too long" }),
+								}),
+							),
+					})
+					yield* Effect.annotateCurrentSpan({ "maple.ad_conversion.relayed": left })
+					return left
+				}
 				const inserted = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
@@ -153,10 +200,8 @@ export class AdConversionsService extends Context.Service<AdConversionsService>(
 				return inserted.length > 0
 			})
 
-			/** Conversions whose click is still inside Google's 90-day window, oldest first. */
-			const listForExport = Effect.fn("AdConversionsService.listForExport")(function* (nowMs: number) {
-				const since = Num.subtract(nowMs, Duration.toMillis(AD_CLICK_WINDOW))
-				const rows = yield* dbExecute((db) =>
+			const rowsSince = (since: number) =>
+				dbExecute((db) =>
 					db.run(
 						PG.from(AdConversions)
 							.select()
@@ -164,6 +209,68 @@ export class AdConversionsService extends Context.Service<AdConversionsService>(
 							.orderBy(["convertedAt", "asc"], ["userId", "asc"], ["conversion", "asc"]),
 					),
 				)
+
+			/**
+			 * Records the activations other regions left for these users, batch by batch, so a slow or failed
+			 * batch costs only itself. The order is random: when time runs out, no one is always last.
+			 */
+			const collectActivations = Effect.fn("AdConversionsService.collectActivations")(function* (
+				api: ClerkApi,
+				userIds: ReadonlyArray<UserId>,
+			) {
+				const shuffled = yield* Random.shuffle(userIds)
+				yield* Effect.forEach(
+					Arr.chunksOf(shuffled, ACTIVATION_BATCH),
+					(batch) =>
+						readActivations(api, batch).pipe(
+							Effect.retry({ times: 1 }),
+							Effect.mapError(clerkFailed),
+							Effect.flatMap((left) =>
+								Effect.forEach(
+									batch,
+									(userId) =>
+										Option.match(HashMap.get(left, userId), {
+											onNone: () => Effect.void,
+											onSome: (at) => Effect.asVoid(recordActivation(userId, at)),
+										}),
+									{ discard: true },
+								),
+							),
+							Effect.catchTag(
+								"@maple/backend/ad-conversions/AdConversionPersistenceError",
+								(error) =>
+									Effect.logError("Other regions' ad activations were not collected").pipe(
+										Effect.annotateLogs({ error: error.message }),
+									),
+							),
+						),
+					{ concurrency: 4, discard: true },
+				).pipe(
+					Effect.timeoutOrElse({
+						duration: RELAY_TIMEOUT,
+						orElse: () =>
+							Effect.logWarning("Collecting other regions' ad activations ran out of time"),
+					}),
+				)
+			})
+
+			/**
+			 * Conversions whose click is still inside Google's 90-day window, oldest first. Activations of
+			 * other regions that could not be collected in time wait for the next export.
+			 */
+			const listForExport = Effect.fn("AdConversionsService.listForExport")(function* (nowMs: number) {
+				const since = Num.subtract(nowMs, Duration.toMillis(AD_CLICK_WINDOW))
+				const stored = yield* rowsSince(since)
+				const activated = HashSet.fromIterable(
+					Arr.flatMap(stored, (row) => (row.conversion === "activated" ? [row.userId] : [])),
+				)
+				const waiting = Arr.flatMap(stored, (row) =>
+					HashSet.has(activated, row.userId) ? [] : [row.userId],
+				)
+				const asked = Option.isSome(clerk) && waiting.length > 0
+				if (asked) yield* collectActivations(clerk.value, waiting)
+				// Read again whatever came of it: a user erased in the meantime must not be exported.
+				const rows = asked ? yield* rowsSince(since) : stored
 				yield* Effect.annotateCurrentSpan({ "result.rows": rows.length })
 				return Arr.map(rows, (row): ExportableConversion => ({
 					conversion: row.conversion,

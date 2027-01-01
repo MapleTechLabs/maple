@@ -2,6 +2,7 @@ import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Array as Arr, DateTime, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/domain/http"
+import { testEnvLayer } from "@maple/backend-testing/env-test-support"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend-testing/test-pglite"
 import { OnboardingService } from "@maple/backend-core/org/OnboardingService"
 import { ProductEventsService } from "@maple/backend-core/product-events/ProductEventsService"
@@ -20,7 +21,7 @@ const ORG = Schema.decodeSync(OrgId)("org_ada")
 
 const layerFor = (testDb: TestDb) =>
 	Layer.mergeAll(AdConversionsService.layer, OnboardingService.layer).pipe(
-		Layer.provideMerge(Layer.mergeAll(testDb.layer, ProductEventsService.noop)),
+		Layer.provideMerge(Layer.mergeAll(testDb.layer, ProductEventsService.noop, testEnvLayer())),
 	)
 
 const BOB = Schema.decodeSync(UserId)("user_bob")

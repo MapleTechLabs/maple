@@ -13,6 +13,7 @@ import {
 } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/domain/http"
+import { testEnvLayer } from "@maple/backend-testing/env-test-support"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -121,6 +122,7 @@ const makeLayer = (testDb: TestDb, { whileReading = Effect.void, whileSending = 
 			),
 		),
 		Layer.provideMerge(testDb.layer),
+		Layer.provide(testEnvLayer()),
 	)
 
 const seed = (testDb: TestDb, orgId: OrgId, createdAt: number, firstDataAt: number | null) =>
