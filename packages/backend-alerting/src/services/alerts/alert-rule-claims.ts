@@ -9,7 +9,18 @@ import {
 	type AlertRuleStateRow,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { Number as Num, Array as Arr, Chunk, Effect, Exit, HashMap, Metric, Ref, Schema } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Chunk,
+	Effect,
+	Exit,
+	HashMap,
+	Metric,
+	Ref,
+	Schema,
+	String as Str,
+} from "effect"
 import * as AlertingMetrics from "@maple/backend-platform/observability/AlertingMetrics"
 import { msToSqlTimestamp } from "@maple/backend-platform/time"
 import type { DatabaseApi } from "@maple/backend-platform/DatabaseLive"
@@ -251,11 +262,52 @@ export const makeAlertRuleClaims = (options: {
 			})
 
 	/**
+	 * The scope a query rule carries in its query, since its own service fields are empty. Trace
+	 * queries only: the per-service probe counts spans, so it cannot vouch for logs or metrics.
+	 * It takes exact environments, so any other environment filter keeps the organisation check.
+	 */
+	const queryScopeOf = (
+		rule: NormalizedRule,
+	): {
+		readonly services: ReadonlyArray<string>
+		readonly environments: ReadonlyArray<string>
+		readonly isPerService: boolean
+	} => {
+		const noScope = { services: [], environments: [], isPerService: false }
+		const query = rule.compiledPlan.query
+		if (rule.signalType !== "builder_query" || query?.kind !== "timeseries" || query.source !== "traces")
+			return noScope
+		const {
+			serviceName,
+			environments = [],
+			excludedEnvironments = [],
+			resourceAttributeFilters = [],
+			matchModes,
+		} = query.filters ?? {}
+		if (
+			matchModes?.deploymentEnv === "contains" ||
+			excludedEnvironments.length > 0 ||
+			Arr.some(resourceAttributeFilters, ({ key }) => Str.startsWith("deployment.environment")(key))
+		)
+			return noScope
+		return {
+			services:
+				serviceName === undefined || matchModes?.serviceName === "contains" ? [] : [serviceName],
+			environments,
+			isPerService: query.groupBy?.length === 1 && query.groupBy[0] === "service",
+		}
+	}
+
+	/**
 	 * Services a rule's telemetry-liveness probe should cover. An empty list
 	 * means the rule is org-wide, and the probe falls back to the org pulse.
 	 */
 	const livenessServicesFor = (rule: NormalizedRule): ReadonlyArray<string> =>
-		rule.serviceNames.length > 0 ? rule.serviceNames : rule.serviceName != null ? [rule.serviceName] : []
+		rule.serviceNames.length > 0
+			? rule.serviceNames
+			: rule.serviceName != null
+				? [rule.serviceName]
+				: queryScopeOf(rule).services
 
 	/**
 	 * The services an incident's silence has to be checked against. A rule
@@ -273,7 +325,9 @@ export const makeAlertRuleClaims = (options: {
 		// Service-grouped rules and multi-service rules both key incidents by
 		// service name; in either case the quiet service is probed alone, so
 		// a loud sibling cannot vouch for it.
-		(isServiceGroupBy(rule.groupBy) || rule.serviceNames.includes(groupKey))
+		(isServiceGroupBy(rule.groupBy) ||
+			rule.serviceNames.includes(groupKey) ||
+			queryScopeOf(rule).isPerService)
 			? [groupKey]
 			: livenessServicesFor(rule)
 
@@ -296,7 +350,10 @@ export const makeAlertRuleClaims = (options: {
 			warehouse,
 			tenant: systemTenant(orgId, ALERTING_SYSTEM_USER_ID),
 			serviceNames,
-			environments: normalized.environments,
+			environments:
+				normalized.environments.length > 0
+					? normalized.environments
+					: queryScopeOf(normalized).environments,
 			windowStartMs: Num.subtract(timestamp, windowMs),
 			windowEndMs: timestamp,
 			baselineStartMs: Num.subtract(incidentOpenedAtMs, windowMs),
