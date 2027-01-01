@@ -183,21 +183,31 @@ export const profileInput = (serviceName: string, search: Search, window: TimeWi
 	}
 }
 
-/** The errors panel's query: one selected environment scopes it to the window, capped at 90 days. */
+/** The errors panel's window: the page's, or its last 90 days when it is longer. */
+const issuesWindow = (window: TimeWindow): TimeWindow & { readonly isLimited: boolean } => {
+	const endMs = parseWarehouseDateTime(window.endTime)
+	const isLimited = Num.subtract(endMs, parseWarehouseDateTime(window.startTime)) > ISSUES_DETAIL_LIMIT_MS
+	return {
+		startTime: isLimited
+			? DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(endMs, ISSUES_DETAIL_LIMIT_MS)))
+			: window.startTime,
+		endTime: window.endTime,
+		isLimited,
+	}
+}
+
+/** The errors panel's query: one selected environment scopes it to its window. */
 export const issuesQuery = (serviceName: string, search: Search, window: TimeWindow) => {
 	const environments = environmentsOf(search)
 	const environment = environments?.length === 1 ? environments[0] : undefined
-	const endMs = parseWarehouseDateTime(window.endTime)
-	const isLimited = Num.subtract(endMs, parseWarehouseDateTime(window.startTime)) > ISSUES_DETAIL_LIMIT_MS
+	const { startTime, endTime } = issuesWindow(window)
 	return buildServiceOpenIssuesQuery(serviceName, {
 		...Option.match(Option.fromUndefinedOr(environment), {
 			onNone: () => undefined,
 			onSome: (environment) => ({ environment }),
 		}),
-		startTime: isLimited
-			? DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(endMs, ISSUES_DETAIL_LIMIT_MS)))
-			: window.startTime,
-		endTime: window.endTime,
+		startTime,
+		endTime,
 	})
 }
 
@@ -678,13 +688,21 @@ export const serviceIssuesHref = (serviceName: string, search: Search) => {
 
 const decodeIssueId = Schema.decodeOption(ErrorIssueId)
 
-/** One issue's page over this page's window, so its hits match the row that links it. */
-export const serviceIssueHref = (issueId: string, search: Search): string =>
+/** The errors panel's window as a URL: the page's own range unless the panel read less of it. */
+const issueTimeSearch = (search: Search, window: TimeWindow | null) => {
+	const read = window === null ? null : issuesWindow(window)
+	return read?.isLimited === true
+		? { startTime: read.startTime, endTime: read.endTime }
+		: shownTimeSearch(search, DEFAULT_PRESET)
+}
+
+/** One issue's page over the window the panel read, so its hits match the row that links it. */
+export const serviceIssueHref = (issueId: string, page: Pick<Detail, "search" | "window">): string =>
 	Option.match(decodeIssueId(issueId), {
 		// A throw here would blank the whole page over one link.
 		onNone: () => `/errors/issues/${encodeURIComponent(issueId)}`,
 		onSome: (id) =>
-			hrefOf(AppRoute.ErrorIssue({ issueId: id, search: shownTimeSearch(search, DEFAULT_PRESET) })),
+			hrefOf(AppRoute.ErrorIssue({ issueId: id, search: issueTimeSearch(page.search, page.window) })),
 	})
 
 /** "ingest · production · last 12 hours": what the drawer's numbers are scoped to. */

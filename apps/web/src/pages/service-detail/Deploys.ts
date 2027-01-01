@@ -19,7 +19,7 @@ import {
 import { verdictBadge, verdictFigure } from "./Verdict"
 import { ServiceDetailMessage as Message, type RetryTarget } from "./messages"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import type { Detail, Search } from "./state"
+import type { Detail } from "./state"
 import type { Issue } from "./data"
 import { DEPLOYS_EXPANDED, DEPLOYS_RAIL, serviceIssueHref, serviceIssuesHref } from "./state"
 import { sectionCard } from "./panels"
@@ -74,12 +74,12 @@ const issueLine = (
 	hasSeverity: boolean,
 	deploys: ReadonlyArray<DeployCheck>,
 	dataEndMs: number,
-	search: Search,
+	page: Pick<Detail, "search" | "window">,
 ) =>
 	ListRow(h, {
 		density: "compact",
 		className: PANEL_ROW_CLASS,
-		href: serviceIssueHref(issue.id, search),
+		href: serviceIssueHref(issue.id, page),
 		leading: hasSeverity ? issueSeverityBadge(h, issue.severity) : undefined,
 		title: TruncatedText(h, { text: issue.title, className: "font-normal" }),
 		trailing: h.span.class("contents").children(
@@ -142,27 +142,9 @@ export const issuesPanel = (
 		onStale: ({ error: failure }) =>
 			issuesFrame(h, issuesHref, false, [loadError(h, failure, "Couldn't load issues", "Issues")]),
 		onRefreshing: (issues) =>
-			issuesReady(
-				h,
-				issuesHref,
-				issues,
-				clock,
-				isLimited,
-				deploys,
-				deployDataEndOf(model),
-				model.search,
-			),
+			issuesReady(h, issuesHref, issues, clock, isLimited, deploys, deployDataEndOf(model), model),
 		onSuccess: (issues) =>
-			issuesReady(
-				h,
-				issuesHref,
-				issues,
-				clock,
-				isLimited,
-				deploys,
-				deployDataEndOf(model),
-				model.search,
-			),
+			issuesReady(h, issuesHref, issues, clock, isLimited, deploys, deployDataEndOf(model), model),
 	})
 }
 
@@ -174,7 +156,7 @@ const issuesReady = (
 	isLimited: boolean,
 	deploys: ReadonlyArray<DeployCheck>,
 	dataEndMs: number,
-	search: Search,
+	page: Pick<Detail, "search" | "window">,
 ) => {
 	const hasSeverity = Arr.some(issues, (issue) => issue.severity !== null)
 	return issuesFrame(h, issuesHref, isLimited, [
@@ -184,7 +166,7 @@ const issuesReady = (
 					.class("space-y-px p-2")
 					.children(
 						Arr.map(issues, (issue) =>
-							issueLine(h, issue, clock, hasSeverity, deploys, dataEndMs, search),
+							issueLine(h, issue, clock, hasSeverity, deploys, dataEndMs, page),
 						),
 					),
 	])
