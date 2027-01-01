@@ -143,6 +143,7 @@ export const SCOPED_DATASOURCES: ReadonlyMap<string, ScopeColumn> = new Map([
 		"service_overview_hourly",
 		"service_overview_minutely",
 		"service_overview_spans",
+		"span_calls_hourly",
 		"trace_facets_hourly",
 		"trace_list_mv",
 		"user_activity_daily",

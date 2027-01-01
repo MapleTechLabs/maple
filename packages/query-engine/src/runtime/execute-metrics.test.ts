@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, String as Str } from "effect"
 
+import { DeploymentEnvironment, MetricName } from "@maple/domain"
+import { WarehouseConfigError } from "@maple/domain/http/warehouse-errors"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { makeQueryEngineExecute } from "./query-engine"
 import { tenant, makeWarehouseStub } from "./runtime-test-support"
@@ -157,5 +159,54 @@ it.effect("Metric attributes and timeseries", () =>
 				data: [{ value: "eu-west-1", count: 7 }],
 			})
 		}
+	}),
+)
+
+it.effect("reads the calls counter from raw points when the cluster lacks span_calls_hourly", () =>
+	Effect.gen(function* () {
+		const rolled: Array<boolean> = []
+		const execute = makeQueryEngineExecute(
+			makeWarehouseStub({
+				sqlQuery: (_tenant, sql) => {
+					const hourly = Str.includes("FROM span_calls_hourly")(sql)
+					rolled.push(hourly)
+					return hourly
+						? Effect.fail(
+								new WarehouseConfigError({
+									message: "Unknown table expression identifier 'span_calls_hourly'",
+									pipeName: "metricsRateIncrease",
+									clickhouseType: "UNKNOWN_TABLE",
+								}),
+							)
+						: Effect.succeed([])
+				},
+			}),
+		)
+		const run = (bucketSeconds: number, environments?: ReadonlyArray<DeploymentEnvironment>) =>
+			execute(
+				tenant,
+				new QueryEngineExecuteRequest({
+					startTime: "2026-01-01 00:00:00",
+					endTime: "2026-01-02 00:00:00",
+					query: {
+						kind: "timeseries",
+						source: "metrics",
+						metric: "increase",
+						bucketSeconds,
+						groupBy: ["service"],
+						filters: {
+							metricName: MetricName.make("traces.span.metrics.calls"),
+							metricType: "sum",
+							environments,
+						},
+					},
+				}),
+			)
+		yield* run(3600)
+		assert.deepStrictEqual(rolled, [true, false])
+		// Neither a sub-hour bucket nor an environment is in the rollup, so neither tries it.
+		yield* run(300)
+		yield* run(3600, [DeploymentEnvironment.make("production")])
+		assert.deepStrictEqual(rolled, [true, false, false, false])
 	}),
 )

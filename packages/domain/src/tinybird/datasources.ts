@@ -3024,6 +3024,65 @@ export const spanMetricsCallsHourly = defineDatasource("span_metrics_calls_hourl
 export type SpanMetricsCallsHourlyRow = InferRow<typeof spanMetricsCallsHourly>
 
 /**
+ * The span-metrics calls counter (`SPAN_CALLS_METRICS`) per series, start time and hour. It keeps
+ * what an hour's increase needs: first, last and highest value, or the total of delta points.
+ * Replaces `span_metrics_calls_hourly`, whose last value alone misses restarts, new series and
+ * delta points. Bound: series x hours, more when a series restarts.
+ */
+export const spanCallsHourly = defineDatasource("span_calls_hourly", {
+	tenantColumn: "OrgId",
+	description:
+		"Hourly span-metrics calls per series and counter start: first, last and highest value of a cumulative counter, total of a delta one. Populated by a materialized view from metrics_sum.",
+	jsonPaths: false,
+	schema: {
+		OrgId: t.string().lowCardinality().brand(OrgId),
+		MetricName: t.string().lowCardinality(),
+		Hour: utcDateTime(),
+		ServiceName: t.string().lowCardinality(),
+		// `service.namespace`, which a namespace-limited role is kept to.
+		ServiceNamespace: t.string().lowCardinality(),
+		SpanKind: t.string().lowCardinality(),
+		// The series: hashes of the instrumentation scope, the labels and the resource attributes.
+		ScopeHash: t.uint64(),
+		AttributesHash: t.uint64(),
+		ResourceHash: t.uint64(),
+		// 1: delta points, whose `Total` is the increase. 0: a running total.
+		IsDelta: t.uint8(),
+		// When the counter started; a later one is a restart. 0 for delta points, which each start anew.
+		CounterStart: utcDateTime64(9),
+		FirstValue: t.aggregateFunction("argMin, Float64", t.dateTime64(9)),
+		LastValue: t.aggregateFunction("argMax, Float64", t.dateTime64(9)),
+		// Above the last value: the counter dropped within the hour without a new start time.
+		Peak: t.simpleAggregateFunction("max", t.float64()),
+		Total: t.simpleAggregateFunction("sum", t.float64()),
+		Samples: t.simpleAggregateFunction("sum", t.uint64()),
+		FirstSeen: t.simpleAggregateFunction("min", utcDateTime64(9)),
+		LastSeen: t.simpleAggregateFunction("max", utcDateTime64(9)),
+		// The raw points' period, so an hour of a short-period source expires with its points.
+		RetentionDays: t.uint16().default(DEFAULT_RETENTION_DAYS.metrics),
+	},
+	engine: engine.aggregatingMergeTree({
+		...rowRetentionStorage("Hour"),
+		sortingKey: [
+			"OrgId",
+			"MetricName",
+			"Hour",
+			"ServiceName",
+			"ServiceNamespace",
+			"SpanKind",
+			"ScopeHash",
+			"AttributesHash",
+			"ResourceHash",
+			"IsDelta",
+			"CounterStart",
+			"RetentionDays",
+		],
+	}),
+})
+
+export type SpanCallsHourlyRow = InferRow<typeof spanCallsHourly>
+
+/**
  * Generalized hourly aggregating MV target for logs. Severity-aware so
  * "errors per service per hour" / "log volume by severity" queries no
  * longer scan raw logs.

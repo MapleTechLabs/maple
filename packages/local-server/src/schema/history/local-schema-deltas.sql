@@ -4460,3 +4460,59 @@
 +          PreviousFingerprintHash
 +        FROM error_events
 +        WHERE PreviousFingerprintHash != 0 AND PreviousFingerprintHash != FingerprintHash;
+-- === v85 ===
+-- @@ 2,1
++-- projectRevision: 7d5fba4cac6bccd416dd422719275462623d41c869a56a710a65b17942d95a20
+-- @@ 1293,0
++CREATE TABLE IF NOT EXISTS span_calls_hourly (
++    OrgId LowCardinality(String),
++    MetricName LowCardinality(String),
++    Hour DateTime,
++    ServiceName LowCardinality(String),
++    ServiceNamespace LowCardinality(String),
++    SpanKind LowCardinality(String),
++    ScopeHash UInt64,
++    AttributesHash UInt64,
++    ResourceHash UInt64,
++    IsDelta UInt8,
++    CounterStart DateTime64(9),
++    FirstValue AggregateFunction(argMin, Float64, DateTime64(9)),
++    LastValue AggregateFunction(argMax, Float64, DateTime64(9)),
++    Peak SimpleAggregateFunction(max, Float64),
++    Total SimpleAggregateFunction(sum, Float64),
++    Samples SimpleAggregateFunction(sum, UInt64),
++    FirstSeen SimpleAggregateFunction(min, DateTime64(9)),
++    LastSeen SimpleAggregateFunction(max, DateTime64(9)),
++    RetentionDays UInt16 DEFAULT 90
++)
++ENGINE = AggregatingMergeTree
++PARTITION BY toDate(Hour)
++ORDER BY (OrgId, MetricName, Hour, ServiceName, ServiceNamespace, SpanKind, ScopeHash, AttributesHash, ResourceHash, IsDelta, CounterStart, RetentionDays)
++TTL toDate(Hour) + INTERVAL 90 DAY;
++
+-- @@ 3306,0
++
++CREATE MATERIALIZED VIEW IF NOT EXISTS span_calls_hourly_mv TO span_calls_hourly AS
++SELECT
++          OrgId,
++          MetricName,
++          toStartOfHour(toDateTime(TimeUnix)) AS Hour,
++          ServiceName,
++          ResourceAttributes['service.namespace'] AS ServiceNamespace,
++          Attributes['span.kind'] AS SpanKind,
++          cityHash64(ScopeName, ScopeVersion) AS ScopeHash,
++          cityHash64(mapKeys(Attributes), mapValues(Attributes)) AS AttributesHash,
++          cityHash64(mapKeys(ResourceAttributes), mapValues(ResourceAttributes)) AS ResourceHash,
++          toUInt8(AggregationTemporality = 1) AS IsDelta,
++          if(AggregationTemporality = 1, toDateTime64(0, 9), StartTimeUnix) AS CounterStart,
++          argMinState(Value, TimeUnix) AS FirstValue,
++          argMaxState(Value, TimeUnix) AS LastValue,
++          max(Value) AS Peak,
++          sum(Value) AS Total,
++          count() AS Samples,
++          min(TimeUnix) AS FirstSeen,
++          max(TimeUnix) AS LastSeen,
++          RetentionDays
++        FROM metrics_sum
++        WHERE MetricName IN ('traces.span.metrics.calls', 'span.metrics.calls', 'calls') AND bitAnd(Flags, 1) = 0
++        GROUP BY OrgId, MetricName, Hour, ServiceName, ServiceNamespace, SpanKind, ScopeHash, AttributesHash, ResourceHash, IsDelta, CounterStart, RetentionDays;
