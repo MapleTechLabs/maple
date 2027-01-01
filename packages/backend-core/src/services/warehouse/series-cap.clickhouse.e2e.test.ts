@@ -27,26 +27,26 @@ describe.skipIf(!clickhouseE2eEnabled)("series cap result parity", () => {
 	beforeAll(async () => {
 		await clickhouseExec(`CREATE DATABASE ${database}`)
 		await clickhouseExec(
-			"CREATE TABLE series_inputs (OrgId String, bucket String, groupName String, value Nullable(Float64), flag Bool) ENGINE=Memory",
+			"CREATE TABLE series_inputs (OrgId String, bucket DateTime, groupName String, value Nullable(Float64), flag Bool) ENGINE=Memory",
 			database,
 		)
 		await clickhouseExec(
 			`INSERT INTO series_inputs VALUES
-			('test', '1', 'peak', 20, true), ('test', '2', 'peak', 0, false),
-			('test', '1', 'total', 11, false), ('test', '2', 'total', 11, true),
-			('test', '1', 'tie-a', 10, true), ('test', '2', 'tie-a', 1, false),
-			('test', '1', 'tie-b', 10, false), ('test', '2', 'tie-b', 2, true),
-			('test', '1', 'negative', -10, false), ('test', '2', 'negative', -1, true),
-			('test', '1', 'null', NULL, false), ('test', '2', 'null', NULL, true),
-			('other', '1', 'cross-tenant', 100000, true),
-			('nonfinite', '1', 'nan', nan, false), ('nonfinite', '2', 'nan', nan, true),
-			('nonfinite', '1', 'infinity', inf, true), ('nonfinite', '2', 'infinity', 1, false),
-			('nonfinite', '1', 'finite', 10, false), ('nonfinite', '2', 'finite', -inf, true)`,
+			('test', 1, 'peak', 20, true), ('test', 2, 'peak', 0, false),
+			('test', 1, 'total', 11, false), ('test', 2, 'total', 11, true),
+			('test', 1, 'tie-a', 10, true), ('test', 2, 'tie-a', 1, false),
+			('test', 1, 'tie-b', 10, false), ('test', 2, 'tie-b', 2, true),
+			('test', 1, 'negative', -10, false), ('test', 2, 'negative', -1, true),
+			('test', 1, 'null', NULL, false), ('test', 2, 'null', NULL, true),
+			('other', 1, 'cross-tenant', 100000, true),
+			('nonfinite', 1, 'nan', nan, false), ('nonfinite', 2, 'nan', nan, true),
+			('nonfinite', 1, 'infinity', inf, true), ('nonfinite', 2, 'infinity', 1, false),
+			('nonfinite', 1, 'finite', 10, false), ('nonfinite', 2, 'finite', -inf, true)`,
 			database,
 		)
 		await clickhouseExec(
 			`INSERT INTO series_inputs
-			SELECT 'large', toString(intDiv(number, 5000)), concat('service-', toString(number % 5000)),
+			SELECT 'large', toDateTime(intDiv(number, 5000)), concat('service-', toString(number % 5000)),
 			toFloat64(number % 5000), number % 2 = 0 FROM numbers(50000)`,
 			database,
 		)
@@ -59,7 +59,7 @@ describe.skipIf(!clickhouseE2eEnabled)("series cap result parity", () => {
 	const run = async (orgId: string, seriesLimit: number) => {
 		const compiled = compileUnsafe(
 			finalizeTimeseries(inner, outputColumns, "value", { seriesLimit, groupBy: ["service"] }),
-			{ orgId },
+			{ orgId, endTime: "2026-01-01 00:00:00" },
 		)
 		assert.strictEqual(compiled.tenantScope, "single-tenant")
 		const body = JSON.parse(

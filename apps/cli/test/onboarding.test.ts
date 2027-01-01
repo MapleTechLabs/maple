@@ -88,6 +88,7 @@ const fakeConfig = (saved: Array<{ token: string; managed: boolean }>): MapleCon
 	userId: Option.none(),
 	credentialStore: Option.none(),
 	credentialManaged: false,
+	storedCredential: Effect.succeedNone,
 	tokenSource: "none",
 	envTokenOverride: false,
 	localUrl: "http://127.0.0.1:4318",

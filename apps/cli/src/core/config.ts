@@ -154,6 +154,14 @@ export const storedTokenFor = (stored: StoredConfig, apiUrl: string | undefined)
 		? stored.token
 		: undefined
 
+export interface StoredCredential {
+	readonly apiUrl: string
+	/** `None` when the credential store no longer hands it out. */
+	readonly token: Option.Option<Redacted.Redacted>
+	/** Issued by `maple auth login`, so logging out revokes it. */
+	readonly managed: boolean
+}
+
 export interface MapleConfigValues {
 	/** Remote API base URL (env `MAPLE_API_URL` overrides the stored value). */
 	readonly apiUrl: Option.Option<string>
@@ -163,6 +171,8 @@ export interface MapleConfigValues {
 	readonly userId: Option.Option<string>
 	readonly credentialStore: Option.Option<"keychain" | "file">
 	readonly credentialManaged: boolean
+	/** The saved login itself, whatever `MAPLE_API_URL` points at: its token belongs to its own `apiUrl`. */
+	readonly storedCredential: Effect.Effect<Option.Option<StoredCredential>>
 	readonly tokenSource: "env" | "keychain" | "file" | "none"
 	readonly envTokenOverride: boolean
 	/** Local binary base URL (env `MAPLE_LOCAL_URL`, else the default). */
@@ -258,6 +268,20 @@ export class MapleConfig extends Context.Service<MapleConfig, MapleConfigValues>
 			userId: Option.fromNullishOr(stored.userId),
 			credentialStore: Option.fromNullishOr(stored.credentialStore),
 			credentialManaged: stored.credentialManaged === true,
+			storedCredential: Effect.gen(function* () {
+				const { apiUrl } = stored
+				if (apiUrl === undefined) return Option.none()
+				const token =
+					stored.token ??
+					(stored.credentialStore === "keychain"
+						? yield* keychain(readNativeCredential(apiUrl))
+						: undefined)
+				return Option.some({
+					apiUrl,
+					token: Option.map(Option.fromUndefinedOr(token), Redacted.make),
+					managed: stored.credentialManaged === true,
+				})
+			}),
 			tokenSource,
 			envTokenOverride: envToken !== undefined,
 			localUrl,

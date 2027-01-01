@@ -342,7 +342,6 @@ function start(rawConfig: MapleBrowserConfig): MapleBrowserHandle {
 			void attempt(() => stopErrorCapture?.())
 			stopErrorCapture = undefined
 			configureErrorFilters(undefined)
-			removeSanitizer()
 			setActiveTraceIdProvider(() => undefined)
 			// Before the provider shuts down, so an open navigation exports with it
 			void attempt(resetNavigation)
@@ -357,6 +356,8 @@ function start(rawConfig: MapleBrowserConfig): MapleBrowserHandle {
 			await tracingStopped
 			await attempt(() => stopDeferred?.())
 			stopDeferred = undefined
+			// After the last flush, so what it sends still goes through the app's sanitizer.
+			removeSanitizer()
 			// Span batches held for a deferred chunk that never landed belong to this
 			// session, unless a newer handle already holds its own there.
 			if (active === undefined) attachSpanStash(undefined)

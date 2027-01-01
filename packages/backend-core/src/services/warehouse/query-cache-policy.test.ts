@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest"
 
+import { MetricName } from "@maple/domain"
 import { QueryEngineExecuteRequest, type QuerySpec } from "@maple/domain/query-engine"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { blobCacheOptions as options, selectQueryCachePath as select } from "./query-cache-policy"
@@ -47,4 +48,24 @@ it("registry cache identity", () => {
 	assert.strictEqual(blobCacheOptions("org", "all", input, now + 900_000).ttlSeconds, 900)
 	assert.notStrictEqual(live.key, blobCacheOptions("org", "limited", input, now).key)
 	assert.notStrictEqual(live.key, blobCacheOptions("other", "all", input, now).key)
+})
+
+it("caches charts that read a series' previous sample whole", () => {
+	const metrics = (
+		metric: "rate" | "increase" | "avg" | "p95",
+		metricType: "sum" | "gauge" | "histogram",
+	) =>
+		selectQueryCachePath(
+			request({
+				kind: "timeseries",
+				source: "metrics",
+				metric,
+				filters: { metricName: MetricName.make("requests"), metricType },
+			}),
+			true,
+		)
+	assert.deepInclude(metrics("increase", "sum"), { kind: "blob", reason: "previous_sample" })
+	assert.deepInclude(metrics("rate", "gauge"), { kind: "blob", reason: "previous_sample" })
+	assert.deepInclude(metrics("p95", "histogram"), { kind: "blob", reason: "previous_sample" })
+	assert.strictEqual(metrics("avg", "gauge").kind, "bucket")
 })

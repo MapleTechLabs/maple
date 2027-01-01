@@ -4,7 +4,7 @@ import { StackContextManager } from "./context"
 import { instrumentFetch } from "./fetch"
 import { W3CTraceContextPropagator } from "./propagation"
 import { InMemorySpanExporter, SimpleSpanProcessor } from "./testing"
-import { TracerProvider } from "./tracer"
+import { SamplingDecision, TracerProvider } from "./tracer"
 
 const exporter = new InMemorySpanExporter()
 /** The `traceparent` each request reached the network with, or null. */
@@ -63,6 +63,36 @@ const traceparentOf = (span: { spanContext: () => { traceId: string; spanId: str
 	`00-${span.spanContext().traceId}-${span.spanContext().spanId}-01`
 
 describe("instrumentFetch", () => {
+	it("does not read the body of a response whose span is sampled out", async () => {
+		let pulls = 0
+		vi.stubGlobal("fetch", async () => {
+			const body = new ReadableStream({
+				pull: (controller) => {
+					pulls++
+					controller.enqueue(new Uint8Array(1024))
+					if (pulls === 50) controller.close()
+				},
+			})
+			return new Response(body, { headers: { "content-type": "application/octet-stream" } })
+		})
+		instrumentation = instrumentFetch({
+			tracer: new TracerProvider({
+				sampler: { shouldSample: () => ({ decision: SamplingDecision.NOT_RECORD }) },
+			}).getTracer("test"),
+			ignoreUrls: [],
+			propagateTraceHeaderCorsUrls: [],
+			applyCustomAttributesOnSpan: (_span, _request, result) => void settledWith.push(result),
+		})
+		unpatch = instrumentation.stop
+
+		const response = await fetch("https://api.test/download")
+		await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
+		// The stream fills its own queue once; nothing reads past that.
+		expect(pulls).toBe(1)
+		expect(settledWith).toHaveLength(1)
+		expect((await response.arrayBuffer()).byteLength).toBe(50 * 1024)
+	})
+
 	it("spans a request as a CLIENT span named after its method, and propagates to its own origin", async () => {
 		setup()
 		const url = `${location.origin}/api/things?id=1`

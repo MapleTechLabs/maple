@@ -188,6 +188,46 @@ describe("Trace timeseries", () => {
 		}),
 	)
 
+	it.effect("reads a single metric from spans when the cluster lacks service_overview_minutely", () =>
+		Effect.gen(function* () {
+			const plans: Array<boolean> = []
+			const execute = makeQueryEngineExecute(
+				makeWarehouseStub({
+					sqlQuery: (_tenant, sql) => {
+						const rolled = Str.includes("FROM service_overview_minutely")(sql)
+						plans.push(rolled)
+						return rolled
+							? Effect.fail(
+									new WarehouseConfigError({
+										message:
+											"Unknown table expression identifier 'service_overview_minutely'",
+										pipeName: "tracesTimeseries",
+										clickhouseType: "UNKNOWN_TABLE",
+									}),
+								)
+							: Effect.succeed([makeTraceTimeseriesRow({ groupName: "all", count: 7 })])
+					},
+				}),
+			)
+			const response = yield* execute(
+				tenant,
+				new QueryEngineExecuteRequest({
+					startTime: "2026-01-01 00:00:00",
+					endTime: "2026-01-01 00:10:00",
+					query: {
+						kind: "timeseries",
+						source: "traces",
+						metric: "count",
+						bucketSeconds: 300,
+						filters: { rootSpansOnly: true },
+					},
+				}),
+			)
+			assert.deepStrictEqual(plans, [true, false])
+			assert.deepStrictEqual(timeseriesData(response.result)[0]?.series, { all: 7 })
+		}),
+	)
+
 	it.effect("maps apdex traces execution and forwards the apdex threshold", () =>
 		Effect.gen(function* () {
 			let receivedSql: string | undefined

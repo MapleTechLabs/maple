@@ -59,21 +59,21 @@ export class TraceIdCollector implements SpanProcessor {
 		grant?.add(span)
 		const target = span.attributes["url.full"]
 		if (typeof target === "string" && isCrossOrigin(target)) crossOriginRequests.add(span)
-		// The fetch instrumentation sets `url.full` once, at creation, so this is
-		// the one place it has to be rewritten. Maple's own spans scrub their URLs
-		// as they make them: a host `sanitizeUrl` must run once per value.
-		if (span.instrumentationScope?.name !== SDK_NAME) {
-			for (const key of URL_ATTRIBUTES) {
-				const value = span.attributes[key]
-				if (typeof value === "string") span.setAttribute(key, scrubUrl(value))
-			}
-		}
 		if (!grant) return
 		recordTraceId(span.spanContext().traceId)
 		const sessionId = readSessionSink()?.sessionId
 		if (sessionId !== undefined) span.setAttribute("session.id", sessionId)
 		const userId = this.getUserId()
 		if (userId !== undefined) span.setAttribute("user.id", userId)
+	}
+	onEnding(span: Span): void {
+		// As the span ends, so a URL set after its start is covered and a host `sanitizeUrl` runs once
+		// per value. Maple's own spans scrub their URLs as they make them.
+		if (span.instrumentationScope?.name === SDK_NAME) return
+		for (const key of URL_ATTRIBUTES) {
+			const value = span.attributes[key]
+			if (typeof value === "string") span.setAttribute(key, scrubUrl(value))
+		}
 	}
 	onEnd(_span: ReadableSpan): void {}
 	forceFlush(): Promise<void> {

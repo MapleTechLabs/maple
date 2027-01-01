@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { noteStartedTraceId } from "../../events/trace-id"
 import type { SessionEvent } from "../../events/events-sink"
 import { forgetPatchesForTests } from "../../capture/patch"
+import { configurePrivacy, resetConsentForTests, setConsent } from "../../identity/consent"
 import { installNetworkCapture } from "./network"
 
 const originalOpen = XMLHttpRequest.prototype.open
@@ -17,6 +18,11 @@ afterEach(() => {
 
 /** `open` as the browser takes it: the DOM types allow only a string or a URL, the browser any value. */
 type AnyUrl = string | URL | null | { toString(): string }
+type AnyBody = { toString(): string } | null | undefined
+interface AnyBodySend {
+	send(body?: AnyBody): void
+}
+const sendAny = (xhr: AnyBodySend, body: AnyBody): void => xhr.send(body)
 interface AnyUrlOpen {
 	open(method: string, url: AnyUrl): void
 }
@@ -286,6 +292,305 @@ describe("installNetworkCapture", () => {
 			uninstall = undefined
 			window.fetch = realFetch
 		}
+	})
+})
+
+describe("installNetworkCapture on a reused XMLHttpRequest", () => {
+	const textUrl = (text: string): string => `data:text/plain,${text}`
+	const capture = (events: SessionEvent[]): void => {
+		uninstall = installNetworkCapture(
+			(event) => events.push(event),
+			() => false,
+			{ urls: [textUrl("allowed")], maxLength: 100 },
+		)
+	}
+	const recorded = (events: ReadonlyArray<SessionEvent>) =>
+		events.map((event) => [event.net?.url, event.attrs?.["response.body"]])
+
+	it("never records an excluded response under the URL of the request before it", async () => {
+		const events: SessionEvent[] = []
+		capture(events)
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		await request(xhr)
+		xhr.open("GET", textUrl("private"))
+		await request(xhr)
+		expect(recorded(events)).toEqual([
+			[textUrl("allowed"), "allowed"],
+			[textUrl("private"), undefined],
+		])
+	})
+
+	it("keeps each request's own response when the next one starts in its load handler", async () => {
+		const events: SessionEvent[] = []
+		capture(events)
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		xhr.addEventListener(
+			"load",
+			() => {
+				xhr.open("GET", textUrl("private"))
+				xhr.send()
+			},
+			{ once: true },
+		)
+		xhr.send()
+		await vi.waitFor(() => expect(events).toHaveLength(2))
+		expect(recorded(events)).toEqual([
+			[textUrl("allowed"), "allowed"],
+			[textUrl("private"), undefined],
+		])
+	})
+
+	it("records under each SDK's own settings when two on one page capture the same request", async () => {
+		const first: SessionEvent[] = []
+		const second: SessionEvent[] = []
+		const stopFirst = installNetworkCapture(
+			(event) => first.push(event),
+			() => false,
+		)
+		// Another SDK bundles its own copy of this module, with its own patches.
+		const copyUrl = new URL("./network.ts?second-sdk", import.meta.url).href
+		const other: typeof import("./network") = await import(/* @vite-ignore */ copyUrl)
+		expect(other.installNetworkCapture).not.toBe(installNetworkCapture)
+		forgetPatchesForTests(window)
+		forgetPatchesForTests(XMLHttpRequest.prototype)
+		const stopSecond = other.installNetworkCapture(
+			(event) => second.push(event),
+			() => false,
+			{ urls: [textUrl("allowed")], maxLength: 100 },
+		)
+		uninstall = () => {
+			stopSecond()
+			stopFirst()
+		}
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		await request(xhr)
+		expect(recorded(first)).toEqual([[textUrl("allowed"), undefined]])
+		expect(recorded(second)).toEqual([[textUrl("allowed"), "allowed"]])
+	})
+
+	it("still records a request in flight when the browser refuses to reopen it", async () => {
+		const events: SessionEvent[] = []
+		capture(events)
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		const finished = request(xhr)
+		expect(() => xhr.open("BAD METHOD", textUrl("private"))).toThrow()
+		await finished
+		expect(recorded(events)).toEqual([[textUrl("allowed"), "allowed"]])
+	})
+
+	it("keeps the request a page opens while the arguments of a refused open are read", async () => {
+		const events: SessionEvent[] = []
+		capture(events)
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		let reads = 0
+		const url = {
+			toString: () => {
+				// The capture reads the URL first, the browser second.
+				if (++reads === 1) return textUrl("allowed")
+				xhr.open("GET", textUrl("private"))
+				throw new Error("unreadable")
+			},
+		}
+		expect(() => openAny(xhr, url)).toThrow("unreadable")
+		await request(xhr)
+		expect(recorded(events)).toEqual([[textUrl("private"), undefined]])
+	})
+
+	it("keeps the request a page opens while the capture reads the URL of a refused open", async () => {
+		const events: SessionEvent[] = []
+		capture(events)
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		let reads = 0
+		const url = {
+			toString: () => {
+				if (++reads > 1) throw new Error("unreadable")
+				xhr.open("GET", textUrl("private"))
+				return textUrl("allowed")
+			},
+		}
+		expect(() => openAny(xhr, url)).toThrow("unreadable")
+		await request(xhr)
+		expect(recorded(events)).toEqual([[textUrl("private"), undefined]])
+	})
+
+	it("records a request the page aborts, with status 0", () => {
+		const events: SessionEvent[] = []
+		capture(events)
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		xhr.send()
+		xhr.abort()
+		expect(events.map((event) => [event.net?.url, event.net?.status])).toEqual([[textUrl("allowed"), 0]])
+	})
+
+	it("keeps a request started while the body of the one before it was being read", async () => {
+		const events: SessionEvent[] = []
+		capture(events)
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		const body = {
+			toString: () => {
+				xhr.open("GET", textUrl("private"))
+				xhr.send()
+				throw new Error("unreadable")
+			},
+		}
+		expect(() => sendAny(xhr, body)).toThrow("unreadable")
+		// Replaces the running request, which must take its listener with it.
+		xhr.open("GET", textUrl("allowed"))
+		await request(xhr)
+		expect(recorded(events)).toEqual([[textUrl("allowed"), "allowed"]])
+	})
+
+	it("records the send that follows one whose body could not be read", async () => {
+		const events: SessionEvent[] = []
+		capture(events)
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		const body = {
+			toString: () => {
+				throw new Error("unreadable")
+			},
+		}
+		expect(() => sendAny(xhr, body)).toThrow("unreadable")
+		await request(xhr)
+		expect(recorded(events)).toEqual([[textUrl("allowed"), "allowed"]])
+	})
+
+	it("drops a request reopened before it finished", async () => {
+		const events: SessionEvent[] = []
+		capture(events)
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", textUrl("allowed"))
+		xhr.send()
+		xhr.open("GET", textUrl("private"))
+		await request(xhr)
+		expect(recorded(events)).toEqual([[textUrl("private"), undefined]])
+	})
+})
+
+describe("installNetworkCapture across a consent withdrawal", () => {
+	const realFetch = window.fetch
+	const bodies = { urls: ["/orders", "data:"], maxLength: 100 }
+	const install = (events: SessionEvent[]) =>
+		installNetworkCapture(
+			(event) => events.push(event),
+			() => false,
+			bodies,
+		)
+	beforeEach(() => {
+		forgetPatchesForTests(window)
+		configurePrivacy({ requireConsent: true, persistence: "memory" })
+		setConsent(true)
+	})
+	afterEach(() => {
+		uninstall?.()
+		uninstall = undefined
+		window.fetch = realFetch
+		resetConsentForTests()
+	})
+	const regrant = (): void => {
+		setConsent(false)
+		setConsent(true)
+	}
+
+	it("drops a fetch that started before it, whether it answers, fails or is still being read", async () => {
+		const settle: Array<{ resolve: (response: Response) => void; reject: (error: Error) => void }> = []
+		window.fetch = () => new Promise((resolve, reject) => settle.push({ resolve, reject }))
+		const events: SessionEvent[] = []
+		uninstall = install(events)
+		const text = { headers: { "content-type": "text/plain" } }
+
+		const answered = fetch("/orders?answered")
+		const failed = fetch("/orders?failed")
+		const reading = fetch("/orders?reading")
+		let finishBody = (): void => {}
+		settle[2]?.resolve(
+			new Response(
+				new ReadableStream({
+					start: (controller) => {
+						finishBody = () => {
+							controller.enqueue(new TextEncoder().encode("old order"))
+							controller.close()
+						}
+					},
+				}),
+				text,
+			),
+		)
+		await reading
+		regrant()
+		settle[0]?.resolve(new Response("old order", text))
+		settle[1]?.reject(new TypeError("Failed to fetch"))
+		finishBody()
+		expect(await (await answered).text()).toBe("old order")
+		await expect(failed).rejects.toThrow("Failed to fetch")
+
+		const fresh = fetch("/orders?fresh")
+		settle[3]?.resolve(new Response("new order", text))
+		await fresh
+		await vi.waitFor(() => expect(events.length).toBeGreaterThan(0))
+		await new Promise((resolve) => setTimeout(resolve, 20))
+		expect(events.map((event) => event.net?.url)).toEqual(["/orders?fresh"])
+	})
+
+	it("drops an XHR that started before it", async () => {
+		const events: SessionEvent[] = []
+		uninstall = install(events)
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", "data:text/plain,old")
+		const done = request(xhr)
+		regrant()
+		await done
+		expect(events).toEqual([])
+	})
+
+	it("never records an XHR whose open() it did not see under the URL of an earlier one", async () => {
+		const events: SessionEvent[] = []
+		const stop = install(events)
+		const reused = new XMLHttpRequest()
+		reused.open("GET", "data:text/plain,allowed")
+		await request(reused)
+		const unsent = new XMLHttpRequest()
+		unsent.open("GET", "data:text/plain,allowed")
+		expect(events).toHaveLength(1)
+
+		setConsent(false)
+		stop()
+		reused.open("GET", "data:text/plain,private")
+		unsent.open("GET", "data:text/plain,private")
+		setConsent(true)
+		uninstall = install(events)
+		await request(reused)
+		await request(unsent)
+		expect(events).toHaveLength(1)
+
+		reused.open("GET", "data:text/plain,seen")
+		await request(reused)
+		expect(events.map((event) => event.net?.url)).toEqual([
+			"data:text/plain,allowed",
+			"data:text/plain,seen",
+		])
+	})
+
+	it("drops a fetch that outlives its capture, when the next one reuses the wrapper", async () => {
+		let answer = (_response: Response): void => {}
+		window.fetch = () => new Promise((resolve) => (answer = resolve))
+		const events: SessionEvent[] = []
+		const stop = install(events)
+		const pending = fetch("/orders")
+		stop()
+		uninstall = install(events)
+		answer(new Response("old session", { headers: { "content-type": "text/plain" } }))
+		await pending
+		await new Promise((resolve) => setTimeout(resolve, 20))
+		expect(events).toEqual([])
 	})
 })
 

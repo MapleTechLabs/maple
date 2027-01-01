@@ -675,16 +675,16 @@ export const applyRules = (
 
 /**
  * Applies the `attributes`-scoped redact rules a record matched to another attribute map that
- * rides on it (metric exemplars), the way the gateway does.
+ * rides on it (metric exemplars), the way the gateway does, and counts the values redacted.
  */
 export const redactWithMatched = (
 	compiled: CompiledRules,
 	matched: ReadonlyArray<number>,
 	attributes: AttrMap,
-): AttrMap =>
+): { readonly attributes: AttrMap; readonly redactedValues: number } =>
 	Arr.reduce(
 		Arr.filter(compiled.rules, (rule) => matched.includes(rule.index) && scopeHas(rule, "attributes")),
-		attributes,
+		{ attributes, redactedValues: 0 },
 		(current, rule) => {
 			const action = rule.spec.action
 			if (action._tag !== "redact") return current
@@ -695,6 +695,7 @@ export const redactWithMatched = (
 				salt: compiled.salt,
 				count: 0,
 			}
-			return redactMap(current, ctx)
+			const redacted = redactMap(current.attributes, ctx)
+			return { attributes: redacted, redactedValues: Num.sum(current.redactedValues, ctx.count) }
 		},
 	)

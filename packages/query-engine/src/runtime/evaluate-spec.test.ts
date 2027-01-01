@@ -3,7 +3,7 @@ import { WarehouseConfigError } from "@maple/domain/http/warehouse-errors"
 import { Effect, String as Str } from "effect"
 import { DeploymentEnvironment } from "@maple/domain"
 import { makeQueryEngineEvaluate, type AlertEvaluateRequest } from "./query-engine"
-import { tenant, makeWarehouseStub } from "./runtime-test-support"
+import { tenant, makeTraceTimeseriesRow, makeWarehouseStub } from "./runtime-test-support"
 
 describe("Alert evaluation from a query spec", () => {
 	// The evaluate path now drives the same dashboard timeseries queries the
@@ -106,6 +106,50 @@ describe("Alert evaluation from a query spec", () => {
 			assert.strictEqual(response.length, 1)
 			assert.strictEqual(response[0]?.value, 0.825)
 			assert.strictEqual(response[0]?.sampleCount, 40)
+		}),
+	)
+
+	it.effect("evaluates a traces alert from spans when the cluster lacks service_overview_minutely", () =>
+		Effect.gen(function* () {
+			const plans: boolean[] = []
+			const evaluate = makeQueryEngineEvaluate(
+				makeWarehouseStub({
+					sqlQuery: (_, sql) => {
+						const rolled = Str.includes(sql, "FROM service_overview_minutely")
+						plans.push(rolled)
+						return rolled
+							? Effect.fail(
+									new WarehouseConfigError({
+										message:
+											"Unknown table expression identifier 'service_overview_minutely'",
+										pipeName: "tracesAlertEval",
+										clickhouseType: "UNKNOWN_TABLE",
+									}),
+								)
+							: Effect.succeed([
+									makeTraceTimeseriesRow({ groupName: "all", count: 7, spanCount: 7 }),
+								])
+					},
+				}),
+			)
+			const response = yield* evaluate(tenant, {
+				startTime: "2026-01-01 00:00:00",
+				endTime: "2026-01-01 00:05:00",
+				reducer: "identity",
+				sampleCountStrategy: "trace_count",
+				source: {
+					kind: "spec",
+					query: {
+						kind: "timeseries",
+						source: "traces",
+						metric: "count",
+						bucketSeconds: 300,
+						filters: { rootSpansOnly: true },
+					},
+				},
+			})
+			assert.deepStrictEqual(plans, [true, false])
+			assert.deepStrictEqual(response, [{ groupKey: "all", value: 7, sampleCount: 7, hasData: true }])
 		}),
 	)
 

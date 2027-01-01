@@ -16,7 +16,7 @@ import {
 	infraMetricVariants,
 } from "@maple/domain/infra-rollup"
 import { orgIdParam } from "../tables"
-import { edgeCondition, hourGrain, utcInteriorConditions } from "./rollup-splice"
+import { edgeCondition, utcInteriorConditions } from "./rollup-splice"
 import { finiteOrZero } from "./format"
 
 export type { InfraMetric }
@@ -148,9 +148,7 @@ const rawPartials = <RK extends InfraResourceKey, PK extends InfraPointKey>(
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
 			metricName.filter,
-			// The start floored to the second, as the splice floors it: with the exact bound, a start just
-			// past an hour would drop that hour's first points from raw but keep them in the rollup.
-			CH.rawCond(`TimeUnix >= ${hourGrain.startDt}`),
+			$.TimeUnix.gte(param.dateTime("startTime")),
 			$.TimeUnix.lte(param.dateTime("endTime")),
 			CH.whenTrue(opts.tier === "hourly", () => edgeCondition("TimeUnix")),
 			...opts.where({ ...rawInfraSeries($), metricName: metricName.canonical }),

@@ -18,6 +18,8 @@
 //   - `firstFullBucket` guards against an aligned start. When the window begins
 //     exactly on a boundary, `startFloor` IS the first whole bucket; advancing
 //     unconditionally would drop it.
+//   - It reads the start rounded UP to a second: a bucket that begins a fraction
+//     of a second before the window is partial, so the finer tier reads it.
 //
 // The expressions are SQL strings rather than DSL nodes because they embed
 // param placeholders that `compile()` substitutes later.
@@ -26,7 +28,7 @@ import type { DateTime } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { compile as compileFragment } from "@maple-dev/effect-orm/sql"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { utcSecondsParam } from "../tables"
+import { utcCeilSecondsParam, utcSecondsParam } from "../tables"
 
 /**
  * One tier boundary of a splice. `unit` names the bucket size; the rest are
@@ -52,6 +54,8 @@ const makeGrain = (unit: "HOUR" | "MINUTE"): SpliceGrain => {
 	const startDt = `toDateTime(${compileFragment(utcSecondsParam("startTime").toFragment())})`
 	const endDt = `toDateTime(${compileFragment(utcSecondsParam("endTime").toFragment())})`
 	const startFloor = `${floorFn}(${startDt})`
+	const startCeilDt = `toDateTime(${compileFragment(utcCeilSecondsParam("startTime").toFragment())})`
+	const startCeilFloor = `${floorFn}(${startCeilDt})`
 	const endFloor = `${floorFn}(${endDt})`
 	return {
 		unit,
@@ -59,7 +63,7 @@ const makeGrain = (unit: "HOUR" | "MINUTE"): SpliceGrain => {
 		endDt,
 		startFloor,
 		endFloor,
-		firstFullBucket: `if(${startDt} = ${startFloor}, ${startFloor}, ${startFloor} + INTERVAL 1 ${unit})`,
+		firstFullBucket: `if(${startCeilDt} = ${startCeilFloor}, ${startCeilFloor}, ${startCeilFloor} + INTERVAL 1 ${unit})`,
 	}
 }
 

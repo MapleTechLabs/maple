@@ -11,6 +11,7 @@ import { runQueryDefinition } from "./query-definition-runner"
 import { computeRawSqlBuckets } from "./raw-sql-alerts"
 import { normalizeBucket } from "./timeseries"
 import { extractTracesOpts, tracesAggregateValueForMetric } from "./trace-options"
+import { withOverviewTierFallback } from "./traces"
 import { annotateWarehouseError, executeCHQuery } from "./warehouse"
 
 /**
@@ -45,27 +46,30 @@ export const computeAlertBuckets = Effect.fnUntraced(function* <T extends QueryT
 
 	if (query.source === "traces") {
 		const opts = extractTracesOpts(query.filters)
-		const rows = yield* executeCHQuery(
-			warehouse,
-			tenant,
-			(capabilities) =>
-				CH.tracesTimeseriesQuery({
-					...opts,
-					...traceReadModes(capabilities),
-					metric: query.metric,
-					needsSampling: false,
-					groupBy: query.groupBy,
-					apdexThresholdMs: query.metric === "apdex" ? query.apdexThresholdMs : undefined,
+		const rows = yield* withOverviewTierFallback(tenant, (overviewTiers) =>
+			executeCHQuery(
+				warehouse,
+				tenant,
+				(capabilities) =>
+					CH.tracesTimeseriesQuery({
+						...opts,
+						...traceReadModes(capabilities),
+						metric: query.metric,
+						needsSampling: false,
+						groupBy: query.groupBy,
+						apdexThresholdMs: query.metric === "apdex" ? query.apdexThresholdMs : undefined,
+						bucketSeconds,
+						wholeRange: request.wholeRange,
+						overviewTiers,
+					}),
+				{
+					orgId: tenant.orgId,
+					startTime: request.startTime,
+					endTime: request.endTime,
 					bucketSeconds,
-					wholeRange: request.wholeRange,
-				}),
-			{
-				orgId: tenant.orgId,
-				startTime: request.startTime,
-				endTime: request.endTime,
-				bucketSeconds,
-			},
-			"tracesAlertEval",
+				},
+				"tracesAlertEval",
+			),
 		)
 		for (const row of rows) {
 			// `count` is a sample-weighted estimate; `minimumSampleCount` is a

@@ -149,12 +149,17 @@ export function metricsGroupNameExpr(
 	return CH.arrayStringConcat(CH.arrayFilter("x -> x != ''", CH.arrayOf(...parts)), " · ")
 }
 
-/** Identity of one emitting series: its service, datapoint labels and resource. */
+/**
+ * Identity of one emitting series: its service, instrumentation scope, datapoint labels and
+ * resource. Two libraries can record one metric with the same labels.
+ */
 export function metricsSeriesKeyExpr(
-	$: Pick<MetricsRow, "ServiceName" | "Attributes" | "ResourceAttributes">,
+	$: Pick<MetricsRow, "ServiceName" | "ScopeName" | "ScopeVersion" | "Attributes" | "ResourceAttributes">,
 ) {
 	return CH.cityHash64(
 		$.ServiceName,
+		$.ScopeName,
+		$.ScopeVersion,
 		CH.mapKeys($.Attributes),
 		CH.mapValues($.Attributes),
 		CH.mapKeys($.ResourceAttributes),
@@ -1428,7 +1433,7 @@ export function metricsTimeseriesRateQuery(
 	const isGauge = opts.metricType === "gauge"
 	const tbl = isGauge ? Datasources.metricsGauge : Datasources.metricsSum
 
-	// One partition per emitting series: datapoint labels plus the resource
+	// One partition per emitting series: scope, datapoint labels and the resource
 	// (pod, instance, environment). The Maps are folded into `cityHash64`
 	// fingerprints because sorting by raw Maps dominated the query cost.
 	// StartTimeUnix is deliberately NOT in the key: a restart must stay in the
@@ -1439,6 +1444,8 @@ export function metricsTimeseriesRateQuery(
 				partitionBy: [
 					$.ServiceName,
 					$.MetricName,
+					$.ScopeName,
+					$.ScopeVersion,
 					CH.cityHash64(CH.mapKeys($.Attributes), CH.mapValues($.Attributes)),
 					CH.cityHash64(CH.mapKeys($.ResourceAttributes), CH.mapValues($.ResourceAttributes)),
 				],

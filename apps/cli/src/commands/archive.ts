@@ -23,7 +23,7 @@ import {
 } from "@maple/local-server/archives/signals"
 import { expireArchiveDay, readRetiredDayLedger, retireLiveDay } from "@maple/local-server/archives/retention"
 import { validateRangeDate } from "@maple/local-server/archives/paths"
-import { maintenanceOperation } from "@maple/local-server/checkpoints"
+import { maintenanceEffect } from "@maple/local-server/checkpoints"
 import { amber, bold, dim, green, red } from "../lib/style"
 import { ArchiveError } from "@maple/local-server/archives/errors"
 import { debugLog } from "../lib/debug"
@@ -184,24 +184,18 @@ export const archiveCreate = Command.make("create", {
 						`from ${prettyPath(dataDir)}\n`,
 				),
 			)
-			const createContext = yield* Effect.context()
-			const result = yield* maintenanceOperation({
+			const result = yield* maintenanceEffect({
 				operation: "archive.create",
-				try: () =>
-					Effect.runPromiseWith(createContext)(
-						createArchiveGeneration(
-							dataDir,
-							archiveDir,
-							a.signal,
-							rangeDate,
-							tuning,
-							checkpointId ?? "current",
-							{},
-							{ allowShrink: a.allowShrink },
-						),
-					),
-				catch: (error) =>
-					new ArchiveError({ message: error instanceof Error ? error.message : String(error) }),
+				effect: createArchiveGeneration(
+					dataDir,
+					archiveDir,
+					a.signal,
+					rangeDate,
+					tuning,
+					checkpointId ?? "current",
+					{},
+					{ allowShrink: a.allowShrink },
+				).pipe(Effect.mapError((error) => new ArchiveError({ message: error.message }))),
 			})
 			const effective =
 				`t=${tuning.writerThreads} rg=${tuning.rowGroupRows} ` +
@@ -392,19 +386,9 @@ export const archiveRebuild = Command.make("rebuild", {
 			const dataDir = resolve(Option.getOrUndefined(a.dataDir) ?? defaultDataDir())
 			const archiveDir = resolve(Option.getOrUndefined(a.archiveDir) ?? defaultArchiveDir())
 			const signalName: ArchiveSignalName = a.signal
-			const context = yield* Effect.context()
-			const entries = yield* maintenanceOperation({
+			const entries = yield* maintenanceEffect({
 				operation: "archive.rebuild_catalog",
-				try: () =>
-					Effect.runPromiseWith(context)(
-						rebuildCatalogWithMaintenanceLock(dataDir, archiveDir, signalName, randomUUID()),
-					),
-				catch: (error) =>
-					new ArchiveError({
-						operation: "rebuild catalog",
-						message: error instanceof Error ? error.message : String(error),
-						cause: error instanceof Error ? error.stack : undefined,
-					}),
+				effect: rebuildCatalogWithMaintenanceLock(dataDir, archiveDir, signalName, randomUUID()),
 			})
 			if (jsonFormatRequested()) return yield* writeJson({ signal: a.signal, entries })
 			yield* Effect.sync(() =>
@@ -431,15 +415,9 @@ export const archiveReconcile = Command.make("reconcile", {
 			// Both modes go through the locked runArchiveReconciliation: dry-run returns the plan
 			// without mutating; apply takes the maintenance lock, so it never races create/GC
 			// planning or pointer/catalog repair.
-			const reconcileContext = yield* Effect.context()
-			const decision = yield* maintenanceOperation({
+			const decision = yield* maintenanceEffect({
 				operation: "archive.reconcile",
-				try: () =>
-					Effect.runPromiseWith(reconcileContext)(
-						runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: a.dryRun }),
-					),
-				catch: (error) =>
-					new ArchiveError({ message: error instanceof Error ? error.message : String(error) }),
+				effect: runArchiveReconciliation(dataDir, archiveDir, scratchRoot, { dryRun: a.dryRun }),
 			})
 			const renderDecision = (d: typeof decision): string => {
 				if (d.kind === "NoOp") return `${green("✓")} reconcile: no active operation\n`
@@ -497,15 +475,9 @@ export const archiveGc = Command.make("gc", {
 			// Deleting published generations is destructive, so like expire and
 			// retire-live it happens only with --apply; --dry-run always wins.
 			const dryRun = a.dryRun || !a.apply
-			const gcContext = yield* Effect.context()
-			const result = yield* maintenanceOperation({
+			const result = yield* maintenanceEffect({
 				operation: "archive.gc",
-				try: () =>
-					Effect.runPromiseWith(gcContext)(
-						runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: a.keep, dryRun }),
-					),
-				catch: (error) =>
-					new ArchiveError({ message: error instanceof Error ? error.message : String(error) }),
+				effect: runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: a.keep, dryRun }),
 			})
 			const { plan } = result
 			if (jsonFormatRequested()) return yield* writeJson({ dryRun, ...result })
@@ -564,20 +536,14 @@ export const archiveExpire = Command.make("expire", {
 			if (!a.apply)
 				return yield* new ArchiveError({ message: "refusing archive expiration without --apply" })
 			const roots = resolveRoots(a.dataDir, a.archiveDir, a.scratchRoot)
-			const context = yield* Effect.context()
-			yield* maintenanceOperation({
+			yield* maintenanceEffect({
 				operation: "archive.expire_day",
-				try: () =>
-					Effect.runPromiseWith(context)(
-						expireArchiveDay({
-							dataDir: roots.dataDir,
-							archiveDir: roots.archiveDir,
-							scratchRoot: roots.scratchRoot,
-							rangeDate: a.rangeDate,
-						}),
-					),
-				catch: (error) =>
-					new ArchiveError({ message: error instanceof Error ? error.message : String(error) }),
+				effect: expireArchiveDay({
+					dataDir: roots.dataDir,
+					archiveDir: roots.archiveDir,
+					scratchRoot: roots.scratchRoot,
+					rangeDate: a.rangeDate,
+				}),
 			})
 			if (jsonFormatRequested()) return yield* writeJson({ expired: a.rangeDate })
 			yield* Effect.sync(() =>
@@ -602,22 +568,16 @@ export const archiveRetireLive = Command.make("retire-live", {
 			if (!a.apply)
 				return yield* new ArchiveError({ message: "refusing live retirement without --apply" })
 			const roots = resolveRoots(a.dataDir, a.archiveDir, a.scratchRoot)
-			const context = yield* Effect.context()
-			yield* maintenanceOperation({
+			yield* maintenanceEffect({
 				operation: "archive.retire_day",
-				try: () =>
-					Effect.runPromiseWith(context)(
-						retireLiveDay({
-							dataDir: roots.dataDir,
-							archiveDir: roots.archiveDir,
-							scratchRoot: roots.scratchRoot,
-							rangeDate: a.rangeDate,
-							port: a.port,
-							sealingLagHours: a.sealingLagHours,
-						}),
-					),
-				catch: (error) =>
-					new ArchiveError({ message: error instanceof Error ? error.message : String(error) }),
+				effect: retireLiveDay({
+					dataDir: roots.dataDir,
+					archiveDir: roots.archiveDir,
+					scratchRoot: roots.scratchRoot,
+					rangeDate: a.rangeDate,
+					port: a.port,
+					sealingLagHours: a.sealingLagHours,
+				}),
 			})
 			if (jsonFormatRequested()) return yield* writeJson({ retired: a.rangeDate })
 			yield* Effect.sync(() => process.stdout.write(`${green("✓")} retired live day ${a.rangeDate}\n`))

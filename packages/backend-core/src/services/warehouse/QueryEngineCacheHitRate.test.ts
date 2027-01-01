@@ -3,10 +3,16 @@ import { describe, it } from "@effect/vitest"
 import { TestClock } from "effect/testing"
 import { Array as Arr, ConfigProvider, Effect, Layer, Option, Schema, String as Str } from "effect"
 import { strict as assert } from "node:assert"
-import { OrgId, UserId } from "@maple/domain"
+import { MetricName, OrgId, UserId } from "@maple/domain"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { makeRecordingTracer, spansNamed } from "@maple/backend-testing/recording-tracer"
 import { RETENTION_SIGNALS } from "@maple/domain/retention"
+import { OrgClickHouseSettingsPersistenceError } from "@maple/domain/http"
+import {
+	OrgClickHouseRuntimeConfig,
+	type OrgClickHouseRuntimeConfigApi,
+	type RuntimeBackendConfig,
+} from "../org/OrgClickHouseRuntimeConfig"
 import { QueryEngineService } from "./QueryEngineService"
 import { PromqlQueryService } from "../promql/PromqlQueryService"
 import {
@@ -17,6 +23,7 @@ import {
 } from "../retention/RetentionService"
 import { WarehouseQueryService, type WarehouseQueryServiceApi } from "./WarehouseQueryService"
 import { CurrentDataScope, CurrentRetentionHorizon, effectiveRetentionHorizon } from "./data-scope"
+import { resolveOverride } from "./route-credentials"
 import { BucketCacheService } from "@maple/query-engine/caching"
 import {
 	EdgeCacheService,
@@ -25,6 +32,7 @@ import {
 	type EdgeCacheServiceApi,
 } from "@maple/cache"
 import type { TenantContext } from "@maple/domain/http"
+import { formatWarehouseDateTime } from "@maple/query-engine"
 import { fakeCompiledQuery, makeWarehouseServiceStub, resolveFakeQuery } from "./warehouse-test-support"
 
 /**
@@ -424,6 +432,69 @@ describe("QueryEngineService.execute — repeated dashboard load", () => {
 		}).pipe(Effect.provide(makeLayer(counter, edge, makeConfig(), rows)))
 	})
 
+	for (const { chart, query } of [
+		{
+			chart: "increase",
+			query: {
+				kind: "timeseries",
+				source: "metrics",
+				metric: "increase",
+				filters: { metricName: MetricName.make("requests"), metricType: "sum" },
+			},
+		},
+		{
+			chart: "histogram",
+			query: {
+				kind: "timeseries",
+				source: "metrics",
+				metric: "p95",
+				filters: { metricName: MetricName.make("latency"), metricType: "histogram" },
+			},
+		},
+	] as const) {
+		it.effect(`shares one read between live refreshes of a sliding ${chart} chart`, () => {
+			const counter = { n: 0 }
+			const windows: Array<ReadonlyArray<string>> = []
+			const rows: RowsForQuery = (sql) => {
+				windows.push(
+					Arr.filter(["10:00:00", "10:00:03", "10:00:09", "10:00:15"], (end) =>
+						Str.includes(sql, `2026-01-01 ${end}`),
+					),
+				)
+				return []
+			}
+			const now = Date.UTC(2026, 0, 1, 10)
+			// The last hour, as a page asks for it `seconds` after ten, seen at `age` later.
+			const refresh = (seconds: number, age = 0) =>
+				Effect.gen(function* () {
+					const endMs = now + seconds * 1000
+					yield* TestClock.setTime(endMs + age)
+					const qe = yield* QueryEngineService
+					yield* qe.execute(
+						tenant,
+						new QueryEngineExecuteRequest({
+							startTime: formatWarehouseDateTime(endMs - 3_600_000),
+							endTime: formatWarehouseDateTime(endMs),
+							query,
+						}),
+					)
+				})
+			return Effect.gen(function* () {
+				yield* refresh(3)
+				yield* refresh(9)
+				assert.equal(counter.n, 1, "both refreshes ask for the same fifteen seconds")
+				assert.deepEqual(windows, [["10:00:00"]], "and read the window the entry is keyed on")
+
+				yield* refresh(15)
+				assert.equal(counter.n, 2, "data is held back for no longer than the TTL")
+
+				yield* refresh(9, 60_000)
+				assert.equal(counter.n, 3)
+				assert.deepEqual(windows[2], ["10:00:09"], "a window in the past is read as asked")
+			}).pipe(Effect.provide(makeLayer(counter, makeObservedEdgeCache(), makeConfig(), rows)))
+		})
+	}
+
 	it.live("merges a cached empty tail into the same grouped all-metrics chart as a cold read", () => {
 		const counter = { n: 0 }
 		const start = "2026-01-01 00:00:00"
@@ -581,6 +652,178 @@ describe("QueryEngineService caches keep data scopes apart", () => {
 			assert.equal(scoped, 2, "a read under a limited request scope must not reuse the unscoped entry")
 			assert.equal(again, 1)
 		}).pipe(Effect.provide(makeLayer(counter, edge)))
+	})
+})
+
+describe("QueryEngineService caches partition by the org's ClickHouse", () => {
+	const settingsError = new OrgClickHouseSettingsPersistenceError({ message: "unreachable" })
+	const database = (name: string): Option.Option<RuntimeBackendConfig> =>
+		Option.some({
+			backend: "clickhouse",
+			url: "https://clickhouse.example.com",
+			user: "reader",
+			password: "hunter2",
+			database: name,
+		})
+
+	it.live("reads again on every cache after the org switches database, and never mixes the two", () => {
+		const counter = { n: 0 }
+		const edge = makeObservedEdgeCache()
+		let config: Effect.Effect<
+			Option.Option<RuntimeBackendConfig>,
+			OrgClickHouseSettingsPersistenceError
+		> = Effect.succeedNone
+		const settings: OrgClickHouseRuntimeConfigApi = {
+			resolveRuntimeConfig: () => Effect.suspend(() => config),
+			primeRuntimeConfigs: () => Effect.die(new Error("primeRuntimeConfigs not expected")),
+			invalidateRuntimeConfig: () => Effect.die(new Error("invalidateRuntimeConfig not expected")),
+			isWarehouseWriteReady: () => Effect.die(new Error("isWarehouseWriteReady not expected")),
+		}
+		return Effect.gen(function* () {
+			const qe = yield* QueryEngineService
+			const breakdown = new QueryEngineExecuteRequest({
+				startTime: "2026-01-01 00:00:00",
+				endTime: "2026-01-01 00:15:00",
+				query: { kind: "breakdown", source: "traces", metric: "count", groupBy: "service" },
+			})
+			const readAll = Effect.gen(function* () {
+				const before = counter.n
+				yield* qe.execute(tenant, timeseriesRequest())
+				yield* qe.execute(tenant, breakdown)
+				yield* qe.cachedDirect(
+					tenant,
+					"route",
+					{ a: 1 },
+					Effect.sync(() => ++counter.n),
+				)
+				return counter.n - before
+			})
+			assert.equal(yield* readAll, 3)
+			assert.equal(yield* readAll, 0, "the managed warehouse keeps its entries")
+			config = Effect.succeed(database("first"))
+			assert.equal(yield* readAll, 3)
+			config = Effect.succeed(database("second"))
+			assert.equal(yield* readAll, 3)
+			assert.equal(yield* readAll, 0, "an unchanged destination keeps its entries")
+			config = Effect.fail(settingsError)
+			assert.equal(yield* readAll, 3, "an unknown destination reads nothing cached")
+		}).pipe(
+			Effect.provide(
+				makeLayer(counter, edge).pipe(
+					Layer.provide(Layer.succeed(OrgClickHouseRuntimeConfig, settings)),
+				),
+			),
+		)
+	})
+})
+
+describe("QueryEngineService caches keep one ClickHouse per entry", () => {
+	const config = (database: string, password = "old"): Option.Option<RuntimeBackendConfig> =>
+		Option.some({
+			backend: "clickhouse",
+			url: "https://clickhouse.example.com",
+			user: "reader",
+			password,
+			database,
+		})
+	const settingsOf = (
+		current: () => Option.Option<RuntimeBackendConfig>,
+	): OrgClickHouseRuntimeConfigApi => ({
+		resolveRuntimeConfig: () => Effect.sync(current),
+		primeRuntimeConfigs: () => Effect.die(new Error("primeRuntimeConfigs not expected")),
+		invalidateRuntimeConfig: () => Effect.die(new Error("invalidateRuntimeConfig not expected")),
+		isWarehouseWriteReady: () => Effect.die(new Error("isWarehouseWriteReady not expected")),
+	})
+	const breakdown = new QueryEngineExecuteRequest({
+		startTime: "2026-01-01 00:00:00",
+		endTime: "2026-01-01 00:15:00",
+		query: { kind: "breakdown", source: "traces", metric: "count", groupBy: "service" },
+	})
+
+	it.live("reads the destination in the key on every cache, even when the settings change mid-miss", () => {
+		const edge = makeObservedEdgeCache()
+		const settings = { queue: [] as Array<Option.Option<RuntimeBackendConfig>>, last: config("a") }
+		const service = settingsOf(() => (settings.last = settings.queue.shift() ?? settings.last))
+		const reads: Array<string> = []
+		const route = resolveOverride({ orgClickHouseSettings: service }, tenant, "test").pipe(
+			Effect.orDie,
+			Effect.map(
+				Option.match({
+					onNone: () => "managed",
+					onSome: ({ database, password }) => `${database}:${password}`,
+				}),
+			),
+			Effect.tap((read) => Effect.sync(() => void reads.push(read))),
+		)
+		const stub = makeStub({ n: 0 })
+		const warehouse: WarehouseQueryServiceApi = {
+			...stub,
+			compiledQueryWithCapabilities: (t, compile, options) =>
+				Effect.andThen(route, stub.compiledQueryWithCapabilities(t, compile, options)),
+		}
+		const layer = Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
+			Layer.provide(Layer.effect(PromqlQueryService, PromqlQueryService.make)),
+			Layer.provide(Layer.succeed(WarehouseQueryService, warehouse)),
+			Layer.provide(edge.layer),
+			Layer.provide(BucketCacheService.layer.pipe(Layer.provide(edge.layer))),
+			Layer.provide(makeConfig()),
+			Layer.provide(Layer.succeed(OrgClickHouseRuntimeConfig, service)),
+		)
+		return Effect.gen(function* () {
+			const qe = yield* QueryEngineService
+			const paths = [
+				Effect.asVoid(qe.execute(tenant, timeseriesRequest())),
+				Effect.asVoid(qe.execute(tenant, breakdown)),
+				Effect.asVoid(qe.cachedDirect(tenant, "route", { a: 1 }, route)),
+			]
+			// The key is built from the first of each pair, the read resolves the second.
+			const readAll = (key: Option.Option<RuntimeBackendConfig>, next: typeof key) =>
+				Effect.gen(function* () {
+					reads.length = 0
+					yield* Effect.forEach(paths, (path) =>
+						Effect.andThen(
+							Effect.sync(() => void (settings.queue = [key, next])),
+							path,
+						),
+					)
+					return [...reads]
+				})
+			assert.deepEqual(yield* readAll(config("a"), config("b")), ["a:old", "a:old", "a:old"])
+			assert.deepEqual(yield* readAll(Option.none(), config("b")), ["managed", "managed", "managed"])
+			assert.deepEqual(
+				yield* readAll(config("c"), config("c", "rotated")),
+				["c:rotated", "c:rotated", "c:rotated"],
+				"a rotated password still applies to the same database",
+			)
+			assert.deepEqual(yield* readAll(config("b"), config("b")), ["b:old", "b:old", "b:old"])
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.live("does not read entries stored before the key named a destination", () => {
+		const counter = { n: 0 }
+		const edge = makeObservedEdgeCache()
+		const readAll = Effect.gen(function* () {
+			const qe = yield* QueryEngineService
+			const before = counter.n
+			yield* qe.execute(tenant, timeseriesRequest())
+			yield* qe.execute(tenant, breakdown)
+			yield* qe.cachedDirect(
+				tenant,
+				"route",
+				{ a: 1 },
+				Effect.sync(() => ++counter.n),
+			)
+			return counter.n - before
+		})
+		const managed = makeLayer(counter, edge).pipe(
+			Layer.provide(Layer.succeed(OrgClickHouseRuntimeConfig, settingsOf(Option.none))),
+		)
+		return Effect.gen(function* () {
+			// Without the settings service the key is the old unqualified one.
+			assert.equal(yield* readAll.pipe(Effect.provide(makeLayer(counter, edge))), 3)
+			assert.equal(yield* readAll.pipe(Effect.provide(managed)), 3)
+			assert.equal(yield* readAll.pipe(Effect.provide(managed)), 0)
+		})
 	})
 })
 

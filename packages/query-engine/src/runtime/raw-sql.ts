@@ -285,11 +285,8 @@ export const prepareRawSql = Effect.fnUntraced(function* (input: PrepareRawSqlIn
 
 const encodeJsonOption = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown))
 
+// The row cap is not checked here: the warehouse drivers enforce it on every raw read.
 const rawSqlResultLimitError = (rows: ReadonlyArray<Record<string, unknown>>): string | null => {
-	if (rows.length > MAX_RAW_SQL_RESULT_ROWS) {
-		return RAW_SQL_ROW_CAP_MESSAGE
-	}
-
 	let totalBytes = 2
 	for (const row of rows) {
 		for (const value of Rec.values(row)) {
