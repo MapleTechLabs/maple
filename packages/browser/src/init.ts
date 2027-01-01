@@ -30,7 +30,7 @@ import { trace } from "@opentelemetry/api"
 import { type MapleBrowserConfig, type ResolvedConfig, resolveConfig } from "./config"
 import { configureErrorFilters, isErrorNoise } from "./error-filters"
 import { closeExceptionCapture, onErrorRecorded, openExceptionCapture, setupErrorCapture } from "./errors"
-import { setLogIdentity } from "./logs"
+import { claimQueuedLogs, setLogIdentity } from "./logs"
 import { resetNavigation } from "./navigation"
 import { attachSpanStash } from "./offline"
 import { setupTracing } from "./tracing"
@@ -405,6 +405,7 @@ function start(rawConfig: MapleBrowserConfig): MapleBrowserHandle {
 export function identify(input?: IdentifyInput): void {
 	if (typeof window === "undefined") return
 	if (!activeConfig) {
+		if (pendingIdentity) claimQueuedLogs(normalizeIdentity(pendingIdentity.input)?.id)
 		pendingIdentity = { input }
 		return
 	}

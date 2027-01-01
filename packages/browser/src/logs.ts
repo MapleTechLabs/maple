@@ -51,6 +51,12 @@ export function emitLog(record: SignalLogRecord): void {
 	if (queue.length > MAX_QUEUED) queue.shift()
 }
 
+/** Called when a second `identify()` lands before `init()`: what is queued belongs to the user before it. */
+export function claimQueuedLogs(userId: string | undefined): void {
+	if (userId === undefined) return
+	for (const record of queue) Object.assign(record.attributes, { "user.id": userId, ...record.attributes })
+}
+
 /**
  * Called by `init()` once the session is known: where `user.id` comes from. Records already queued were
  * logged before there was a session, so they get this one (in place: the consent grant holds the objects).

@@ -121,11 +121,22 @@ describe("MapleBrowser.logger", () => {
 		MapleBrowser.logger.info("early")
 		MapleBrowser.identify({ id: "user_1" })
 		handle = MapleBrowser.init(BASE)
+		const { sessionId } = handle
 		await stop()
 		expect(exportedLogs.map((log) => log.body)).toEqual(["early"])
 		// It belongs to the session it was logged in, though that had no id yet.
-		expect(exportedLogs[0]?.attributes["session.id"]).toBeTypeOf("string")
+		expect(exportedLogs[0]?.attributes["session.id"]).toBe(sessionId)
 		expect(exportedLogs[0]?.attributes["user.id"]).toBe("user_1")
+	})
+
+	it("keeps the user a record was logged under when another signs in before init", async () => {
+		MapleBrowser.identify({ id: "user_1" })
+		MapleBrowser.logger.info("first")
+		MapleBrowser.identify({ id: "user_2" })
+		MapleBrowser.logger.info("second")
+		handle = MapleBrowser.init(BASE)
+		await stop()
+		expect(exportedLogs.map((log) => log.attributes["user.id"])).toEqual(["user_1", "user_2"])
 	})
 
 	it("flushes queued records when the page is left, without waiting for the batch timer", async () => {
