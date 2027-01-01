@@ -1,5 +1,24 @@
 # @maple-dev/effect-sdk
 
+## 0.20.0
+
+### Minor Changes
+
+- 4a74d34: `MapleFlush.make` from `/client` takes `errors`, to choose which captured errors become issues: `ignore`, `allowUrls`, `denyUrls`, `beforeCapture` and `defaultFilters`, as in `@maple-dev/browser`. They apply to uncaught errors, unhandled rejections and `captureException`, which now also skips errors thrown from browser extensions.
+
+### Patch Changes
+
+- 80c8a7d: The default error filters also drop the `Object Not Found Matching Id:…, MethodName:…, ParamCount:…` rejection that Microsoft's link scanner (Outlook Safe Links) raises when it opens a page.
+- 4d5234b: The browser client redacts credentials in the URL of HTTP client spans, and applies `privacy.sanitizeUrl` to it.
+- 4a74d34: `MapleEvents` now warns when more than 1,000 events wait to be sent and it drops the oldest. Until now a fast backfill lost events without a word.
+- f7106a6: `MapleFlush.make` on the server accepts `repositoryUrl`, like `Maple.layer` and the Cloudflare preset.
+- f7106a6: `track()` with an invalid `timestamp` drops the event with a console warning instead of throwing into the caller.
+- f3b3848: The "export queue full" warning of the Cloudflare, browser and `MapleFlush` presets no longer recommends `maxQueueSize`, an option they do not have.
+- dbcb4b2: `MapleEvents` now warns when Maple stores fewer events than it was sent, and says why events are dropped: a name longer than 128 bytes or one starting with `$` that Maple does not support, or a `timestamp` more than 30 days old or a day ahead. Until now a backfill of older events looked like it had worked.
+- 16b8cb7: Session replay network events: a reused `XMLHttpRequest` no longer records a response under the URL of the request before it, and a request that started before consent was withdrawn is never recorded after consent is granted again.
+- 4d5234b: Going back to a page the browser kept in memory counts as a page view, and that page is the exit page again.
+- 96df052: `MapleEvents` gives up on an ingest endpoint that has not answered after 15 seconds, so it no longer blocks later flushes or `dispose()`. A `flush` its caller cancels or times out still posts the events it took.
+
 ## 0.19.1
 
 ### Patch Changes

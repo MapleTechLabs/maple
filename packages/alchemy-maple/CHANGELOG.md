@@ -1,5 +1,31 @@
 # @maple-dev/alchemy
 
+## 0.11.0
+
+### Minor Changes
+
+- 2ec4b61: `Maple.StatusPage` takes `auto_incident_template`: the title, first update, impact and delay of the incidents a page opens when a monitor goes down.
+
+### Patch Changes
+
+- f7106a6: Removing `signing_secret` from a webhook alert destination clears it, so its requests stop being signed with the old secret.
+- 7ef3ba3: `Maple.IngestKeys` picks up a key rolled in Maple on the next deploy and updates the resources that use it. Before, the deploy reported no changes and Workers kept sending with the old key.
+- f7106a6: A create or update that hits the API's rate limit is retried instead of failing the deploy.
+- dbf986c: A source map upload is sent again after a temporary server error or a lost connection instead of failing the deploy.
+- 4a74d34: `Telemetry` accepts the `Maple.IngestKeys` and `Local` declarations together, so one stack type-checks for `alchemy dev` and hosted deploys.
+- Updated dependencies [80c8a7d]
+- Updated dependencies [4a74d34]
+- Updated dependencies [4d5234b]
+- Updated dependencies [4a74d34]
+- Updated dependencies [f7106a6]
+- Updated dependencies [f7106a6]
+- Updated dependencies [f3b3848]
+- Updated dependencies [dbcb4b2]
+- Updated dependencies [16b8cb7]
+- Updated dependencies [4d5234b]
+- Updated dependencies [96df052]
+    - @maple-dev/effect-sdk@0.20.0
+
 ## 0.10.1
 
 ### Patch Changes

@@ -1,5 +1,21 @@
 # @maple-dev/browser
 
+## 0.17.5
+
+### Patch Changes
+
+- dbcb4b2: A click on an icon or label inside a button or link is recorded as a click on that button or link (`button#save` instead of `span.flex-1`), and an icon-only target takes the control's visible text.
+- 4a74d34: Logs written before `MapleBrowser.init()` now carry the session and user they belong to, so they show up on the session. Before, they were exported without either.
+- f3b3848: `fetch()` gets a `Request` made in another frame as it is, instead of requesting `/[object Request]`, and a URL or option `fetch` refuses rejects as it does without the SDK instead of throwing.
+- 4d5234b: With tracing on, `fetch(url, request)` goes to `url`. It was sent to the URL of the `Request` passed as the options.
+- 4d5234b: Cancelling a streamed response stops its download for JSON lines and the other streaming media types, as it does for event streams. The span of such a response ends at its headers.
+- 4d5234b: With `privacy.maskAllText`, the trail sent with an error leaves out console lines. Levels listed in `logs.captureConsole` are still sent.
+- 16b8cb7: Session replay network events: a reused `XMLHttpRequest` no longer records a response under the URL of the request before it, and a request that started before consent was withdrawn is never recorded after consent is granted again.
+- 16b8cb7: A traced `fetch` no longer downloads the whole response body when its span is sampled out.
+- 16b8cb7: `privacy.sanitizeUrl` also covers what `shutdown()` flushes, and `url.full` and `http.url` are redacted when they are set after a span started.
+- 80c8a7d: The default error filters also drop the `Object Not Found Matching Id:…, MethodName:…, ParamCount:…` rejection that Microsoft's link scanner (Outlook Safe Links) raises when it opens a page.
+- 4d5234b: Going back to a page the browser kept in memory counts as a page view, and that page is the exit page again.
+
 ## 0.17.4
 
 ### Patch Changes
