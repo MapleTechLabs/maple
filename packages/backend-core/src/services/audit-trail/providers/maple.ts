@@ -48,6 +48,7 @@ const CATEGORY_BY_RESOURCE = {
 	source: "configuration",
 	ingest_key: "credential",
 	mcp_connection: "configuration",
+	migration: "configuration",
 	cli_session: "credential",
 	auth: "authentication",
 	mcp_tool: "data_access",
