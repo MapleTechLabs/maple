@@ -92,14 +92,9 @@ export function sessionTranscriptQuery(opts: SessionTranscriptOpts = {}) {
 		.format("JSON")
 }
 
-// Row-level filters are ANDed, so callers pass a coherent predicate set (e.g.
-// type="network" + minStatus=500, or messageSearch="…"). Returns one row per
-// matching session with the match count — an UNFORMATTED grouped builder used as
-// an INNER JOIN by `sessionReplaysListQuery` to refine the (session_replays)
-// session list by what happened inside each session. Binds the same
-// orgId/startTime/endTime params as the list query (same pattern as
-// `sessionActivityAggregateQuery`), so they resolve to one window when compiled
-// together. No limit/offset/format — those belong to the outer list query.
+// One row per matching session with its match count, unformatted: `sessionReplaysListQuery` joins it on
+// the same orgId/startTime/endTime params. Row-level filters are ANDed on one event, so callers pass
+// a coherent set; `sessionHasError` is about the session.
 
 export interface SessionEventMatchOpts {
 	type?: string | undefined
@@ -111,26 +106,48 @@ export interface SessionEventMatchOpts {
 	/** Substring match on console/error message text. */
 	messageSearch?: string | undefined
 	traceId?: string | undefined
+	/** Only sessions that also recorded an error, in any event: not necessarily the matching one. */
+	sessionHasError?: boolean | undefined
 }
 
+type SessionEventColumns = ColumnAccessor<typeof Datasources.sessionEvents.columns>
+
+const eventPredicates = ($: SessionEventColumns, opts: SessionEventMatchOpts) => [
+	CH.when(opts.type, (v: string) => $.Type.eq(v)),
+	CH.when(opts.level, (v: string) => $.Level.eq(v)),
+	CH.when(opts.minStatus, (v: number) => $.NetStatus.gte(v)),
+	CH.when(opts.urlSearch, (v: string) => $.Url.ilike(likeContains(v)).or($.NetUrl.ilike(likeContains(v)))),
+	CH.when(opts.messageSearch, (v: string) => $.Message.ilike(likeContains(v))),
+	CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
+]
+
+/**
+ * `errorEventCount` counts the error events read: the matching ones, or with `sessionHasError`
+ * every one the session recorded, since that reads the errors beside the matches in one scan.
+ */
 export function sessionEventMatchQuery(opts: SessionEventMatchOpts) {
+	const counts = ($: SessionEventColumns) => {
+		const matches = opts.sessionHasError ? CH.and(...eventPredicates($, opts)) : undefined
+		return {
+			matchCount: matches === undefined ? count() : CH.countIf(matches),
+			errorEventCount: CH.countIf($.Type.eq("error")),
+		}
+	}
 	return from(Datasources.sessionEvents)
-		.select(($) => ({
-			sessionId: $.SessionId,
-			matchCount: count(),
-		}))
+		.select(($) => ({ sessionId: $.SessionId, ...counts($) }))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
 			$.Timestamp.gte(param.dateTime("startTime")),
 			$.Timestamp.lte(param.dateTime("endTime")),
-			CH.when(opts.type, (v: string) => $.Type.eq(v)),
-			CH.when(opts.level, (v: string) => $.Level.eq(v)),
-			CH.when(opts.minStatus, (v: number) => $.NetStatus.gte(v)),
-			CH.when(opts.urlSearch, (v: string) => $.Url.ilike(likeContains(v))),
-			CH.when(opts.messageSearch, (v: string) => $.Message.ilike(likeContains(v))),
-			CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
+			...(opts.sessionHasError
+				? [CH.and(...eventPredicates($, opts))?.or($.Type.eq("error")) ?? $.Type.eq("error")]
+				: eventPredicates($, opts)),
 		])
 		.groupBy("sessionId")
+		.having(($) => {
+			const { matchCount, errorEventCount } = counts($)
+			return opts.sessionHasError ? [matchCount.gt(0), errorEventCount.gt(0)] : []
+		})
 }
 
 // A session's wall-clock duration overstates engagement: a 30s interaction left

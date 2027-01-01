@@ -197,6 +197,10 @@ export class ConnectorRelay {
 	private keepingAlive = false
 	/** Checkpoints this activation is relaying; one stored but not here is an evicted turn's. */
 	private readonly relaying = new Set<string>()
+	/** Turns that ended while a job was between its checkpoint read and its decision. */
+	private readonly ended = new Set<string>()
+	/** Jobs between their checkpoint read and their decision. */
+	private deciding = 0
 	private unlinkedNoticeAt: number | undefined
 
 	constructor(
@@ -240,16 +244,31 @@ export class ConnectorRelay {
 	 * an evicted activation's, and is settled here. A forgotten turn's job has nothing left to do.
 	 */
 	turnDue(key: string): Effect.Effect<void> {
-		return this.ledger.read(key).pipe(
-			Effect.flatMap((checkpoint) =>
+		const decide = Effect.suspend(() => {
+			this.deciding = Num.increment(this.deciding)
+			return this.ledger.read(key).pipe(
+				Effect.map((checkpoint) => ({ checkpoint, live: this.relaying.has(key) })),
+				Effect.ensuring(Effect.sync(() => this.decided())),
+			)
+		})
+		return decide.pipe(
+			Effect.flatMap(({ checkpoint, live }) =>
 				checkpoint === undefined
 					? Effect.void
-					: this.relaying.has(key)
+					: live
 						? this.ledger.revisit(key)
 						: this.settle(key, checkpoint),
 			),
 			Effect.catchTag(STORAGE_ERROR, logStorageFailure),
 		)
+	}
+
+	/** With no job left holding a checkpoint it read, no ended turn can be taken for an evicted one. */
+	private decided(): void {
+		this.deciding = Num.decrement(this.deciding)
+		if (this.deciding > 0) return
+		this.ended.forEach((key) => this.relaying.delete(key))
+		this.ended.clear()
 	}
 
 	/**
@@ -451,20 +470,24 @@ export class ConnectorRelay {
 	}
 
 	/**
-	 * The checkpoint and its job go together. The key stays in `relaying`: a job that read the
-	 * checkpoint before this delete must still see a live turn. A forget that failed rolled both
-	 * back, so the key leaves `relaying` and the surviving job settles the turn. Keys are per turn.
+	 * The checkpoint and its job go together. The key stays in `relaying` while a job is deciding:
+	 * one that read the checkpoint before this delete must still see a live turn. A forget that
+	 * failed rolled both back, so the key leaves and the surviving job settles the turn.
 	 */
 	private forgetTurn(key: string): Effect.Effect<void> {
-		return this.ledger
-			.forget(key)
-			.pipe(
-				Effect.catchTag(STORAGE_ERROR, (error) =>
-					logStorageFailure(error).pipe(
-						Effect.andThen(Effect.sync(() => void this.relaying.delete(key))),
-					),
+		return this.ledger.forget(key).pipe(
+			Effect.andThen(
+				Effect.sync(() => {
+					if (this.deciding > 0) this.ended.add(key)
+					else this.relaying.delete(key)
+				}),
+			),
+			Effect.catchTag(STORAGE_ERROR, (error) =>
+				logStorageFailure(error).pipe(
+					Effect.andThen(Effect.sync(() => void this.relaying.delete(key))),
 				),
-			)
+			),
+		)
 	}
 
 	/**

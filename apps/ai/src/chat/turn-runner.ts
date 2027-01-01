@@ -244,6 +244,28 @@ export const recordReviewCost = (
 	)
 }
 
+/** Whether an earlier attempt of the turn ran. One given up held its slot until it went stale, so it did. */
+export const ranEarlier = (input: Pick<RunChatSessionTurnInput, "resume" | "abandoned">): boolean =>
+	input.resume !== undefined || input.abandoned !== undefined
+
+/** Gives back the daily slot of a review stopped before its agent ran; one not superseded is left alone. */
+export const returnUnusedReview = (
+	reviews: Pick<PrReviewServiceApi, "returnUnusedStart">,
+	orgId: OrgId,
+	reviewId: PrReviewId | undefined,
+	kickoff: RunChatSessionTurnInput["kickoff"],
+): Effect.Effect<void> =>
+	reviewId === undefined
+		? Effect.void
+		: reviews.returnUnusedStart(orgId, reviewId, kickoff.startedAt).pipe(
+				Effect.timeout(METERING_TIMEOUT),
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+					Effect.logWarning("Could not return an unused daily review").pipe(
+						Effect.annotateLogs({ orgId, reviewId, cause: summarizeCause(cause) }),
+					),
+				),
+			)
+
 /**
  * The org's data sources, one line each, for the prompt. Never fails the turn: logged and left out.
  * Not read at all for a turn that is not offered their tools: the names are org data too.
@@ -421,6 +443,8 @@ export const runChatSessionTurn = (
 				return yield* withPgConnectionScope(stopApprovedProbe({ tenant, executor }, probe))
 			}),
 		)
+		// Only a review's own first run can go unused: a follow-up or a resumed turn never gives a slot back.
+		let agentStarted = !autonomous || ranEarlier(input)
 		const turnBody = (orgKey: Option.Option<Redacted.Redacted>) =>
 			Effect.gen(function* () {
 				const dbConnection = yield* MapleDbConnection
@@ -585,14 +609,15 @@ export const runChatSessionTurn = (
 						if (prReviewId !== undefined && autonomous) {
 							yield* annotateReviewAttempt(Num.increment(input.resume?.attempt ?? 0))
 						}
-						if (prReviewId !== undefined && input.resume !== undefined) {
+						// The same holds for a kickoff that was superseded while it was being started.
+						if (prReviewId !== undefined && (autonomous || input.resume !== undefined)) {
 							// An unreadable row reviews anyway: the row's own guards still refuse a second report.
 							const current = yield* reviews
 								.getReview(tenant.orgId, prReviewId)
 								.pipe(
 									Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 										Effect.logWarning(
-											"Could not read the review being resumed; reviewing anyway",
+											"Could not read the review being started; reviewing anyway",
 											cause,
 										).pipe(Effect.as(Option.none())),
 									),
@@ -602,7 +627,8 @@ export const runChatSessionTurn = (
 								onSome: (review) => review.status !== "queued" && review.status !== "running",
 							})
 							if (settled) {
-								observability.outcome = "resume_skipped"
+								observability.outcome =
+									input.resume === undefined ? "aborted" : "resume_skipped"
 								input.session.endTurn(input.messageId, { reason: "stop" })
 								yield* annotateTurn()
 								return undefined
@@ -1066,6 +1092,7 @@ export const runChatSessionTurn = (
 					}),
 				)
 
+				agentStarted = true
 				yield* runAutonomousTurn({ phases: autonomousTurn, settle: settleTurn, aborted, holdsTurn })
 				yield* annotateTurn()
 			})
@@ -1110,13 +1137,15 @@ export const runChatSessionTurn = (
 									meterTurn(input, payer, origin, usage, { ownKey: Option.isSome(orgKey) }),
 							}),
 							withPgConnectionScope(
-								recordReviewCost(
-									reviews,
-									tenant.orgId,
-									prReviewId,
-									usage,
-									Option.isSome(orgKey),
-								),
+								agentStarted
+									? recordReviewCost(
+											reviews,
+											tenant.orgId,
+											prReviewId,
+											usage,
+											Option.isSome(orgKey),
+										)
+									: returnUnusedReview(reviews, tenant.orgId, prReviewId, input.kickoff),
 							),
 						),
 					),

@@ -76,7 +76,8 @@ import { makeReviewProvider } from "./review-provider"
 import { makeReviewKickoff } from "./review-kickoff"
 import { makeFindingHistory } from "./finding-history"
 import { makeFindingReconciliation } from "./finding-reconciliation"
-import { makeReviewAdmission } from "./review-admission"
+import { makeReviewAdmission, utcDayStart } from "./review-admission"
+import { uncountReviewStarted } from "@maple/backend-vcs/pr-review-activity"
 
 export { PR_REVIEW_PUSH_DEBOUNCE_SECONDS, isTrustedAuthorAssociation } from "./review-admission"
 
@@ -203,6 +204,16 @@ export interface PrReviewServiceApi {
 		orgId: OrgId,
 		reviewId: PrReviewId,
 		error: string,
+	) => Effect.Effect<void, PrReviewPersistenceError>
+
+	/**
+	 * A superseded review's agent never ran: its day gets the slot back, and the head counts as never
+	 * started. A start later than `turnStartedAt` is another attempt's, and stays.
+	 */
+	readonly returnUnusedStart: (
+		orgId: OrgId,
+		reviewId: PrReviewId,
+		turnStartedAt?: number,
 	) => Effect.Effect<void, PrReviewPersistenceError>
 }
 
@@ -767,6 +778,38 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				},
 			)
 
+			const returnUnusedStart: PrReviewServiceApi["returnUnusedStart"] = Effect.fn(
+				"PrReviewService.returnUnusedStart",
+			)(function* (orgId, reviewId, turnStartedAt) {
+				yield* Effect.annotateCurrentSpan({ orgId, "maple.pr_review.id": reviewId })
+				yield* dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							const [row] = yield* db.run(
+								PG.from(PrReviews)
+									.select("repositoryId", "startedAt")
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.id.eq(reviewId),
+										$.status.eq("skipped"),
+										$.startedAt.isNotNull(),
+									])
+									.forUpdate(),
+							)
+							if (row === undefined || row.startedAt === null) return
+							if (turnStartedAt !== undefined && row.startedAt > turnStartedAt) return
+							// Cleared in the same step, so a second call returns nothing.
+							yield* db.run(
+								PG.update(PrReviews)
+									.set({ startedAt: null })
+									.where(($) => [$.orgId.eq(orgId), $.id.eq(reviewId)]),
+							)
+							yield* uncountReviewStarted(db, row.repositoryId, utcDayStart(row.startedAt))
+						}),
+					),
+				)
+			})
+
 			const reviewTarget: PrReviewServiceApi["reviewTarget"] = Effect.fn(
 				"PrReviewService.reviewTarget",
 			)(function* (orgId, reviewId) {
@@ -955,6 +998,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				submitReview,
 				addCost,
 				failReview,
+				returnUnusedStart,
 			} satisfies PrReviewServiceApi
 		}),
 	},

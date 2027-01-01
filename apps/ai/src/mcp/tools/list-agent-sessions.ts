@@ -18,6 +18,7 @@ import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 
+const MAX_OFFSET = 10_000
 const WINDOW = P.timeWindow({ defaultHours: 24, maxHours: MCP_SEARCH_MAX_HOURS })
 
 /** A list filter, trimmed; an empty list is no filter. */
@@ -89,7 +90,7 @@ export function registerListAgentSessionsTool(server: McpToolRegistrar) {
 			sort_by: P.optionalOneOf(AI_SESSION_SORT_KEYS, "Sort key (default startTime)"),
 			sort_dir: P.optionalOneOf(["asc", "desc"], "Sort direction (default desc)"),
 			limit: P.limit({ default: 25, max: 100, noun: "sessions" }),
-			offset: P.offset({ max: 10_000 }),
+			offset: P.offset({ max: MAX_OFFSET }),
 		}),
 		aliases: { service: "services" },
 		untrustedOutput: true,
@@ -172,7 +173,7 @@ export function registerListAgentSessionsTool(server: McpToolRegistrar) {
 					offset,
 					limit,
 					hasMore,
-					...(hasMore ? { nextOffset: Num.sum(offset, sessions.length) } : undefined),
+					...P.nextOffset({ offset: offset, shown: sessions.length, hasMore, max: MAX_OFFSET }),
 				},
 				filters: {
 					...Option.match(Option.fromUndefinedOr(lists.vendors), {
@@ -275,6 +276,7 @@ export function registerListAgentSessionsTool(server: McpToolRegistrar) {
 									]),
 								),
 							],
+				notices: P.pageLimitNotices(pagination, "the time range or the filters"),
 				...(pagination.nextOffset === undefined
 					? undefined
 					: {

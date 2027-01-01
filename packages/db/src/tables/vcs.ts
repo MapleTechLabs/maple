@@ -232,8 +232,9 @@ export const VcsRepositoryBranches = PG.table("vcs_repository_branches", {
 })
 
 /**
- * Pull requests opened per repository per UTC day, whether or not review is on: what Code review
- * shows as the reviews a repository could be getting. Children of `vcs_repositories`, purged with it.
+ * What a repository's pull requests did per UTC day: those opened, whether or not review is on
+ * (Code review shows them as the reviews it could be getting), and the reviews that ran, which its
+ * daily limit counts. Children of `vcs_repositories`, purged with it.
  */
 export const VcsRepositoryPrActivity = PG.table("vcs_repository_pr_activity", {
 	columns: {
@@ -242,6 +243,7 @@ export const VcsRepositoryPrActivity = PG.table("vcs_repository_pr_activity", {
 		/** UTC midnight of the day. */
 		day: PG.timestamptzMillis,
 		opened: PG.column(PG.int4, { default: 0 }),
+		reviewsStarted: PG.column(PG.int4, { name: "reviews_started", default: 0 }),
 	},
 	primaryKey: { columns: ["repositoryId", "day"], name: "vcs_repository_pr_activity_pk" },
 	indexes: [PG.index("vcs_repository_pr_activity_org_day_idx", ["orgId", "day"])],

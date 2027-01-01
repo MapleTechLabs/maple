@@ -24,7 +24,7 @@ import { afterEach, assert, beforeEach, describe, it } from "vitest"
 import type { AiModelSpend } from "@maple/backend-core/billing/autumn-tracker"
 import { PrReviewId } from "@maple/domain/http"
 import { ownBillingCustomer } from "@maple/backend-core/billing/billing-customer"
-import { meterTurn, recordReviewCost } from "./turn-runner"
+import { meterTurn, ranEarlier, recordReviewCost, returnUnusedReview } from "./turn-runner"
 
 const ORG = "org_test"
 const INVESTIGATION = "0199a4d1-9f3c-7c8e-b2a1-3f5e7d9c1b40"
@@ -296,6 +296,31 @@ describe("meterTurn AI credits", () => {
 
 		assert.deepEqual(keysFor("ai_input_tokens"), [`${ORG}:default:msg-1:chat:input`])
 		assert.strictEqual(charged.length, 1)
+	})
+})
+
+describe("returnUnusedReview", () => {
+	it("counts a resumed or given up turn as run, whatever its attempts", () => {
+		assert.isFalse(ranEarlier({}))
+		assert.isTrue(ranEarlier({ resume: { userMessageId: "m", text: "", attempt: 1 } }))
+		assert.isTrue(ranEarlier({ abandoned: { attempts: 1, fileFindings: false } }))
+		assert.isTrue(ranEarlier({ abandoned: { attempts: 3, fileFindings: true } }))
+	})
+
+	it("returns the start of a review only, as of when its turn began", async () => {
+		const returned: Array<ReadonlyArray<unknown>> = []
+		const reviews = {
+			returnUnusedStart: (...args: ReadonlyArray<unknown>) =>
+				Effect.sync(() => {
+					returned.push(args)
+				}),
+		}
+		const reviewId = Schema.decodeSync(PrReviewId)(INVESTIGATION)
+		const kickoff = { userMessageId: "m", startedAt: 5 }
+		await Effect.runPromise(returnUnusedReview(reviews, orgId, undefined, kickoff))
+		assert.deepEqual(returned, [])
+		await Effect.runPromise(returnUnusedReview(reviews, orgId, reviewId, kickoff))
+		assert.deepEqual(returned, [[orgId, reviewId, 5]])
 	})
 })
 

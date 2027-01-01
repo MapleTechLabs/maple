@@ -82,6 +82,8 @@ const formatLine = (ev: TranscriptEvent): string => {
 	return `${time}  ${detail}${trace}`
 }
 
+const MAX_OFFSET = 10_000
+
 export function registerGetSessionTranscriptTool(server: McpToolRegistrar) {
 	server.define({
 		name: "get_session_transcript",
@@ -99,7 +101,7 @@ export function registerGetSessionTranscriptTool(server: McpToolRegistrar) {
 			around_trace_id: P.optionalText(
 				"Only events that occurred under this trace id (focus on one backend request).",
 			),
-			offset: P.offset({ max: 10_000 }),
+			offset: P.offset({ max: MAX_OFFSET }),
 			limit: P.limit({ default: 100, max: 250, noun: "events" }),
 		}),
 		untrustedOutput: true,
@@ -160,7 +162,7 @@ export function registerGetSessionTranscriptTool(server: McpToolRegistrar) {
 					offset: off,
 					limit: lim,
 					hasMore,
-					...(hasMore ? { nextOffset: Num.sum(off, lim) } : undefined),
+					...P.nextOffset({ offset: off, shown: lim, hasMore, max: MAX_OFFSET }),
 				},
 				filters: {
 					eventTypes: types,
@@ -208,6 +210,7 @@ export function registerGetSessionTranscriptTool(server: McpToolRegistrar) {
 					: undefined),
 				blocks:
 					events.length === 0 ? [] : [doc.untrusted(Arr.join(Arr.map(events, formatLine), "\n"))],
+				notices: P.pageLimitNotices(pagination, "with event_types, only_errors or around_trace_id"),
 				...(pagination.nextOffset === undefined
 					? undefined
 					: {

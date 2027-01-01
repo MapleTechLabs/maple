@@ -11,6 +11,7 @@ import { truncate } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 
+const MAX_OFFSET = 10_000
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_SEARCH_MAX_HOURS })
 
 type Filters = typeof SearchSessionsOutput.Type.filters
@@ -79,7 +80,7 @@ export function registerSearchSessionsTool(server: McpToolRegistrar) {
 			url_contains: P.optionalText("Substring match on an in-session event/page URL"),
 			message_contains: P.optionalText("Substring match on an in-session console/error message"),
 			trace_id: P.optionalText("Only sessions that observed this trace id"),
-			offset: P.offset({ max: 10_000 }),
+			offset: P.offset({ max: MAX_OFFSET }),
 			limit: P.limit({ default: 25, max: 200, noun: "sessions" }),
 		}),
 		aliases: P.SERVICE_ALIASES,
@@ -92,27 +93,20 @@ export function registerSearchSessionsTool(server: McpToolRegistrar) {
 			const lim = params.limit
 			const off = params.offset
 
-			// Whether any in-session event predicate is active: drives the Matches column. Uses
-			// `!== undefined` to match the query layer's `needsEventFilter`, so `http_status_min=0`
-			// applies the INNER JOIN in SQL and the column alike.
-			// The replay row's ErrorCount is 0 for most SDKs, so `has_errors` alone reads recorded
-			// error events instead; with another event_type it keeps the row-count filter.
-			const errorsViaEvents = params.has_errors === true && params.event_type === undefined
-			const eventType = errorsViaEvents ? "error" : params.event_type
-			const errorTypeOnly =
-				eventType === "error" &&
-				params.level === undefined &&
-				params.http_status_min === undefined &&
-				params.url_contains === undefined &&
-				params.message_contains === undefined &&
-				params.trace_id === undefined
-			const eventFiltered =
-				eventType !== undefined ||
+			// Whether another in-session event predicate is active. Uses `!== undefined` to match the
+			// query layer's `needsEventFilter`, so `http_status_min=0` applies the join in SQL as well.
+			const otherEventFilter =
+				params.event_type !== undefined ||
 				params.level !== undefined ||
 				params.http_status_min !== undefined ||
 				params.url_contains !== undefined ||
 				params.message_contains !== undefined ||
 				params.trace_id !== undefined
+			// The replay row's ErrorCount is 0 for most SDKs, so `has_errors` reads recorded error
+			// events: alone it is the event to match, beside others a condition on the whole session.
+			const errorsOnly = params.has_errors === true && !otherEventFilter
+			const eventType = errorsOnly ? "error" : params.event_type
+			const eventFiltered = otherEventFilter || errorsOnly
 
 			const tenant = yield* CurrentMcpTenant
 			yield* Effect.annotateCurrentSpan({
@@ -155,9 +149,10 @@ export function registerSearchSessionsTool(server: McpToolRegistrar) {
 						onNone: () => undefined,
 						onSome: (device_type) => ({ deviceType: device_type }),
 					}),
-					...(errorsViaEvents || params.has_errors === undefined
-						? undefined
-						: { hasErrors: params.has_errors }),
+					...(params.has_errors === false ? { hasErrors: false } : undefined),
+					...(params.has_errors === true && otherEventFilter
+						? { eventSessionHasError: true }
+						: undefined),
 					...Option.match(Option.fromUndefinedOr(params.tags), {
 						onNone: () => undefined,
 						onSome: (tags) => ({ tags }),
@@ -231,10 +226,8 @@ export function registerSearchSessionsTool(server: McpToolRegistrar) {
 					serviceName: s.serviceName,
 					pageViews: s.pageViews,
 					clickCount: s.clickCount,
-					// A pure error-event match counts the session's error events; trust it over a 0 column.
-					errorCount: errorTypeOnly
-						? Num.ReducerMax.combine(s.errorCount, s.matchCount ?? 0)
-						: s.errorCount,
+					// Most SDKs leave the column 0; the recorded error events say otherwise.
+					errorCount: Num.ReducerMax.combine(s.errorCount, s.errorEventCount ?? 0),
 					traceCount: s.traceCount,
 					urlInitial: truncate(s.urlInitial, 256),
 					tags: sessionTagsOf(s),
@@ -244,7 +237,7 @@ export function registerSearchSessionsTool(server: McpToolRegistrar) {
 					offset: off,
 					limit: lim,
 					hasMore,
-					...(hasMore ? { nextOffset: Num.sum(off, lim) } : undefined),
+					...P.nextOffset({ offset: off, shown: lim, hasMore, max: MAX_OFFSET }),
 				},
 				filters: {
 					...Option.match(Option.fromUndefinedOr(params.user_id), {
@@ -384,6 +377,7 @@ export function registerSearchSessionsTool(server: McpToolRegistrar) {
 									}),
 								),
 							],
+				notices: P.pageLimitNotices(pagination, "the time range or the filters"),
 				...(pagination.nextOffset === undefined
 					? undefined
 					: {

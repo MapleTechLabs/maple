@@ -6,7 +6,12 @@
  * the turn and renders the final answer into those same messages once. No turn text is stored.
  */
 import { driveChatTurn } from "@maple/chat-platform"
-import { CHAT_EVENTS_PAGE_LIMIT, type ChatEvent, ChatSessionId } from "@maple/domain/chat-session"
+import {
+	CHAT_EVENTS_PAGE_LIMIT,
+	type ChatEvent,
+	ChatSessionId,
+	orgIdFromChatSessionId,
+} from "@maple/domain/chat-session"
 import { ChatConnectorId } from "@maple/primitives"
 import { Number as Num, Clock, Effect, Option, Schema, Stream, Array as Arr } from "effect"
 import { summarizeCause } from "@maple/backend-platform/describe-cause"
@@ -91,7 +96,14 @@ export const settleRelayedTurn = Effect.fn("ChatBotRelay.settleTurn")(
 			return done
 		}
 		const workspace = yield* ports.resolveWorkspace(checkpoint.connector, checkpoint.target.workspaceId)
-		if (Option.isNone(workspace)) return done
+		// The answer belongs to the org that asked. A workspace since linked to another org, or whose
+		// assistant was switched off, must not be sent it.
+		if (
+			Option.isNone(workspace) ||
+			!workspace.value.assistantEnabled ||
+			workspace.value.orgId !== orgIdFromChatSessionId(checkpoint.sessionId)
+		)
+			return done
 		// The driver's own final render, into the messages already posted: surplus ones emptied, a
 		// tail the answer outgrew them by posted.
 		yield* driveChatTurn({

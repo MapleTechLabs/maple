@@ -6,7 +6,7 @@ import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
 import { Env } from "@maple/backend-platform/Env"
 import { API_KEY_PREFIX } from "@maple/backend-platform/credential-tokens"
 import { ActorId, OrgId, RoleName, UserId, type TenantContext as McpTenantContext } from "@maple/domain/http"
-import { INVESTIGATION_READ_FAMILIES, missingReadScopes, scopeAllows } from "@maple/domain/http/v2"
+import { INVESTIGATION_READ_FAMILIES, missingReadScopes } from "@maple/domain/http/v2"
 import {
 	McpAuthInvalidError,
 	McpAuthMissingError,
@@ -85,21 +85,12 @@ const getBearerToken = (headers: Headers): string | undefined => {
 }
 
 /**
- * What a scoped key may do over MCP. The toolset reads across the org (the same families an
- * investigation reads), so a key must read all of them; it may change data only when it can
- * also write all of them. `null` scopes are a legacy full-access key.
+ * Whether a scoped key writes nothing at all, so every tool that changes data is hidden from it.
+ * What a key with some write scopes may change is decided per tool, by the registry. `null`
+ * scopes are a legacy full-access key.
  */
-export const mcpScopeAccess = (
-	scopes: ReadonlyArray<string> | null,
-): "full" | "read" | { readonly missing: ReadonlyArray<string> } => {
-	const missing = missingReadScopes(scopes, INVESTIGATION_READ_FAMILIES)
-	if (missing.length > 0) return { missing }
-	return Arr.every(INVESTIGATION_READ_FAMILIES, (family) =>
-		scopeAllows(scopes, { family, access: "write" }),
-	)
-		? "full"
-		: "read"
-}
+const writesNothing = (scopes: ReadonlyArray<string> | null): boolean =>
+	scopes !== null && !Arr.some(scopes, (scope) => scope === "*" || Str.endsWith(":write")(scope))
 
 const PLACEHOLDER = /\$\{[^}]*\}|^\$[A-Za-z_][A-Za-z0-9_]*$|^<[^>]+>$/
 
@@ -234,11 +225,14 @@ export const resolveMcpTenantContext = Effect.fn("McpTenant.resolveMcpTenantCont
 					reason: "invalid_target",
 				})
 			}
-			const scopeAccess = isMcpOAuthToken ? "full" : mcpScopeAccess(resolved.scopes)
-			if (typeof scopeAccess !== "string") {
+			// The toolset reads across the org (the families an investigation reads), so a key must too.
+			const missing = isMcpOAuthToken
+				? []
+				: missingReadScopes(resolved.scopes, INVESTIGATION_READ_FAMILIES)
+			if (missing.length > 0) {
 				return yield* new McpAuthInvalidError({
 					message: `This API key's scopes are too narrow for the MCP server, whose tools read across the org. Add ${Arr.join(
-						Arr.map(scopeAccess.missing, (family) => `"${family}:read"`),
+						Arr.map(missing, (family) => `"${family}:read"`),
 						", ",
 					)}, or use a full-access key.`,
 					reason: "insufficient_scope",
@@ -290,7 +284,7 @@ export const resolveMcpTenantContext = Effect.fn("McpTenant.resolveMcpTenantCont
 				rateLimitCredentialId: `key:${resolved.keyId}`,
 				...(isMcpOAuthToken ? undefined : { apiKeyId: resolved.keyId }),
 				...(actorId ? { actorId } : undefined),
-				...(scopeAccess === "read" ? { readOnly: true } : undefined),
+				...(!isMcpOAuthToken && writesNothing(resolved.scopes) ? { readOnly: true } : undefined),
 				...(isMcpOAuthToken || resolved.scopes === null ? undefined : { scopes: resolved.scopes }),
 			}
 			return keyTenant

@@ -358,6 +358,28 @@ describe("settling a relayed turn", () => {
 		}),
 	)
 
+	it.effect("posts nothing into a workspace that moved to another org or was switched off", () =>
+		Effect.forEach(
+			[
+				{ orgId: Schema.decodeSync(OrgId)("org_2"), assistantEnabled: true },
+				{ orgId: ORG, assistantEnabled: false },
+			],
+			(workspace) =>
+				Effect.gen(function* () {
+					const chat = platform()
+					const stored = storage()
+					const outcome = yield* settleRelayedTurn(checkpointOf(["m1"]), {
+						...ports(chat.outbound, session(), stored),
+						resolveWorkspace: () => Effect.succeedSome(workspace),
+					})
+					expect(outcome).toBe("done")
+					expect(chat.calls).toEqual([])
+					expect(stored.writes).toBe(0)
+				}),
+			{ discard: true },
+		),
+	)
+
 	it("drops a checkpoint this build cannot read", () => {
 		expect(decodeRelayTurnCheckpoint({ sessionId: SESSION_ID, messages: "m1" })).toEqual(Option.none())
 	})
