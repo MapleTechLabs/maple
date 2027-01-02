@@ -316,10 +316,15 @@ export const deleteChainErrors = {
 	"@maple/http/errors/EscalationChainInUseError": (error: EscalationChainInUseError) =>
 		Effect.fail(
 			new McpInvalidInputError({
-				message: `Escalation chain is still used by ${Arr.join(
-					Arr.map(error.ruleIds, (id, index) => `"${error.ruleNames[index] ?? id}" (${id})`),
-					", ",
-				)}. Detach it first with update_alert_rule escalation_chain_id="none" and escalation_chain_tier set to the tier that names it, so another tier's chain stays. A tier that pages only through the chain needs a destination first: add_destination_ids adds to a one-tier rule or a two-tier rule's warning tier; a critical tier gains one by replacing the rule's thresholds in the v2 API or the dashboard.`,
+				message: Arr.isReadonlyArrayEmpty(error.ruleIds)
+					? `${error.message}. Take it off each flow's page node first, then delete it.`
+					: `Escalation chain is still used by ${Arr.join(
+							Arr.map(
+								error.ruleIds,
+								(id, index) => `"${error.ruleNames[index] ?? id}" (${id})`,
+							),
+							", ",
+						)}. Detach it first with update_alert_rule escalation_chain_id="none" and escalation_chain_tier set to the tier that names it, so another tier's chain stays. A tier that pages only through the chain needs a destination first: add_destination_ids adds to a one-tier rule or a two-tier rule's warning tier; a critical tier gains one by replacing the rule's thresholds in the v2 API or the dashboard.`,
 				parameter: "chain_id",
 			}),
 		),

@@ -59,6 +59,8 @@ export interface AlertIncidentLifecycleApi {
 			readonly queued: number | null
 			/** A status_page node's outcome; null for other actions. */
 			readonly statusPage: FlowComponentOutcome | null
+			/** A page node on an open incident whose chain no longer exists: nobody was paged. */
+			readonly chainMissing: boolean
 		},
 		AlertPersistenceError
 	>

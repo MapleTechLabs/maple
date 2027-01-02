@@ -109,8 +109,9 @@ export class OrganizationDeletionService extends Context.Service<
 						),
 					{ discard: true },
 				)
-			yield* purge("org_id", ORG_DELETE_REGISTRY.orgScoped)
+			// Pending approvals first, so none is redeemed into a key after the keys are purged.
 			yield* purge("approved_org_id", ORG_DELETE_REGISTRY.approvedOrgScoped)
+			yield* purge("org_id", ORG_DELETE_REGISTRY.orgScoped)
 			const eraserWake = yield* Effect.serviceOption(OrgEraserClusterWake)
 			if (Option.isSome(eraserWake)) {
 				yield* eraserWake.value.trigger({ _tag: "OrgErasure", orgId })

@@ -37,8 +37,11 @@ import type { ChatSessionsApi } from "@maple/backend-platform/bindings"
 import { fakeChatSessions } from "@maple/backend-testing/chat-sessions-fake"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend-testing/test-pglite"
 
+import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
 import { AlertFlowRunner } from "./AlertFlowRunner"
 import { AlertFlowsService } from "./AlertFlowsService"
+import { EscalationChainsService } from "./EscalationChainsService"
+import { interruptFlowRun } from "./pg-workflow-engine"
 import { AlertSilencesService } from "./AlertSilencesService"
 import {
 	adminGrants,
@@ -50,6 +53,7 @@ import {
 	createWebhookDestination,
 	makeLayer,
 	makeWarehouseStub,
+	stubOrgMembersService,
 	tracesRow,
 } from "./alerts-service-test-support"
 
@@ -722,6 +726,33 @@ describe("alert flow runs", () => {
 
 const CHAIN_ID = "0199c000-0000-7000-8000-000000000001"
 
+const createLongConfirmFlow = Effect.gen(function* () {
+	const alerts = yield* alertServices
+	const flows = yield* AlertFlowsService
+	const destination = yield* createWebhookDestination(alerts, orgId, userId)
+	const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+	return yield* flows.create(
+		orgId,
+		userId,
+		adminGrants,
+		new AlertFlowUpsertRequest({
+			mode: "live",
+			name: "Long confirm",
+			graph: decodeGraph({
+				nodes: [
+					{ id: "errors", kind: "signal", rule_id: rule.id },
+					{ id: "confirm", kind: "wait", minutes: 15, recheck: true },
+					{ id: "tell", kind: "notify", destination_ids: [destination.id], severity: "critical" },
+				],
+				edges: [
+					{ from: "errors", to: "confirm" },
+					{ from: "confirm.holds", to: "tell" },
+				],
+			}),
+		}),
+	)
+})
+
 const insertChain = (destinationId: AlertDestinationId) =>
 	Effect.gen(function* () {
 		const database = yield* Database
@@ -948,6 +979,131 @@ describe("alert flow investigation retries", () => {
 	})
 })
 
+describe("what an alert flow sends to", () => {
+	const pagingGraph = (ruleId: AlertRuleId, destinationId: AlertDestinationId) =>
+		decodeGraph({
+			nodes: [
+				{ id: "errors", kind: "signal", rule_id: ruleId },
+				{ id: "confirm", kind: "wait", minutes: 15, recheck: true },
+				{ id: "tell", kind: "notify", destination_ids: [destinationId], severity: "critical" },
+				{ id: "page", kind: "page", escalation_chain_id: CHAIN_ID, severity: "critical" },
+			],
+			edges: [
+				{ from: "errors", to: "confirm" },
+				{ from: "confirm.holds", to: "tell" },
+				{ from: "confirm.holds", to: "page" },
+			],
+		})
+	const chainId = Schema.decodeSync(EscalationChainId)(CHAIN_ID)
+
+	it.effect("cannot be deleted while the flow is on or a run still on an older version needs it", () => {
+		const testDb = createTestDb(trackedDbs)
+		const layer = Layer.mergeAll(
+			makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: errorRateRows(10) })),
+			Layer.effect(EscalationChainsService, EscalationChainsService.make).pipe(
+				Layer.provide(testDb.layer),
+				Layer.provide(Layer.succeed(OrgMembersService, stubOrgMembersService())),
+			),
+			testDb.layer,
+		)
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const flows = yield* AlertFlowsService
+			const chains = yield* EscalationChainsService
+			const fallback = yield* createWebhookDestination(alerts, orgId, userId)
+			yield* Effect.promise(() =>
+				executeSql(testDb, "update alert_destinations set name = 'Fallback' where id = $1", [
+					fallback.id,
+				]),
+			)
+			const used = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createErrorRateRule(alerts, orgId, userId, fallback.id)
+			yield* insertChain(fallback.id)
+			const flow = yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({
+					mode: "live",
+					name: "Checkout paging",
+					graph: pagingGraph(rule.id, used.id),
+				}),
+			)
+			const refused = Effect.gen(function* () {
+				const chain = yield* Effect.flip(chains.delete(orgId, adminGrants, chainId))
+				const destination = yield* Effect.flip(alerts.deleteDestination(orgId, adminGrants, used.id))
+				assert.strictEqual(chain._tag, "@maple/http/errors/EscalationChainInUseError")
+				assert.strictEqual(destination._tag, "@maple/http/errors/AlertDestinationInUseError")
+				assert.include(chain.message, "alert flows: Checkout paging")
+				assert.include(destination.message, "alert flows: Checkout paging")
+			})
+			yield* refused
+			// The saved graph lets go of both, but the run that started on version 1 still sends to them.
+			yield* minutes(3)
+			yield* flows.update(
+				orgId,
+				userId,
+				adminGrants,
+				flow.id,
+				new AlertFlowPatchRequest({ graph: graphFor(rule.id, fallback.id) }),
+			)
+			yield* refused
+			yield* flows.update(
+				orgId,
+				userId,
+				adminGrants,
+				flow.id,
+				new AlertFlowPatchRequest({ enabled: false }),
+			)
+			yield* chains.delete(orgId, adminGrants, chainId)
+			yield* alerts.deleteDestination(orgId, adminGrants, used.id)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("a page whose chain is gone fails its step instead of reading as sent", () =>
+		Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const flows = yield* AlertFlowsService
+			const database = yield* Database
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			yield* insertChain(destination.id)
+			yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({
+					mode: "live",
+					name: "Checkout paging",
+					graph: decodeGraph({
+						nodes: [
+							{ id: "errors", kind: "signal", rule_id: rule.id },
+							{ id: "page", kind: "page", escalation_chain_id: CHAIN_ID, severity: "critical" },
+						],
+						edges: [{ from: "errors", to: "page" }],
+					}),
+				}),
+			)
+			yield* database.execute((db) =>
+				db.run(PG.deleteFrom(EscalationChains).where(($) => [$.orgId.eq(orgId)])),
+			)
+			yield* minutes(3)
+			const steps = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertFlowRunSteps)
+						.select("outcome", "detail")
+						.where(($) => [$.orgId.eq(orgId), $.nodeId.eq("page")]),
+				),
+			)
+			assert.deepStrictEqual(
+				Arr.map(steps, ({ outcome, detail }) => ({ outcome, detail })),
+				[{ outcome: "failed", detail: "page: the escalation chain no longer exists" }],
+			)
+			assert.lengthOf((yield* snapshot).incidents, 1)
+		}).pipe(Effect.provide(setup({ tracesAggregateRows: errorRateRows(10) }))),
+	)
+})
+
 describe("alert flow act retries", () => {
 	it.effect("a retried notify whose destinations are all off still reports it reached nobody", () => {
 		const state = { tracesAggregateRows: errorRateRows(10) }
@@ -1140,6 +1296,89 @@ describe("second review (Devin on the engine PR)", () => {
 			])
 		}).pipe(Effect.provide(setup(state)))
 	})
+
+	it.effect.each(["cancelled by hand", "stopped by the runner", "given up"] as const)(
+		"a breach that returned during a run %s gets its own run",
+		(ending) => {
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			return Effect.gen(function* () {
+				const flows = yield* AlertFlowsService
+				const database = yield* Database
+				yield* createLongConfirmFlow
+				// Breach, recover, breach again, all inside the first run's 15 minute wait.
+				yield* minutes(3)
+				state.tracesAggregateRows = errorRateRows(0)
+				yield* minutes(3)
+				state.tracesAggregateRows = errorRateRows(10)
+				yield* minutes(4)
+				const runsNow = database.execute((db) =>
+					db.run(
+						PG.from(AlertFlowRuns)
+							.select("id", "status", "startedAt")
+							.where(($) => [$.orgId.eq(orgId)])
+							.orderBy(["startedAt", "asc"]),
+					),
+				)
+				const [first] = yield* runsNow
+				if (first === undefined) return assert.fail("no run started")
+				assert.lengthOf(yield* runsNow, 1)
+				if (ending === "cancelled by hand") yield* flows.cancelRun(orgId, adminGrants, first.id)
+				else {
+					const nowMs = yield* Clock.currentTimeMillis
+					yield* database.execute((db) =>
+						ending === "given up"
+							? Effect.asVoid(
+									db.run(
+										PG.update(AlertFlowRuns)
+											.set({ failures: 10, nextWakeAt: 0 })
+											.where(($) => [$.id.eq(first.id)]),
+									),
+								)
+							: interruptFlowRun(db, {
+									orgId,
+									runId: first.id,
+									reason: "test",
+									resolveIncident: true,
+									nowMs,
+								}),
+					)
+					yield* advanceDueFlowRuns
+				}
+				const runs = yield* runsNow
+				assert.deepStrictEqual(
+					Arr.map(runs, (run) => run.status),
+					[ending === "given up" ? "failed" : "cancelled", "running"],
+				)
+				assert.deepStrictEqual(
+					Arr.map((yield* snapshot).states, (row) => row.signalSince),
+					[runs[1]?.startedAt ?? null],
+				)
+			}).pipe(Effect.provide(setup(state)))
+		},
+	)
+
+	it.effect("cancelling a run mid-breach starts no second run for the same breach", () =>
+		Effect.gen(function* () {
+			const flows = yield* AlertFlowsService
+			const database = yield* Database
+			yield* createLongConfirmFlow
+			yield* minutes(4)
+			const [run] = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertFlowRuns)
+						.select("id")
+						.where(($) => [$.orgId.eq(orgId)]),
+				),
+			)
+			if (run === undefined) return assert.fail("no run started")
+			yield* flows.cancelRun(orgId, adminGrants, run.id)
+			yield* minutes(2)
+			assert.deepStrictEqual(
+				Arr.map((yield* snapshot).runs, (row) => row.status),
+				["cancelled"],
+			)
+		}).pipe(Effect.provide(setup({ tracesAggregateRows: errorRateRows(10) }))),
+	)
 
 	it.effect("a rule left over from anomaly detection ends a run that has not opened an incident", () => {
 		// Every liveness probe fails, so only the retired rule itself can end the episode.

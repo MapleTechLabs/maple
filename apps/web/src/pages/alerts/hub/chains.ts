@@ -37,7 +37,7 @@ export const chainInUseMessage = (
 	if (names.length === 0) {
 		return total > 1
 			? `Alert rules still start this chain. Remove it from ${tiers} first.`
-			: "An alert rule still starts this chain. Remove it from its severity tiers first."
+			: "An alert rule or alert flow still uses this chain. Remove it there first."
 	}
 	const listed = others === 0 ? Arr.join(names, ", ") : `${Arr.join(names, ", ")} and ${others} more`
 	return `Still used by ${listed}. Remove it from ${tiers} first.`

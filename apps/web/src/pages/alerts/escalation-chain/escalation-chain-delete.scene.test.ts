@@ -26,7 +26,9 @@ it("escalation chain delete and leave", async () => {
 				s.click(deleteButton).expectExact(DeleteChain)
 				s.resolve(DeleteChain, Msg.FailedDeleteChain({ failure: IN_USE }))
 				s.expectExact(RefreshEscalationChain).resolve(RefreshEscalationChain, Component.noop)
-				s.expect(text("Remove it from the rule's severity tiers first")).toExist()
+				s.expect(
+					text("Remove it from the rule's severity tiers or the flow's Page step first"),
+				).toExist()
 				// The re-read brings the rules, never the form.
 				s.expect(HtmlLocator.label("Name")).toHaveValue("Payments")
 			}),

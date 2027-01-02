@@ -199,13 +199,13 @@ export const escalationChainUpdate: Update = {
 	FailedDeleteChain: ($, { failure }) => {
 		// Someone else deleted it first: the outcome the viewer asked for.
 		if (failure.code === CHAIN_NOT_FOUND_CODE) return $.run(finished(DELETED))
-		// A rule took the chain since this page read it: read it again, so the dialog lists the
-		// rule and holds its Delete.
+		// A rule or flow uses the chain: read it again, so the dialog lists a rule that took it
+		// since and holds its Delete.
 		return failure.code === CHAIN_IN_USE_CODE
 			? $.evolve({
 					isDeleting: false,
 					deleteError:
-						"An alert rule still starts this chain. Remove it from the rule's severity tiers first.",
+						"An alert rule or alert flow still uses this chain. Remove it from the rule's severity tiers or the flow's Page step first.",
 				}).run(RefreshEscalationChain.make({}))
 			: $.evolve({ isDeleting: false, deleteError: failure.message })
 	},

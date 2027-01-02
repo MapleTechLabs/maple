@@ -56,7 +56,9 @@ import {
 import { lockOrgAlertRules, makePersistenceError } from "@maple/backend-notifications/alert-persistence"
 import { AlertIncidentLifecycle } from "./AlertIncidentLifecycle"
 import { AlertRuntime } from "@maple/backend-notifications/AlertRuntime"
-import { interruptFlowRun, interruptFlowRunsForFlow } from "./pg-workflow-engine"
+import { makeFlowCompletion } from "./alert-flow-completion"
+import { wakeFlowRunsAfterCommit } from "./alert-flow-routing"
+import { interruptFlowRun, interruptFlowRunsForFlow, lockFlowGroupSlot } from "./pg-workflow-engine"
 
 export const MAX_FLOWS_PER_ORG = 200
 export const MAX_RUNS_PER_PAGE = 100
@@ -223,6 +225,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 			const featureFlags = yield* OrganizationFeatureFlagsService
 			const lifecycle = yield* AlertIncidentLifecycle
 			const dbExecute = makeDbExecute(database, "AlertFlowsService", makePersistenceError)
+			const { handoffSuccessorEpisode } = makeFlowCompletion(dbExecute, runtime)
 
 			const requireManage = (permissions: Policy.Grants) =>
 				Policy.check(
@@ -722,10 +725,13 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 				)
 
 				// Step 3: mark the run terminally cancelled now that incident cleanup has succeeded.
-				return yield* dbExecute((db) => {
+				const { document, successor } = yield* dbExecute((db) => {
 					const finalizeOnce = Effect.gen(function* () {
 						const current = yield* findRun(db, orgId, runId)
-						if (current.status !== "running" && current.status !== "incident_open") return true
+						if (current.status !== "running" && current.status !== "incident_open")
+							return { done: true, successor: Option.none<AlertFlowRunId>() }
+						// As every other ending: a breach that opened meanwhile gets its own run.
+						yield* lockFlowGroupSlot(db, current.flowId, current.groupKey)
 						const rows = yield* db.run(
 							PG.update(AlertFlowRuns)
 								.set({
@@ -749,13 +755,18 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 								.returning("id"),
 						)
 						return rows.length > 0
+							? { done: true, successor: yield* handoffSuccessorEpisode(db, current) }
+							: { done: false, successor: Option.none<AlertFlowRunId>() }
 					})
 					return Effect.gen(function* () {
-						if (!fenced.alreadyTerminal) {
-							yield* finalizeOnce.pipe(
-								Effect.repeat({ until: (done) => done, times: Num.decrement(CANCEL_TRIES) }),
-							)
-						}
+						const finalized = fenced.alreadyTerminal
+							? { successor: Option.none<AlertFlowRunId>() }
+							: yield* db.transaction(finalizeOnce).pipe(
+									Effect.repeat({
+										until: (result) => result.done,
+										times: Num.decrement(CANCEL_TRIES),
+									}),
+								)
 						const run = yield* findRun(db, orgId, runId)
 						if (run.status === "running" || run.status === "incident_open") {
 							return yield* new AlertPersistenceError({
@@ -763,9 +774,11 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 							})
 						}
 						const steps = yield* stepsOf(db, orgId, [runId])
-						return toRunDocument(run, steps)
+						return { document: toRunDocument(run, steps), successor: finalized.successor }
 					})
 				})
+				yield* wakeFlowRunsAfterCommit(orgId, Option.toArray(successor))
+				return document
 			})
 
 			return {
