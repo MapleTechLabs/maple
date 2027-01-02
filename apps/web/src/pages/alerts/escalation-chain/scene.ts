@@ -40,7 +40,10 @@ const failureOf = (code: string, message: string): LoadFailure => ({
 	retryable: false,
 	recovery: "fix_request",
 })
-export const IN_USE = failureOf(CHAIN_IN_USE_CODE, "The escalation chain is used by one or more alert rules.")
+export const IN_USE = failureOf(
+	CHAIN_IN_USE_CODE,
+	"The escalation chain is used by one or more alert rules or alert flows.",
+)
 export const GONE = failureOf(CHAIN_NOT_FOUND_CODE, "Escalation chain not found.")
 
 export type Given = Readonly<{

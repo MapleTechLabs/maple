@@ -132,7 +132,7 @@ export class EscalationChainInUseError extends HttpTaggedError<EscalationChainIn
 		status: 409,
 		code: "escalation_chain_in_use",
 		title: "Escalation chain is in use",
-		message: "The escalation chain is used by one or more alert rules.",
+		message: "The escalation chain is used by one or more alert rules or alert flows.",
 		retry: "never",
 		recovery: "fix_request",
 		exposure: "redacted",

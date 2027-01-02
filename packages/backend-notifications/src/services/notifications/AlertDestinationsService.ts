@@ -57,6 +57,7 @@ import {
 import * as Policy from "@maple/domain/policy"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { makePersistenceError } from "./alert-persistence"
+import { flowsSendingTo } from "./alert-flow-references"
 import { OrgMembersService, type OrgMembersServiceApi } from "@maple/backend-core/org/OrgMembersService"
 import { ChatAlertPoster } from "./ChatAlertPoster"
 import { PAGERDUTY_ROUTING_KEY_PATTERN, verifyPagerDutyRoutingKey } from "./delivery/transports/pagerduty"
@@ -557,6 +558,7 @@ export class AlertDestinationsService extends Context.Service<
 							return {
 								referencedBy: stillReferenced,
 								chainNames: [],
+								flowNames: [],
 								policyNames: [],
 								deleted: [],
 							}
@@ -590,7 +592,26 @@ export class AlertDestinationsService extends Context.Service<
 							...Arr.map(runs, (run) => `${run.chainName} (escalating an open incident)`),
 						])
 						if (usedBy.length > 0) {
-							return { referencedBy: [], chainNames: usedBy, policyNames: [], deleted: [] }
+							return {
+								referencedBy: [],
+								chainNames: usedBy,
+								flowNames: [],
+								policyNames: [],
+								deleted: [],
+							}
+						}
+						const flowNames = yield* flowsSendingTo(db, orgId, {
+							kind: "notify",
+							destination_ids: [destinationId],
+						})
+						if (flowNames.length > 0) {
+							return {
+								referencedBy: [],
+								chainNames: [],
+								flowNames,
+								policyNames: [],
+								deleted: [],
+							}
 						}
 						// A policy left naming a deleted destination stops notifying and refuses every later save.
 						const errorPolicy = yield* db.run(
@@ -640,20 +661,34 @@ export class AlertDestinationsService extends Context.Service<
 							...(smartAlerts.length > 0 ? ["Maple AI Alerts"] : []),
 						]
 						if (policyNames.length > 0) {
-							return { referencedBy: [], chainNames: [], policyNames, deleted: [] }
+							return {
+								referencedBy: [],
+								chainNames: [],
+								flowNames: [],
+								policyNames,
+								deleted: [],
+							}
 						}
 						const deleted = yield* db.run(
 							PG.deleteFrom(AlertDestinations)
 								.where(($) => [$.orgId.eq(orgId), $.id.eq(destinationId)])
 								.returning(() => ({ txid: currentTxid })),
 						)
-						return { referencedBy: [], chainNames: [], policyNames: [], deleted }
+						return { referencedBy: [], chainNames: [], flowNames: [], policyNames: [], deleted }
 					}),
 				),
 			)
 			if (deleteResult.chainNames.length > 0) {
 				return yield* new AlertDestinationInUseError({
 					message: `Destination is still used by escalation chains: ${Arr.join(deleteResult.chainNames, ", ")}`,
+					destinationId,
+					ruleIds: [],
+					ruleNames: [],
+				})
+			}
+			if (deleteResult.flowNames.length > 0) {
+				return yield* new AlertDestinationInUseError({
+					message: `Destination is still used by alert flows: ${Arr.join(deleteResult.flowNames, ", ")}`,
 					destinationId,
 					ruleIds: [],
 					ruleNames: [],

@@ -564,8 +564,8 @@ export interface RunClaimedWorkflowInput<
 		{ readonly status: "running" | "incident_open"; readonly nextWakeAt: number },
 		MapleDbError
 	>
-	/** Optional hook executed inside the terminal completion transaction after the run row is marked terminal. */
-	readonly onComplete?: (
+	/** Runs inside the transaction that ends the run, completed or cancelled, after its row is terminal. */
+	readonly onEnded?: (
 		db: MapleDb,
 		run: AlertFlowRunRow,
 		finishNow: number,
@@ -1396,8 +1396,8 @@ export const runClaimedWorkflow = <
 									])
 									.returning("id"),
 							)
-							if (rows.length > 0 && input.onComplete !== undefined) {
-								yield* input.onComplete(db, run, finishNow)
+							if (rows.length > 0 && input.onEnded !== undefined) {
+								yield* input.onEnded(db, run, finishNow)
 							}
 							return rows.length > 0
 						}),
@@ -1443,6 +1443,9 @@ export const runClaimedWorkflow = <
 									])
 									.returning("id"),
 							)
+							if (rows.length > 0 && input.onEnded !== undefined) {
+								yield* input.onEnded(db, run, finishNow)
+							}
 							return rows.length > 0
 						}),
 					),

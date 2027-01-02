@@ -8,7 +8,13 @@ import { ConfigProvider, Effect, Layer, Option, Order, Schema, Array as Arr } fr
 import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { parseSecretKeyring, sealSecret } from "@maple/backend-platform/SecretBox"
 import { alertDestinationSecretSlot } from "@maple/backend-platform/secret-slots"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	executeSql,
+	queryFirstRow,
+	type TestDb,
+} from "@maple/backend-testing/test-pglite"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import type { AuditAction } from "@maple/backend-core/audit/audit-actions"
@@ -420,6 +426,49 @@ describe("MembershipRevocationService", () => {
 			}
 		}),
 	)
+
+	it.effect("retires a key an approval was redeemed into while the removal ran", () => {
+		const db = createTestDb(createdDbs)
+		return Effect.gen(function* () {
+			const revocation = yield* MembershipRevocationService
+			const cli = yield* CliDeviceAuthService
+			const started = yield* cli.start("Leaver laptop", "127.0.0.1")
+			yield* cli.approve(started.userCode, {
+				orgId,
+				userId,
+				roles: [memberRole],
+				permissions: Policy.grantsOf([memberRole]),
+				userEmail: null,
+			})
+			// The redemption commits while the removal waits on its approval row, so its key appears
+			// at the moment of that delete.
+			yield* Effect.promise(() =>
+				executeSql(
+					db,
+					`CREATE FUNCTION redeem() RETURNS trigger AS $$
+					 BEGIN
+						INSERT INTO api_keys (id, org_id, name, key_hash, key_prefix, revoked, created_at, created_by)
+						VALUES ('00000000-0000-4000-8000-0000000000e1', OLD.approved_org_id, 'raced', 'raced', 'raced', false, now(), OLD.approved_user_id);
+						RETURN OLD;
+					 END $$ LANGUAGE plpgsql`,
+				),
+			)
+			yield* Effect.promise(() =>
+				executeSql(
+					db,
+					`CREATE TRIGGER redeem BEFORE DELETE ON cli_device_authorizations
+					 FOR EACH ROW EXECUTE FUNCTION redeem()`,
+				),
+			)
+
+			yield* revocation.revokeMembership(orgId, userId)
+
+			expect(yield* countRows(db, "select count(*)::int as count from api_keys")).toBe(1)
+			expect(
+				yield* countRows(db, "select count(*)::int as count from api_keys where not revoked"),
+			).toBe(0)
+		}).pipe(Effect.provide(makeLayer(db, recordingEdgeCache().layer)))
+	})
 
 	it.effect("stops a removed member's digests in that org only", () =>
 		Effect.gen(function* () {

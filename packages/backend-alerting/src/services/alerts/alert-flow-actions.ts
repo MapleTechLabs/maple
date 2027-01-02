@@ -190,12 +190,14 @@ export const makeAlertFlowActions = (options: {
 					readonly incidentId: AlertIncidentId
 					readonly count: number | null
 					readonly statusPage: FlowComponentOutcome | null
+					readonly chainMissing: boolean
 			  }
 			| {
 					readonly _tag: "Acted"
 					readonly incidentId: AlertIncidentId
 					readonly count: number
 					readonly statusPage: FlowComponentOutcome | null
+					readonly chainMissing: boolean
 					readonly insertedNew: boolean
 			  }
 
@@ -224,6 +226,7 @@ export const makeAlertFlowActions = (options: {
 					action.kind === "page" && !isResolved
 						? yield* dbExecute((db) => loadEscalationChain(db, input.orgId, action.chainId))
 						: null
+				const chainMissing = action.kind === "page" && !isResolved && chain === null
 				const deliveries = prepared?.deliveries ?? []
 				const deliveryKeySuffix = input.idempotencyKey ?? input.nodeId
 				const isPhaseScopedReplay =
@@ -315,6 +318,7 @@ export const makeAlertFlowActions = (options: {
 									count:
 										typeof queued === "number" ? queued : statusPage !== null ? 0 : null,
 									statusPage,
+									chainMissing: action.kind === "page" && prior.outcome === "failed",
 								}
 							}
 							// Re-check inside the run lock so two parallel acts never emit payloads referencing
@@ -385,7 +389,7 @@ export const makeAlertFlowActions = (options: {
 							const wrote = shown === "created" || shown === "attached" ? 1 : 0
 							const count = Num.sum(Num.sum(deliveries.length, chain === null ? 0 : 1), wrote)
 							const stepOutcome =
-								shown === "missing"
+								shown === "missing" || chainMissing
 									? ("failed" as const)
 									: shown === "unchanged"
 										? ("passed" as const)
@@ -395,13 +399,15 @@ export const makeAlertFlowActions = (options: {
 							const stepDetail =
 								shown === "missing"
 									? "status_page: the page or component no longer exists"
-									: action.kind === "notify" && count === 0
-										? "notify: no enabled destination to send to"
-										: statusPageSkippedResolved
-											? "status_page: the alert incident already resolved"
-											: shown === "unchanged"
-												? "status_page: the component is already on the incident"
-												: `${action.kind}: ${count} queued`
+									: chainMissing
+										? "page: the escalation chain no longer exists"
+										: action.kind === "notify" && count === 0
+											? "notify: no enabled destination to send to"
+											: statusPageSkippedResolved
+												? "status_page: the alert incident already resolved"
+												: shown === "unchanged"
+													? "status_page: the component is already on the incident"
+													: `${action.kind}: ${count} queued`
 							const stepOutput =
 								action.kind === "notify"
 									? { queued: count }
@@ -450,6 +456,7 @@ export const makeAlertFlowActions = (options: {
 								_tag: "Acted",
 								count,
 								statusPage: shown,
+								chainMissing,
 								incidentId: incident.id,
 								insertedNew,
 							}
@@ -476,6 +483,7 @@ export const makeAlertFlowActions = (options: {
 			incidentId: outcome.incidentId,
 			queued: outcome.count,
 			statusPage: outcome.statusPage,
+			chainMissing: outcome.chainMissing,
 		}
 	}, Effect.mapError(toFlowPersistenceError))
 

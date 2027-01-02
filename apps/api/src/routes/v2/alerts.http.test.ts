@@ -3273,7 +3273,7 @@ describe("v2 alerts over HTTP", () => {
 		expect([conflicted.status, conflicted.body.error.code, conflicted.body.error.message]).toEqual([
 			409,
 			"alert_destination_in_use",
-			"The alert destination is still used by an alert rule, an escalation chain, or the error or security notification settings.",
+			"The alert destination is still used by an alert rule, an alert flow, an escalation chain, or the error or security notification settings.",
 		])
 
 		await harness.dispose()

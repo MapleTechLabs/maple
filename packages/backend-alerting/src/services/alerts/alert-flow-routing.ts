@@ -98,7 +98,7 @@ export const openSignalEpisode = (
 	Effect.gen(function* () {
 		// Serialize each `(flowId, groupKey)` slot in deterministic `flowId` order so a concurrent
 		// terminal completion either commits before our `startFlowRun` insert or observes our
-		// `AlertRuleStates.signalSince` write inside its `onComplete` handoff.
+		// `AlertRuleStates.signalSince` write inside its successor handoff.
 		const sortedFlowIds = Arr.sort(Arr.dedupe(Arr.map(flows, (flow) => flow.id)), Order.String)
 		yield* Effect.forEach(sortedFlowIds, (flowId) => lockFlowGroupSlot(db, flowId, episode.groupKey), {
 			discard: true,

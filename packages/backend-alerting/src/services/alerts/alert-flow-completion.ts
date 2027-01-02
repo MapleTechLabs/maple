@@ -4,10 +4,10 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
 import { AlertFlowRuns, AlertFlows, AlertRuleStates, type AlertFlowRunRow } from "@maple/db/tables"
 import { Effect, Option, Schema } from "effect"
-import { startFlowRun } from "./alert-flow-routing"
+import { startFlowRun, wakeFlowRunsAfterCommit } from "./alert-flow-routing"
 import { lockFlowGroupSlot } from "./pg-workflow-engine"
 import type { AlertRuntimeApi } from "@maple/backend-notifications/AlertRuntime"
-import { type FlowDbExecute } from "./alert-flow-run-inputs"
+import { decodeContext, type FlowDbExecute } from "./alert-flow-run-inputs"
 
 const decodeRunIdSync = Schema.decodeUnknownSync(AlertFlowRunId)
 const decodeSeverity = (raw: string | null): AlertSeverity => (raw === "warning" ? "warning" : "critical")
@@ -17,11 +17,7 @@ export const makeFlowCompletion = (dbExecute: FlowDbExecute, runtime: AlertRunti
 	 * Starts a successor run inside the caller's terminal transaction (already holding
 	 * `lockFlowGroupSlot`) when a newer breach episode is open on the same `(flow, group)`.
 	 */
-	const handoffSuccessorEpisode = (
-		db: MapleDb,
-		completedRun: AlertFlowRunRow,
-		labels: Readonly<Record<string, string>>,
-	) =>
+	const handoffSuccessorEpisode = (db: MapleDb, completedRun: AlertFlowRunRow) =>
 		Effect.gen(function* () {
 			const states = yield* db.run(
 				PG.from(AlertRuleStates)
@@ -59,7 +55,10 @@ export const makeFlowCompletion = (dbExecute: FlowDbExecute, runtime: AlertRunti
 					groupKey: completedRun.groupKey,
 					severity: decodeSeverity(state?.signalSeverity ?? null),
 					value: state?.lastValue ?? null,
-					labels,
+					labels: Option.match(decodeContext(completedRun.contextJson), {
+						onNone: () => ({}),
+						onSome: (context) => context.trigger.labels,
+					}),
 					nowMs: episodeStart,
 				},
 				() => decodeRunIdSync(runtime.makeUuid()),
@@ -70,7 +69,7 @@ export const makeFlowCompletion = (dbExecute: FlowDbExecute, runtime: AlertRunti
 	const failRun = (run: AlertFlowRunRow, endedAt: number) =>
 		Effect.gen(function* () {
 			const nowMs = yield* runtime.now
-			const written = yield* dbExecute((db) =>
+			const ended = yield* dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
 						yield* lockFlowGroupSlot(db, run.flowId, run.groupKey)
@@ -93,13 +92,16 @@ export const makeFlowCompletion = (dbExecute: FlowDbExecute, runtime: AlertRunti
 								.returning("id"),
 						)
 						return rows.length > 0
+							? { written: true, successor: yield* handoffSuccessorEpisode(db, run) }
+							: { written: false, successor: Option.none<AlertFlowRunRow["id"]>() }
 					}),
 				),
 			)
-			if (!written)
+			if (!ended.written)
 				yield* Effect.logWarning("Alert flow run claim lost before its write").pipe(
 					Effect.annotateLogs({ runId: run.id, attempt: run.attempt }),
 				)
+			yield* wakeFlowRunsAfterCommit(run.orgId, Option.toArray(ended.successor))
 		})
 
 	return { handoffSuccessorEpisode, failRun }

@@ -39,6 +39,7 @@ import {
 	validationError,
 } from "@maple/backend-notifications/alert-persistence"
 import { AlertRuntime } from "@maple/backend-notifications/AlertRuntime"
+import { flowsSendingTo } from "@maple/backend-notifications/alert-flow-references"
 
 /** Chains an org may keep; a chain is reusable across rules, so few are needed. */
 const MAX_CHAINS_PER_ORG = 100
@@ -402,6 +403,18 @@ export class EscalationChainsService extends Context.Service<
 								chainId,
 								ruleIds: Arr.map(refs, (ref) => ref.id),
 								ruleNames: Arr.map(refs, (ref) => ref.name),
+							})
+						}
+						const flowNames = yield* flowsSendingTo(db, orgId, {
+							kind: "page",
+							escalation_chain_id: chainId,
+						})
+						if (flowNames.length > 0) {
+							return yield* new EscalationChainInUseError({
+								message: `Escalation chain is still used by alert flows: ${Arr.join(flowNames, ", ")}`,
+								chainId,
+								ruleIds: [],
+								ruleNames: [],
 							})
 						}
 						yield* db.run(

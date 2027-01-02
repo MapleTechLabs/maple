@@ -229,6 +229,10 @@ const make = Effect.gen(function* () {
 		const credentials = yield* dbExecute((db) =>
 			db.transaction(
 				Effect.gen(function* () {
+					// Pending approvals first: a redemption in flight commits its key before these deletes
+					// return, so the revokes below see it.
+					const cliDeleted = yield* deleteMemberCliAuthorizations(db, orgId, userId)
+					const mcpAuthDeleted = yield* deleteMemberMcpAuthorizations(db, orgId, userId)
 					const mcpFamiliesRevoked = yield* revokeRefreshFamiliesForMember(db, orgId, userId, now)
 					// After the families, so an MCP access key retired above is already
 					// `revoked` and is simply not claimed twice.
@@ -241,8 +245,6 @@ const make = Effect.gen(function* () {
 						userId,
 						now,
 					)
-					const cliDeleted = yield* deleteMemberCliAuthorizations(db, orgId, userId)
-					const mcpAuthDeleted = yield* deleteMemberMcpAuthorizations(db, orgId, userId)
 					const mobileDevicesDeleted = yield* deleteMobileDevices(db, orgId, userId)
 					// A chat identity is standing authority to approve a change AS this user: the bot
 					// reads the row on every button click and runs the tool under whatever roles the

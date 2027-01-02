@@ -324,6 +324,13 @@ export const makeFlowAdvance = (
 						)
 						.pipe(
 							Effect.map((result) => {
+								if (result.chainMissing)
+									return {
+										outcome: "failed" as const,
+										detail: "page: the escalation chain no longer exists",
+										incidentId: result.incidentId,
+										output: null,
+									}
 								if (result.queued === null)
 									return {
 										outcome: "sent" as const,
@@ -478,8 +485,8 @@ export const makeFlowAdvance = (
 						nextWakeAt: Number.isFinite(computed) ? computed : Num.sum(decideAt, MINUTE),
 					}
 				}),
-			onComplete: (db, completedRun) =>
-				handoffSuccessorEpisode(db, completedRun, seedContext.trigger.labels).pipe(
+			onEnded: (db, completedRun) =>
+				handoffSuccessorEpisode(db, completedRun).pipe(
 					Effect.flatMap((started) => Ref.set(successorRunRef, started)),
 				),
 			statusForSuccess: (v) => (v.acted ? "completed" : "suppressed"),
@@ -493,14 +500,13 @@ export const makeFlowAdvance = (
 			return { acted: false, ended: false }
 		}
 
+		if ((outcome.outcome === "completed" || outcome.outcome === "cancelled") && outcome.written) {
+			const successor = yield* Ref.get(successorRunRef)
+			yield* wakeFlowRunsAfterCommit(run.orgId, Option.toArray(successor))
+		}
+
 		if (outcome.outcome === "completed") {
 			const ended = outcome.written
-			if (ended) {
-				const successor = yield* Ref.get(successorRunRef)
-				if (Option.isSome(successor)) {
-					yield* wakeFlowRunsAfterCommit(run.orgId, [successor.value])
-				}
-			}
 			yield* Effect.annotateCurrentSpan({
 				"maple.alert_flow.status": outcome.value.acted ? "completed" : "suppressed",
 			})

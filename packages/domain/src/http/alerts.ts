@@ -1530,7 +1530,7 @@ export class AlertDestinationInUseError extends HttpTaggedError<AlertDestination
 		code: "alert_destination_in_use",
 		title: "Alert destination is in use",
 		message:
-			"The alert destination is still used by an alert rule, an escalation chain, or the error or security notification settings.",
+			"The alert destination is still used by an alert rule, an alert flow, an escalation chain, or the error or security notification settings.",
 		retry: "never",
 		recovery: "fix_request",
 		exposure: "redacted",
