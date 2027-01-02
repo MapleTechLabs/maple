@@ -275,7 +275,8 @@ export const seedSecurityWorld = async (rt: EvalRuntime) => {
 	// The shop's first audit, ten days back, so the history has more than one run.
 	await run("run-shop-0", SECURITY_WORLD.shopTarget, "complete", Num.multiply(24, 10), null)
 
-	// A $25 monthly limit the two runs' agents used up (reserved within the month): why run-api-1 stopped.
+	// A $25 monthly limit the two runs' agents used up: why run-api-1 stopped. Reserved now, because an hour
+	// ago can be last month.
 	await sql(
 		`INSERT INTO security_audit_org_settings (org_id, monthly_spend_limit_usd, discovery_model, validation_model, updated_by, updated_at)
 		 VALUES ($1, 25, 'anthropic/claude-sonnet-4.5', 'openai/gpt-5', 'user_eval', $2)`,
@@ -288,7 +289,7 @@ export const seedSecurityWorld = async (rt: EvalRuntime) => {
 		await sql(
 			`INSERT INTO security_audit_org_reservations (run_id, agent_id, org_id, cost_usd, sandbox_fee_usd, created_at)
 			 VALUES ($1, $2, $3, 12.5, 0.02, $4)`,
-			[runId, agentId, org, at(1)],
+			[runId, agentId, org, at(0)],
 		)
 	}
 
