@@ -318,7 +318,7 @@ export function registerAlertDestinationTools(server: McpToolRegistrar) {
 					Effect.catchTag("@maple/http/errors/AlertDestinationInUseError", (error) =>
 						Effect.fail(
 							new McpInvalidInputError({
-								message: `"${current.name}" is still in use. ${error.message}. Take it off each one first (from a rule: update_alert_rule remove_destination_ids=["${current.id}"]), then delete it.`,
+								message: `"${current.name}" is still in use. ${error.message}. Take it off each one first (from a rule: update_alert_rule remove_destination_ids=["${current.id}"]; from a flow: upsert_alert_flow with it off the notify node), then delete it.`,
 								parameter: "destination",
 							}),
 						),
